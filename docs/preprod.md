@@ -151,36 +151,9 @@ jq -n --arg p "$policy_id" --arg n "$asset_name" \
 
 ## Reproduce it yourself
 
-The record above describes the historical node-backed tools. The current
-`deployment verify` uses a Koios API and your local wallet, with the settings the
-[command reference](singular-node.md) describes. From the repository root:
+The transactions and manifest on this page belong to the September deployment. The verifier output above was captured on 15 September 2026 against release `main-c27c3dd8…`. Use the [recorded source revision](https://github.com/lambdasistemi/singular/tree/c27c3dd8ba5aac84732067deb996abd633c88202) to inspect that verifier and compare the transaction references with a preprod explorer.
 
-```sh
-nix run ./offchain#deployment -- verify \
-  --koios-url "$koios_url" --network-magic 1 \
-  --wallet-skey ./joiner.skey \
-  --deployment docs/preprod.json
-
-# Historical invocation only; the current source no longer exports register-rows.
-nix run .#register-rows -- \
-  --node-socket /run/cardano-node/node.socket --network-magic 1 \
-  --wallet-skey ./joiner.skey \
-  --deployment docs/preprod.json --spelling <your-name>
-```
-
-Two availability facts to read this reproduction with. The `deployment`
-tool builds from the current source, but no required workflow exercises
-it on every candidate — the verifier output above is a historical run of
-2026-09-15 against release `main-c27c3dd8…`, and the manifest's own
-claims are what you would re-check. The attached claim command names `register-rows`, which has been removed from the current source along with its flake export. The attached claim remains part of this record's history; it is not a runnable instruction for this source.
-
-`verify` re-runs the manifest checks against facts returned by the selected
-API. Those facts remain Unbound and Unverified; a successful verifier run
-would not establish a coherent snapshot or a trust witness. The attached run folds your own spelling instead of alice —
-alice is already Active here, and an attached rerun that asks for a held
-spelling is refused by design, naming the refusal. The mirror file
-travels with the manifest: a fold needs the trie it records, and a run
-whose mirror root disagrees with the chain stops and says so.
+The current commands read a supported registry by its address and key. See [which release serves a registry](compatibility.md) before trying the [read command](registry-commands.md#read-a-key). Those reads answer questions about a key. The historical verifier also checked deployment-specific manifest claims.
 
 ## The first deployment and its stranded name
 

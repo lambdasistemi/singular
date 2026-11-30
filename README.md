@@ -20,9 +20,9 @@ On Linux on x86_64, download `singular-X.Y.Z-x86_64-linux.deb` or `singular-X.Y.
 
 ## Who this is for
 
-**An application developer** wants keys that are unique across everyone using the application — names, identifiers, handles — without running a registrar. They supply one parameter, their application policy ID, and get a registry in which every active key is represented by exactly one NFT sitting in one of their own application outputs. Singular mints that NFT when a certified registration is folded in, burns it when the key is retired or released, and lets a released key be registered again.
+**An application developer** wants keys that are unique across everyone using the application — names, identifiers, handles — without running a registrar. They supply their application policy ID. Folding an approved registration delivers a unique representative token to the application's holding. The application controls changes to that holding. Once a termination is folded, the key is permanently reserved.
 
-**A user of that application** asks it to register a key. The application approves the exact proposal — including the refund address stored in the request — and the request waits, holding no NFT, until someone folds it into the registry. Before folding, a separately authorized cancellation copies that stored refund address and leaves the name free; redirecting the refund, relying only on Insert certification, cancelling after fold, or replaying cancellation is refused. The registry fixes where a deposit returns, never its amount: no fee, price or bond rule is part of it.
+**A user of open datum** books a key and its initial payload. The request waits for a folder. If the processing deadline passes, the refund wallet can reclaim the registration during its reclaim window. Once that window closes, anyone can clean it up. The [command guide](docs/registry-commands.md) explains what each participant receives.
 
 **A folder** — anyone at all — collects pending requests and applies them to the registry in one transaction. There is no owner to sign, no privileged actor, and no way to fold a request that does not satisfy the protocol.
 
@@ -32,47 +32,23 @@ On Linux on x86_64, download `singular-X.Y.Z-x86_64-linux.deb` or `singular-X.Y.
 
 ## How the parts fit
 
-The diagram and table below record the original three-operation design. The current commands support registration and permanent termination; the five other historical edge encodings are refused. Application payload updates remain local to the application output. The original design is retained here as historical context.
+Alice books a key. Bob folds the request, and Alice can then update the payload in its holding. When Alice books termination the holding releases its active token into a pending request. Bob's next fold burns the token and permanently ends the key.
 
 ```mermaid
-flowchart LR
-  subgraph app["The application"]
-    POL["Application policy<br/>(configured policy ID)"]
-    OUT["Application UTxO<br/>holds the representative NFT<br/>and the application state"]
-    SCR["Application spending script"]
-  end
-  subgraph sing["Singular"]
-    REQ["Request UTxOs<br/>Insert · Update · Delete"]
-    REG["Registry UTxO<br/>authenticated MPF root<br/>key → Active | Over"]
-  end
-  USER["User"] -->|"proposes a registration"| POL
-  POL -->|"mints an Insert action token<br/>certifying the exact proposal"| REQ
-  FOLD["Folder<br/>anyone"] -->|"folds requests with absence<br/>and existence proofs"| REG
-  REG -->|"mints the representative<br/>into the certified output"| OUT
-  SCR -->|"releases the NFT into an exact<br/>Update or Delete request"| REQ
-  REG -->|"burns the representative<br/>on Update or Delete"| REQ
-  RES["Resolver"] -->|"authenticates entry, NFT<br/>and current output"| OUT
+stateDiagram-v2
+    [*] --> Pending: Alice books registration
+    Pending --> Live: Bob folds registration
+    Pending --> [*]: Reclaim or clean up expired registration
+    Live --> Live: Controller updates the payload
+    Live --> Ending: Controller books termination
+    Ending --> Terminal: Anyone folds termination
 ```
 
-The application keeps its state in the UTxO holding the NFT and controls its own local transitions; the registry never sees that state. Singular records only whether a key has an outstanding representative or has been permanently retired, and enforces the coupling between registry transitions and NFT supply.
-
-| Registry request | Before | After | Representative NFT |
-| --- | --- | --- | --- |
-| Insert | Absent | `Active` | Mint into the certified application output |
-| Update | `Active` | `Over` | Burn; permanently reserve the key |
-| Delete | `Active` | Absent | Burn; make the key available again |
-
-`Active` and `Over` contain no application payload. Registry **Update** means retirement, not an application-state update. `Over` is terminal.
-
-The configured application policy ID is the authorization anchor. It mints action tokens whose asset names hash the action and its necessary parameters. Insert approval binds the registry/key, initial application datum and destination. Withdraw approval separately binds the exact pending Insert and its refund requirements; Insert approval alone cannot authorize cancellation.
-
-Insert carries no representative NFT, can fail at folding if its key is occupied, and can be withdrawn with the required authorization. Update/Delete carry the existing representative after the application authorizes its exact release, and retain it until completion. The concrete request-token arrangement for Update/Delete remains open.
-
-Read the [original responsibilities](docs/overview.md), [request lifecycle](docs/lifecycle.md) and [certification rules](docs/certification.md) as historical design context. To run the current commands, start with [Demo 1](docs/demo1.md), then read the [registry command guide](docs/registry-commands.md) and [consumer conformance record](docs/consumer-conformance.md).
+Read [the current registry protocol](docs/registry-protocol.md) for the boundary between Singular and its application. [Demo 1](docs/demo1.md) shows what the participants do. The [historical responsibilities](docs/overview.md), [lifecycle](docs/lifecycle.md) and [certification design](docs/certification.md) record the earlier proposal.
 
 ## Design status
 
-The current command journeys and their observed evidence are described in the [conformance record](docs/conformance-evidence.md). The seven comparison requirements remain published as uncovered: command execution alone does not establish model correspondence. The aligned models and their retained reference definitions build with the pinned Lean compiler; their proofs establish their stated model propositions.
+The current command journeys and their observed evidence are described in the [conformance record](docs/conformance-evidence.md). The record gives the measured revision, the requirements it covers and each outstanding comparison. The aligned models and their retained reference definitions build with the pinned Lean compiler; their proofs establish their stated model propositions.
 
 The old executable corpora and playable simulator have been retired. The documentation archive carries the retained model source and its checksums. The economics paper keeps its historical model revision and proof references; those references do not describe the current library's theorem inventory.
 

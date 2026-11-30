@@ -5,7 +5,7 @@
       "pause": 500
     },
     {
-      "text": "These four standalone runners have been removed from the command layer. This page records their former structure; its commands and evidence below are historical. Use the application command journey for the retained implementation.",
+      "text": "These four standalone runners have been removed from the command layer. This page records their former structure; its commands and evidence below are historical. For current code, start with the builder and blueprint modules. Use the application command journey for the retained implementation.",
       "pause": 400
     },
     {
@@ -119,6 +119,6 @@
   ],
   "_source": {
     "file": "offchain-command-entrypoints.md",
-    "sha256": "8207ac04dae98fbec86772279b14bfe7f622dd2ad3bddcb760dc55caf706949d"
+    "sha256": "6416bca7b612f9c0fb4c8876fc215798cce90bf02957e586ba205ce7a5242258"
   }
 }

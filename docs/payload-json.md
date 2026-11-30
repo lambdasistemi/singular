@@ -1,7 +1,7 @@
 # Store ordinary JSON as a key's payload
 
 As a controller with a registry and a key, you store the document `{"answer": 42}`
-under the key by writing that file and nothing else. The holding carries the payload on chain. A reader has replacement: none, issue 744. You did not have to learn first how Plutus
+under the key by writing that file and nothing else. The holding carries the payload on chain. After folding, the reader can inspect that payload. You did not have to learn first how Plutus
 data is written in JSON. As an integrator who needs exact control of the bytes
 on chain, you keep writing the detailed schema, `{"constructor": 0, "fields":
 [{"int": 42}]}`, and say so on the command, so nothing is guessed. As someone
@@ -36,8 +36,7 @@ open-datum insert --key alice --payload payload.json --vault alice.vault
 Supply the registry, blueprint and provider settings as described in the
 [registry command guide](registry-commands.md). Fold the pending reference the
 booking prints with `open-datum fold --pending TXID#IX`.
-`update` takes the same payload file and schema setting. Reading a key
-has replacement: none, issue 744.
+`update` takes the same payload file and schema setting. Read it with `open-datum inspect --registry "$registry" --key alice --koios-url "$koios" --json`. A live holding for this example has a plain payload containing `{"answer": 42}`.
 
 ## How ordinary JSON becomes data
 
@@ -81,8 +80,7 @@ integer 42, the same data as the detailed `{"int":42}`.
 
 A refusal names the file, says what it asked for, and names the value and where
 it is, written as a path from the document: `$` is the whole document, `.name` an
-object key and `[2]` an item. Every refusal comes before the node is read, so a
-preview with an unreachable node shows them too, and nothing is submitted.
+object key and `[2]` an item. To see the refusal, use the insert command above with your registry and provider settings and a file containing `{"price": 1.5}`. Payload validation identifies `$.price` before submission.
 
 | the file | the command says |
 |---|---|

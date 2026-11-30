@@ -1,5 +1,7 @@
 # Who owns a deployment record
 
+**Historical records.** For the current creation receipt and public readback, start with [Create a registry](registry-commands.md#create-a-registry).
+
 The deployment mirror API remains for retained deployment journeys. Ordinary
 `singular registry` commands under #381 reconstruct proof state from public
 state-token history and do not read or write that mirror or a saved-root file.

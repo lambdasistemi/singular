@@ -5,7 +5,7 @@
       "pause": 500
     },
     {
-      "text": "Historical design. This page records the earlier Insert/Update/Delete design and its broader broader model successor. The active permanent permanent contract model supports only insertActive and updateTerminal. Historical tags 0, 2, 4, 5 and 6 encode refused actions, not available features. Current supported behavior (historical) describes permanent contract; archived source and evidence remain on preserve/m2/pre-m1-source-removal.",
+      "text": "Historical design. This page records an earlier proposal for registration, update and deletion. The current protocol and termination guide describe the supported lifecycle.",
       "pause": 400
     },
     {
@@ -113,6 +113,6 @@
   ],
   "_source": {
     "file": "certification.md",
-    "sha256": "5039b1f28baa857bc2140dfd81f99d88afeee24e8910eaf4ec02e69983e61c02"
+    "sha256": "5314a9c1a0ac776c008979e57482dc2f1f16f4a765e037c850c0d9798fd29182"
   }
 }

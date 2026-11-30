@@ -43,11 +43,11 @@
       "pause": 500
     },
     {
-      "text": "An application developer wants keys that are unique across everyone using the application — names, identifiers, handles — without running a registrar. They supply one parameter, their application policy ID, and get a registry in which every active key is represented by exactly one NFT sitting in one of their own application outputs. Singular mints that NFT when a certified registration is folded in, burns it when the key is retired or released, and lets a released key be registered again.",
+      "text": "An application developer wants keys that are unique across everyone using the application — names, identifiers, handles — without running a registrar. They supply their application policy ID. Folding an approved registration delivers a unique representative token to the application's holding. The application controls changes to that holding. Once a termination is folded, the key is permanently reserved.",
       "pause": 400
     },
     {
-      "text": "A user of that application asks it to register a key. The application approves the exact proposal — including the refund address stored in the request — and the request waits, holding no NFT, until someone folds it into the registry. Before folding, a separately authorized cancellation copies that stored refund address and leaves the name free; redirecting the refund, relying only on Insert certification, cancelling after fold, or replaying cancellation is refused. The registry fixes where a deposit returns, never its amount: no fee, price or bond rule is part of it.",
+      "text": "A user of open datum books a key and its initial payload. The request waits for a folder. If the processing deadline passes, the refund wallet can reclaim the registration during its reclaim window. Once that window closes, anyone can clean it up. The command guide explains what each participant receives.",
       "pause": 400
     },
     {
@@ -69,27 +69,11 @@
       "pause": 500
     },
     {
-      "text": "The diagram and table below record the original three-operation design. The current commands support registration and permanent termination; the five other historical edge encodings are refused. Application payload updates remain local to the application output. The original design is retained here as historical context.",
+      "text": "Alice books a key. Bob folds the request, and Alice can then update the payload in its holding. When Alice books termination the holding releases its active token into a pending request. Bob's next fold burns the token and permanently ends the key.",
       "pause": 400
     },
     {
-      "text": "The application keeps its state in the UTxO holding the NFT and controls its own local transitions; the registry never sees that state. Singular records only whether a key has an outstanding representative or has been permanently retired, and enforces the coupling between registry transitions and NFT supply.",
-      "pause": 400
-    },
-    {
-      "text": "Active and Over contain no application payload. Registry Update means retirement, not an application-state update. Over is terminal.",
-      "pause": 400
-    },
-    {
-      "text": "The configured application policy ID is the authorization anchor. It mints action tokens whose asset names hash the action and its necessary parameters. Insert approval binds the registry/key, initial application datum and destination. Withdraw approval separately binds the exact pending Insert and its refund requirements; Insert approval alone cannot authorize cancellation.",
-      "pause": 400
-    },
-    {
-      "text": "Insert carries no representative NFT, can fail at folding if its key is occupied, and can be withdrawn with the required authorization. Update/Delete carry the existing representative after the application authorizes its exact release, and retain it until completion. The concrete request-token arrangement for Update/Delete remains open.",
-      "pause": 400
-    },
-    {
-      "text": "Read the original responsibilities, request lifecycle and certification rules as historical design context. To run the current commands, start with Demo 1, then read the registry command guide and consumer conformance record.",
+      "text": "Read the current registry protocol for the boundary between Singular and its application. Demo 1 shows what the participants do. The historical responsibilities, lifecycle and certification design record the earlier proposal.",
       "pause": 400
     }
   ],
@@ -99,7 +83,7 @@
       "pause": 500
     },
     {
-      "text": "The current command journeys and their observed evidence are described in the conformance record. The seven comparison requirements remain published as uncovered: command execution alone does not establish model correspondence. The aligned models and their retained reference definitions build with the pinned Lean compiler; their proofs establish their stated model propositions.",
+      "text": "The current command journeys and their observed evidence are described in the conformance record. The record gives the measured revision, the requirements it covers and each outstanding comparison. The aligned models and their retained reference definitions build with the pinned Lean compiler; their proofs establish their stated model propositions.",
       "pause": 400
     },
     {
@@ -113,6 +97,6 @@
   ],
   "_source": {
     "file": "README.md",
-    "sha256": "cffe2495f07f49048426f60f33b855d96bf3c9779b9c445ee4074fc26109c496"
+    "sha256": "05341b8d4a3307fd6860bcb1c5b6f46aaa0d0fa590744b24e87c549d7397fe9a"
   }
 }

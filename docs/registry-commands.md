@@ -74,10 +74,13 @@ finds both live copies and sends one transaction. The
 registry's state token appears on the first output of the creation, and the
 command reads it back before it prints the receipt.
 
+The examples use two funded vaults, `alice.vault` and `bob.vault`, the matching release blueprint in `plutus.json`, and `jq` to read receipts. They use preprod. For a private development chain and a walkthrough that creates the wallets, start with [Demo 1](demo1.md).
+
 ```sh
+koios=https://preprod.koios.rest/api/v1
 open-datum create --blueprint plutus.json \
-  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-  --vault alice.vault
+  --koios-url "$koios" --network-magic 1 --vault alice.vault > create.json
+registry=$(jq -er '.registry' create.json)
 ```
 
 `open-datum create` makes a registry of open datum. Five parameters are
@@ -118,10 +121,12 @@ As Alice, you book a key with its payload and a deposit under a registry you nam
 by its address, and the registry's configuration decides the deadlines.
 
 ```sh
+printf '%s\n' '{"answer":42}' > payload.json
 open-datum insert --blueprint plutus.json \
   --registry "$registry" --key my-key --payload payload.json \
   --koios-url https://preprod.koios.rest/api/v1 \
-  --vault alice.vault
+  --vault alice.vault > booking.json
+pending=$(jq -er '.pending' booking.json)
 ```
 
 The booking puts a pending registration at the request address of open datum.
@@ -164,7 +169,8 @@ Use `--limit` to cap the number of automatically selected requests.
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --limit 20 \
   --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --vault bob.vault > fold.json
+jq --arg pending "$pending" '.folded[] | select(.pending == $pending)' fold.json
 ```
 
 This is the path of a successful discovered batch. A holder of an approval that
@@ -219,6 +225,14 @@ included. Skipped requests are never counted as left. If nothing can fold, the
 command refuses with nothing to fold and still names every skipped holder. A
 failed read remains unavailable and never claims an empty answer.
 
+After the fold containing Alice's registration settles, [read the key](#read-a-key). The application reader prints its payload and the live holding's output reference. Use that reference for the update:
+
+```sh
+open-datum inspect --registry "$registry" --key my-key --koios-url "$koios" --json > live.json
+holding=$(jq -er 'select(.answer == "live") | .outputRef' live.json)
+jq '.payload' live.json
+```
+
 ### Where the key's token goes
 
 A registration commits, when it is booked, to the address that will hold its
@@ -238,10 +252,12 @@ least the deposit. If the larger datum needs more minimum ADA, your wallet
 supplies it. No registry state is spent by the update.
 
 ```sh
+printf '%s\n' '{"answer":43}' > new.json
 open-datum update --blueprint plutus.json \
-    --state-token POLICY.NAME --holding TXID#IX \
+    --registry "$registry" --holding "$holding" \
     --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-    --vault alice.vault --payload new.json
+    --vault alice.vault --payload new.json > update.json
+holding=$(jq -er '.holding' update.json)
 ```
 
 The receipt names the new `holding` output. Use that reference for a later
@@ -259,9 +275,10 @@ There is no reclaim or cancellation window for this booking.
 
 ```sh
 open-datum terminate --blueprint plutus.json \
-    --state-token POLICY.NAME --holding TXID#IX \
+    --registry "$registry" --holding "$holding" \
     --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-    --vault alice.vault
+    --vault alice.vault > termination.json
+ending=$(jq -er '.pending' termination.json)
 ```
 
 ```mermaid
@@ -281,6 +298,14 @@ active token and the approval, creates no replacement holding, and leaves the
 key terminal permanently. You receive the request's whole value; your ordinary
 wallet input pays the transaction fee. A batch may mix terminations with
 registrations of other keys. A termination has no processing deadline.
+
+To finish this termination and check the result:
+
+```sh
+open-datum fold --blueprint plutus.json --registry "$registry" --pending "$ending" \
+  --koios-url "$koios" --vault bob.vault
+open-datum inspect --registry "$registry" --key my-key --koios-url "$koios"
+```
 
 ## Take a registration back, or clean it up
 

@@ -131,7 +131,11 @@
       "pause": 500
     },
     {
-      "text": "Singular needs two ways for a registration to end, and the distinction is what makes the lifecycle worth managing centrally. Delete burns the representative and returns the key to absence, so a later approved Insert may register it again. Update burns the representative and writes Over, which is terminal: the key is retired permanently and no later Insert can revive it. Permanent retirement is the requirement that came from Singular's first consumer, where an identity must be able to end without its name being reissued to someone else.",
+      "text": "The current protocol permanently reserves a terminated key. The comparison below records the earlier design.",
+      "pause": 400
+    },
+    {
+      "text": "The September proposal compared here required two ways for a registration to end, and the distinction is what makes the lifecycle worth managing centrally. Delete burns the representative and returns the key to absence, so a later approved Insert may register it again. Update burns the representative and writes Over, which is terminal: the key is retired permanently and no later Insert can revive it. Permanent retirement is the requirement that came from Singular's first consumer, where an identity must be able to end without its name being reissued to someone else.",
       "pause": 400
     },
     {
@@ -151,6 +155,6 @@
   ],
   "_source": {
     "file": "prior-art.md",
-    "sha256": "7731274cead8a61525c9f071b391e266c201da0049fb3b02c0e2911f0286d782"
+    "sha256": "0cff5e7ae243f662dde52489725e38ca7a83f1b384278c11ed04fc949508527b"
   }
 }

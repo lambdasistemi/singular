@@ -7,6 +7,10 @@
     {
       "text": "A contributor reading the builder and blueprint guide wants to click a module of this library and land on its real interface — signatures, documentation, and the highlighted source — for exactly the code this repository ships. This page is the entry point of that reference for the off-chain registry library: a generated Haddock reference, rebuilt with the documentation site from this same source tree, so what you read here documents exactly the code this candidate was built from — and, as the extent below states, a few of its modules are documented for the contributor without being importable by a caller. One boundary on that promise is named below: identifiers and modules that belong to other packages are visible in the generated pages but are not clickable, because their documentation is not bundled with this site.",
       "pause": 400
+    },
+    {
+      "text": "The registry reference covers the shared protocol. For the application implementation used by the registry journey, browse the open datum Haskell package.",
+      "pause": 400
     }
   ],
   "what-this-reference-contains": [
@@ -141,6 +145,6 @@
   ],
   "_source": {
     "file": "offchain-api-reference.md",
-    "sha256": "419b25ffdbb70ea09e5327461d7fe9bbd1dfeaa392c45e07ba33b8965341143b"
+    "sha256": "ed143d161d5579c22722f345ede123cf4aa92bfd5450e28fe7df2f9e09514ae5"
   }
 }

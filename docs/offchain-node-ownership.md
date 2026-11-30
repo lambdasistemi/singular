@@ -15,7 +15,7 @@ runner and indexer — no longer exists, and with it the public
 `Singular.Registry.Node` facade: no shipped command opens a node, holds a
 socket or keeps a chain index. That retirement is the provider migration's
 own record, with its operator rulings, in [the provider ticket's
-decisions](../specs/383-provider-interfaces/decisions.md); this page
+decisions](https://github.com/lambdasistemi/singular/blob/8280da7b53f992daa2c4e919cdd7177d2345bffb/specs/383-provider-interfaces/decisions.md); this page
 describes what replaced it.
 
 ## One owner per runtime concern

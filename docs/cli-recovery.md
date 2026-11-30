@@ -5,14 +5,13 @@ or terminating its key, you need an interrupted transaction to keep its identity
 so the next write can reconcile it without sending it twice. The retained
 commands are described in [the registry command guide](registry-commands.md).
 
-The former reader has replacement: none, issue 744. Recovery is performed by the
-next write using its journal and the public chain.
+After an interruption, use the same wallet and state directory. The next write checks the journal against the chain before it builds another transaction.
 
 ## The commands that create a registry and register keys
 
 As Carol, Alice or Bob running one of the commands of
 [create a registry and register keys on the proved design](registry-commands.md),
-you are interrupted in the same ways as above and promised the same thing: the
+you may lose the submission response, stop the process after submission, or stop after preparation. In each case the
 transaction keeps its identity, the next write settles it, and nothing is sent a
 second time.
 
