@@ -24,4 +24,4 @@ Predecessor #26 retained as delivery tracker, NOT delivered here. Rejected basel
 
 ## Non-goals
 
-Lean/simulator engines, naming, release/tags, indexer, imports, economics. No `/code/singular` edits. Reserved lane files: README.md, README.speech.json, docs/simulation.md, docs/simulation.speech.json.
+Lean/simulator engines, naming, release/tags, indexer, imports, economics. No `/code/singular` edits. Reserved lane files: README.md, docs/simulation.md.

@@ -791,8 +791,7 @@ def render(previous, candidate, batch, chains, earlier, recordings, history):
         "",
         "## Regenerate this page",
         "",
-        "Run `python3 tools/decision_table.py --write` to regenerate the page, then regenerate its "
-        "speech and changed narration. The documentation check runs `python3 tools/decision_table.py --check`.",
+        "Run `python3 tools/decision_table.py --write` to regenerate the page. The documentation check runs `python3 tools/decision_table.py --check`.",
         "",
     ]
     return "\n".join(lines)

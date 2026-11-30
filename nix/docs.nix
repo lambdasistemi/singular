@@ -151,7 +151,6 @@ let
       python3 tools/check_site.py "''${SINGULAR_API_SITE_OVERRIDE:-${docs}}"
       python3 tools/aiken_reference.py controls "''${SINGULAR_API_SITE_OVERRIDE:-${docs}}" onchain "''${SINGULAR_CANDIDATE_REF:-}"
       python3 tools/check_presentation_repo.py
-      python3 tools/narrate.py --check
       python3 tools/batch_limits.py --check
       python3 test/ci/batch-limits.py
       python3 tools/decision_table.py --check

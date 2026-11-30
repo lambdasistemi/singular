@@ -178,7 +178,6 @@ if options.api_site is not None:
 # Generated build trees never become part of the publication.
 model_reference.stage_sources(root, stage)
 shutil.copyfile(root / "README.md", stage / "index.md")
-shutil.copyfile(root / "README.speech.json", stage / "index.speech.json")
 assets = stage / "assets"
 assets.mkdir()
 # Pinned Mermaid: served from the site so no page loads a script from a CDN.

@@ -21,7 +21,6 @@ before it is touched. Base: main cfe78df1. Open pull requests were read on
 | File | Edit or create | Why | Collision |
 |---|---|---|---|
 | `specs/650-closed-datum/spec.md`, `ruling.md`, `plan.md`, `tasks.md`, `touch-list.md` | create | This mandate. | None. |
-| `specs/650-closed-datum/*.speech.json` | create | The stamped speech of each page, produced by the extraction tool and never edited by hand. | None. |
 
 ## Read, and found to need no edit
 

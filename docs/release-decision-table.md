@@ -90,4 +90,4 @@ The receipt measured 2026-10-29T17:06:36Z under parameters recorded Sun, 04 Oct 
 
 ## Regenerate this page
 
-Run `python3 tools/decision_table.py --write` to regenerate the page, then regenerate its speech and changed narration. The documentation check runs `python3 tools/decision_table.py --check`.
+Run `python3 tools/decision_table.py --write` to regenerate the page. The documentation check runs `python3 tools/decision_table.py --check`.

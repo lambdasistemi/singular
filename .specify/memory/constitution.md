@@ -123,7 +123,7 @@ change those standings. The driver declarations and protocol, legacy fold,
 transaction baseline and existing scenario payloads remain unchanged. New
 statement identities begin uncovered and are appended to the restatement
 record; preserved statement text gains the cases for the enlarged world.
-The theorem register, corpora, theorem page and narration, simulator mirror,
+The theorem register, corpora, theorem page, simulator mirror,
 application corpus and coverage record follow the model. There is no claim
 about ledger minimums, fee-market stability, inclusion time, a flood price,
 application release rules, or validator and builder acceptance. Principles
@@ -150,7 +150,7 @@ Translation: operation paragraph, supported fold rows, foldBatch, tx, spend/sett
 surface identity and outcome class updated. Missing fold witnesses are unsupported.
 Consumers: driver and permanent corpora, transport and live translation, simulator
 schema/actions/playable fold and mirror, coverage identities and counts, theorem
-register, README and narration. The obsolete conformance-book discrepancy is removed.
+register and README. The obsolete conformance-book discrepancy is removed.
 Finite bounds only; no model batch transaction; no unification of the retraction
 witness with the request time; no validator source, blueprint or script identity change.
 The model checks all windows before all steps; the chain interleaves each request's

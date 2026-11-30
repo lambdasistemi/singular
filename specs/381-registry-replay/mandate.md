@@ -71,17 +71,6 @@ Each item names the check that proves it. A check runs the shipped `singular` bi
 or it is a named control; reading the harness source is never a check. The frozen gate
 (last section) maps each item to the command that carries it.
 
-### Docs baseline
-
-- [ ] **The narration and speech records agree with the pages.** On the rebased base the
-  narration check reports six stale clips and seven orphan clips, and the presentation
-  check reports the stale speech stamp of `docs/singular-node.md`. Main, PR 525 and the
-  previous base pass the narration check. The commit that clears it is the first commit of the
-  ticket's source work and contains nothing else. It is `02510b95`, made by the ticket
-  owner before the source writer started, with the narration key's standing authorization. Proof: `python3 tools/narrate.py
-  --check` and `just check-presentation` exit 0, and `nix run --quiet .#docs-check`
-  exits 0.
-
 ### Joining and isolation
 
 - [ ] **Alice and Bob act on a token alone.** After the creator makes the registry, each

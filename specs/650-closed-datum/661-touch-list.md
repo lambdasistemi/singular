@@ -26,9 +26,7 @@ touches `onchain-release/DEMO1.md`, which this change does not.
 | File | Edit or create | Why | Collision |
 |---|---|---|---|
 | `docs/negative-host.md` | edit | The part and the mutant, and the counts they change (pairs, stories, mutants). | None open. |
-| `docs/negative-host.speech.json`, `docs/audio/` | regenerate | Speech by the extraction tool, never by hand; clips only for the segments that changed, with the standing narration authorization. | None. |
 | `specs/650-closed-datum/661-spec.md`, `661-plan.md`, `661-tasks.md`, `661-touch-list.md`, `661-gate.md` | create | This mandate and its frozen gate. | None; the folder's other pages belong to issues 651 and 654 and draft 662. |
-| `specs/650-closed-datum/661-*.speech.json` | create | The stamped speech of each page, produced by the extraction tool. | None. |
 
 ## Read, and found to need no edit
 

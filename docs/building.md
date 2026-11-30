@@ -12,7 +12,7 @@ nix flake check --no-eval-cache
 nix run .#docs-check
 ```
 
-The documentation package and checks use the locked shared MkDocs toolchain. The documentation check inspects rendered internal links, section anchors, navigation, speech data and theme assets. The aligned models build through `just application-held-model` and `just open-datum-application-held-model`; their proofs do not establish application behavior.
+The documentation package and checks use the locked shared MkDocs toolchain. The documentation check inspects rendered internal links, section anchors, navigation and theme assets. The aligned models build through `just application-held-model` and `just open-datum-application-held-model`; their proofs do not establish application behavior.
 
 ## Ordinary binaries and explicit test builds
 
@@ -185,7 +185,7 @@ To serve the packaged output without a live-reload editor, run the `docs-serve` 
 
 Pull requests publish to a live preview with the candidate revision recorded alongside the generated site. Preview publication does not post PR comments. The default branch publishes through workflow-mode GitHub Pages after merge; the same documentation build supplies both routes.
 
-The Terminal theme follows the system light/dark preference until a reader chooses with the toggle, and remembers that choice. Diagrams follow the same palette and open at full size in a viewer. Each section has a play button that speaks the recorded narration of its paragraphs in the Puck voice. The voice says the page text word for word: the speech companions are written by the extraction tool, which reads the prose of each rendered page, and tables, code blocks and diagrams are not spoken. The documentation check fails when a paragraph changed without its recording. `just extract-speech` rewrites the companions after a page edit and `just narrate` records the paragraphs that changed; recording needs a DeepInfra key. Diagrams are Mermaid, rendered by the copy the shared toolchain pins as a fixed-output Nix input and served from the site itself; no page loads a script or stylesheet from outside the site, and the site check fails if one does.
+The Terminal theme follows the system light/dark preference until a reader chooses with the toggle, and remembers that choice. Diagrams follow the same palette and open at full size in a viewer. Diagrams are Mermaid, rendered by the copy the shared toolchain pins as a fixed-output Nix input and served from the site itself; no page loads a script or stylesheet from outside the site, and the site check fails if one does.
 
 ## Documentation releases
 
@@ -195,7 +195,7 @@ After a successful main-branch gate, repository-scoped App credentials let relea
 
 The tag workflow builds and checks a Nix-produced documentation archive and checksum, publishes them to the matching GitHub release, downloads and verifies the uploaded bytes, then changes the release PR's pending label to tagged. It accepts a pending or already-tagged matching PR so interrupted publication can be retried. It does not post PR comments. CI has a manual recovery trigger; no release workflow or tag is dispatched merely by adding this automation.
 
-Build the documentation archive locally with `nix build .#docs-release`, and run version, workflow and artifact checks with `nix run .#release-check`. The archive contains the rendered site, speech data and retained model sources under `artifacts/lean/`. Its inner `artifacts/SHA256SUMS` binds those source bytes; the outer `SHA256SUMS` binds the archive. It contains no retired corpus or simulator replay workspace.
+Build the documentation archive locally with `nix build .#docs-release`, and run version, workflow and artifact checks with `nix run .#release-check`. The archive contains the rendered site and retained model sources under `artifacts/lean/`. Its inner `artifacts/SHA256SUMS` binds those source bytes; the outer `SHA256SUMS` binds the archive. It contains no retired corpus or simulator replay workspace.
 
 After extraction, run `sha256sum --check artifacts/SHA256SUMS` to verify the source files. This checksum check establishes byte integrity, not model execution or implementation correspondence. Published releases are listed at https://github.com/lambdasistemi/singular/releases.
 

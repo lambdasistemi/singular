@@ -63,7 +63,7 @@ build or test runs under a systemd scope with a memory cap and a timeout.
 | help snapshots and parser corpora | the open-datum tests and the off-chain tests above, run in a writable copy of the fixtures | exit 0 |
 | flags documented equal the help | "Documented CLI flags and refusal controls": `nix run --quiet .#cli-flags-check`, `nix run --quiet .#cli-flags-controls` | exit 0 |
 | shell, python and workflows | "Development shell build": `nix develop --quiet -c just lint` whenever a script or workflow is in the diff | exit 0 |
-| documentation | "Rendered documentation": `nix run --quiet .#docs-check`; `python3 tools/narrate.py --check` | exit 0 |
+| documentation | "Rendered documentation": `nix run --quiet .#docs-check` | exit 0 |
 
 Hosted only, never rerun locally: "Demo 1 journey from the release archive" (the new plain and
 detailed steps and refusals), "Closed-datum journey from the release archive", "Keri-stub

@@ -53,7 +53,7 @@ single row, 1800 for the repository aggregate). If a row legitimately needs more
 1. First note (checkpoint one, no edit): the mechanism the neighbouring unmet rows use, the five rows' current status, the files you will touch, the tripwire's design (what it reads, how it tells deployment of the ruled rule from other failures, the seeded control that proves it can fail), and the
    prose locations. Wait for my note.
 2. Failing check first, committed alone on the base: the tripwire's seeded control or the status assertion that must fail on the branch as it stands, for the intended reason.
-3. The change: the five rows unmet, the tripwire, the prose with dated notes; regenerate the speech, narration and row inventory the prose moves (the narration key has a standing authorization for that use: `( set -a; . ~/.config/deepinfra/.env; set +a; nix develop --quiet -c python3 tools/narrate.py --generate )`; never print, log or commit it).
+3. The change: the five rows unmet, the tripwire, the prose with dated notes and its updated row inventory.
 4. The gate rows: the conformance commands that need no devnet (build of the app and tests, the packaged tests, `conformance -- list`), format and lint of the Haskell and the workflow lint, the documents check, the coverage rows the diff moves, the dedicated devnet rows and the generic rows once each if their expected-debt assertion changed, the wrong-reason control, and `nix develop --quiet -c just ci` once on the final head.
 
 The tasks, by name, are those of slice eight-c in the [tasks](../tasks.md).

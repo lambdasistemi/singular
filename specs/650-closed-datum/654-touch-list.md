@@ -31,11 +31,8 @@ collisions: their diff against the base names nine files, none of them below.
 | File | Edit or create | Why | Collision |
 |---|---|---|---|
 | `docs/singular-node.md` | edit | A settings-table row for `--closed` on `open-datum create`: the documented-flags check requires every flag the help prints to be in this table. | None open; the merged vault change touched it. |
-| `docs/singular-node.speech.json`, `docs/audio/` | regenerate | Speech by the extraction tool, never by hand; clips only for the segments that changed, with the standing narration authorization. | None. |
 | `onchain-release/DEMO1.md` | edit | A paragraph on the closed registry and `open-datum create --closed`. It adds no numbered step, so the journey's page check is unchanged. | None open. |
-| `onchain-release/DEMO1.speech.json` | regenerate | Speech by the extraction tool. | None. |
 | `specs/650-closed-datum/654-spec.md`, `654-plan.md`, `654-tasks.md`, `654-touch-list.md` | create | This mandate. | None; issue 651 owns the unnumbered pages of the folder. |
-| `specs/650-closed-datum/654-*.speech.json` | create | Stamped speech of each page, produced by the extraction tool. | None. |
 
 ## Read, and found to need no edit
 
