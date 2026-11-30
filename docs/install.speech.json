@@ -133,7 +133,7 @@
       "pause": 400
     },
     {
-      "text": "Name it once and pass it to every command, for example blueprint=/usr/share/singular/plutus.json and then --blueprint \"$blueprint\".",
+      "text": "Name it once and pass it to registry writes that take a blueprint, for example blueprint=/usr/share/singular/plutus.json and then --blueprint \"$blueprint\". A read needs the registry address, key and provider. For example, open-datum inspect --registry \"$registry\" --key my-key --koios-url \"$koios\" reads without a blueprint.",
       "pause": 400
     }
   ],
@@ -195,6 +195,6 @@
   ],
   "_source": {
     "file": "install.md",
-    "sha256": "1ec929b5804494e1a0077b2c8694226e86cb89fefc6ef2700f7f5d3f3b53c661"
+    "sha256": "d8444d129fbefacb923116aae5146f97719019e3fd8e4b299d9c158f89ea3f3a"
   }
 }

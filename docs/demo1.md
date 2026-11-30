@@ -45,7 +45,7 @@ above that deposit. A reclaim outside its window and a cleanup before its
 window are refused. The [command guide](registry-commands.md) gives the flags
 and receipts for each operation.
 
-The two people sign in the two ways Singular offers. Alice names her vault, a
+The demo uses two of Singular's signing options. Alice names her vault, a
 file holding her signing key sealed by a passphrase, and one command builds,
 signs and sends. Bob names only his wallet's address and a bundle file: the
 command builds the transactions into the file, signs nothing, and exits with
@@ -63,7 +63,7 @@ the step-by-step page.
 
 | You want to | Go to | What you need |
 | --- | --- | --- |
-| Watch the whole play without running anything | [the recorded run](https://lambdasistemi.github.io/singular-demo/demo1/run/) | a browser |
+| Read the recorded commands and results for Singular v1.1.0, kit v1.1.0-2 | [the run transcript](https://lambdasistemi.github.io/singular-demo/demo1/run/) | a browser |
 | Play it in a browser with nothing installed | the Killercoda scenario, [step by step](https://killercoda.com/paolino/course/killercoda/demo1-steps) or [as one script](https://killercoda.com/paolino/course/killercoda/demo1-script) | a browser and a Killercoda login |
 | Paste one block per step into a terminal, with a copy button on each block | [the step-by-step page](https://lambdasistemi.github.io/singular-demo/) | a terminal, and the programs from one of the next two rows |
 | The programs without building them | the [Nix shell](https://github.com/lambdasistemi/singular-demo), opened with `nix develop github:lambdasistemi/singular-demo --accept-flake-config` | Nix, on x86_64 Linux |

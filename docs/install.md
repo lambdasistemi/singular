@@ -219,8 +219,8 @@ beside it.
 | The tarball | `singular-X.Y.Z-<system>/share/plutus.json` |
 | The on-chain archive | `onchain/plutus.json`, checked by its `verify-identities.sh` |
 
-Name it once and pass it to every command, for example
-`blueprint=/usr/share/singular/plutus.json` and then `--blueprint "$blueprint"`.
+Name it once and pass it to registry writes that take a blueprint, for example
+`blueprint=/usr/share/singular/plutus.json` and then `--blueprint "$blueprint"`. A read needs the registry address, key and provider. For example, `open-datum inspect --registry "$registry" --key my-key --koios-url "$koios"` reads without a blueprint.
 
 ## If your registry was made by an earlier release
 

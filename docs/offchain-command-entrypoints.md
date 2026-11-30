@@ -2,7 +2,7 @@
 
 These four standalone runners have been removed from the command layer.
 This page records their former structure; its commands and evidence below
-are historical. Use the [application command journey](registry-commands.md)
+are historical. For current code, start with [the builder and blueprint modules](offchain-builder-blueprint.md). Use the [application command journey](registry-commands.md)
 for the retained implementation.
 
 A contributor changing what one of the registry commands does — a flag,

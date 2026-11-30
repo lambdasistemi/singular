@@ -9,7 +9,7 @@
       "pause": 400
     },
     {
-      "text": "The former reader has replacement: none, issue 744. Recovery is performed by the next write using its journal and the public chain.",
+      "text": "After an interruption, use the same wallet and state directory. The next write checks the journal against the chain before it builds another transaction.",
       "pause": 400
     }
   ],
@@ -19,7 +19,7 @@
       "pause": 500
     },
     {
-      "text": "As Carol, Alice or Bob running one of the commands of create a registry and register keys on the proved design, you are interrupted in the same ways as above and promised the same thing: the transaction keeps its identity, the next write settles it, and nothing is sent a second time.",
+      "text": "As Carol, Alice or Bob running one of the commands of create a registry and register keys on the proved design, you may lose the submission response, stop the process after submission, or stop after preparation. In each case the transaction keeps its identity, the next write settles it, and nothing is sent a second time.",
       "pause": 400
     },
     {
@@ -63,6 +63,6 @@
   ],
   "_source": {
     "file": "cli-recovery.md",
-    "sha256": "94f4dd41305499f8e78013c3d3bc2bb871d35bb7a3f5755869270aa5c330bbf8"
+    "sha256": "78c9bcc61c6927125e947dcbd82af1c0043e1fbadff1edef67feb02a133f9bf6"
   }
 }

@@ -1,0 +1,34 @@
+{
+  "the-registry-protocol": [
+    {
+      "text": "The registry protocol.",
+      "pause": 500
+    },
+    {
+      "text": "An application needs a permanent, unique key. Its controller wants to change the data held under that key, and a reader wants to know which output currently holds it. Singular records registration and permanent termination. The application controls the payload and authorizes changes to its holding.",
+      "pause": 400
+    },
+    {
+      "text": "A booking can wait, expire, or lose a race with another booking. The successful registration fold delivers the active token. An application update spends the holding while the registry state stays in place. Booking termination moves the active token out of the live holding. The next successful fold permanently reserves the key.",
+      "pause": 400
+    }
+  ],
+  "choose-the-operation": [
+    {
+      "text": "Choose the operation.",
+      "pause": 500
+    },
+    {
+      "text": "Run the commands, follow the terminal transition, or inspect a recorded run. The consumer conformance record identifies the model, measured revision and outstanding comparisons. The validator reference describes the on-chain registry modules.",
+      "pause": 400
+    },
+    {
+      "text": "The creation cost measurements compare separate recorded builds (0.16.0 and 0.17.0). Each row belongs to its recorded blueprint and publication set.",
+      "pause": 400
+    }
+  ],
+  "_source": {
+    "file": "registry-protocol.md",
+    "sha256": "421686499b3acdd96df61baf9c8a9cd8f38b36f36587afe82a1032a911f11e24"
+  }
+}

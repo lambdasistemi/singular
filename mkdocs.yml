@@ -6,6 +6,10 @@ repo_name: lambdasistemi/singular
 docs_dir: .docs-source
 exclude_docs: |
   docs/audio/manifest.json
+  specs/**/*.md
+  specs/**/*.speech.json
+  !specs/protocol/spec.md
+  !specs/protocol/spec.speech.json
 site_dir: site
 nav:
   - Home: index.md
@@ -28,7 +32,8 @@ nav:
   - The preprod record: docs/preprod.md
   - Prior art: docs/prior-art.md
   - Registry design and economics: docs/economics-paper.md
-  - Protocol specification: specs/protocol/spec.md
+  - Current registry protocol: docs/registry-protocol.md
+  - Original protocol proposal (historical): specs/protocol/spec.md
   - Building the documentation: docs/building.md
   - Checking off-chain code: docs/offchain-development.md
   - Select tests for a change: docs/test-selection.md
@@ -36,8 +41,8 @@ nav:
   - Who owns a registry fold: docs/offchain-fold-responsibilities.md
   - Who owns the registry wire: docs/offchain-wire-types.md
   - Runtime service ownership: docs/offchain-node-ownership.md
-  - Deployment record ownership: docs/offchain-deployment-owners.md
-  - Registry command owners: docs/offchain-command-entrypoints.md
+  - Earlier deployment records (historical): docs/offchain-deployment-owners.md
+  - Earlier command runners (historical): docs/offchain-command-entrypoints.md
   - Who owns an effect: docs/io-ownership.md
   - The Koios client: docs/offchain-koios-client.md
   - Recovering a registry command: docs/cli-recovery.md

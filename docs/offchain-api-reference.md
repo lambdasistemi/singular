@@ -13,6 +13,8 @@ promise is named below: identifiers and modules that belong to other
 packages are visible in the generated pages but are not clickable,
 because their documentation is not bundled with this site.
 
+The registry reference covers the shared protocol. For the application implementation used by the [registry journey](registry-commands.md), browse the [open datum Haskell package](https://github.com/lambdasistemi/singular/tree/8280da7b53f992daa2c4e919cdd7177d2345bffb/applications/open-datum/offchain).
+
 ## What this reference contains
 
 Every module of the off-chain registry library is listed below. Each entry

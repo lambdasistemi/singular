@@ -72,7 +72,9 @@ This layer is the one part of Singular with ready implementations. The Aiken [me
 
 ## Retirement and reuse of a key
 
-Singular needs two ways for a registration to end, and the distinction is what makes the lifecycle worth managing centrally. Delete burns the representative and returns the key to absence, so a later approved Insert may register it again. Update burns the representative and writes `Over`, which is terminal: the key is retired permanently and no later Insert can revive it. Permanent retirement is the requirement that came from Singular's first consumer, where an identity must be able to end without its name being reissued to someone else.
+The [current protocol](registry-protocol.md) permanently reserves a terminated key. The comparison below records the earlier design.
+
+The September proposal compared here required two ways for a registration to end, and the distinction is what makes the lifecycle worth managing centrally. Delete burns the representative and returns the key to absence, so a later approved Insert may register it again. Update burns the representative and writes `Over`, which is terminal: the key is retired permanently and no later Insert can revive it. Permanent retirement is the requirement that came from Singular's first consumer, where an identity must be able to end without its name being reissued to someone else.
 
 That requirement is not local to this project. CIP113 arrives at the same permanence from the other direction: its registry nodes are inserted and updated but never removed, so every registration it accepts is permanent whether or not permanence was wanted. Distributed Set leaves removal to the configured hook and specifies neither mode. MPFS supplies `Delete`, which frees the key, and nothing that retires one. No inspected system offers both modes under one contract, chosen per transition by the application that owns the entry.
 
