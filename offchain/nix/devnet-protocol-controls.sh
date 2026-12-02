@@ -10,9 +10,10 @@ fail() { printf 'FAIL %s\n' "$*" >&2; failed=$((failed + 1)); }
 
 # major <args...>: start the chain, read the protocol major version the provider answers for the current epoch, stop the chain
 major() {
-    local out err pid url epoch answer i first
+    local out err pid url epoch answer i first home
     out=$(mktemp) err=$(mktemp)
-    "$devnet" "$@" >"$out" 2>"$err" &
+    home=$(mktemp -d)
+    TMPDIR=$home "$devnet" "$@" >"$out" 2>"$err" &
     pid=$!
     for i in $(seq 1 90); do
         [[ -s $out ]] && break
@@ -26,22 +27,24 @@ major() {
         echo "first-line-is-not-the-settings"
     else
         epoch=$(curl -s -m 20 "$url/tip" | jq -r '.[0].epoch_no')
-        answer=$(curl -s -m 20 "$url/epoch_params?_epoch_no=$epoch" | jq -r '.[0].protocol_major')
+        answer=$(curl -s -m 20 "$url/epoch_params?_epoch_no=$epoch" | jq -r '.[0] | "\(.protocol_major) \(.max_tx_ex_mem) \(.max_tx_ex_steps) \(.cost_models.PlutusV3 // [] | length)"')
         echo "$answer"
     fi
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     rm -f "$out" "$err"
+    rm -rf "$home"
 }
 
 got=$(major)
-[[ $got == 10 ]] && echo "ok   the default chain is at protocol 10" || fail "the default chain: protocol $got, want 10"
+[[ ${got%% *} == 10 ]] && echo "ok   the default chain is at protocol 10" || fail "the default chain: $got, want protocol 10"
 
 got=$(major --protocol-version 10)
-[[ $got == 10 ]] && echo "ok   --protocol-version 10 is the default" || fail "--protocol-version 10: protocol $got, want 10"
+[[ ${got%% *} == 10 ]] && echo "ok   --protocol-version 10 is the default" || fail "--protocol-version 10: $got, want protocol 10"
 
+# at 11: the major version, the enacted limits of a transaction (memory, steps) and the length of the PlutusV3 cost model
 got=$(major --protocol-version 11)
-[[ $got == 11 ]] && echo "ok   --protocol-version 11 starts a chain at protocol 11" || fail "--protocol-version 11: protocol $got, want 11"
+[[ $got == "11 16500000 10000000000 350" ]] && echo "ok   --protocol-version 11 starts a chain at protocol 11 with the enacted cost model and limits" || fail "--protocol-version 11: $got, want 11 16500000 10000000000 350"
 
 out=$(mktemp)
 timeout 60 "$devnet" --protocol-version 12 >"$out" 2>&1
@@ -52,6 +55,20 @@ else
     fail "--protocol-version 12: exit $code: $(head -c 200 "$out")"
 fi
 control=$(mktemp -d)
+refused() {
+    local label=$1 expect=$2
+    shift 2
+    timeout 60 "$devnet" "$@" >"$out" 2>&1
+    code=$?
+    if [[ $code -ne 0 ]] && grep -q -- "$expect" "$out" && ! grep -q providerUrl "$out"; then
+        echo "ok   $label"
+    else
+        fail "$label: exit $code: $(head -c 200 "$out")"
+    fi
+}
+refused "a bare --protocol-version at the end is refused before a node starts" "needs a value" --protocol-version
+refused "an invalid version with a restart directory names the invalid value" "takes 10 or 11, not 12" --protocol-version 12 --restart-control-dir "$control/d"
+refused "protocol 11 with --genesis-only is refused" "cannot be combined with --genesis-only" --protocol-version 11 --genesis-only
 timeout 60 "$devnet" --protocol-version 11 --restart-control-dir "$control/c" >"$out" 2>&1
 code=$?
 if [[ $code -ne 0 ]] && grep -q "cannot be combined with --restart-control-dir" "$out"; then
