@@ -140,6 +140,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word64)
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Lens.Micro ((&), (.~), (^.))
 import Network.HTTP.Types
     ( HeaderName
@@ -181,7 +182,6 @@ import Singular.Registry.Private.TimePublication (publishTime)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Wait (tryOutcome)
-import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import System.Directory
     ( createDirectoryIfMissing
     , listDirectory
@@ -191,7 +191,14 @@ import System.Directory
     )
 import System.Environment (lookupEnv)
 import System.FilePath (takeDirectory, (</>))
-import System.IO (hClose, hFlush, hGetBuffering, hSetBuffering, stderr, stdout)
+import System.IO
+    ( hClose
+    , hFlush
+    , hGetBuffering
+    , hSetBuffering
+    , stderr
+    , stdout
+    )
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
@@ -256,22 +263,34 @@ withGeneratedFacadeAt
 withGeneratedFacadeAt start funding genesisDirectory observer action =
     withCardanoNode genesisDirectory $ \socket startMs ->
         snd
-            <$> withFacadeSession start funding socket observer Nothing (action startMs)
+            <$> withFacadeSession
+                start
+                funding
+                socket
+                observer
+                Nothing
+                (action startMs)
 
 -- | Enact the protocol-11 transition on the node at the socket, over a connection of its own that is closed before the facade's session opens.
 enactProtocolEleven :: FilePath -> IO ()
 enactProtocolEleven socket = do
     lsq <- newLSQChannel 16
     submit <- newLTxSChannel 16
-    withAsync (closedConnection =<< runNodeClient (NetworkMagic 42) socket lsq submit) $ \connection -> do
-        link connection
-        -- the harness reads its parameter fixture by a path relative to the working directory: the packaged one is supplied by name
-        root <-
-            lookupEnv "E2E_PV11_FIXTURE_ROOT"
-                >>= maybe
-                    (fail "the protocol-11 transition needs E2E_PV11_FIXTURE_ROOT, the directory holding e2e-test/fixtures/pparams-pv11-mainnet.json")
-                    pure
-        withCurrentDirectory root (withStandardOutputOnError (enactPV11Transition lsq submit))
+    withAsync
+        (closedConnection =<< runNodeClient (NetworkMagic 42) socket lsq submit)
+        $ \connection -> do
+            link connection
+            -- the harness reads its parameter fixture by a path relative to the working directory: the packaged one is supplied by name
+            root <-
+                lookupEnv "E2E_PV11_FIXTURE_ROOT"
+                    >>= maybe
+                        ( fail
+                            "the protocol-11 transition needs E2E_PV11_FIXTURE_ROOT, the directory holding e2e-test/fixtures/pparams-pv11-mainnet.json"
+                        )
+                        pure
+            withCurrentDirectory
+                root
+                (withStandardOutputOnError (enactPV11Transition lsq submit))
 
 {- | Run an action whose progress lines go to standard output with that output on standard error instead: the first line of this program's
 standard output is its settings, and the harness that enacts the transition prints its progress before them.
@@ -284,7 +303,12 @@ withStandardOutputOnError action = do
     hDuplicateTo stderr stdout
     -- restoring the handle resets its buffering to the default of its device, so the mode it had is set again: a settings line written
     -- afterwards must reach a reader while the process runs
-    action `finally` (hFlush stdout >> hDuplicateTo saved stdout >> hClose saved >> hSetBuffering stdout mode)
+    action
+        `finally` ( hFlush stdout
+                        >> hDuplicateTo saved stdout
+                        >> hClose saved
+                        >> hSetBuffering stdout mode
+                  )
 
 {- | Explicit test-only restart experiment. The outer node/genesis owner spans
 sequential facade sessions. A numbered pause closes and joins HTTP, LSQ and

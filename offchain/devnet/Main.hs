@@ -213,7 +213,8 @@ spawn :: [String] -> IO ()
 spawn args = do
     start <- either die pure (protocolStartOf args)
     when (start == ProtocolEleven && "--genesis-only" `elem` args) $
-        die "devnet: --protocol-version 11 cannot be combined with --genesis-only: the transition spends the genesis funds"
+        die
+            "devnet: --protocol-version 11 cannot be combined with --genesis-only: the transition spends the genesis funds"
     spawnAt args
 
 spawnAt :: [String] -> IO ()
@@ -223,7 +224,8 @@ spawnAt args = case flag "--restart-control-dir" args of
         forever (threadDelay 3_600_000_000)
     Just control -> do
         when (protocolStartOf args == Right ProtocolEleven) $
-            die "devnet: --protocol-version 11 cannot be combined with --restart-control-dir"
+            die
+                "devnet: --protocol-version 11 cannot be combined with --restart-control-dir"
         deadline <- case flag "--restart-resume-timeout-ms" args of
             Nothing -> pure 120_000_000
             Just spelling -> case readMaybe spelling of
@@ -331,7 +333,9 @@ withFixture args action = do
         ProtocolEleven ->
             lookupEnv "E2E_GENESIS_DIR_PROTOCOL_11"
                 >>= maybe
-                    (die "devnet: --protocol-version 11 needs E2E_GENESIS_DIR_PROTOCOL_11, the genesis directory of the protocol-11 transition")
+                    ( die
+                        "devnet: --protocol-version 11 needs E2E_GENESIS_DIR_PROTOCOL_11, the genesis directory of the protocol-11 transition"
+                    )
                     pure
     withGeneratedFacadeAt start funding genesis observe $ \_ facade -> action evidence facade
 
@@ -341,7 +345,8 @@ before the settings are printed); any other value is refused by name, before a n
 protocolStartOf :: [String] -> Either String ProtocolStart
 protocolStartOf args = case flag "--protocol-version" args of
     Nothing
-        | "--protocol-version" `elem` args -> Left "devnet: --protocol-version needs a value, 10 or 11"
+        | "--protocol-version" `elem` args ->
+            Left "devnet: --protocol-version needs a value, 10 or 11"
         | otherwise -> Right ProtocolTen
     Just "10" -> Right ProtocolTen
     Just "11" -> Right ProtocolEleven
