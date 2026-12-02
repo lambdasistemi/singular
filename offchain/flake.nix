@@ -284,6 +284,17 @@
             bash "$src/nix/registry-cli-build-graph-check.sh" "$src"
           '';
         };
+        devnetProtocolControlsApp = pkgs.writeShellApplication {
+          name = "devnet-protocol-controls";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.curl
+            pkgs.jq
+          ];
+          text = ''
+            bash ${./nix/devnet-protocol-controls.sh} ${devnet}/bin/devnet
+          '';
+        };
         registryCliBuildGraphControlsApp = pkgs.writeShellApplication {
           name = "registry-cli-build-graph-controls";
           runtimeInputs = buildGraphRuntime;
@@ -457,6 +468,11 @@
             type = "app";
             meta.description = "Run registry command build graph controls";
             program = pkgs.lib.getExe registryCliBuildGraphControlsApp;
+          };
+          devnet-protocol-controls = {
+            type = "app";
+            meta.description = "Check the protocol version the development chain starts at";
+            program = pkgs.lib.getExe devnetProtocolControlsApp;
           };
         };
 
