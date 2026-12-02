@@ -67,6 +67,7 @@ import Lens.Micro ((&), (.~), (^.))
 import System.Directory
     ( createDirectoryIfMissing
     , getTemporaryDirectory
+    , makeAbsolute
     )
 import System.Environment (getArgs, getEnvironment, lookupEnv)
 import System.Exit (die, exitWith)
@@ -208,12 +209,19 @@ dispatch = do
 
 -- | Spawn the private facade, fund through shared HTTP, print settings, wait.
 spawn :: [String] -> IO ()
-spawn args = case flag "--restart-control-dir" args of
+spawn args = do
+    start <- either die pure (protocolStartOf args)
+    when (start == ProtocolEleven && "--genesis-only" `elem` args) $
+        die "devnet: --protocol-version 11 cannot be combined with --genesis-only: the transition spends the genesis funds"
+    spawnAt args
+
+spawnAt :: [String] -> IO ()
+spawnAt args = case flag "--restart-control-dir" args of
     Nothing -> withFixture args $ \evidence facade -> do
         fundAndPublish evidence True facade
         forever (threadDelay 3_600_000_000)
     Just control -> do
-        when (protocolStartOf args /= Right ProtocolTen) $
+        when (protocolStartOf args == Right ProtocolEleven) $
             die "devnet: --protocol-version 11 cannot be combined with --restart-control-dir"
         deadline <- case flag "--restart-resume-timeout-ms" args of
             Nothing -> pure 120_000_000
@@ -329,7 +337,9 @@ before the settings are printed); any other value is refused by name, before a n
 -}
 protocolStartOf :: [String] -> Either String ProtocolStart
 protocolStartOf args = case flag "--protocol-version" args of
-    Nothing -> Right ProtocolTen
+    Nothing
+        | "--protocol-version" `elem` args -> Left "devnet: --protocol-version needs a value, 10 or 11"
+        | otherwise -> Right ProtocolTen
     Just "10" -> Right ProtocolTen
     Just "11" -> Right ProtocolEleven
     Just other -> Left ("devnet: --protocol-version takes 10 or 11, not " <> other)
@@ -341,11 +351,13 @@ fixtureInputs
 fixtureInputs args = do
     gDir <- genesisDir
     tmp <- getTemporaryDirectory
+    -- absolute, so that a change of working directory while the transition is enacted cannot move where the events are appended
     evidence <-
-        maybe
-            (createTempDirectory tmp "private-facade-sources-")
-            pure
-            (flag "--evidence-dir" args)
+        makeAbsolute
+            =<< maybe
+                (createTempDirectory tmp "private-facade-sources-")
+                pure
+                (flag "--evidence-dir" args)
     createDirectoryIfMissing True evidence
     lock <- newMVar ()
     let observe event =

@@ -186,7 +186,9 @@ import System.Directory
     , listDirectory
     , removeFile
     , renameFile
+    , withCurrentDirectory
     )
+import System.Environment (lookupEnv)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (hClose, hDuplicate, hDuplicateTo, hFlush, stderr, stdout)
 import System.Timeout (timeout)
@@ -251,10 +253,9 @@ withGeneratedFacadeAt
     -> (Integer -> Facade -> IO a)
     -> IO a
 withGeneratedFacadeAt start funding genesisDirectory observer action =
-    withCardanoNode genesisDirectory $ \socket startMs -> do
-        when (start == ProtocolEleven) (enactProtocolEleven socket)
+    withCardanoNode genesisDirectory $ \socket startMs ->
         snd
-            <$> withFacadeSession funding socket observer Nothing (action startMs)
+            <$> withFacadeSession start funding socket observer Nothing (action startMs)
 
 -- | Enact the protocol-11 transition on the node at the socket, over a connection of its own that is closed before the facade's session opens.
 enactProtocolEleven :: FilePath -> IO ()
@@ -263,7 +264,13 @@ enactProtocolEleven socket = do
     submit <- newLTxSChannel 16
     withAsync (closedConnection =<< runNodeClient (NetworkMagic 42) socket lsq submit) $ \connection -> do
         link connection
-        withStandardOutputOnError (enactPV11Transition lsq submit)
+        -- the harness reads its parameter fixture by a path relative to the working directory: the packaged one is supplied by name
+        root <-
+            lookupEnv "E2E_PV11_FIXTURE_ROOT"
+                >>= maybe
+                    (fail "the protocol-11 transition needs E2E_PV11_FIXTURE_ROOT, the directory holding e2e-test/fixtures/pparams-pv11-mainnet.json")
+                    pure
+        withCurrentDirectory root (withStandardOutputOnError (enactPV11Transition lsq submit))
 
 {- | Run an action whose progress lines go to standard output with that output on standard error instead: the first line of this program's
 standard output is its settings, and the harness that enacts the transition prints its progress before them.
@@ -302,6 +309,7 @@ withRestartableGeneratedFacade funding genesisDirectory control resumeMicros obs
                 let first = number == (0 :: Int)
                 (seed, ()) <-
                     withFacadeSession
+                        ProtocolTen
                         (if first then funding else LeaveGenesis)
                         socket
                         observer
@@ -339,13 +347,14 @@ withRestartableGeneratedFacade funding genesisDirectory control resumeMicros obs
             >>= maybe (fail ("missing facade request: " <> expected)) pure
 
 withFacadeSession
-    :: GenesisFunding
+    :: ProtocolStart
+    -> GenesisFunding
     -> FilePath
     -> (Value -> IO ())
     -> Maybe FacadeSeed
     -> (Facade -> IO a)
     -> IO (FacadeSeed, a)
-withFacadeSession funding socket observer previous action = do
+withFacadeSession start funding socket observer previous action = do
     lsq <- newLSQChannel 16
     submit <- newLTxSChannel 16
     -- Real LSQ and full-block following must coexist with the HTTP server.
@@ -426,6 +435,12 @@ withFacadeSession funding socket observer previous action = do
                     link follower
                     withinStartup (awaitArchive server initial)
                     when (funding == FundGenesis) (bootstrapGenesis server)
+                    -- the genesis allocation was observed and validated above, before any transaction of the transition; the blocks of the
+                    -- transition are replayed by the follower before the first external reader is told the chain is ready
+                    when (start == ProtocolEleven) $ do
+                        enactProtocolEleven socket
+                        enacted <- withinStartup (readLedgerSource lsq)
+                        withinStartup (awaitArchive server enacted)
                     result <- testWithApplication (pure (application server)) $ \port ->
                         action
                             Facade
