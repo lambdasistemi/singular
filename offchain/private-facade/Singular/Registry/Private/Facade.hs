@@ -101,7 +101,7 @@ import ChainFollower
     )
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (link, withAsync)
-import Control.Exception (Exception, throwIO)
+import Control.Exception (Exception, finally, throwIO)
 import Control.Monad (unless, void, when)
 import Control.Monad qualified
 import Control.Tracer (nullTracer)
@@ -188,6 +188,7 @@ import System.Directory
     , renameFile
     )
 import System.FilePath (takeDirectory, (</>))
+import System.IO (hClose, hDuplicate, hDuplicateTo, hFlush, stderr, stdout)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
@@ -262,7 +263,17 @@ enactProtocolEleven socket = do
     submit <- newLTxSChannel 16
     withAsync (closedConnection =<< runNodeClient (NetworkMagic 42) socket lsq submit) $ \connection -> do
         link connection
-        enactPV11Transition lsq submit
+        withStandardOutputOnError (enactPV11Transition lsq submit)
+
+{- | Run an action whose progress lines go to standard output with that output on standard error instead: the first line of this program's
+standard output is its settings, and the harness that enacts the transition prints its progress before them.
+-}
+withStandardOutputOnError :: IO a -> IO a
+withStandardOutputOnError action = do
+    hFlush stdout
+    saved <- hDuplicate stdout
+    hDuplicateTo stderr stdout
+    action `finally` (hFlush stdout >> hDuplicateTo saved stdout >> hClose saved)
 
 {- | Explicit test-only restart experiment. The outer node/genesis owner spans
 sequential facade sessions. A numbered pause closes and joins HTTP, LSQ and
