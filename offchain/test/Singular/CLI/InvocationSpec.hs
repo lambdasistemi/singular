@@ -13,6 +13,7 @@ here is compared with Singular's own 'parseInvocationFrom' run on the same line 
 -}
 module Singular.CLI.InvocationSpec (spec) where
 
+import Control.Monad (void)
 import Data.Either (isRight)
 import Data.Version (makeVersion)
 import Singular.CLI.Command
@@ -87,18 +88,15 @@ read' environment =
         (noSources environment)
 
 readWith :: Sources -> [String] -> Either CLIError (Raw, TraceRequest)
-readWith = \sources ->
+readWith =
     readInvocationFrom
         binary
         Right
         (\(Raw _ flags) -> any ((== "--help") . fst) flags)
-        sources
 
 -- | What Singular's own binary says to the same compound input (its names for the program and the retired variable).
 singularSays :: [(String, String)] -> [String] -> Either CLIError ()
-singularSays environment args = () <$ parseInvocationFrom' (noSources environment) args
-  where
-    parseInvocationFrom' = \s a -> parseInvocationFrom s a
+singularSays environment args = void (parseInvocationFrom (noSources environment) args)
 
 spec :: Spec
 spec = describe
@@ -192,13 +190,12 @@ spec = describe
                             { binaryProgram = rivalProgram
                             , binaryValued = binaryValued binary <> ["--first", "--second"]
                             }
-                    readRival environment args =
+                    readRival environment =
                         readInvocationFrom
                             rival
                             Right
                             (const False)
                             (noSources environment)
-                            args
                     retired = [("OTHER_NODE_SOCKET", "obsolete.socket")]
                 it
                     "a setting the environment gives that the line's own choice excludes is refused by name before the tracing is judged"

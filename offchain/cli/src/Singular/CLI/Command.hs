@@ -685,7 +685,7 @@ parseInvocationFrom
     :: Sources
     -> [String]
     -> Either CLIError (Command, TraceRequest)
-parseInvocationFrom sources args =
+parseInvocationFrom sources =
     readInvocationFrom
         singularBinary
         (commandFrom (sourceEnvironment sources))
@@ -694,7 +694,6 @@ parseInvocationFrom sources args =
             _ -> False
         )
         sources
-        args
 
 -- | The settings the environment and the config file give for a command line.
 loadInvocationSources :: [(String, String)] -> [String] -> IO Sources
