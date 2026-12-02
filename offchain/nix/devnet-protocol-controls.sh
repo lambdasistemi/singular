@@ -13,7 +13,8 @@ major() {
     local out err pid url epoch answer i first home
     out=$(mktemp) err=$(mktemp)
     home=$(mktemp -d)
-    TMPDIR=$home "$devnet" "$@" >"$out" 2>"$err" &
+    # from an empty directory that has nothing to do with the program: nothing may be found by a path relative to where it is run
+    ( cd "$home" && TMPDIR=$home exec "$devnet" "$@" ) >"$out" 2>"$err" &
     pid=$!
     for i in $(seq 1 90); do
         [[ -s $out ]] && break
