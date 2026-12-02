@@ -441,6 +441,9 @@ withFacadeSession start funding socket observer previous action = do
                     when (start == ProtocolEleven) $ do
                         enactProtocolEleven socket
                         enacted <- withinStartup (readLedgerSource lsq)
+                        -- the time source names the protocol version it was taken at, and a read of parameters of another version is refused:
+                        -- the source of the enacted chain replaces the one of the chain before the transition
+                        void (publishTime timeRoot (seedGenesis seed) (timeFactsOf enacted))
                         withinStartup (awaitArchive server enacted)
                     result <- testWithApplication (pure (application server)) $ \port ->
                         action
