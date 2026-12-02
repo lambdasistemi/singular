@@ -68,7 +68,7 @@ import System.Directory
     ( createDirectoryIfMissing
     , getTemporaryDirectory
     )
-import System.Environment (getArgs, getEnvironment)
+import System.Environment (getArgs, getEnvironment, lookupEnv)
 import System.Exit (die, exitWith)
 import System.FilePath ((</>))
 import System.IO
@@ -213,6 +213,8 @@ spawn args = case flag "--restart-control-dir" args of
         fundAndPublish evidence True facade
         forever (threadDelay 3_600_000_000)
     Just control -> do
+        when (protocolStartOf args /= Right ProtocolTen) $
+            die "devnet: --protocol-version 11 cannot be combined with --restart-control-dir"
         deadline <- case flag "--restart-resume-timeout-ms" args of
             Nothing -> pure 120_000_000
             Just spelling -> case readMaybe spelling of
@@ -311,8 +313,26 @@ run command arguments = do
 
 withFixture :: [String] -> (FilePath -> Facade -> IO a) -> IO a
 withFixture args action = do
+    start <- either die pure (protocolStartOf args)
     (gDir, evidence, funding, observe) <- fixtureInputs args
-    withGeneratedFacade funding gDir observe $ \_ facade -> action evidence facade
+    genesis <- case start of
+        ProtocolTen -> pure gDir
+        ProtocolEleven ->
+            lookupEnv "E2E_GENESIS_DIR_PROTOCOL_11"
+                >>= maybe
+                    (die "devnet: --protocol-version 11 needs E2E_GENESIS_DIR_PROTOCOL_11, the genesis directory of the protocol-11 transition")
+                    pure
+    withGeneratedFacadeAt start funding genesis observe $ \_ facade -> action evidence facade
+
+{- | The protocol version the chain starts at: the genesis's own without the option, 11 with @--protocol-version 11@ (the transition is enacted
+before the settings are printed); any other value is refused by name, before a node starts.
+-}
+protocolStartOf :: [String] -> Either String ProtocolStart
+protocolStartOf args = case flag "--protocol-version" args of
+    Nothing -> Right ProtocolTen
+    Just "10" -> Right ProtocolTen
+    Just "11" -> Right ProtocolEleven
+    Just other -> Left ("devnet: --protocol-version takes 10 or 11, not " <> other)
 
 -- Ordinary and restart experiments share real source observation and funding.
 -- Only the explicit private experiment changes the facade session lifetime.

@@ -269,6 +269,7 @@
               ;;
           esac
           export E2E_GENESIS_DIR=${./offchain/e2e-test/genesis}
+          export E2E_GENESIS_DIR_PROTOCOL_11=${./offchain/e2e-test/genesis-protocol-11}
           export PATH="${offchain.packages.${system}.cardano-node}/bin''${PATH:+:$PATH}"
           exec ${offchain.packages.${system}.devnet-unwrapped}/bin/devnet "$@"
         '';

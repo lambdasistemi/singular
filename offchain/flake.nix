@@ -315,7 +315,9 @@
             ''
               mkdir -p $out/bin
               makeWrapper ${pkgs.lib.getExe components.exes.devnet} $out/bin/devnet \
-                --prefix PATH : ${cardanoNode}/bin
+                --prefix PATH : ${cardanoNode}/bin \
+                --set-default E2E_GENESIS_DIR ${./e2e-test/genesis} \
+                --set-default E2E_GENESIS_DIR_PROTOCOL_11 ${./e2e-test/genesis-protocol-11}
             '';
 
         # #326: the backend contract suite over every adapter, wrapped so it

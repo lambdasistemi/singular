@@ -8,8 +8,10 @@ receives a node socket; its clients use the normal shared HTTP/client/Wire.
 module Singular.Registry.Private.Facade
     ( Facade (..)
     , GenesisFunding (..)
+    , ProtocolStart (..)
     , HeaderPoint
     , withGeneratedFacade
+    , withGeneratedFacadeAt
     , withRestartableGeneratedFacade
     ) where
 
@@ -72,6 +74,7 @@ import Cardano.Ledger.Plutus.Language
     )
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Node.Client.E2E.Devnet (withCardanoNode)
+import Cardano.Node.Client.E2E.Governance (enactPV11Transition)
 import Cardano.Node.Client.E2E.Setup (genesisAddr, genesisSignKey)
 import Cardano.Node.Client.N2C.ChainSync
     ( Fetched (..)
@@ -98,7 +101,7 @@ import ChainFollower
     )
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (link, withAsync)
-import Control.Exception (throwIO)
+import Control.Exception (Exception, throwIO)
 import Control.Monad (unless, void, when)
 import Control.Monad qualified
 import Control.Tracer (nullTracer)
@@ -228,10 +231,38 @@ withGeneratedFacade
     -> (Value -> IO ())
     -> (Integer -> Facade -> IO a)
     -> IO a
-withGeneratedFacade funding genesisDirectory observer action =
-    withCardanoNode genesisDirectory $ \socket startMs ->
+withGeneratedFacade = withGeneratedFacadeAt ProtocolTen
+
+{- | The protocol version the generated chain is at when the facade starts answering: the genesis's own (10), or 11 after the
+transition the node client library's development harness enacts (the harness's own genesis, whose epochs are short enough for it).
+-}
+data ProtocolStart = ProtocolTen | ProtocolEleven
+    deriving stock (Eq, Show)
+
+{- | The generated facade of a chain started at the given protocol version. At 11 the transition is enacted
+before the facade opens its first session, so nothing it reads or publishes is of the earlier version.
+-}
+withGeneratedFacadeAt
+    :: ProtocolStart
+    -> GenesisFunding
+    -> FilePath
+    -> (Value -> IO ())
+    -> (Integer -> Facade -> IO a)
+    -> IO a
+withGeneratedFacadeAt start funding genesisDirectory observer action =
+    withCardanoNode genesisDirectory $ \socket startMs -> do
+        when (start == ProtocolEleven) (enactProtocolEleven socket)
         snd
             <$> withFacadeSession funding socket observer Nothing (action startMs)
+
+-- | Enact the protocol-11 transition on the node at the socket, over a connection of its own that is closed before the facade's session opens.
+enactProtocolEleven :: FilePath -> IO ()
+enactProtocolEleven socket = do
+    lsq <- newLSQChannel 16
+    submit <- newLTxSChannel 16
+    withAsync (closedConnection =<< runNodeClient (NetworkMagic 42) socket lsq submit) $ \connection -> do
+        link connection
+        enactPV11Transition lsq submit
 
 {- | Explicit test-only restart experiment. The outer node/genesis owner spans
 sequential facade sessions. A numbered pause closes and joins HTTP, LSQ and
@@ -398,11 +429,13 @@ withFacadeSession funding socket observer previous action = do
                                 , facadeSocket = socket
                                 }
                     pure (seed, result)
-  where
-    closedConnection =
-        either
-            throwIO
-            (const (fail "private facade source connection closed"))
+
+-- | A node connection that ended is a failure of what owns it: the error it ended with, or the fact that it closed.
+closedConnection :: (Exception e) => Either e a -> IO b
+closedConnection =
+    either
+        throwIO
+        (const (fail "private facade source connection closed"))
 
 {- | The genesis allocation has no transaction CBOR. Convert it to actual
 confirmed outputs before commands start, through an independent private
