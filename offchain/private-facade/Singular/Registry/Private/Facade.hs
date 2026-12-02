@@ -181,6 +181,7 @@ import Singular.Registry.Private.TimePublication (publishTime)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Wait (tryOutcome)
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import System.Directory
     ( createDirectoryIfMissing
     , listDirectory
@@ -190,7 +191,7 @@ import System.Directory
     )
 import System.Environment (lookupEnv)
 import System.FilePath (takeDirectory, (</>))
-import System.IO (hClose, hDuplicate, hDuplicateTo, hFlush, stderr, stdout)
+import System.IO (hClose, hFlush, stderr, stdout)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
