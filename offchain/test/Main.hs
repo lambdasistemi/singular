@@ -6,6 +6,7 @@ import Singular.CLI.FailureSentenceSpec qualified (spec)
 import Singular.CLI.FlagGroupSpec qualified (spec)
 import Singular.CLI.HelpSnapshotSpec qualified (spec)
 import Singular.CLI.InspectSpec qualified (spec)
+import Singular.CLI.InvocationSpec qualified (spec)
 import Singular.CLI.JournalTransitionsSpec qualified (spec)
 import Singular.CLI.NothingToFoldSpec qualified (spec)
 import Singular.CLI.OneOutputCreateSpec qualified (spec)
@@ -199,6 +200,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.Sources" [Cli])
         Singular.CLI.SourcesSpec.spec
+    describe
+        (tagged "Singular.CLI.Invocation" [Cli])
+        Singular.CLI.InvocationSpec.spec
     describe
         (tagged "Singular.CLI.StateCommand" [Cli, Recovery])
         Singular.CLI.StateCommandSpec.spec

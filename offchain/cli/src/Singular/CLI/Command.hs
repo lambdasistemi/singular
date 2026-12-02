@@ -36,6 +36,9 @@ module Singular.CLI.Command
     , parseCommandWithEnvironment
     , parseInvocation
     , parseInvocationFrom
+    , InvocationBinary (..)
+    , readInvocationFrom
+    , loadInvocationSourcesFor
     , loadInvocationSources
     , parseWithGroup
     , renderCLIError
@@ -96,6 +99,7 @@ import Singular.CLI.Options
         , acceptedValued
         )
     , Flag (flagName)
+    , Program (programName)
     , Raw (..)
     , hintLines
     , identityLine
@@ -347,16 +351,7 @@ switches every binary reads. The reading is the library's; what a flag
 means, and which command refuses it, is the command's.
 -}
 readFlags :: [String] -> [String] -> Either CLIError Raw
-readFlags group =
-    first (refusalAs RemovedSetting BadValue "singular")
-        . readLine
-            Accepted
-                { acceptedValued = group <> ["--witnesses", "--config"]
-                , acceptedEarly = []
-                , acceptedSwitches =
-                    commonSwitches
-                        <> ["--version", "--json", "--query-work", flagName saveStateToken]
-                }
+readFlags group = readLineFor (singularBinaryOver group)
 
 {- | What a command line read flat asks for. The switches and the repeated
 @--witnesses@ are taken out of the flags, which keep their first occurrence
@@ -670,9 +665,7 @@ parseCommandWithEnvironment environment args =
     refuseObsoleteEnvironment environment >> parseWith environment args
 
 refuseObsoleteEnvironment :: [(String, String)] -> Either CLIError ()
-refuseObsoleteEnvironment environment =
-    when (isJust (lookup "SINGULAR_NODE_SOCKET" environment)) $
-        Left (RemovedSetting "SINGULAR_NODE_SOCKET")
+refuseObsoleteEnvironment = refuseRetiredEnvironment (binaryRetiredEnvironment singularBinary)
 
 {- | A whole command line: the command, and the tracing it asks for with
 @--trace@, @--trace-to@ and @--trace-format@. Every command takes the three.
@@ -692,32 +685,19 @@ parseInvocationFrom
     :: Sources
     -> [String]
     -> Either CLIError (Command, TraceRequest)
-parseInvocationFrom sources args = do
-    raw <- readFlags invocationFlags args
-    mapM_
-        (Left . ConfigRefused)
-        (sourceConflict (singularProgram singularVersion) sources raw)
-    let environment = sourceEnvironment sources
-        filled = applySources (singularProgram singularVersion) sources raw
-        (tracing, rest) =
-            partition ((`elem` traceFlags) . fst) (rawFlags filled)
-    request <-
-        traceRequestFrom BadValue [(name, v) | (name, Just v) <- tracing]
-    refuseObsoleteEnvironment environment
-    command <- case ( commandFrom environment filled{rawFlags = rest}
-                    , sourceConfig sources
-                    ) of
-        (Right help@(Help _), _) -> Right help
-        (_, Left why) -> Left (ConfigRefused why)
-        (result, Right _) -> result
-    pure (command, request)
+parseInvocationFrom sources =
+    readInvocationFrom
+        singularBinary
+        (commandFrom (sourceEnvironment sources))
+        ( \case
+            Help _ -> True
+            _ -> False
+        )
+        sources
 
 -- | The settings the environment and the config file give for a command line.
 loadInvocationSources :: [(String, String)] -> [String] -> IO Sources
-loadInvocationSources environment args =
-    case readFlags invocationFlags args of
-        Right raw -> loadSources (singularProgram singularVersion) environment raw
-        Left _ -> pure (noSources environment)
+loadInvocationSources = loadInvocationSourcesFor singularBinary
 
 -- | The valued flags a whole command line carries.
 invocationFlags :: [String]
@@ -865,3 +845,98 @@ walletRefused :: String -> IO ExitCode
 walletRefused line = do
     hPutStrLn stderr ("singular: " <> line)
     pure (ExitFailure 1)
+
+{- | What a registry binary tells the shared invocation reader about itself: its program (the standing settings its commands declare, which the
+environment and the file may give), the valued flags and the switches it reads, and the environment variables it has retired (each refused by name
+as a removed setting).
+-}
+data InvocationBinary = InvocationBinary
+    { binaryProgram :: Program
+    , binaryValued :: [String]
+    -- ^ every valued flag the binary reads, its tracing flags and its configuration file flag included
+    , binarySwitches :: [String]
+    , binaryRetiredEnvironment :: [String]
+    }
+
+-- | Singular's own binary, as the shared reader reads it.
+singularBinary :: InvocationBinary
+singularBinary = singularBinaryOver invocationFlags
+
+-- | Singular's binary over an explicit group of valued flags.
+singularBinaryOver :: [String] -> InvocationBinary
+singularBinaryOver group =
+    InvocationBinary
+        { binaryProgram = singularProgram singularVersion
+        , binaryValued = group <> ["--witnesses", "--config"]
+        , binarySwitches =
+            commonSwitches
+                <> ["--version", "--json", "--query-work", flagName saveStateToken]
+        , binaryRetiredEnvironment = ["SINGULAR_NODE_SOCKET"]
+        }
+
+{- | Read a command line flat over the flags a binary accepts. The reading is the library's; what a flag means, and which command refuses it, is the
+binary's command reading.
+-}
+readLineFor :: InvocationBinary -> [String] -> Either CLIError Raw
+readLineFor binary =
+    first
+        (refusalAs RemovedSetting BadValue (programName (binaryProgram binary)))
+        . readLine
+            Accepted
+                { acceptedValued = binaryValued binary
+                , acceptedEarly = []
+                , acceptedSwitches = binarySwitches binary
+                }
+
+-- | The first retired environment variable a binary names that the environment has, refused by name as a removed setting.
+refuseRetiredEnvironment
+    :: [String] -> [(String, String)] -> Either CLIError ()
+refuseRetiredEnvironment retired environment =
+    forM_ retired $ \name ->
+        when (isJust (lookup name environment)) $
+            Left (RemovedSetting name)
+
+{- | The shared invocation reader: a whole command line of a registry binary, in the order Singular's own binary reads it. The line is read over the
+flags the binary accepts; the settings the environment and the file give are checked for a conflict with the line and added to it; the tracing
+values are judged; a retired environment variable is refused by name; then the binary's own command reading decides what the line means. A file that
+cannot be used is refused for a command that runs and ignored for a request for help.
+-}
+readInvocationFrom
+    :: InvocationBinary
+    -> (Raw -> Either CLIError a)
+    -- ^ the binary's own command reading, over the line the sources filled and the tracing flags taken out
+    -> (a -> Bool)
+    -- ^ whether what it read is a request for help
+    -> Sources
+    -> [String]
+    -> Either CLIError (a, TraceRequest)
+readInvocationFrom binary decide isHelp sources args = do
+    raw <- readLineFor binary args
+    mapM_
+        (Left . ConfigRefused)
+        (sourceConflict program sources raw)
+    let filled = applySources program sources raw
+        (tracing, rest) =
+            partition ((`elem` traceFlags) . fst) (rawFlags filled)
+    request <-
+        traceRequestFrom BadValue [(name, v) | (name, Just v) <- tracing]
+    refuseRetiredEnvironment
+        (binaryRetiredEnvironment binary)
+        (sourceEnvironment sources)
+    value <- case (decide filled{rawFlags = rest}, sourceConfig sources) of
+        (Right asked, _) | isHelp asked -> Right asked
+        (_, Left why) -> Left (ConfigRefused why)
+        (result, Right _) -> result
+    pure (value, request)
+  where
+    program = binaryProgram binary
+
+{- | The settings the environment and the file give for a command line: the line is read first to find the file, and no file is loaded for a line that
+is not read.
+-}
+loadInvocationSourcesFor
+    :: InvocationBinary -> [(String, String)] -> [String] -> IO Sources
+loadInvocationSourcesFor binary environment args =
+    case readLineFor binary args of
+        Right raw -> loadSources (binaryProgram binary) environment raw
+        Left _ -> pure (noSources environment)

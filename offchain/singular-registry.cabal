@@ -517,6 +517,7 @@ test-suite cage-tests
     Singular.CLI.HelpSnapshotSpec
     Singular.CLI.ParserCorpusSpec
     Singular.CLI.SourcesSpec
+    Singular.CLI.InvocationSpec
     Singular.CLI.StateCommandSpec
     Singular.CLI.JournalTransitionsSpec
     Singular.CLI.SignSpec
