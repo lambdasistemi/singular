@@ -10,7 +10,7 @@ fail() { printf 'FAIL %s\n' "$*" >&2; failed=$((failed + 1)); }
 
 # major <args...>: start the chain, read the protocol major version the provider answers for the current epoch, stop the chain
 major() {
-    local out err pid url epoch answer i
+    local out err pid url epoch answer i first
     out=$(mktemp) err=$(mktemp)
     "$devnet" "$@" >"$out" 2>"$err" &
     pid=$!
@@ -19,9 +19,11 @@ major() {
         kill -0 "$pid" 2>/dev/null || break
         sleep 2
     done
-    url=$(jq -r '.providerUrl // empty' "$out" 2>/dev/null)
+    # the consumer contract, as written: the first line of standard output is the settings object
+    first=$(head -n 1 "$out")
+    url=$(printf '%s' "$first" | jq -r '.providerUrl // empty' 2>/dev/null)
     if [[ -z $url ]]; then
-        echo "no-settings"
+        echo "first-line-is-not-the-settings"
     else
         epoch=$(curl -s -m 20 "$url/tip" | jq -r '.[0].epoch_no')
         answer=$(curl -s -m 20 "$url/epoch_params?_epoch_no=$epoch" | jq -r '.[0].protocol_major')
