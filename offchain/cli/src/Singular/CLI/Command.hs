@@ -36,6 +36,9 @@ module Singular.CLI.Command
     , parseCommandWithEnvironment
     , parseInvocation
     , parseInvocationFrom
+    , InvocationBinary (..)
+    , readInvocationFrom
+    , loadInvocationSourcesFor
     , loadInvocationSources
     , parseWithGroup
     , renderCLIError
@@ -96,6 +99,7 @@ import Singular.CLI.Options
         , acceptedValued
         )
     , Flag (flagName)
+    , Program
     , Raw (..)
     , hintLines
     , identityLine
@@ -865,3 +869,31 @@ walletRefused :: String -> IO ExitCode
 walletRefused line = do
     hPutStrLn stderr ("singular: " <> line)
     pure (ExitFailure 1)
+
+{- | What a second registry binary tells the shared invocation reader about itself: its program (the standing settings its commands declare, which the
+environment and the file may give), the valued flags and the switches it reads, and the environment variables it has retired (each refused by name
+as a removed setting).
+-}
+data InvocationBinary = InvocationBinary
+    { binaryProgram :: Program
+    , binaryValued :: [String]
+    , binarySwitches :: [String]
+    , binaryRetiredEnvironment :: [String]
+    }
+
+{- | The shared invocation reader, RED stub: it reads nothing yet and refuses every line, so that the behaviour a second binary needs is demonstrated by
+the assertions that follow and not by a missing symbol. The implementation replaces this body, and 'parseInvocationFrom' of Singular's own binary
+is rewritten to call it.
+-}
+readInvocationFrom
+    :: InvocationBinary
+    -> (Raw -> Either CLIError a)
+    -> (a -> Bool)
+    -> Sources
+    -> [String]
+    -> Either CLIError (a, TraceRequest)
+readInvocationFrom _ _ _ _ _ = Left (UnknownCommand [])
+
+-- | The settings the environment and the file give for a command line, for a second binary: RED stub, the environment alone.
+loadInvocationSourcesFor :: InvocationBinary -> [(String, String)] -> [String] -> IO Sources
+loadInvocationSourcesFor _ environment _ = pure (noSources environment)

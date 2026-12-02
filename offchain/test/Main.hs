@@ -15,6 +15,7 @@ import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
 import Singular.CLI.SignSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
+import Singular.CLI.InvocationSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
 import Singular.CLI.SubmitSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
@@ -199,6 +200,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.Sources" [Cli])
         Singular.CLI.SourcesSpec.spec
+    describe
+        (tagged "Singular.CLI.Invocation" [Cli])
+        Singular.CLI.InvocationSpec.spec
     describe
         (tagged "Singular.CLI.StateCommand" [Cli, Recovery])
         Singular.CLI.StateCommandSpec.spec
