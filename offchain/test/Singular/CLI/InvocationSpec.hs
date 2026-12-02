@@ -84,9 +84,10 @@ singularSays environment args = () <$ parseInvocationFrom' (noSources environmen
 spec :: Spec
 spec = describe "a second registry binary reads its line through the shared invocation reader" $ do
     describe "its own flags" $ do
-        it "reads a line over the common group and its own flag, the flags in the order given" $
-            fmap (rawFlags . fst) (read' [] ["run", "--own", "x", "--koios-url", "u"])
-                `shouldBe` Right [("--own", Just "x"), ("--koios-url", Just "u")]
+        it "reads a line over the common group and its own flag: every flag with its value, in the order the reader declares them (the common group, then its own flag), whatever order the line gives" $ do
+            let declared = Right [("--koios-url", Just "u"), ("--own", Just "x")]
+            fmap (rawFlags . fst) (read' [] ["run", "--own", "x", "--koios-url", "u"]) `shouldBe` declared
+            fmap (rawFlags . fst) (read' [] ["run", "--koios-url", "u", "--own", "x"]) `shouldBe` declared
         it "refuses a flag it does not read, naming itself" $
             fmap fst (read' [] ["run", "--bogus", "x"]) `shouldBe` Left (BadValue "--bogus" "is not a flag other reads")
     describe "its retired settings, and the order of refusals (the order of Singular's own binary)" $ do
