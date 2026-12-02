@@ -15,8 +15,7 @@ project prefix and GitHub README/blob rewrite is part of `docs-check`.
 Keep the existing local-relative and speech coverage checks.
 
 Exclusive first-touch files (parent operator note (NOTE-001)): `README.md`,
-`README.speech.json`, `docs/simulation.md`,
-`docs/simulation.speech.json`. `docs/design.md` and other
+`docs/simulation.md`. `docs/design.md` and other
 prefix-escaping raw HTML hrefs are in inventory scope; further
 overlaps go through parent before simultaneous edits.
 

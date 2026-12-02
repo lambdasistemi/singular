@@ -55,7 +55,6 @@ that shares the file, or none.
 | `docs/singular-node.md` | 5 | edit | the flags and invocations the flags check reads | none |
 | `docs/consumer-onboarding.md` | 5 | edit | the page is delivered; what is not | none |
 | `mkdocs.yml` | 5 | edit | navigation entry | none |
-| the speech companion beside each page above, and `docs/audio/` | 5 | create, edit | extraction tool output; regenerated clips | none |
 | `specs/503-registry-page/*` | 0 | create | this record, with speech companions | none |
 
 ## Held by live lanes and not touched
@@ -83,7 +82,6 @@ the same Demo 1 files.
 | `onchain-release/DEMO1.md` and its speech companion | 8 | edit | the run page reads the page right after create | #518 3b |
 | `tools/demo1_cli_journey.sh` | 8 | edit | `describe` from the extracted archive right after create and after the lifecycle, compared with `inspect` and the fold receipts | #518 3b |
 | `tools/demo1_cli_check.sh` | 8 | edit | `page_steps` and `page_ok` and their removal controls follow the new step | #518 3b may edit it |
-| `docs/audio/` clips and index | 8 | regenerate | narration of the changed pages, by the tool, under the standing authorization | none |
 | `flake.nix`, `.github/workflows/registry.yml` | 8 | only if the archive job needs a new input or step; the desk is asked first | the archive job | none known |
 
 A test that names things by extent (commands, receipt fields, module counts) and fails only because

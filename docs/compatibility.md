@@ -78,4 +78,4 @@ A registry made for an application has a state policy that applies the state pro
 
 ## Regenerate this page
 
-Build the packaged blueprint with `nix build ./applications/open-datum/onchain#open-datum-blueprint -o blueprint`, run `python3 tools/compatibility_record.py --write --blueprint blueprint` to regenerate the page and its rows, then regenerate its speech and changed narration. The documentation check runs `python3 tools/compatibility_record.py --check` with the packaged blueprint.
+Build the packaged blueprint with `nix build ./applications/open-datum/onchain#open-datum-blueprint -o blueprint`, run `python3 tools/compatibility_record.py --write --blueprint blueprint` to regenerate the page and its rows. The documentation check runs `python3 tools/compatibility_record.py --check` with the packaged blueprint.

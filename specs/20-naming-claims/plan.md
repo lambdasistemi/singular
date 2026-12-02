@@ -53,8 +53,8 @@ without changing generic results; `mkdocs.yml` only if a new unreserved
 page must appear in navigation.
 
 Forbidden: generic theorem statements and their debt file's existing
-forty-one records; `README.md`; `README.speech.json`;
-`docs/simulation.md`; `docs/simulation.speech.json`; `version.txt`;
+forty-one records; `README.md`;
+`docs/simulation.md`; `version.txt`;
 `.release-please-manifest.json`; `CHANGELOG.md`; `/code/singular`;
 release tags; pull request 2.
 

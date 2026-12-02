@@ -218,7 +218,7 @@ loadSnapshot dir = do
             Right
             (eitherDecodeStrict line)
 
--- | The page as the site publishes it. Narration is extracted by mkdocs-speech.
+-- | The page as the site publishes it.
 newtype RenderedPage = RenderedPage
     { renderedPage :: Text
     }

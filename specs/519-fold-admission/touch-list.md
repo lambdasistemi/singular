@@ -74,7 +74,7 @@ The statement audit (`lean/Singular/Audit.lean`, `M1Audit.lean`) discovers state
 | `.github/workflows/conformance.yml` | 4 | edit | CI change in this ticket: the new row is appended to the existing batch job's `run` command, so no job and no required check is added | 494 |
 | `conformance/test/Conformance/Support/FoldSelection.hs` | 2, 3 | edit | merged by #518: the model-question fixtures only carry `submittedAt` and `foldWitness` and a current statement digest, so the existing selection tests keep testing the batch law under admission; added by answer to the commit owner during the pull request, no live lane edits it (checked against #494, #503 and #491 on 2026-10-14). Pull request 3: the selection function takes the registry's processing time and each pending request its submission time, so the unit suite's callers pass them; found by the auditor, not by the plan | none |
 | `.github/scripts/ci_generic_rows.sh` | 2 | edit | a hosted check script, changed by pull request 634 after its first hosted run: it compared the same logical request across steps as whole objects, and each booking now writes its own `submittedAt`, so three comparisons leave that one field out and still compare every other field; not listed at planning | none |
-| `docs/offchain-api-reference.md`, `docs/offchain-api-reference.speech.json` | 3 | edit, restamp | the hand-kept index of library modules names the new `FoldAdmission` module; the rendered-docs check fails on the new module without it | none |
+| `docs/offchain-api-reference.md` | 3 | edit | the hand-kept index of library modules names the new `FoldAdmission` module; the rendered-docs check fails on the new module without it | none |
 | `conformance/test/Conformance/Support/FoldAdmission.hs` | 3 | create | the library check asked against the model's question at the boundary and one past, with the failing control | #518's sibling `FoldSelection.hs` is in the same directory (merged) |
 | `conformance/test/Main.hs`, `conformance/conformance.cabal` | 3 | edit | register the new module | none |
 
@@ -113,11 +113,10 @@ The conformance control readers of the receipt (`conformance/lib/Conformance/Cli
 | `tools/demo1_cli_journey.sh` | 3 | edit | one assertion: `fold_selection_excluded` (line 1926 on the base) reads the reason `not-phase1` and the source `model-refusal`; its failing control stays | 503 (later slices), 491 |
 | `tools/demo1_cli_controls.sh` | 3 | edit, only if it reads the exclusion name | the reason name | 491 |
 | `tools/cli_recovery_controls.sh` | 3 | edit, only if it reads the exclusion name | the reason name | none |
-| `docs/theorems.md`, `docs/theorems.speech.json` | 1, 2 | edit, restamp | the register: the set of names, the declaration count and the changed digests (a check ties them to the manifests) | 494, 506 |
-| `README.md`, `README.speech.json` | 1, 2 | edit, restamp | the proved-declaration counts a check ties to the manifests | 494; any lane that edits Lean |
-| `docs/singular-node.md`, `docs/singular-node.speech.json` | 3 | edit, restamp | the policy list (line 179 on the base) loses `window-closed` and the sample receipt (line 200) names `not-phase1`; the two vocabularies and the boundary change | 503 |
-| `docs/cli-recovery.md`, `onchain-release/DEMO1.md`, each with its `.speech.json` | 3 | edit, only if the page states the fold's window rule or the receipt reasons | the same sentences | 503, 491 |
-| `docs/audio/index.json`, `docs/audio/manifest.json`, the clips of the changed pages under `docs/audio/clips/` | 1, 2, 3, 4 | regenerate | narration for the pages above (the standing authorization of the documentation skill) | **any lane that edits a page**: 494, 503; the index and manifest are shared and binary clips conflict |
+| `docs/theorems.md` | 1, 2 | edit | the register: the set of names, the declaration count and the changed digests (a check ties them to the manifests) | 494, 506 |
+| `README.md` | 1, 2 | edit | the proved-declaration counts a check ties to the manifests | 494; any lane that edits Lean |
+| `docs/singular-node.md` | 3 | edit | the policy list (line 179 on the base) loses `window-closed` and the sample receipt (line 200) names `not-phase1`; the two vocabularies and the boundary change | 503 |
+| `docs/cli-recovery.md`, `onchain-release/DEMO1.md` | 3 | edit, only if the page states the fold's window rule or the receipt reasons | the same sentences | 503, 491 |
 | `.specify/memory/constitution.md` | 1, 2 | edit | one minor amendment per model pull request (1.16.0, 1.17.0): sync impact report, the translation rows, the footer | 494, 495, 506: the version number and the top report |
 | `specs/519-fold-admission/*` | 1 | create | this record | none |
 

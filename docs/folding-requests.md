@@ -218,5 +218,4 @@ the options shared by the examples above.
 The measurement job re-evaluates the kept transactions and captures a fresh
 boundary for each kind. The documentation check regenerates the marked block
 and refuses differences in either the page or the receipt. To refresh the
-block explicitly, run `python3 tools/batch_limits.py --write`, then regenerate
-the page's speech and changed narration.
+block explicitly, run `python3 tools/batch_limits.py --write`.

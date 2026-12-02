@@ -415,7 +415,7 @@ jobs:
           nix run --quiet .#cli-recovery-partition-check -- "$PWD" "$RUNNER_TEMP/partitions.json"
           printf 'partitions=%s\n' "$(cat "$RUNNER_TEMP/partitions.json")" >> "$GITHUB_OUTPUT"
       # #451: the specification this part delivers stays presentable —
-      # stories, diagrams, no index labels, speech stamps.
+      # stories, diagrams and reader-facing headings.
       - name: Check the cross-wallet specification's presentation
         run: nix develop --quiet --no-write-lock-file -c python3 tools/check_presentation.py --front specs/451-cross-wallet-fold/spec.md specs/451-cross-wallet-fold
   cli-recovery-partition:

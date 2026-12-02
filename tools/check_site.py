@@ -1,4 +1,4 @@
-"""Check rendered local links, speech coverage and required documentation surfaces.
+"""Check rendered local links and required documentation surfaces.
 
 The generated off-chain API reference is checked here too: its manifest
 extent must equal the candidate's own Cabal library extent, its recorded
@@ -132,7 +132,7 @@ while _i < len(_args):
 class Page(HTMLParser):
     def __init__(self, text):
         super().__init__()
-        self.ids, self.links, self.headings = set(), [], set()
+        self.ids, self.links = set(), []
         self.scripts, self.stylesheets, self.mermaid = [], [], 0
         self.refs, self.anchors = [], []
         self._anchor, self._buf = None, None
@@ -148,14 +148,12 @@ class Page(HTMLParser):
             self.mermaid += 1
         if "id" in attrs:
             self.ids.add(attrs["id"])
-            if tag in ("h2", "h3"):
-                self.headings.add(attrs["id"])
         if tag == "a" and "href" in attrs:
             self.links.append(attrs["href"])
             self._anchor, self._buf = attrs["href"], []
         for kind in ("href", "src"):
             if kind in attrs and not (tag == "a" and kind == "href"):
-                self.refs.append((tag, attrs[kind], attrs.get("rel", "")))
+                self.refs.append((tag, attrs[kind]))
 
     def handle_data(self, data):
         if self._buf is not None:
@@ -172,7 +170,7 @@ pages = {
     for path in site.rglob("*.html")
     # artifacts/ is the runnable review workspace; api/ is the generated
     # Haddock reference — both ship as files and are checked by their own
-    # sections, not by the MkDocs page/speech rules.
+    # sections, not by the MkDocs page checks.
     if not path.is_relative_to(site / "artifacts")
     and not any(
         path.is_relative_to(site.joinpath(*api_dir))
@@ -215,35 +213,6 @@ for path, page in pages.items():
                 f"{path}: missing anchor {href}"
             )
         links += 1
-    # theme_version.html is the Terminal theme's own static template (its version
-    # stamp), not a reader-facing page, so it carries no speech companion.
-    if path.name in ("404.html", "theme_version.html"):
-        continue
-    # specs/26-live-links/ and specs/29-docs-links-recut/ are ticket-
-    # orchestration records staged verbatim by tools/prepare_docs.py (which
-    # copies all of specs/); they are not in the nav, and speech companions
-    # for them may not be authored — the directories are ticket-owner owned.
-    # Speech coverage continues to bind every reader-facing page, including
-    # all nav-reachable specs pages.
-    if path.is_relative_to(site / "specs" / "26-live-links") or path.is_relative_to(
-        site / "specs" / "29-docs-links-recut"
-    ):
-        continue
-    speech = (
-        path.parent.with_suffix(".speech.json")
-        if path.parent != site
-        else site / "index.speech.json"
-    )
-    assert speech.exists(), f"missing speech: {speech}"
-    data = json.loads(speech.read_text())
-    # `_source` binds the companion to the page hash; tools/check_presentation.py verifies it.
-    spoken = {k: v for k, v in data.items() if not k.startswith("_")}
-    assert page.headings <= spoken.keys(), (
-        f"missing spoken sections: {path}: {page.headings - spoken.keys()}"
-    )
-    for key, segments in spoken.items():
-        assert key in page.ids and segments, f"invalid speech heading: {path}: {key}"
-        assert all(isinstance(x.get("text"), str) and x["text"] for x in segments)
 for required in (
     "specs/protocol/spec/index.html",
     "docs/prior-art/index.html",
@@ -268,29 +237,6 @@ assert (
     and 'id="singular-palette-toggle"' in home
 ), "palette stylesheet or toggle missing"
 assert any(s.endswith("assets/palette.js") for s in pages[site / "index.html"].scripts)
-# Recorded narration: the page player, the per-page clip index, and every clip
-# it names, byte for byte from the repository (tools/narrate.py --check proves
-# the clips say the page text).
-assert any(
-    s.endswith("assets/narration.js") for s in pages[site / "index.html"].scripts
-)
-assert "window.singular" in home, "narration page identity missing"
-narration_index = json.loads((site / "docs/audio/index.json").read_text())
-narration_clips = [
-    clip["name"]
-    for sections in narration_index.values()
-    for clips in sections.values()
-    for clip in clips
-]
-assert narration_clips, "narration index is empty"
-for name in narration_clips:
-    served = site / "docs/audio/clips" / (name + ".mp3")
-    assert served.is_file() and served.stat().st_size > 0, (
-        f"narration clip missing: {name}"
-    )
-assert not (site / "docs/audio/manifest.json").exists(), "manifest must not ship"
-
-
 # ---------------------------------------------------------------------------
 # Link inventory: discover, resolve per context, classify, check.
 # ---------------------------------------------------------------------------
@@ -592,27 +538,11 @@ for md in sorted((root / "docs").glob("*.md")):
 no_slash = {"pass": 0, "fail": 0}
 
 
-def speech_scoped(path):
-    """Pages whose speech companions are intentionally absent (see the speech
-    loop): the theme-injected <link rel=speech> reference is machine-facing
-    metadata for the read-aloud companion, not a reader-navigable href, and its
-    absence is governed by the speech-coverage assertion above."""
-    return (
-        path.name == "404.html"
-        or path.is_relative_to(site / "specs" / "26-live-links")
-        or path.is_relative_to(site / "specs" / "29-docs-links-recut")
-    )
-
-
 for path, page in sorted(pages.items()):
     base = deployed_url(path)
     authored = authored_by_page.get(path, set())
     pairs = [(href, label) for href, label in page.anchors if href not in authored]
-    pairs += [
-        (href, f"<{tag}>")
-        for tag, href, rel in page.refs
-        if not (rel == "speech" and speech_scoped(path))
-    ]
+    pairs += [(href, f"<{tag}>") for tag, href in page.refs]
     for href, label in pairs:
         resolved = urljoin(base, href)
         plan_row(f"{path.relative_to(site).as_posix()} ({label})", href, [resolved])
@@ -1222,7 +1152,6 @@ print(
         {
             "renderedPages": len(pages),
             "localLinksAndAnchors": links,
-            "speechCoverage": "PASS",
             "externalResources": 0,
             "diagramPages": len(mermaid_pages),
             "diagrams": sum(p.mermaid for p in pages.values()),

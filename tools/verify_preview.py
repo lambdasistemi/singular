@@ -15,7 +15,6 @@ names = [
     "index.html",
     "specs/protocol/spec/index.html",
     "docs/building/index.html",
-    "docs/building.speech.json",
     "assets/mermaid.min.js",
     "docs/economics-paper/index.html",
     "docs/demo1/index.html",

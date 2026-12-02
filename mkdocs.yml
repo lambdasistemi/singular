@@ -4,8 +4,6 @@ site_url: https://lambdasistemi.github.io/singular/
 repo_url: https://github.com/lambdasistemi/singular
 repo_name: lambdasistemi/singular
 docs_dir: .docs-source
-exclude_docs: |
-  docs/audio/manifest.json
 site_dir: site
 nav:
   - Home: index.md

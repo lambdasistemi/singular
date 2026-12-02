@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The evidence-page check must be able to fail. On scratch copies of the
-# committed page, its speech companion, the inventory, the model revision and
+# committed page, the inventory, the model revision and
 # the receipt snapshot, each control tampers one thing and requires
 # `conformance evidence-page` to refuse it, naming the disagreement. The
 # untampered copy must pass first, and every tampered copy must differ from
@@ -22,8 +22,8 @@ fresh() {
   mkdir -p "$copy/conformance/evidence" "$copy/docs"
   cp "$root/conformance/rows.json" "$root/conformance/model-revision" "$copy/conformance/"
   cp -r "$root/conformance/evidence/page" "$copy/conformance/evidence/"
-  cp "$root/docs/conformance-evidence.md" "$root/docs/conformance-evidence.speech.json" "$copy/docs/"
-  cp "$root/docs/consumer-conformance.md" "$root/docs/consumer-conformance.speech.json" "$copy/docs/"
+  cp "$root/docs/conformance-evidence.md" "$copy/docs/"
+  cp "$root/docs/consumer-conformance.md" "$copy/docs/"
   chmod -R u+w "$copy"
 }
 

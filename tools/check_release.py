@@ -76,11 +76,8 @@ with tarfile.open(archive / filename) as bundle:
     for required in (
         "index.html",
         "docs/shared-publications/index.html",
-        "docs/shared-publications.speech.json",
         "docs/compatibility/index.html",
-        "docs/compatibility.speech.json",
         "specs/protocol/spec/index.html",
-        "index.speech.json",
     ):
         assert required in names, f"release archive misses {required}"
     for required in ("artifacts/lean/Singular/Model.lean", "artifacts/SHA256SUMS"):

@@ -48,10 +48,6 @@ jobs:
         run: |
           printf 'self-hosted-runner:\n  labels: [nixos]\n' > "$RUNNER_TEMP/conformance-actionlint.yaml"
           nix run --quiet nixpkgs#actionlint -- -config-file "$RUNNER_TEMP/conformance-actionlint.yaml" .github/workflows/conformance.yml
-      # The owned docs page keeps its speech companion: present and
-      # covering its headings, bound to its hash. The repository's
-      # own docs CI (just ci) remains the backstop for doc-only
-      # changes outside this workflow's path filter.
       - name: Owned docs page passes the presentation gate
         run: nix run --quiet .#presentation-check -- --front README.md docs/consumer-conformance.md
   format-check:
