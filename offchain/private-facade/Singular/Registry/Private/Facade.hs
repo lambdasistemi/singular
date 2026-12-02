@@ -191,7 +191,7 @@ import System.Directory
     )
 import System.Environment (lookupEnv)
 import System.FilePath (takeDirectory, (</>))
-import System.IO (hClose, hFlush, stderr, stdout)
+import System.IO (hClose, hFlush, hGetBuffering, hSetBuffering, stderr, stdout)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
@@ -279,9 +279,12 @@ standard output is its settings, and the harness that enacts the transition prin
 withStandardOutputOnError :: IO a -> IO a
 withStandardOutputOnError action = do
     hFlush stdout
+    mode <- hGetBuffering stdout
     saved <- hDuplicate stdout
     hDuplicateTo stderr stdout
-    action `finally` (hFlush stdout >> hDuplicateTo saved stdout >> hClose saved)
+    -- restoring the handle resets its buffering to the default of its device, so the mode it had is set again: a settings line written
+    -- afterwards must reach a reader while the process runs
+    action `finally` (hFlush stdout >> hDuplicateTo saved stdout >> hClose saved >> hSetBuffering stdout mode)
 
 {- | Explicit test-only restart experiment. The outer node/genesis owner spans
 sequential facade sessions. A numbered pause closes and joins HTTP, LSQ and

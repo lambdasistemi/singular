@@ -74,6 +74,7 @@ import System.Exit (die, exitWith)
 import System.FilePath ((</>))
 import System.IO
     ( BufferMode (..)
+    , hFlush
     , hPutStrLn
     , hSetBuffering
     , stderr
@@ -251,6 +252,8 @@ spawnAt args = case flag "--restart-control-dir" args of
                         ]
                     )
                 )
+            -- the consumers read this line while the process keeps running: it is flushed, whatever the buffering of the stream
+            hFlush stdout
 
 {- | The CI launcher owns the generated node. Its child receives only public
 provider/time settings and one ephemeral private fixture wallet file.
