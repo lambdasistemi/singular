@@ -69,7 +69,7 @@ import System.Directory
     , getTemporaryDirectory
     )
 import System.Environment (getArgs, getEnvironment)
-import System.Exit (die, exitWith)
+import System.Exit (ExitCode (..), die, exitWith)
 import System.FilePath ((</>))
 import System.IO
     ( BufferMode (..)
@@ -93,6 +93,21 @@ import System.Process
     , withCreateProcess
     )
 import Text.Read (readMaybe)
+
+import Devnet.Arguments
+    ( Flag (..)
+    , evidenceDirFlag
+    , fundAddressFlag
+    , fundFlag
+    , fundLovelaceFlag
+    , fundOutputsFlag
+    , fundSkeyFlag
+    , genesisOnlyFlag
+    , refuseSpawnArguments
+    , restartControlDirFlag
+    , restartResumeTimeoutMsFlag
+    , usage
+    )
 
 import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Api.Tx
@@ -200,20 +215,27 @@ dispatch = do
                 maybe
                     (die "devnet facade-smoke: --evidence-dir is required")
                     pure
-                    (flag "--evidence-dir" rest)
+                    (flag (flagName evidenceDirFlag) rest)
             runFacadeSmoke gDir output
         ("probe" : rest) -> probe rest
         ("spend-reference" : rest) -> spendReference rest
-        _ -> spawn args
+        -- a help flag prints the usage and ends; an argument no reader reads is refused by name: neither starts a chain
+        (help : _) | help `elem` ["--help", "-h"] -> putStr usage
+        _ -> either refuse (const (spawn args)) (refuseSpawnArguments args)
+  where
+    refuse message =
+        hPutStrLn stderr message
+            >> hPutStrLn stderr "Try 'devnet --help'."
+            >> exitWith (ExitFailure 2)
 
 -- | Spawn the private facade, fund through shared HTTP, print settings, wait.
 spawn :: [String] -> IO ()
-spawn args = case flag "--restart-control-dir" args of
+spawn args = case flag (flagName restartControlDirFlag) args of
     Nothing -> withFixture args $ \evidence facade -> do
         fundAndPublish evidence True facade
         forever (threadDelay 3_600_000_000)
     Just control -> do
-        deadline <- case flag "--restart-resume-timeout-ms" args of
+        deadline <- case flag (flagName restartResumeTimeoutMsFlag) args of
             Nothing -> pure 120_000_000
             Just spelling -> case readMaybe spelling of
                 Just milliseconds
@@ -325,7 +347,7 @@ fixtureInputs args = do
         maybe
             (createTempDirectory tmp "private-facade-sources-")
             pure
-            (flag "--evidence-dir" args)
+            (flag (flagName evidenceDirFlag) args)
     createDirectoryIfMissing True evidence
     lock <- newMVar ()
     let observe event =
@@ -336,7 +358,10 @@ fixtureInputs args = do
                         (evidence </> "independent-facade-sources.jsonl")
                         (encode event <> "\n")
                 )
-    let funding = if "--genesis-only" `elem` args then LeaveGenesis else FundGenesis
+    let funding =
+            if flagName genesisOnlyFlag `elem` args
+                then LeaveGenesis
+                else FundGenesis
     requested <- either die pure (fundingFrom args)
     unless (funding /= LeaveGenesis || null requested) $
         die "devnet: --genesis-only cannot also fund caller wallets"
@@ -351,14 +376,15 @@ group or address is named, before any node starts.
 -}
 fundingFrom :: [String] -> Either String [Funding]
 fundingFrom args = do
-    groups <- traverse fundGroup (every "--fund" args)
-    addressed <- traverse fundAddressGroup (every "--fund-address" args)
+    groups <- traverse fundGroup (every (flagName fundFlag) args)
+    addressed <-
+        traverse fundAddressGroup (every (flagName fundAddressFlag) args)
     let uniform = fromMaybe [] $ do
-            outputs <- flag "--fund-outputs" args >>= readMaybe
-            lovelace <- flag "--fund-lovelace" args >>= readMaybe
+            outputs <- flag (flagName fundOutputsFlag) args >>= readMaybe
+            lovelace <- flag (flagName fundLovelaceFlag) args >>= readMaybe
             pure
                 [ Funding (TargetKey key) outputs lovelace
-                | key <- every "--fund-skey" args
+                | key <- every (flagName fundSkeyFlag) args
                 ]
     pure (uniform <> groups <> addressed)
 

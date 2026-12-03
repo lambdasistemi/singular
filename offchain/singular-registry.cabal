@@ -439,6 +439,7 @@ executable devnet
   hs-source-dirs:   devnet private-facade
   main-is:          Main.hs
   other-modules:
+    Devnet.Arguments
     Devnet.Probe
     Singular.Registry.Private.Archive
     Singular.Registry.Private.EpochParameters
