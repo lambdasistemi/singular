@@ -21,6 +21,8 @@ module Devnet.Arguments
     , fundSkeyFlag
     , spawnFlags
     , refuseSpawnArguments
+    , facadeSmokeFlags
+    , refuseFacadeSmokeArguments
     , usage
     ) where
 
@@ -107,27 +109,51 @@ spawnFlags =
 value. Nothing has been started when this answers.
 -}
 refuseSpawnArguments :: [String] -> Either String ()
-refuseSpawnArguments = \case
-    [] -> Right ()
-    argument : rest -> case find (named argument) spawnFlags of
-        Nothing -> Left ("devnet: unknown argument " <> show argument)
-        Just flag -> case flagMetavar flag of
-            Nothing
-                | argument == flagName flag -> refuseSpawnArguments rest
-                | otherwise ->
-                    Left
-                        ( "devnet: "
-                            <> flagName flag
-                            <> " takes no value, given as "
-                            <> show argument
-                        )
-            Just _
-                | (flagName flag <> "=") `isPrefixOf` argument ->
-                    refuseSpawnArguments rest
-                | otherwise -> case rest of
-                    _ : more -> refuseSpawnArguments more
-                    [] -> Left ("devnet: " <> flagName flag <> " needs a value")
+refuseSpawnArguments = refuseArguments spawnFlags
+
+-- | The flags @facade-smoke@ reads: the directory its evidence is kept in.
+facadeSmokeFlags :: [Flag]
+facadeSmokeFlags = [evidenceDirFlag]
+
+-- | The check for @facade-smoke@, from the same flags its reader takes.
+refuseFacadeSmokeArguments :: [String] -> Either String ()
+refuseFacadeSmokeArguments = refuseArguments facadeSmokeFlags
+
+{- | Refuse, naming it, the first argument of a command that none of the given flags reads. A flag that takes a value takes the next argument as
+that value only when it is not itself a flag (it does not start with a dash): @--evidence-dir --no-such-flag@ is a missing value and names the
+argument that stands where it should be.
+-}
+refuseArguments :: [Flag] -> [String] -> Either String ()
+refuseArguments flags = go
   where
+    go = \case
+        [] -> Right ()
+        argument : rest -> case find (named argument) flags of
+            Nothing -> Left ("devnet: unknown argument " <> show argument)
+            Just flag -> case flagMetavar flag of
+                Nothing
+                    | argument == flagName flag -> go rest
+                    | otherwise ->
+                        Left
+                            ( "devnet: "
+                                <> flagName flag
+                                <> " takes no value, given as "
+                                <> show argument
+                            )
+                Just _
+                    | (flagName flag <> "=") `isPrefixOf` argument -> go rest
+                    | otherwise -> case rest of
+                        value : more
+                            | not ("-" `isPrefixOf` value) -> go more
+                            | otherwise ->
+                                Left
+                                    ( "devnet: "
+                                        <> flagName flag
+                                        <> " needs a value, and "
+                                        <> show value
+                                        <> " is an option"
+                                    )
+                        [] -> Left ("devnet: " <> flagName flag <> " needs a value")
     named argument flag =
         argument == flagName flag
             || (flagName flag <> "=") `isPrefixOf` argument

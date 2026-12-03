@@ -436,7 +436,7 @@ library koios-http
 executable devnet
   import:           warnings
   default-language: GHC2021
-  hs-source-dirs:   devnet private-facade
+  hs-source-dirs:   devnet private-facade devnet-arguments
   main-is:          Main.hs
   other-modules:
     Devnet.Arguments
@@ -832,12 +832,14 @@ test-suite devnet-argument-tests
   import:             warnings
   type:               exitcode-stdio-1.0
   default-language:   GHC2021
-  hs-source-dirs:     test/DevnetArguments
+  hs-source-dirs:     test/DevnetArguments devnet-arguments
   main-is:            Main.hs
+  other-modules:      Devnet.Arguments
   build-tool-depends: singular-registry:devnet
   build-depends:
     , base
     , directory
+    , filepath
     , process
     , temporary
     , unix

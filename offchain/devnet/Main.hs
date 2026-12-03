@@ -103,6 +103,7 @@ import Devnet.Arguments
     , fundOutputsFlag
     , fundSkeyFlag
     , genesisOnlyFlag
+    , refuseFacadeSmokeArguments
     , refuseSpawnArguments
     , restartControlDirFlag
     , restartResumeTimeoutMsFlag
@@ -209,14 +210,16 @@ dispatch = do
     case args of
         ("run" : command : arguments) -> run command arguments
         ["run"] -> die "devnet run needs a command executable"
-        ("facade-smoke" : rest) -> do
-            gDir <- genesisDir
-            output <-
-                maybe
-                    (die "devnet facade-smoke: --evidence-dir is required")
-                    pure
-                    (flag (flagName evidenceDirFlag) rest)
-            runFacadeSmoke gDir output
+        ("facade-smoke" : help : _) | help `elem` ["--help", "-h"] -> putStr usage
+        ("facade-smoke" : rest) ->
+            either refuse pure (refuseFacadeSmokeArguments rest) >> do
+                gDir <- genesisDir
+                output <-
+                    maybe
+                        (die "devnet facade-smoke: --evidence-dir is required")
+                        pure
+                        (flag (flagName evidenceDirFlag) rest)
+                runFacadeSmoke gDir output
         ("probe" : rest) -> probe rest
         ("spend-reference" : rest) -> spendReference rest
         -- a help flag prints the usage and ends; an argument no reader reads is refused by name: neither starts a chain
