@@ -12,10 +12,12 @@ failing run leaves no node behind. @DEVNET_UNDER_TEST@ names another launcher to
 module Main (main) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (SomeException, try)
-import Control.Monad (filterM, forM_, unless, void)
+import Control.Exception (IOException, mask_, onException, try)
+import Control.Monad (filterM, forM_, unless)
 import Data.Either (fromRight)
-import Data.List (isInfixOf, nub)
+import Data.List (isInfixOf, isPrefixOf, nub)
+import Data.Maybe (fromMaybe, isJust)
+import GHC.Clock (getMonotonicTime)
 import System.Directory
     ( doesDirectoryExist
     , findExecutable
@@ -27,17 +29,25 @@ import System.Exit (ExitCode (..), die, exitFailure)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hPutStrLn, stderr, withFile)
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.Signals (sigKILL, signalProcess)
+import System.Posix.Files (setFileMode)
+import System.Posix.Signals
+    ( sigKILL
+    , sigTERM
+    , signalProcess
+    , signalProcessGroup
+    )
 import System.Process
     ( CreateProcess (..)
+    , Pid
+    , ProcessHandle
     , StdStream (..)
     , createProcess
+    , getPid
     , getProcessExitCode
     , proc
-    , terminateProcess
-    , waitForProcess
     )
 import System.Timeout (timeout)
+import Text.Read (readMaybe)
 
 import Devnet.Arguments
     ( refuseFacadeSmokeArguments
@@ -58,6 +68,12 @@ data Ran = Ran
     -- ^ the processes whose command line named that directory at any moment of the run
     , ranCreated :: [FilePath]
     -- ^ the entries that appeared in that directory at any moment of the run
+    , ranStopped :: Stopped
+    -- ^ what it took to stop what the run started
+    , ranRunaway :: Bool
+    -- ^ whether the launcher passed the resident-size ceiling while it was watched
+    , ranLauncher :: Maybe Int
+    -- ^ the process identity of the launcher
     }
 
 data Expect = Prints | Refuses String | Passes String
@@ -85,8 +101,9 @@ main = do
     echo <-
         findExecutable "echo"
             >>= maybe (die "no echo on the path of the test") pure
+    synthetic <- syntheticCases
     failures <-
-        (acceptedArguments <>) . concat
+        ((synthetic <> acceptedArguments) <>) . concat
             <$> mapM (check devnet genesis) (cases echo)
     forM_ failures (hPutStrLn stderr . ("FAIL " <>))
     unless (null failures) exitFailure
@@ -224,6 +241,13 @@ check devnet genesis (name, arguments, expect) =
                            | not (null (ranSeen ran))
                            ]
                         <> [ name
+                                <> ": the launcher passed the resident-size ceiling and was stopped as a runaway"
+                           | ranRunaway ran
+                           ]
+                        <> [ name <> ": it needed " <> show (ranStopped ran) <> " to be stopped"
+                           | ranStopped ran `elem` [ByKill, NotStopped]
+                           ]
+                        <> [ name
                                 <> ": a process still named it after the launcher was stopped "
                                 <> show (ranProcesses ran)
                            | not (null (ranProcesses ran))
@@ -246,51 +270,81 @@ check devnet genesis (name, arguments, expect) =
                     | otherwise ->
                         said ("it did not name " <> show needle <> ": " <> show (ranErr ran))
 
--- | Run the launcher with its own temporary directory for some seconds at most, watching it; stop it as its owner does, then kill what remains.
+-- | Run the launcher for a case: its arguments, the temporary directory and genesis it is given.
 run
     :: FilePath -> FilePath -> FilePath -> FilePath -> [String] -> IO Ran
 run devnet genesis directory capture arguments = do
     environment <- getEnvironment
+    let overridden = ["TMPDIR", "E2E_GENESIS_DIR"]
+    runCommand
+        15
+        (proc devnet arguments)
+            { env =
+                Just
+                    ( [("TMPDIR", directory), ("E2E_GENESIS_DIR", genesis)]
+                        <> filter ((`notElem` overridden) . fst) environment
+                    )
+            , cwd = Just directory
+            }
+        directory
+        capture
+
+-- | How stopping what a run started went: it left of its own accord, was ended by TERM, needed KILL, or could not be ended at all.
+data Stopped = Left' | ByTerm | ByKill | NotStopped
+    deriving stock (Eq, Show)
+
+-- | The most resident memory, in kB, a launcher may reach under watch before it is stopped as a runaway: two gigabytes.
+residentCeiling :: Int
+residentCeiling = 2_000_000
+
+{- | Run the command, which owns a process group of its own, for at most fifteen seconds, watching the directory and the processes every 50
+milliseconds, and the resident size of the command (a command past the ceiling is stopped as a runaway). Whatever the command started is then stopped
+by its identity (the group it leads), never by what its command line says: TERM, a bounded wait, KILL, a bounded wait, and the result checked and
+reported. The same stop runs when the run is left by an exception, so a test that is interrupted or times out leaves nothing running.
+-}
+runCommand
+    :: Double -> CreateProcess -> FilePath -> FilePath -> IO Ran
+runCommand seconds process directory capture = do
+    began <- getMonotonicTime
     let outPath = capture <> "/out"
         errPath = capture <> "/err"
-        overridden = ["TMPDIR", "E2E_GENESIS_DIR"]
-        -- one look at the directory and the processes, every 50 milliseconds, for as long as the launcher runs (at most 15 seconds)
-        watch handle ticks (seen, created) = do
+        watch handle pid (seen, created) = do
             status <- getProcessExitCode handle
             processes <- processesNaming directory
-            entries <- try @SomeException (listDirectory directory)
+            entries <- try @IOException (listDirectory directory)
+            resident <- maybe (pure 0) residentOf pid
             let seen' = nub (processes <> seen)
                 created' = nub (fromRight [] entries <> created)
             case status of
-                Just code -> pure (Just code, seen', created')
+                Just code -> pure (Just code, seen', created', False)
                 Nothing
-                    | ticks <= (0 :: Int) -> pure (Nothing, seen', created')
-                    | otherwise ->
-                        threadDelay 50_000 >> watch handle (ticks - 1) (seen', created')
-    (ended, seenDuring, createdDuring) <- withFile outPath WriteMode $ \out -> withFile errPath WriteMode $ \err -> do
-        (_, _, _, handle) <-
-            createProcess
-                (proc devnet arguments)
-                    { env =
-                        Just
-                            ( [("TMPDIR", directory), ("E2E_GENESIS_DIR", genesis)]
-                                <> filter ((`notElem` overridden) . fst) environment
-                            )
-                    , cwd = Just directory
-                    , std_out = UseHandle out
-                    , std_err = UseHandle err
-                    }
-        (finished, seen, created) <- watch handle 300 ([], [])
-        case finished of
-            Just _ -> pure ()
-            Nothing -> do
-                terminateProcess handle
-                void (timeout 30_000_000 (waitForProcess handle))
-        pure (finished, seen, created)
-    survivors <- processesNaming directory
+                    | resident > residentCeiling -> pure (Nothing, seen', created', True)
+                    | otherwise -> do
+                        now <- getMonotonicTime
+                        if now - began >= seconds
+                            then pure (Nothing, seen', created', False)
+                            else threadDelay 50_000 >> watch handle pid (seen', created')
+    (ended, seenDuring, createdDuring, runaway, stopped, launcher) <-
+        withFile outPath WriteMode $ \out -> withFile errPath WriteMode $ \err -> do
+            (_, _, _, handle) <-
+                createProcess
+                    process
+                        { std_out = UseHandle out
+                        , std_err = UseHandle err
+                        , create_group = True
+                        }
+            pid <- getPid handle
+            (finished, seen, created, exceeded) <-
+                watch handle pid ([], []) `onException` stopOwned handle
+            how <- case finished of
+                Just _ -> pure Left'
+                Nothing -> stopOwned handle
+            pure (finished, seen, created, exceeded, how, pid)
+    -- what still carries the run's identity once the launcher is stopped: its temporary directory in the command line or in the environment
+    survivors <- processesOwning directory
     forM_
         survivors
-        (try @SomeException . signalProcess sigKILL . fromIntegral)
+        (try @IOException . signalProcess sigKILL . fromIntegral)
     outText <- readFile outPath
     errText <- readFile errPath
     left <- listDirectory directory
@@ -303,11 +357,69 @@ run devnet genesis directory capture arguments = do
             , ranProcesses = survivors
             , ranSeen = seenDuring
             , ranCreated = createdDuring
+            , ranStopped = stopped
+            , ranRunaway = runaway
+            , ranLauncher = fromIntegral <$> launcher
             }
 
--- | The processes whose command line names the directory.
+{- | Stop a command started in a group of its own: TERM to the group, up to ten seconds for the leader to be reaped, then KILL to the group and up to ten
+more; the group is killed once more at the end for what outlived its leader. The answer says which signal it took, or that nothing worked.
+-}
+stopOwned :: ProcessHandle -> IO Stopped
+stopOwned handle = mask_ $ do
+    pid <- getPid handle
+    let signalGroup signal = forM_ pid (try @IOException . signalProcessGroup signal)
+        reaped seconds = poll (seconds * 20)
+        poll :: Int -> IO Bool
+        poll remaining = do
+            status <- getProcessExitCode handle
+            case status of
+                Just _ -> pure True
+                Nothing
+                    | remaining <= 0 -> pure False
+                    | otherwise -> threadDelay 50_000 >> poll (remaining - 1)
+    signalGroup sigTERM
+    byTerm <- reaped 10
+    how <-
+        if byTerm
+            then pure ByTerm
+            else do
+                signalGroup sigKILL
+                byKill <- reaped 10
+                pure (if byKill then ByKill else NotStopped)
+    signalGroup sigKILL
+    pure how
+
+-- | The resident set of a process in kB, or none when it is gone.
+residentOf :: Pid -> IO Int
+residentOf pid = do
+    status <-
+        try @IOException (readFile ("/proc/" <> show pid <> "/status"))
+    pure $ case status of
+        Right text
+            | (line : _) <- [l | l <- lines text, "VmRSS:" `isPrefixOf` l]
+            , [number] <- take 1 (words (drop 6 line)) ->
+                fromMaybe 0 (readMaybe number)
+        _ -> 0
+
+-- | The processes whose command line names the directory (a chain's node does).
 processesNaming :: FilePath -> IO [Int]
-processesNaming directory = do
+processesNaming directory = processesWhere (directory `isInfixOf`) "cmdline"
+
+{- | The processes that carry the run's identity: its temporary directory in the command line or as the TMPDIR of the environment the launcher was
+started with (a launcher's own command line does not name it).
+-}
+processesOwning :: FilePath -> IO [Int]
+processesOwning directory = do
+    byCommandLine <- processesNaming directory
+    byEnvironment <-
+        processesWhere
+            (("TMPDIR=" <> directory <> "\0") `isInfixOf`)
+            "environ"
+    pure (nub (byCommandLine <> byEnvironment))
+
+processesWhere :: (String -> Bool) -> FilePath -> IO [Int]
+processesWhere wanted file = do
     entries <- listDirectory "/proc"
     let pids =
             [ read entry
@@ -316,11 +428,125 @@ processesNaming directory = do
             , all (`elem` ['0' .. '9']) entry
             ]
     filterM
-        (fmap (either (const False) (directory `isInfixOf`)) . readCommandLine)
+        ( \pid ->
+            either (const False) wanted
+                <$> try @IOException
+                    ( readFile ("/proc/" <> show (pid :: Int) <> "/" <> file) >>= \text -> length text `seq` pure text
+                    )
+        )
         pids
 
-readCommandLine :: Int -> IO (Either SomeException String)
-readCommandLine pid =
-    try
-        ( readFile ("/proc/" <> show pid <> "/cmdline") >>= \text -> length text `seq` pure text
-        )
+{- | Cleanup is exercised without a devnet: a command that stands for a launcher that ignores TERM and leaves a child behind, one that ends of its
+own accord, and one the run is torn out from under by an exception. Each reports what it did and the test requires that nothing is left alive,
+reaped by identity (the launcher's command line does not name its temporary directory).
+-}
+syntheticCases :: IO [String]
+syntheticCases = do
+    stubborn <- synthetic
+        "a launcher that ignores TERM and leaves a child"
+        stubbornScript
+        $ \ran left -> do
+            pure
+                ( [ "it was not stopped by KILL: "
+                        <> show (ranStopped ran)
+                        <> " after "
+                        <> show (ranEnded ran)
+                        <> ", stderr "
+                        <> show (ranErr ran)
+                  | ranStopped ran /= ByKill
+                  ]
+                    <> [ "something still named the run after it was stopped: "
+                            <> show (ranProcesses ran)
+                       | not (null (ranProcesses ran))
+                       ]
+                    <> [ "a process of the run is still alive: " <> show left | not (null left)
+                       ]
+                )
+    polite <- synthetic "a launcher that ends of its own accord" politeScript $ \ran left ->
+        pure
+            ( [ "it needed stopping: "
+                    <> show (ranStopped ran)
+                    <> " after "
+                    <> show (ranEnded ran)
+                    <> ", stderr "
+                    <> show (ranErr ran)
+              | ranStopped ran /= Left'
+              ]
+                <> [ "a process of the run is still alive: " <> show left | not (null left)
+                   ]
+            )
+    torn <- tornOutFromUnder
+    pure (stubborn <> polite <> torn)
+  where
+    stubbornScript =
+        "#!/bin/sh\ntrap '' TERM\necho $$ > \"$1\"\nsleep 300 &\necho $! >> \"$1\"\nwait\n"
+    politeScript = "#!/bin/sh\necho $$ > \"$1\"\necho done\n"
+    synthetic name script judge =
+        withSystemTempDirectory "devnet-synthetic" $ \directory ->
+            withSystemTempDirectory "devnet-synthetic-capture" $ \capture -> do
+                let scriptPath = capture <> "/launcher.sh"
+                    pidFile = capture <> "/pids"
+                writeFile scriptPath script
+                setFileMode scriptPath 0o700
+                ran <-
+                    runCommand
+                        3
+                        (stubbedProcess scriptPath pidFile directory)
+                        directory
+                        capture
+                pids <- pidsOf pidFile
+                alive <- filterM stillAlive pids
+                problems <- judge ran alive
+                pure [name <> ": " <> problem | problem <- problems]
+    tornOutFromUnder =
+        withSystemTempDirectory "devnet-synthetic" $ \directory ->
+            withSystemTempDirectory "devnet-synthetic-capture" $ \capture -> do
+                let scriptPath = capture <> "/launcher.sh"
+                    pidFile = capture <> "/pids"
+                writeFile scriptPath stubbornScript
+                setFileMode scriptPath 0o700
+                -- the run is cut short by an exception two seconds in, as an interrupted or timed-out test is
+                interrupted <-
+                    timeout
+                        2_000_000
+                        ( runCommand
+                            30
+                            (stubbedProcess scriptPath pidFile directory)
+                            directory
+                            capture
+                        )
+                pids <- pidsOf pidFile
+                alive <- filterM stillAlive pids
+                pure
+                    ( [ "a launcher that ignores TERM, the run torn out by an exception: the run was not interrupted"
+                      | isJust interrupted
+                      ]
+                        <> [ "a launcher that ignores TERM, the run torn out by an exception: a process of the run is still alive: "
+                                <> show alive
+                           | not (null alive)
+                           ]
+                    )
+    stubbedProcess scriptPath pidFile directory =
+        (proc scriptPath [pidFile])
+            { env =
+                Just [("TMPDIR", directory), ("PATH", "/run/current-system/sw/bin")]
+            , cwd = Just directory
+            }
+    pidsOf pidFile = do
+        text <- try @IOException (readFile pidFile)
+        pure
+            ( either
+                (const [])
+                ( \content -> [pid | word <- lines content, Just pid <- [readMaybe word]]
+                )
+                text
+            )
+    stillAlive :: Int -> IO Bool
+    stillAlive pid = do
+        status <-
+            try @IOException (readFile ("/proc/" <> show pid <> "/stat"))
+        pure $ case status of
+            Right text -> case words (drop 1 (dropWhile (/= ')') text)) of
+                (state : _) -> state /= "Z"
+                [] -> False
+            Left _ -> False
