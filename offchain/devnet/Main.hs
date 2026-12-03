@@ -67,12 +67,14 @@ import Lens.Micro ((&), (.~), (^.))
 import System.Directory
     ( createDirectoryIfMissing
     , getTemporaryDirectory
+    , makeAbsolute
     )
-import System.Environment (getArgs, getEnvironment)
+import System.Environment (getArgs, getEnvironment, lookupEnv)
 import System.Exit (die, exitWith)
 import System.FilePath ((</>))
 import System.IO
     ( BufferMode (..)
+    , hFlush
     , hPutStrLn
     , hSetBuffering
     , stderr
@@ -208,11 +210,22 @@ dispatch = do
 
 -- | Spawn the private facade, fund through shared HTTP, print settings, wait.
 spawn :: [String] -> IO ()
-spawn args = case flag "--restart-control-dir" args of
+spawn args = do
+    start <- either die pure (protocolStartOf args)
+    when (start == ProtocolEleven && "--genesis-only" `elem` args) $
+        die
+            "devnet: --protocol-version 11 cannot be combined with --genesis-only: the transition spends the genesis funds"
+    spawnAt args
+
+spawnAt :: [String] -> IO ()
+spawnAt args = case flag "--restart-control-dir" args of
     Nothing -> withFixture args $ \evidence facade -> do
         fundAndPublish evidence True facade
         forever (threadDelay 3_600_000_000)
     Just control -> do
+        when (protocolStartOf args == Right ProtocolEleven) $
+            die
+                "devnet: --protocol-version 11 cannot be combined with --restart-control-dir"
         deadline <- case flag "--restart-resume-timeout-ms" args of
             Nothing -> pure 120_000_000
             Just spelling -> case readMaybe spelling of
@@ -241,6 +254,8 @@ spawn args = case flag "--restart-control-dir" args of
                         ]
                     )
                 )
+            -- the consumers read this line while the process keeps running: it is flushed, whatever the buffering of the stream
+            hFlush stdout
 
 {- | The CI launcher owns the generated node. Its child receives only public
 provider/time settings and one ephemeral private fixture wallet file.
@@ -311,8 +326,31 @@ run command arguments = do
 
 withFixture :: [String] -> (FilePath -> Facade -> IO a) -> IO a
 withFixture args action = do
+    start <- either die pure (protocolStartOf args)
     (gDir, evidence, funding, observe) <- fixtureInputs args
-    withGeneratedFacade funding gDir observe $ \_ facade -> action evidence facade
+    genesis <- case start of
+        ProtocolTen -> pure gDir
+        ProtocolEleven ->
+            lookupEnv "E2E_GENESIS_DIR_PROTOCOL_11"
+                >>= maybe
+                    ( die
+                        "devnet: --protocol-version 11 needs E2E_GENESIS_DIR_PROTOCOL_11, the genesis directory of the protocol-11 transition"
+                    )
+                    pure
+    withGeneratedFacadeAt start funding genesis observe $ \_ facade -> action evidence facade
+
+{- | The protocol version the chain starts at: the genesis's own without the option, 11 with @--protocol-version 11@ (the transition is enacted
+before the settings are printed); any other value is refused by name, before a node starts.
+-}
+protocolStartOf :: [String] -> Either String ProtocolStart
+protocolStartOf args = case flag "--protocol-version" args of
+    Nothing
+        | "--protocol-version" `elem` args ->
+            Left "devnet: --protocol-version needs a value, 10 or 11"
+        | otherwise -> Right ProtocolTen
+    Just "10" -> Right ProtocolTen
+    Just "11" -> Right ProtocolEleven
+    Just other -> Left ("devnet: --protocol-version takes 10 or 11, not " <> other)
 
 -- Ordinary and restart experiments share real source observation and funding.
 -- Only the explicit private experiment changes the facade session lifetime.
@@ -321,11 +359,13 @@ fixtureInputs
 fixtureInputs args = do
     gDir <- genesisDir
     tmp <- getTemporaryDirectory
+    -- absolute, so that a change of working directory while the transition is enacted cannot move where the events are appended
     evidence <-
-        maybe
-            (createTempDirectory tmp "private-facade-sources-")
-            pure
-            (flag "--evidence-dir" args)
+        makeAbsolute
+            =<< maybe
+                (createTempDirectory tmp "private-facade-sources-")
+                pure
+                (flag "--evidence-dir" args)
     createDirectoryIfMissing True evidence
     lock <- newMVar ()
     let observe event =

@@ -507,6 +507,27 @@ jobs:
       # kept as a job of their own named for what they run.
       - name: Check the private facade's joined lifecycle and fatal failure controls
         run: nix run --quiet .#facade-lifecycle-controls
+  # The protocol version the development chain starts at, read through the provider it prints: the default, 11 with the enacted limits,
+  # and the refusals of a malformed option.
+  devnet-protocol-controls:
+    name: Development chain protocol version controls
+    runs-on: nixos
+    timeout-minutes: 30
+    steps:
+      - name: Reuse this runner's Nix cache
+        run: |
+          cache_dir="$HOME/.cache/singular-ci-nix"
+          mkdir -p "$cache_dir"
+          printf 'XDG_CACHE_HOME=%s\n' "$cache_dir" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Check the protocol version the development chain starts at
+        run: nix run --quiet ./offchain#devnet-protocol-controls
   # #449: the demonstration's refusals on one existing registry, as parallel
   # parts; each part creates its own registry on its own node.
   cli-flags:

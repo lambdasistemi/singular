@@ -8,8 +8,10 @@ receives a node socket; its clients use the normal shared HTTP/client/Wire.
 module Singular.Registry.Private.Facade
     ( Facade (..)
     , GenesisFunding (..)
+    , ProtocolStart (..)
     , HeaderPoint
     , withGeneratedFacade
+    , withGeneratedFacadeAt
     , withRestartableGeneratedFacade
     ) where
 
@@ -72,6 +74,7 @@ import Cardano.Ledger.Plutus.Language
     )
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Node.Client.E2E.Devnet (withCardanoNode)
+import Cardano.Node.Client.E2E.Governance (enactPV11Transition)
 import Cardano.Node.Client.E2E.Setup (genesisAddr, genesisSignKey)
 import Cardano.Node.Client.N2C.ChainSync
     ( Fetched (..)
@@ -98,7 +101,7 @@ import ChainFollower
     )
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (link, withAsync)
-import Control.Exception (throwIO)
+import Control.Exception (Exception, finally, throwIO)
 import Control.Monad (unless, void, when)
 import Control.Monad qualified
 import Control.Tracer (nullTracer)
@@ -137,6 +140,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word64)
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Lens.Micro ((&), (.~), (^.))
 import Network.HTTP.Types
     ( HeaderName
@@ -183,8 +187,18 @@ import System.Directory
     , listDirectory
     , removeFile
     , renameFile
+    , withCurrentDirectory
     )
+import System.Environment (lookupEnv)
 import System.FilePath (takeDirectory, (</>))
+import System.IO
+    ( hClose
+    , hFlush
+    , hGetBuffering
+    , hSetBuffering
+    , stderr
+    , stdout
+    )
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
@@ -228,10 +242,73 @@ withGeneratedFacade
     -> (Value -> IO ())
     -> (Integer -> Facade -> IO a)
     -> IO a
-withGeneratedFacade funding genesisDirectory observer action =
+withGeneratedFacade = withGeneratedFacadeAt ProtocolTen
+
+{- | The protocol version the generated chain is at when the facade starts answering: the genesis's own (10), or 11 after the
+transition the node client library's development harness enacts (the harness's own genesis, whose epochs are short enough for it).
+-}
+data ProtocolStart = ProtocolTen | ProtocolEleven
+    deriving stock (Eq, Show)
+
+{- | The generated facade of a chain started at the given protocol version. At 11 the transition is enacted
+before the facade opens its first session, so nothing it reads or publishes is of the earlier version.
+-}
+withGeneratedFacadeAt
+    :: ProtocolStart
+    -> GenesisFunding
+    -> FilePath
+    -> (Value -> IO ())
+    -> (Integer -> Facade -> IO a)
+    -> IO a
+withGeneratedFacadeAt start funding genesisDirectory observer action =
     withCardanoNode genesisDirectory $ \socket startMs ->
         snd
-            <$> withFacadeSession funding socket observer Nothing (action startMs)
+            <$> withFacadeSession
+                start
+                funding
+                socket
+                observer
+                Nothing
+                (action startMs)
+
+-- | Enact the protocol-11 transition on the node at the socket, over a connection of its own that is closed before the facade's session opens.
+enactProtocolEleven :: FilePath -> IO ()
+enactProtocolEleven socket = do
+    lsq <- newLSQChannel 16
+    submit <- newLTxSChannel 16
+    withAsync
+        (closedConnection =<< runNodeClient (NetworkMagic 42) socket lsq submit)
+        $ \connection -> do
+            link connection
+            -- the harness reads its parameter fixture by a path relative to the working directory: the packaged one is supplied by name
+            root <-
+                lookupEnv "E2E_PV11_FIXTURE_ROOT"
+                    >>= maybe
+                        ( fail
+                            "the protocol-11 transition needs E2E_PV11_FIXTURE_ROOT, the directory holding e2e-test/fixtures/pparams-pv11-mainnet.json"
+                        )
+                        pure
+            withCurrentDirectory
+                root
+                (withStandardOutputOnError (enactPV11Transition lsq submit))
+
+{- | Run an action whose progress lines go to standard output with that output on standard error instead: the first line of this program's
+standard output is its settings, and the harness that enacts the transition prints its progress before them.
+-}
+withStandardOutputOnError :: IO a -> IO a
+withStandardOutputOnError action = do
+    hFlush stdout
+    mode <- hGetBuffering stdout
+    saved <- hDuplicate stdout
+    hDuplicateTo stderr stdout
+    -- restoring the handle resets its buffering to the default of its device, so the mode it had is set again: a settings line written
+    -- afterwards must reach a reader while the process runs
+    action
+        `finally` ( hFlush stdout
+                        >> hDuplicateTo saved stdout
+                        >> hClose saved
+                        >> hSetBuffering stdout mode
+                  )
 
 {- | Explicit test-only restart experiment. The outer node/genesis owner spans
 sequential facade sessions. A numbered pause closes and joins HTTP, LSQ and
@@ -260,6 +337,7 @@ withRestartableGeneratedFacade funding genesisDirectory control resumeMicros obs
                 let first = number == (0 :: Int)
                 (seed, ()) <-
                     withFacadeSession
+                        ProtocolTen
                         (if first then funding else LeaveGenesis)
                         socket
                         observer
@@ -297,13 +375,14 @@ withRestartableGeneratedFacade funding genesisDirectory control resumeMicros obs
             >>= maybe (fail ("missing facade request: " <> expected)) pure
 
 withFacadeSession
-    :: GenesisFunding
+    :: ProtocolStart
+    -> GenesisFunding
     -> FilePath
     -> (Value -> IO ())
     -> Maybe FacadeSeed
     -> (Facade -> IO a)
     -> IO (FacadeSeed, a)
-withFacadeSession funding socket observer previous action = do
+withFacadeSession start funding socket observer previous action = do
     lsq <- newLSQChannel 16
     submit <- newLTxSChannel 16
     -- Real LSQ and full-block following must coexist with the HTTP server.
@@ -384,6 +463,15 @@ withFacadeSession funding socket observer previous action = do
                     link follower
                     withinStartup (awaitArchive server initial)
                     when (funding == FundGenesis) (bootstrapGenesis server)
+                    -- the genesis allocation was observed and validated above, before any transaction of the transition; the blocks of the
+                    -- transition are replayed by the follower before the first external reader is told the chain is ready
+                    when (start == ProtocolEleven) $ do
+                        enactProtocolEleven socket
+                        enacted <- withinStartup (readLedgerSource lsq)
+                        -- the time source names the protocol version it was taken at, and a read of parameters of another version is refused:
+                        -- the source of the enacted chain replaces the one of the chain before the transition
+                        void (publishTime timeRoot (seedGenesis seed) (timeFactsOf enacted))
+                        withinStartup (awaitArchive server enacted)
                     result <- testWithApplication (pure (application server)) $ \port ->
                         action
                             Facade
@@ -398,11 +486,13 @@ withFacadeSession funding socket observer previous action = do
                                 , facadeSocket = socket
                                 }
                     pure (seed, result)
-  where
-    closedConnection =
-        either
-            throwIO
-            (const (fail "private facade source connection closed"))
+
+-- | A node connection that ended is a failure of what owns it: the error it ended with, or the fact that it closed.
+closedConnection :: (Exception e) => Either e a -> IO b
+closedConnection =
+    either
+        throwIO
+        (const (fail "private facade source connection closed"))
 
 {- | The genesis allocation has no transaction CBOR. Convert it to actual
 confirmed outputs before commands start, through an independent private
