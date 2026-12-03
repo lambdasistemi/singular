@@ -14,6 +14,7 @@ module Main (main) where
 import Control.Concurrent (threadDelay)
 import Control.Exception
     ( IOException
+    , finally
     , onException
     , try
     , uninterruptibleMask_
@@ -23,6 +24,13 @@ import Data.Either (fromRight)
 import Data.List (isInfixOf, isPrefixOf, nub)
 import Data.Maybe (fromMaybe, isJust)
 import GHC.Clock (getMonotonicTime)
+import Network.HTTP.Client
+    ( HttpException
+    , defaultManagerSettings
+    , httpLbs
+    , newManager
+    , parseRequest
+    )
 import System.Directory
     ( doesDirectoryExist
     , findExecutable
@@ -32,7 +40,7 @@ import System.Directory
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..), die, exitFailure)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), hPutStrLn, stderr, withFile)
+import System.IO (IOMode (..), hGetLine, hPutStrLn, stderr, withFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Posix.Signals
@@ -109,8 +117,9 @@ main = do
             >>= maybe (die "no echo on the path of the test") pure
     synthetic <- syntheticCases
     heap <- heapCeilingCases devnet genesis
+    retention <- retentionCases devnet genesis
     failures <-
-        ((synthetic <> heap <> acceptedArguments) <>) . concat
+        ((synthetic <> heap <> retention <> acceptedArguments) <>) . concat
             <$> mapM (check devnet genesis) (cases echo)
     forM_ failures (hPutStrLn stderr . ("FAIL " <>))
     unless (null failures) exitFailure
@@ -461,7 +470,75 @@ untilNoneOwned directory turns = do
         then pure owned
         else threadDelay 50_000 >> untilNoneOwned directory (turns - 1)
 
-{- | A launcher given a heap ceiling far below what it needs dies of it, and leaves nothing running. The ceiling is a runtime option the launcher accepts
+{- | A launcher answering requests does not keep them. Every exchange it serves is written out as it happens; the launcher must not also hold it in
+memory, or its heap grows with the work done (a batch measurement of ten minutes made it exceed three gigabytes). It is started under a heap ceiling of
+320 MB (its start needs more than 256), asked a thousand times for the protocol parameters (tens of kilobytes recorded for each answer) and must stay up and answer every one.
+-}
+retentionCases :: FilePath -> FilePath -> IO [String]
+retentionCases devnet genesis =
+    withSystemTempDirectory "devnet-retention" $ \directory ->
+        withSystemTempDirectory "devnet-retention-capture" $ \capture -> do
+            environment <- getEnvironment
+            let overridden = ["TMPDIR", "E2E_GENESIS_DIR"]
+                errPath = capture <> "/err"
+            (answered, survivors) <- withFile errPath WriteMode $ \err -> do
+                (_, Just out, _, handle) <-
+                    createProcess
+                        (proc devnet ["+RTS", "-M320m", "-RTS"])
+                            { env =
+                                Just
+                                    ( [("TMPDIR", directory), ("E2E_GENESIS_DIR", genesis)]
+                                        <> filter ((`notElem` overridden) . fst) environment
+                                    )
+                            , cwd = Just directory
+                            , std_out = CreatePipe
+                            , std_err = UseHandle err
+                            , create_group = True
+                            }
+                pid <- getPid handle
+                let stop = stopOwned handle pid
+                    serve = do
+                        settings <- timeout 180_000_000 (hGetLine out)
+                        case settings >>= providerUrl of
+                            Nothing -> pure 0
+                            Just url -> do
+                                manager <- newManager defaultManagerSettings
+                                request <- parseRequest (url <> "/cli_protocol_params")
+                                let ask :: Int -> IO Int
+                                    ask count
+                                        | count >= 1000 = pure count
+                                        | otherwise = do
+                                            reply <- try @HttpException (httpLbs request manager)
+                                            case reply of
+                                                Right _ -> ask (count + 1)
+                                                Left _ -> pure count
+                                ask 0
+                answered <- serve `finally` stop
+                survivors <- untilNoneOwned directory 60
+                pure (answered, survivors)
+            pure
+                ( [ "a launcher under a 320 MB heap ceiling answered only "
+                        <> show answered
+                        <> " of 1000 requests before it stopped answering"
+                  | answered < 1000
+                  ]
+                    <> [ "the launcher left " <> show survivors <> " running"
+                       | not (null survivors)
+                       ]
+                )
+  where
+    providerUrl line = case breakOn "\"providerUrl\":\"" line of
+        Just rest -> Just (takeWhile (/= '"') rest)
+        Nothing -> Nothing
+    breakOn needle = go
+      where
+        go [] = Nothing
+        go s@(_ : more)
+            | needle `isPrefixOf` s = Just (drop (length needle) s)
+            | otherwise = go more
+
+{- | A launcher given a heap ceiling far below what it needs
+ dies of it, and leaves nothing running. The ceiling is a runtime option the launcher accepts
 (it is built to take them) and is given as the first thing on its command line; the chain it starts, if it got that far, goes with it.
 -}
 heapCeilingCases :: FilePath -> FilePath -> IO [String]

@@ -21,7 +21,6 @@ import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Node.Client.E2E.Setup (genesisAddr, genesisSignKey)
-import Control.Concurrent.MVar (newMVar, withMVar)
 import Control.Exception (finally, throwIO)
 import Control.Monad (unless)
 import Control.Tracer (nullTracer)
@@ -46,6 +45,7 @@ import Singular.Registry.LedgerProvider
     )
 import Singular.Registry.Private.Archive
 import Singular.Registry.Private.Facade
+import Singular.Registry.Private.SmokeObserver (smokeObserver)
 import Singular.Registry.SessionIO qualified as Session
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Terminal (withReads)
@@ -55,22 +55,14 @@ import System.FilePath ((</>))
 runFacadeSmoke :: FilePath -> FilePath -> IO ()
 runFacadeSmoke genesisDirectory outputDirectory = do
     createDirectoryIfMissing True outputDirectory
-    journalLock <- newMVar ()
-    let observe event =
-            withMVar
-                journalLock
-                ( \_ ->
-                    LBS.appendFile
-                        (outputDirectory </> "independent-facade-sources.jsonl")
-                        (encode event <> "\n")
-                )
+    (observe, seen) <- smokeObserver outputDirectory
     withGeneratedFacade FundGenesis genesisDirectory observe $ \_ facade ->
         withReads
             nullTracer
             nullTracer
             (facadeSettings facade)
             (exercise facade)
-            `finally` ( facadeSources facade
+            `finally` ( seen
                             >>= LBS.writeFile (outputDirectory </> "independent-facade-sources.json")
                                 . encode
                       )
