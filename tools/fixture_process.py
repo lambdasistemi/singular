@@ -88,7 +88,9 @@ def owned_run_directory(work, socket):
     if run.parent != Path(os.path.abspath(work)) or not RUN_DIRECTORY.fullmatch(
         run.name
     ):
-        raise RuntimeError(f"the node socket {socket} is not in a run directory of {work}")
+        raise RuntimeError(
+            f"the node socket {socket} is not in a run directory of {work}"
+        )
     return run
 
 
@@ -111,7 +113,7 @@ def controls():
     for socket in (
         f"{work}/elsewhere/node.sock",
         f"{work}/nested/cardano-e2e-1a2b/node.sock",
-        f"/tmp/other/cardano-e2e-1a2b/node.sock",
+        "/tmp/other/cardano-e2e-1a2b/node.sock",
         f"{work}/cardano-e2e-zz/node.sock",
         f"{work}/cardano-e2e-1a2b-extra/node.sock",
     ):
@@ -127,7 +129,14 @@ def controls():
     exact = {
         "pid": 4242,
         "executable": "/nix/store/x-cardano-node/bin/cardano-node",
-        "arguments": ["cardano-node", "run", "--config", config, "--socket-path", socket],
+        "arguments": [
+            "cardano-node",
+            "run",
+            "--config",
+            config,
+            "--socket-path",
+            socket,
+        ],
     }
     yes = lambda pid, owner: True  # noqa: E731
     no = lambda pid, owner: False  # noqa: E731
@@ -135,20 +144,44 @@ def controls():
     unrelated = {
         "another run's config": dict(
             exact,
-            arguments=["cardano-node", "run", "--config", f"{work}/cardano-e2e-ffff/node-config.json", "--socket-path", socket],
+            arguments=[
+                "cardano-node",
+                "run",
+                "--config",
+                f"{work}/cardano-e2e-ffff/node-config.json",
+                "--socket-path",
+                socket,
+            ],
         ),
         "another run's socket": dict(
             exact,
-            arguments=["cardano-node", "run", "--config", config, "--socket-path", f"{work}/cardano-e2e-ffff/node.sock"],
+            arguments=[
+                "cardano-node",
+                "run",
+                "--config",
+                config,
+                "--socket-path",
+                f"{work}/cardano-e2e-ffff/node.sock",
+            ],
         ),
         "not a cardano-node": dict(exact, executable="/nix/store/x-sleep/bin/sleep"),
         "not started as run": dict(
-            exact, arguments=["cardano-node", "version", "--config", config, "--socket-path", socket]
+            exact,
+            arguments=[
+                "cardano-node",
+                "version",
+                "--config",
+                config,
+                "--socket-path",
+                socket,
+            ],
         ),
     }
     for name, record in unrelated.items():
         assert not is_owned_node(record, config, socket, 1, descends=yes), name
-    assert not is_owned_node(exact, config, socket, 1, descends=no), "another owner's node"
+    assert not is_owned_node(exact, config, socket, 1, descends=no), (
+        "another owner's node"
+    )
     # descent is real: a child descends from this process, this process not from it
     child = subprocess.Popen(["sleep", "30"])
     try:
