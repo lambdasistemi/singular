@@ -142,7 +142,7 @@ main = hspec $ do
         (tagged "Singular.Registry.Private.Archive" [History, Recovery])
         Singular.Registry.Private.ArchiveSpec.spec
     describe
-        (tagged "Singular.Registry.Private.Smoke" [Provider])
+        (tagged "Singular.Registry.Private.SmokeObserver" [Provider])
         Singular.Registry.Private.SmokeObserverSpec.spec
     describe
         (tagged "Singular.Registry.Lifecycle" [Provider])
