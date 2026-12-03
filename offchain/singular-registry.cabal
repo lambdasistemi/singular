@@ -493,7 +493,14 @@ executable devnet
     , wai
     , warp
 
-  ghc-options:      -threaded -with-rtsopts=-N
+  -- A heap ceiling built into the launcher: an idle chain made the launcher's
+  -- resident size climb past 5 GB in thirty minutes (0.8 GB at ten minutes,
+  -- 1.5 GB at fifteen, 2.9 GB at nineteen), and a runaway one reached 84 GB.
+  -- Three gigabytes leaves every normal run (a journey is minutes) with
+  -- several times the headroom it uses, and stops a runaway in about twenty
+  -- minutes with a heap error instead of the machine's memory. -rtsopts lets a
+  -- test give a much lower ceiling to prove the launcher dies of it.
+  ghc-options:      -threaded -rtsopts "-with-rtsopts=-N -M3g"
 
 test-suite cage-tests
   import:           warnings

@@ -108,8 +108,9 @@ main = do
         findExecutable "echo"
             >>= maybe (die "no echo on the path of the test") pure
     synthetic <- syntheticCases
+    heap <- heapCeilingCases devnet genesis
     failures <-
-        ((synthetic <> acceptedArguments) <>) . concat
+        ((synthetic <> heap <> acceptedArguments) <>) . concat
             <$> mapM (check devnet genesis) (cases echo)
     forM_ failures (hPutStrLn stderr . ("FAIL " <>))
     unless (null failures) exitFailure
@@ -345,7 +346,8 @@ runCommand seconds process directory capture = do
             how <- stopOwned handle pid
             pure (finished, seen, created, exceeded, how, pid)
     -- what still carries the run's identity once the launcher is stopped: its temporary directory in the command line or in the environment
-    survivors <- processesOwning directory
+    -- a node of a launcher that has just gone goes with it within moments: give it a few seconds before calling it a survivor
+    survivors <- untilNoneOwned directory 60
     forM_
         survivors
         (try @IOException . signalProcess sigKILL . fromIntegral)
@@ -451,7 +453,49 @@ processesWhere wanted file = do
         )
         pids
 
-{- | Cleanup is exercised without a devnet: a command that stands for a launcher that ignores TERM and leaves a child behind, one that ends of its
+-- | The processes that carry the run's identity, scanned until there are none or the number of 50 ms turns is spent.
+untilNoneOwned :: FilePath -> Int -> IO [Int]
+untilNoneOwned directory turns = do
+    owned <- processesOwning directory
+    if null owned || turns <= 0
+        then pure owned
+        else threadDelay 50_000 >> untilNoneOwned directory (turns - 1)
+
+{- | A launcher given a heap ceiling far below what it needs dies of it, and leaves nothing running. The ceiling is a runtime option the launcher accepts
+(it is built to take them) and is given as the first thing on its command line; the chain it starts, if it got that far, goes with it.
+-}
+heapCeilingCases :: FilePath -> FilePath -> IO [String]
+heapCeilingCases devnet genesis =
+    withSystemTempDirectory "devnet-heap" $ \directory ->
+        withSystemTempDirectory "devnet-heap-capture" $ \capture -> do
+            ran <- run devnet genesis directory capture ["+RTS", "-M24m", "-RTS"]
+            -- the ceiling it carries by default is the one it was built with, not one the caller must remember to give
+            built <-
+                withSystemTempDirectory "devnet-heap-info" $ \infoDirectory ->
+                    withSystemTempDirectory "devnet-heap-info-capture" $ \infoCapture ->
+                        run devnet genesis infoDirectory infoCapture ["+RTS", "--info"]
+            let said message = ["a launcher given a 24 MB heap ceiling: " <> message]
+            pure
+                ( case ranEnded ran of
+                    Nothing -> said "it did not end by itself"
+                    Just ExitSuccess -> said "it ended 0"
+                    Just (ExitFailure _)
+                        | "Heap exhausted" `isInfixOf` ranErr ran -> []
+                        | otherwise ->
+                            said ("it ended without a heap error: " <> show (ranErr ran))
+                    <> [ "a launcher asked for its runtime flags carries no 3 GB heap ceiling by default: "
+                            <> show (ranOut built)
+                       | not ("-M3g" `isInfixOf` ranOut built)
+                       ]
+                    <> [ "a launcher that ran out of heap left "
+                            <> show (ranProcesses ran)
+                            <> " running"
+                       | not (null (ranProcesses ran))
+                       ]
+                )
+
+{- | Cleanup is exercised without a devnet:
+ a command that stands for a launcher that ignores TERM and leaves a child behind, one that ends of its
 own accord, and one the run is torn out from under by an exception. Each reports what it did and the test requires that nothing is left alive,
 reaped by identity (the launcher's command line does not name its temporary directory).
 -}
