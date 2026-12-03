@@ -825,3 +825,18 @@ executable vault-seal
     , singular-registry:registry-cli
 
   ghc-options:      -threaded -with-rtsopts=-N
+
+-- #828: the built devnet launcher, run as a process: it starts no chain for a help flag or an argument it does not read.
+test-suite devnet-argument-tests
+  import:             warnings
+  type:               exitcode-stdio-1.0
+  default-language:   GHC2021
+  hs-source-dirs:     test/DevnetArguments
+  main-is:            Main.hs
+  build-tool-depends: singular-registry:devnet
+  build-depends:
+    , base
+    , directory
+    , process
+    , temporary
+    , unix
