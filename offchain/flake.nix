@@ -337,6 +337,25 @@
                 --prefix PATH : ${cardanoNode}/bin
             '';
 
+        # #828: the built launcher, run as a process: it prints usage for a
+        # help flag and refuses an argument no reader reads, starting no chain
+        # (no directory, no node). The wrapped launcher is on the test's PATH;
+        # a launcher that starts a chain is stopped and what remains killed by
+        # the test itself, in a temporary directory of its own per case.
+        devnet-argument-tests =
+          pkgs.runCommand "devnet-argument-tests"
+            {
+              buildInputs = [ pkgs.makeWrapper ];
+              meta = (components.tests.devnet-argument-tests.meta or { }) // {
+                mainProgram = "devnet-argument-tests";
+              };
+            }
+            ''
+              mkdir -p $out/bin
+              makeWrapper ${pkgs.lib.getExe components.tests.devnet-argument-tests} $out/bin/devnet-argument-tests \
+                --prefix PATH : ${devnet}/bin
+            '';
+
         # #326 R5: the external leg. A devnet started as a process of its own
         # funds a fresh key; the contract suite then reaches that node only
         # by the private probe socket in the devnet settings, magic and key.
@@ -411,7 +430,7 @@
           # The generic development node remains available to command journeys.
           inherit devnet;
           # #326: the contract suite and its external leg.
-          inherit contract-tests contract-external;
+          inherit contract-tests contract-external devnet-argument-tests;
           # #299: the packaged `singular registry` commands. It reaches a
           # node through the socket its caller names and spawns none, so it
           # needs no cardano-node on its PATH.
@@ -454,6 +473,12 @@
             type = "app";
             meta.description = "Run external command contract checks";
             program = pkgs.lib.getExe contract-external;
+          };
+          # #828.
+          devnet-argument-tests = {
+            type = "app";
+            meta.description = "Run the devnet launcher argument tests";
+            program = pkgs.lib.getExe devnet-argument-tests;
           };
           # #299.
           singular = {

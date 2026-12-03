@@ -436,9 +436,10 @@ library koios-http
 executable devnet
   import:           warnings
   default-language: GHC2021
-  hs-source-dirs:   devnet private-facade
+  hs-source-dirs:   devnet private-facade devnet-arguments
   main-is:          Main.hs
   other-modules:
+    Devnet.Arguments
     Devnet.Probe
     Singular.Registry.Private.Archive
     Singular.Registry.Private.EpochParameters
@@ -825,3 +826,20 @@ executable vault-seal
     , singular-registry:registry-cli
 
   ghc-options:      -threaded -with-rtsopts=-N
+
+-- #828: the built devnet launcher, run as a process: it starts no chain for a help flag or an argument it does not read.
+test-suite devnet-argument-tests
+  import:             warnings
+  type:               exitcode-stdio-1.0
+  default-language:   GHC2021
+  hs-source-dirs:     test/DevnetArguments devnet-arguments
+  main-is:            Main.hs
+  other-modules:      Devnet.Arguments
+  build-tool-depends: singular-registry:devnet
+  build-depends:
+    , base
+    , directory
+    , filepath
+    , process
+    , temporary
+    , unix

@@ -353,6 +353,11 @@ jobs:
       - name: Run the contract suite against an externally started DevNet
         working-directory: offchain
         run: CONTRACT_RESULTS="$CONTRACT_RESULTS_DIR/external.jsonl" nix run --quiet .#contract-external
+      # #828: the launcher prints usage for a help flag and refuses an argument no reader reads, starting no chain; a launcher that did
+      # would be stopped by the test and what it left killed. It starts no node when green, so it adds none to the one-devnet lane.
+      - name: The devnet launcher starts nothing for a help flag or an argument it does not read
+        working-directory: offchain
+        run: nix run --quiet .#devnet-argument-tests
       - name: Preserve candidate-bound contract results
         if: always() && env.CONTRACT_RESULTS_DIR != ''
         uses: actions/upload-artifact@v7
