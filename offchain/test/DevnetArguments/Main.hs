@@ -31,7 +31,8 @@ import System.IO (IOMode (..), hPutStrLn, stderr, withFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Posix.Signals
-    ( sigKILL
+    ( nullSignal
+    , sigKILL
     , sigTERM
     , signalProcess
     , signalProcessGroup
@@ -245,7 +246,7 @@ check devnet genesis (name, arguments, expect) =
                            | ranRunaway ran
                            ]
                         <> [ name <> ": it needed " <> show (ranStopped ran) <> " to be stopped"
-                           | ranStopped ran `elem` [ByKill, NotStopped]
+                           | ranStopped ran /= Left'
                            ]
                         <> [ name
                                 <> ": a process still named it after the launcher was stopped "
@@ -335,10 +336,8 @@ runCommand seconds process directory capture = do
                         }
             pid <- getPid handle
             (finished, seen, created, exceeded) <-
-                watch handle pid ([], []) `onException` stopOwned handle
-            how <- case finished of
-                Just _ -> pure Left'
-                Nothing -> stopOwned handle
+                watch handle pid ([], []) `onException` stopOwned handle pid
+            how <- stopOwned handle pid
             pure (finished, seen, created, exceeded, how, pid)
     -- what still carries the run's identity once the launcher is stopped: its temporary directory in the command line or in the environment
     survivors <- processesOwning directory
@@ -362,33 +361,43 @@ runCommand seconds process directory capture = do
             , ranLauncher = fromIntegral <$> launcher
             }
 
-{- | Stop a command started in a group of its own: TERM to the group, up to ten seconds for the leader to be reaped, then KILL to the group and up to ten
-more; the group is killed once more at the end for what outlived its leader. The answer says which signal it took, or that nothing worked.
+{- | Stop what a command started in a group of its own, on every exit path of the run, the normal one included. When the leader is reaped and the group
+is empty nothing is signalled and the answer is that it left by itself. Otherwise: TERM to the group, up to ten seconds for the leader to be reaped and
+the group to be empty, then KILL to the group and up to ten more; the answer says which signal it took, or that nothing worked.
 -}
-stopOwned :: ProcessHandle -> IO Stopped
-stopOwned handle = mask_ $ do
-    pid <- getPid handle
+stopOwned :: ProcessHandle -> Maybe Pid -> IO Stopped
+stopOwned handle pid = mask_ $ do
     let signalGroup signal = forM_ pid (try @IOException . signalProcessGroup signal)
-        reaped seconds = poll (seconds * 20)
-        poll :: Int -> IO Bool
-        poll remaining = do
+        groupAlive = case pid of
+            Nothing -> pure False
+            Just p ->
+                either (const False) (const True)
+                    <$> try @IOException (signalProcessGroup nullSignal p)
+        gone = do
             status <- getProcessExitCode handle
-            case status of
-                Just _ -> pure True
-                Nothing
-                    | remaining <= 0 -> pure False
-                    | otherwise -> threadDelay 50_000 >> poll (remaining - 1)
-    signalGroup sigTERM
-    byTerm <- reaped 10
-    how <-
-        if byTerm
-            then pure ByTerm
-            else do
-                signalGroup sigKILL
-                byKill <- reaped 10
-                pure (if byKill then ByKill else NotStopped)
-    signalGroup sigKILL
-    pure how
+            alive <- groupAlive
+            pure (isJust status && not alive)
+        settled :: Int -> IO Bool
+        settled remaining = do
+            done <- gone
+            if done
+                then pure True
+                else
+                    if remaining <= 0
+                        then pure False
+                        else threadDelay 50_000 >> settled (remaining - 1)
+    already <- gone
+    if already
+        then pure Left'
+        else do
+            signalGroup sigTERM
+            byTerm <- settled 200
+            if byTerm
+                then pure ByTerm
+                else do
+                    signalGroup sigKILL
+                    byKill <- settled 200
+                    pure (if byKill then ByKill else NotStopped)
 
 -- | The resident set of a process in kB, or none when it is gone.
 residentOf :: Pid -> IO Int
@@ -475,11 +484,38 @@ syntheticCases = do
                 <> [ "a process of the run is still alive: " <> show left | not (null left)
                    ]
             )
+    leavesStubborn <-
+        synthetic
+            "a launcher that ends of its own accord leaving a child that ignores TERM"
+            leavesStubbornScript
+            $ \ran left ->
+                pure
+                    ( [ "the child was not stopped by KILL: " <> show (ranStopped ran)
+                      | ranStopped ran /= ByKill
+                      ]
+                        <> [ "a process of the run is still alive: " <> show left | not (null left)
+                           ]
+                    )
+    leavesPolite <-
+        synthetic
+            "a launcher that ends of its own accord leaving a child"
+            leavesPoliteScript
+            $ \ran left ->
+                pure
+                    ( [ "the child was not stopped by TERM: " <> show (ranStopped ran)
+                      | ranStopped ran /= ByTerm
+                      ]
+                        <> [ "a process of the run is still alive: " <> show left | not (null left)
+                           ]
+                    )
     torn <- tornOutFromUnder
-    pure (stubborn <> polite <> torn)
+    pure (stubborn <> polite <> leavesStubborn <> leavesPolite <> torn)
   where
     stubbornScript =
         "#!/bin/sh\ntrap '' TERM\necho $$ > \"$1\"\nsleep 300 &\necho $! >> \"$1\"\nwait\n"
+    leavesStubbornScript =
+        "#!/bin/sh\ntrap '' TERM\necho $$ > \"$1\"\nsleep 300 &\necho $! >> \"$1\"\n"
+    leavesPoliteScript = "#!/bin/sh\necho $$ > \"$1\"\nsleep 300 &\necho $! >> \"$1\"\n"
     politeScript = "#!/bin/sh\necho $$ > \"$1\"\necho done\n"
     synthetic name script judge =
         withSystemTempDirectory "devnet-synthetic" $ \directory ->
