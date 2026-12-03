@@ -42,6 +42,11 @@ let
       # #326: the backend contract suite; registry.yml job `contract` runs
       # nix run .#contract-tests and nix run .#contract-external.
       "contract-tests"
+      # #828: the built devnet launcher run as a process; it starts no chain
+      # for a help flag or an argument no reader reads. It runs under the
+      # launcher process cap (MemoryMax, RuntimeMaxSec), never in a check
+      # that may start a node.
+      "devnet-argument-tests"
     ];
     # #389: the inherited public Koios HTTP client and recorder stay active.
     # Generic ledger evidence, signing, wallet, time and fixed local services
