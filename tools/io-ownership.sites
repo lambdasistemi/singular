@@ -190,7 +190,7 @@ offchain/lib/Singular/Registry/Trie/PureManager.hs pureWithTrie readIORef 2
 offchain/local-services/Singular/Registry/SessionIO.hs validityUpper newIORef 1
 offchain/local-services/Singular/Registry/SessionIO.hs validityUpper readIORef 1
 offchain/local-services/Singular/Registry/SessionIO.hs validityUpper writeIORef 1
-offchain/private-facade/Singular/Registry/Private/Facade.hs <decl> IORef 2
+offchain/private-facade/Singular/Registry/Private/Facade.hs <decl> IORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs answer readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs answerArchive readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs answerAssetInfo readIORef 1
@@ -201,13 +201,15 @@ offchain/private-facade/Singular/Registry/Private/Facade.hs bootstrapGenesis rea
 offchain/private-facade/Singular/Registry/Private/Facade.hs enactProtocolEleven link 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs enactProtocolEleven withAsync 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs intersector readIORef 1
-offchain/private-facade/Singular/Registry/Private/Facade.hs record atomicModifyIORef' 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs updateArchive atomicModifyIORef' 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession link 2
-offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession newIORef 2
-offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession readIORef 2
+offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession newIORef 1
+offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession withAsync 2
+offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke modifyIORef' 1
+offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke newIORef 1
 offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke newMVar 1
+offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke readIORef 1
 offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke withMVar 1
 offchain/test/Singular/CLI/CommandRunSpec.hs <decl> IORef 2
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities readIORef 1

@@ -88,6 +88,9 @@ data ArchiveFailure
 
 instance Exception ArchiveFailure
 
+{- | The blocks followed, the newest first, each with the spendable outputs after it (every one forced when it is appended: a frame that held a
+thunk for them would hold the archive it came from, and so retain every earlier archive in turn).
+-}
 data Archive = Archive
     { archiveGenesis :: Map TxIn (TxOut ConwayEra)
     , archiveFrames :: [(ArchivedBlock, Map TxIn (TxOut ConwayEra))]
@@ -97,11 +100,12 @@ data Archive = Archive
 emptyArchive :: Map TxIn (TxOut ConwayEra) -> Archive
 emptyArchive genesis = Archive genesis []
 
+-- | The blocks followed, the oldest first.
 archiveBlocks :: Archive -> [ArchivedBlock]
-archiveBlocks = map fst . archiveFrames
+archiveBlocks = reverse . map fst . archiveFrames
 
 archiveOutputs :: Archive -> Map TxIn (TxOut ConwayEra)
-archiveOutputs archive = case reverse (archiveFrames archive) of
+archiveOutputs archive = case archiveFrames archive of
     [] -> archiveGenesis archive
     (_, outputs) : _ -> outputs
 
@@ -137,7 +141,7 @@ appendBlock
     -> Archive
     -> Either ArchiveFailure Archive
 appendBlock point slot height transactions archive = do
-    case reverse (archiveFrames archive) of
+    case archiveFrames archive of
         (previous, _) : _ ->
             unless (height > archivedHeight previous) $
                 Left (ArchiveNonIncreasingBlock (archivedHeight previous) height)
@@ -145,14 +149,16 @@ appendBlock point slot height transactions archive = do
     let seen =
             Set.fromList
                 [ archivedId tx
-                | block <- archiveBlocks archive
+                | (block, _) <- archiveFrames archive
                 , tx <- archivedTransactions block
                 ]
     (outputs, _, material) <-
         foldM apply (archiveOutputs archive, seen, []) transactions
     let block = ArchivedBlock point slot height material
-    pure
-        archive{archiveFrames = archiveFrames archive <> [(block, outputs)]}
+    -- the outputs are forced here, not left as a thunk that names the archive they were taken from
+    pure $!
+        outputs `seq`
+            archive{archiveFrames = (block, outputs) : archiveFrames archive}
   where
     apply (outputs, seen, material) tx = do
         let identity = txIdTx tx
@@ -221,6 +227,6 @@ resolve identity outputs references =
 rollbackArchive
     :: HeaderPoint -> Archive -> Either ArchiveFailure Archive
 rollbackArchive Chain.GenesisPoint archive = Right archive{archiveFrames = []}
-rollbackArchive point archive = case break ((== point) . archivedPoint . fst) (archiveFrames archive) of
-    (_, []) -> Left (ArchiveUnknownRollback point)
-    (before, frame : _) -> Right archive{archiveFrames = before <> [frame]}
+rollbackArchive point archive = case dropWhile ((/= point) . archivedPoint . fst) (archiveFrames archive) of
+    [] -> Left (ArchiveUnknownRollback point)
+    kept -> Right archive{archiveFrames = kept}

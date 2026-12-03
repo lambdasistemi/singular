@@ -28,6 +28,7 @@ import Control.Tracer (nullTracer)
 import Data.Aeson (encode, object, (.=))
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as LBS
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Sequence.Strict qualified as Seq
 import Data.Set qualified as Set
@@ -56,7 +57,10 @@ runFacadeSmoke :: FilePath -> FilePath -> IO ()
 runFacadeSmoke genesisDirectory outputDirectory = do
     createDirectoryIfMissing True outputDirectory
     journalLock <- newMVar ()
-    let observe event =
+    -- this short-lived command, unlike the launcher, also writes the events it saw as one document at the end
+    seen <- newIORef []
+    let observe event = do
+            modifyIORef' seen (event :)
             withMVar
                 journalLock
                 ( \_ ->
@@ -70,9 +74,10 @@ runFacadeSmoke genesisDirectory outputDirectory = do
             nullTracer
             (facadeSettings facade)
             (exercise facade)
-            `finally` ( facadeSources facade
+            `finally` ( readIORef seen
                             >>= LBS.writeFile (outputDirectory </> "independent-facade-sources.json")
                                 . encode
+                                . reverse
                       )
   where
     exercise facade capabilities = do
