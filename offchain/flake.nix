@@ -284,6 +284,17 @@
             bash "$src/nix/registry-cli-build-graph-check.sh" "$src"
           '';
         };
+        devnetProtocolControlsApp = pkgs.writeShellApplication {
+          name = "devnet-protocol-controls";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.curl
+            pkgs.jq
+          ];
+          text = ''
+            bash ${./nix/devnet-protocol-controls.sh} ${devnet}/bin/devnet
+          '';
+        };
         registryCliBuildGraphControlsApp = pkgs.writeShellApplication {
           name = "registry-cli-build-graph-controls";
           runtimeInputs = buildGraphRuntime;
@@ -304,7 +315,10 @@
             ''
               mkdir -p $out/bin
               makeWrapper ${pkgs.lib.getExe components.exes.devnet} $out/bin/devnet \
-                --prefix PATH : ${cardanoNode}/bin
+                --prefix PATH : ${cardanoNode}/bin \
+                --set-default E2E_GENESIS_DIR ${./e2e-test/genesis} \
+                --set-default E2E_GENESIS_DIR_PROTOCOL_11 ${./e2e-test/genesis-protocol-11} \
+                --set-default E2E_PV11_FIXTURE_ROOT ${./e2e-test/protocol-11}
             '';
 
         # #326: the backend contract suite over every adapter, wrapped so it
@@ -482,6 +496,11 @@
             type = "app";
             meta.description = "Run registry command build graph controls";
             program = pkgs.lib.getExe registryCliBuildGraphControlsApp;
+          };
+          devnet-protocol-controls = {
+            type = "app";
+            meta.description = "Check the protocol version the development chain starts at";
+            program = pkgs.lib.getExe devnetProtocolControlsApp;
           };
         };
 

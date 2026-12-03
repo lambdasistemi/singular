@@ -198,6 +198,8 @@ offchain/private-facade/Singular/Registry/Private/Facade.hs answerCarriers readI
 offchain/private-facade/Singular/Registry/Private/Facade.hs answerPolicyAssets readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs awaitArchive readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs bootstrapGenesis readIORef 1
+offchain/private-facade/Singular/Registry/Private/Facade.hs enactProtocolEleven link 1
+offchain/private-facade/Singular/Registry/Private/Facade.hs enactProtocolEleven withAsync 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs intersector readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs record atomicModifyIORef' 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs updateArchive atomicModifyIORef' 1

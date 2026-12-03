@@ -19,6 +19,7 @@ module Devnet.Arguments
     , fundOutputsFlag
     , fundLovelaceFlag
     , fundSkeyFlag
+    , protocolVersionFlag
     , spawnFlags
     , refuseSpawnArguments
     , facadeSmokeFlags
@@ -44,6 +45,7 @@ evidenceDirFlag
     , fundOutputsFlag
     , fundLovelaceFlag
     , fundSkeyFlag
+    , protocolVersionFlag
         :: Flag
 evidenceDirFlag =
     Flag
@@ -90,6 +92,11 @@ fundSkeyFlag =
         "--fund-skey"
         (Just "FILE")
         "a payment key file whose wallet is funded (repeatable)"
+protocolVersionFlag =
+    Flag
+        "--protocol-version"
+        (Just "N")
+        "start the chain at protocol version N (10, the default, or 11)"
 
 -- | Every flag the launcher's chain-starting command reads.
 spawnFlags :: [Flag]
@@ -103,6 +110,7 @@ spawnFlags =
     , fundOutputsFlag
     , fundLovelaceFlag
     , fundSkeyFlag
+    , protocolVersionFlag
     ]
 
 {- | Refuse, naming it, the first argument no reader reads: an unknown flag, a stray word, a flag that needs a value and has none, a switch given a

@@ -175,6 +175,8 @@ acceptedArguments =
     spawnLists =
         [ []
         , ["--genesis-only"]
+        , ["--protocol-version", "11"]
+        , ["--protocol-version=11", "--fund-skey", "key"]
         , ["--evidence-dir", "evidence"]
         , ["--evidence-dir=evidence"]
         , ["--fund-skey", "key", "--fund-outputs", "2", "--fund-lovelace", "5"]
