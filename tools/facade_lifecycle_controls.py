@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-from fixture_process import find_node, identity, observe, stop
+from fixture_process import controls, find_owned_node, identity, observe, stop
 
 
 def wait_for(predicate, process, seconds=120):
@@ -75,11 +75,7 @@ def control(devnet, root, case):
         settings = wait_for(published, process)
         if case != "ordinary-unexpected-death":
             wait_for(lambda: (markers / "ready.0").is_file(), process)
-        node = find_node(
-            str(work / "cardano-e2e/node-config.json"),
-            settings["privateProbeSocket"],
-            process.pid,
-        )
+        node = find_owned_node(work, settings["privateProbeSocket"], process.pid)
         result.update(node=node, fixture=observe(process.pid), settings=settings)
         (work / "fixture-node.json").write_text(json.dumps(node, indent=2) + "\n")
         if "unexpected-death" in case:
@@ -262,6 +258,7 @@ def main():
     parser.add_argument("devnet")
     parser.add_argument("work", type=Path)
     args = parser.parse_args()
+    controls()
     args.work.mkdir()
     previous = signal.signal(signal.SIGTERM, interrupted)
     try:
