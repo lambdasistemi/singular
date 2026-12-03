@@ -12,7 +12,12 @@ failing run leaves no node behind. @DEVNET_UNDER_TEST@ names another launcher to
 module Main (main) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (IOException, mask_, onException, try)
+import Control.Exception
+    ( IOException
+    , onException
+    , try
+    , uninterruptibleMask_
+    )
 import Control.Monad (filterM, forM_, unless)
 import Data.Either (fromRight)
 import Data.List (isInfixOf, isPrefixOf, nub)
@@ -364,9 +369,10 @@ runCommand seconds process directory capture = do
 {- | Stop what a command started in a group of its own, on every exit path of the run, the normal one included. When the leader is reaped and the group
 is empty nothing is signalled and the answer is that it left by itself. Otherwise: TERM to the group, up to ten seconds for the leader to be reaped and
 the group to be empty, then KILL to the group and up to ten more; the answer says which signal it took, or that nothing worked.
+The escalation is uninterruptible, so a cancellation (a timeout, an interrupt) arriving during a wait is delivered only after the group has been verified, and then propagates.
 -}
 stopOwned :: ProcessHandle -> Maybe Pid -> IO Stopped
-stopOwned handle pid = mask_ $ do
+stopOwned handle pid = uninterruptibleMask_ $ do
     let signalGroup signal = forM_ pid (try @IOException . signalProcessGroup signal)
         groupAlive = case pid of
             Nothing -> pure False
@@ -508,8 +514,24 @@ syntheticCases = do
                         <> [ "a process of the run is still alive: " <> show left | not (null left)
                            ]
                     )
-    torn <- tornOutFromUnder
-    pure (stubborn <> polite <> leavesStubborn <> leavesPolite <> torn)
+    torn <-
+        tornOut
+            "a launcher that ignores TERM, the run torn out by an exception"
+            stubbornScript
+            2_000_000
+    tornDuringTeardown <-
+        tornOut
+            "a launcher that ended by itself leaving a child that ignores TERM, cancellation during the TERM wait"
+            leavesStubbornScript
+            1_500_000
+    pure
+        ( stubborn
+            <> polite
+            <> leavesStubborn
+            <> leavesPolite
+            <> torn
+            <> tornDuringTeardown
+        )
   where
     stubbornScript =
         "#!/bin/sh\ntrap '' TERM\necho $$ > \"$1\"\nsleep 300 &\necho $! >> \"$1\"\nwait\n"
@@ -534,17 +556,17 @@ syntheticCases = do
                 alive <- filterM stillAlive pids
                 problems <- judge ran alive
                 pure [name <> ": " <> problem | problem <- problems]
-    tornOutFromUnder =
+    tornOut name script microseconds =
         withSystemTempDirectory "devnet-synthetic" $ \directory ->
             withSystemTempDirectory "devnet-synthetic-capture" $ \capture -> do
                 let scriptPath = capture <> "/launcher.sh"
                     pidFile = capture <> "/pids"
-                writeFile scriptPath stubbornScript
+                writeFile scriptPath script
                 setFileMode scriptPath 0o700
-                -- the run is cut short by an exception two seconds in, as an interrupted or timed-out test is
+                -- the run is cut short by an exception part way, as an interrupted or timed-out test is
                 interrupted <-
                     timeout
-                        2_000_000
+                        microseconds
                         ( runCommand
                             30
                             (stubbedProcess scriptPath pidFile directory)
@@ -554,10 +576,11 @@ syntheticCases = do
                 pids <- pidsOf pidFile
                 alive <- filterM stillAlive pids
                 pure
-                    ( [ "a launcher that ignores TERM, the run torn out by an exception: the run was not interrupted"
+                    ( [ name <> ": the cancellation was swallowed, the run went on to its end"
                       | isJust interrupted
                       ]
-                        <> [ "a launcher that ignores TERM, the run torn out by an exception: a process of the run is still alive: "
+                        <> [ name
+                                <> ": a process of the run is still alive: "
                                 <> show alive
                            | not (null alive)
                            ]
