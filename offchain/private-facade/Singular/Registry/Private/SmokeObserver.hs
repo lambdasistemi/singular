@@ -18,13 +18,14 @@ smokeObserver :: FilePath -> IO (Value -> IO (), IO [Value])
 smokeObserver outputDirectory = do
     journalLock <- newMVar ()
     seen <- newIORef []
-    let observe event = do
-            modifyIORef' seen (event :)
+    -- one lock covers the journal line and the kept event: a callback keeps what it journaled, and the two orders are the same
+    let observe event =
             withMVar
                 journalLock
-                ( \_ ->
+                ( \_ -> do
                     LBS.appendFile
                         (outputDirectory </> "independent-facade-sources.jsonl")
                         (encode event <> "\n")
+                    modifyIORef' seen (event :)
                 )
     pure (observe, reverse <$> readIORef seen)
