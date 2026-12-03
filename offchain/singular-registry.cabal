@@ -652,7 +652,7 @@ test-suite cage-tests
     , warp
 
   -- #389: the loopback Koios server (warp) needs the threaded runtime.
-  ghc-options:      -threaded
+  ghc-options:      -threaded "-with-rtsopts=-T"
 
 -- #326: one computed case list over raw fixture and shipping HTTP sessions.
 -- Original view/indexer requirements stay explicitly unsupported.
@@ -847,6 +847,7 @@ test-suite devnet-argument-tests
     , base
     , directory
     , filepath
+    , http-client
     , process
     , temporary
     , unix
