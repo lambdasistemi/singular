@@ -85,6 +85,7 @@ CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
         "standalone operator executables (devnet, recorders)",
         (
             "offchain/devnet/",
+            "offchain/devnet-arguments/",
             "offchain/koios-http/app/",
             "offchain/app/",
             "offchain/cli/Main.hs",

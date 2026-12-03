@@ -11,10 +11,10 @@ failing run leaves no node behind. @DEVNET_UNDER_TEST@ names another launcher to
 -}
 module Main (main) where
 
-import Control.Concurrent (forkIO, killThread, threadDelay)
+import Control.Concurrent (threadDelay)
 import Control.Exception (SomeException, try)
-import Control.Monad (filterM, forM_, forever, unless)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Control.Monad (filterM, forM_, unless, void)
+import Data.Either (fromRight)
 import Data.List (isInfixOf, nub)
 import System.Directory
     ( doesDirectoryExist
@@ -32,6 +32,7 @@ import System.Process
     ( CreateProcess (..)
     , StdStream (..)
     , createProcess
+    , getProcessExitCode
     , proc
     , terminateProcess
     , waitForProcess
@@ -85,7 +86,7 @@ main = do
         findExecutable "echo"
             >>= maybe (die "no echo on the path of the test") pure
     failures <-
-        ((acceptedArguments <>) . concat)
+        (acceptedArguments <>) . concat
             <$> mapM (check devnet genesis) (cases echo)
     forM_ failures (hPutStrLn stderr . ("FAIL " <>))
     unless (null failures) exitFailure
@@ -248,19 +249,23 @@ run
     :: FilePath -> FilePath -> FilePath -> FilePath -> [String] -> IO Ran
 run devnet genesis directory capture arguments = do
     environment <- getEnvironment
-    seen <- newIORef []
-    created <- newIORef []
     let outPath = capture <> "/out"
         errPath = capture <> "/err"
         overridden = ["TMPDIR", "E2E_GENESIS_DIR"]
-        sample = forever $ do
+        -- one look at the directory and the processes, every 50 milliseconds, for as long as the launcher runs (at most 15 seconds)
+        watch handle ticks (seen, created) = do
+            status <- getProcessExitCode handle
             processes <- processesNaming directory
             entries <- try @SomeException (listDirectory directory)
-            modifyIORef' seen (nub . (processes <>))
-            modifyIORef' created (nub . (either (const []) id entries <>))
-            threadDelay 50_000
-    watcher <- forkIO sample
-    ended <- withFile outPath WriteMode $ \out -> withFile errPath WriteMode $ \err -> do
+            let seen' = nub (processes <> seen)
+                created' = nub (fromRight [] entries <> created)
+            case status of
+                Just code -> pure (Just code, seen', created')
+                Nothing
+                    | ticks <= (0 :: Int) -> pure (Nothing, seen', created')
+                    | otherwise ->
+                        threadDelay 50_000 >> watch handle (ticks - 1) (seen', created')
+    (ended, seenDuring, createdDuring) <- withFile outPath WriteMode $ \out -> withFile errPath WriteMode $ \err -> do
         (_, _, _, handle) <-
             createProcess
                 (proc devnet arguments)
@@ -273,23 +278,20 @@ run devnet genesis directory capture arguments = do
                     , std_out = UseHandle out
                     , std_err = UseHandle err
                     }
-        finished <- timeout 15_000_000 (waitForProcess handle)
+        (finished, seen, created) <- watch handle 300 ([], [])
         case finished of
             Just _ -> pure ()
             Nothing -> do
                 terminateProcess handle
-                () <$ timeout 30_000_000 (waitForProcess handle)
-        pure finished
-    killThread watcher
+                void (timeout 30_000_000 (waitForProcess handle))
+        pure (finished, seen, created)
     survivors <- processesNaming directory
     forM_
         survivors
-        (\pid -> try @SomeException (signalProcess sigKILL (fromIntegral pid)))
+        (try @SomeException . signalProcess sigKILL . fromIntegral)
     outText <- readFile outPath
     errText <- readFile errPath
     left <- listDirectory directory
-    seenDuring <- readIORef seen
-    createdDuring <- readIORef created
     pure
         Ran
             { ranEnded = ended
@@ -312,9 +314,7 @@ processesNaming directory = do
             , all (`elem` ['0' .. '9']) entry
             ]
     filterM
-        ( \pid ->
-            either (const False) (directory `isInfixOf`) <$> readCommandLine pid
-        )
+        (fmap (either (const False) (directory `isInfixOf`)) . readCommandLine)
         pids
 
 readCommandLine :: Int -> IO (Either SomeException String)
