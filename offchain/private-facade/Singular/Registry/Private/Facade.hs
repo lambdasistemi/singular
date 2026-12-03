@@ -204,7 +204,6 @@ import Text.Read (readMaybe)
 
 data Facade = Facade
     { facadeSettings :: ProviderSettings
-    , facadeSources :: IO [Value]
     , facadeArchive :: IO Archive
     , facadeSocket :: FilePath
     -- ^ Private independent probes only; never part of ProviderSettings.
@@ -220,7 +219,6 @@ data Server = Server
     { serverLSQ :: LSQChannel
     , serverSubmit :: LTxSChannel
     , serverArchive :: IORef Archive
-    , serverLog :: IORef [Value]
     , serverGenesis :: ByteString
     , serverGenesisOutputs :: Map.Map TxIn (TxOut ConwayEra)
     , serverTimeRoot :: FilePath
@@ -233,7 +231,6 @@ data FacadeSeed = FacadeSeed
     { seedGenesis :: ByteString
     , seedEpochSlots :: EpochSlots
     , seedOutputs :: Map.Map TxIn (TxOut ConwayEra)
-    , seedEvent :: Value
     }
 
 withGeneratedFacade
@@ -429,17 +426,14 @@ withFacadeSession start funding socket observer previous action = do
                             genesis
                             (EpochSlots (fromInteger (security * 10)))
                             (sourceOutputs initial)
-                            event
                         )
             archive <- newIORef (emptyArchive (seedOutputs seed))
-            events <- newIORef [seedEvent seed]
             let timeRoot = takeDirectory socket </> "facade-time"
                 server =
                     Server
                         lsq
                         submit
                         archive
-                        events
                         (seedGenesis seed)
                         (seedOutputs seed)
                         timeRoot
@@ -481,7 +475,6 @@ withFacadeSession start funding socket observer previous action = do
                                         42
                                         Nothing
                                         (Just (timeRoot </> "current"))
-                                , facadeSources = reverse <$> readIORef events
                                 , facadeArchive = readIORef archive
                                 , facadeSocket = socket
                                 }
@@ -1297,9 +1290,8 @@ record server value = do
     let observed = case value of
             Object fields -> Object (KeyMap.insert "observedAt" (toJSON now) fields)
             other -> other
-    atomicModifyIORef'
-        (serverLog server)
-        (\values -> (observed : values, ()))
+    -- the launcher keeps nothing of what it records: the observer writes each event out as it happens, and holding them as well made its heap grow with
+    -- the work done (a batch measurement of ten minutes recorded a gigabyte)
     serverObserver server observed
 
 parsed :: (Value -> Parser a) -> Value -> IO a

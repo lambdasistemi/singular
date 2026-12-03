@@ -32,6 +32,7 @@ import Data.Maybe.Strict (StrictMaybe (..))
 import Data.Sequence.Strict qualified as Seq
 import Data.Set qualified as Set
 import Data.Word (Word8)
+import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats)
 import Lens.Micro ((&), (.~))
 import Ouroboros.Consensus.HardFork.Combinator.AcrossEras
     ( OneEraHash (..)
@@ -41,6 +42,7 @@ import Singular.Provider.Koios.Scripted (txIdOfByte)
 import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Private.Archive
 import Singular.Registry.TxBuilder.BookingFixture (payer)
+import System.Mem (performMajorGC)
 import Test.Hspec
 
 -- These controls use real ledger bodies and CBOR, with synthetic blocks.
@@ -127,6 +129,27 @@ spec = describe "Private full-block source archive" $ do
                 Left failure -> failure `shouldBe` ArchiveUnknownRollback (point 9)
                 Right _ -> expectationFailure "unknown source rollback was accepted"
     it
+        "holds memory in proportion to the blocks it follows, not to their square"
+        $ do
+            -- every frame once kept a thunk naming the archive it came from, so each of n blocks retained the n-1 before it
+            let blocks = 6_000 :: Int
+                follow :: Int -> Archive -> IO Archive
+                follow n archive
+                    | n > blocks = pure archive
+                    | otherwise =
+                        reached
+                            (appendBlock (pointAt n) (fromIntegral n) (fromIntegral n) [] archive)
+                            >>= follow (n + 1)
+            performMajorGC
+            liveBefore <- gcdetails_live_bytes . gc <$> getRTSStats
+            final <- follow 1 initial
+            performMajorGC
+            liveAfter <- gcdetails_live_bytes . gc <$> getRTSStats
+            length (archiveBlocks final) `shouldBe` blocks
+            -- n blocks of linear retention are a few megabytes; the square of 6,000 is hundreds
+            (fromIntegral liveAfter - fromIntegral liveBefore :: Integer)
+                `shouldSatisfy` (< 48 * 1024 * 1024)
+    it
         "refuses missing references and duplicate source transactions by their identity"
         $ do
             let missing = TxIn (txIdOfByte 88) (TxIx 9)
@@ -161,6 +184,25 @@ initial =
     emptyArchive
         ( Map.fromList
             [(funding, output 10_000_000), (collateral, output 1_000_000)]
+        )
+
+-- | A point for any block number, not only the first 256.
+pointAt :: Int -> HeaderPoint
+pointAt n =
+    Chain.BlockPoint
+        (SlotNo (fromIntegral n))
+        ( OneEraHash
+            ( SBS.toShort
+                ( BS.pack
+                    ( replicate 28 0
+                        <> [ fromIntegral (n `div` 16777216)
+                           , fromIntegral (n `div` 65536)
+                           , fromIntegral (n `div` 256)
+                           , fromIntegral n
+                           ]
+                    )
+                )
+            )
         )
 
 point :: Word8 -> HeaderPoint
