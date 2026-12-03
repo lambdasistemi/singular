@@ -206,11 +206,11 @@ offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession li
 offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession newIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession readIORef 1
 offchain/private-facade/Singular/Registry/Private/Facade.hs withFacadeSession withAsync 2
-offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke modifyIORef' 1
-offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke newIORef 1
-offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke newMVar 1
-offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke readIORef 1
-offchain/private-facade/Singular/Registry/Private/Smoke.hs runFacadeSmoke withMVar 1
+offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver modifyIORef' 1
+offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver newIORef 1
+offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver newMVar 1
+offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver readIORef 1
+offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver withMVar 1
 offchain/test/Singular/CLI/CommandRunSpec.hs <decl> IORef 2
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities readIORef 1
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities writeIORef 1

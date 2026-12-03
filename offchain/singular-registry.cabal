@@ -445,6 +445,7 @@ executable devnet
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
     Singular.Registry.Private.Smoke
+    Singular.Registry.Private.SmokeObserver
     Singular.Registry.Private.Source
     Singular.Registry.Private.TimePublication
 
@@ -566,6 +567,8 @@ test-suite cage-tests
     Singular.Registry.PlainJsonSpec
     Singular.Registry.Private.Archive
     Singular.Registry.Private.ArchiveSpec
+    Singular.Registry.Private.SmokeObserver
+    Singular.Registry.Private.SmokeObserverSpec
     Singular.Registry.ProviderSpec
     Singular.Registry.RawChainFixture
     Singular.Registry.RunStreams
