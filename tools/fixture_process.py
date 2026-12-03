@@ -4,7 +4,9 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import signal
+import subprocess
 import time
 
 
@@ -37,6 +39,23 @@ def descendant(pid, parent):
     return False
 
 
+def is_owned_node(record, config, socket, owner, descends=descendant):
+    """Whether one observed process is exactly the node of the named run.
+
+    All of these hold: the executable is a cardano-node, it was started as `run`,
+    its --config and --socket-path are exactly the given ones, and it descends
+    from the owner. A node of any other run, or of another owner, fails one.
+    """
+    args = record["arguments"]
+    return (
+        Path(record["executable"]).name == "cardano-node"
+        and args[1:2] == ["run"]
+        and any(args[i : i + 2] == ["--config", config] for i in range(len(args)))
+        and any(args[i : i + 2] == ["--socket-path", socket] for i in range(len(args)))
+        and descends(record["pid"], owner)
+    )
+
+
 def find_node(config, socket, owner):
     matches = []
     for entry in Path("/proc").iterdir():
@@ -44,25 +63,107 @@ def find_node(config, socket, owner):
             continue
         try:
             record = observe(int(entry.name))
-            args = record["arguments"]
-            if (
-                Path(record["executable"]).name == "cardano-node"
-                and args[1:2] == ["run"]
-                and any(
-                    args[i : i + 2] == ["--config", config] for i in range(len(args))
-                )
-                and any(
-                    args[i : i + 2] == ["--socket-path", socket]
-                    for i in range(len(args))
-                )
-                and descendant(record["pid"], owner)
-            ):
+            if is_owned_node(record, config, socket, owner):
                 matches.append(record)
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
     if len(matches) != 1:
         raise RuntimeError(f"expected one exact owned node, found {len(matches)}")
     return matches[0]
+
+
+# The launcher allocates a fresh `cardano-e2e-<hex>` directory under its
+# TMPDIR for every run (older ones used a fixed `cardano-e2e`).
+RUN_DIRECTORY = re.compile(r"cardano-e2e(-[0-9a-f]+)?")
+
+
+def owned_run_directory(work, socket):
+    """The run directory the launcher allocated under the fixture's own TMPDIR.
+
+    It is found from the socket the launcher published: the socket's directory
+    must be a direct child of `work` with the launcher's naming, and nothing
+    else is accepted.
+    """
+    run = Path(os.path.abspath(socket)).parent
+    if run.parent != Path(os.path.abspath(work)) or not RUN_DIRECTORY.fullmatch(
+        run.name
+    ):
+        raise RuntimeError(f"the node socket {socket} is not in a run directory of {work}")
+    return run
+
+
+def find_owned_node(work, socket, owner):
+    """The one node of the run whose socket is `socket`, started by `owner`."""
+    return find_node(
+        str(owned_run_directory(work, socket) / "node-config.json"), socket, owner
+    )
+
+
+def controls():
+    """Controls of the node lookup that need no chain; each must be able to fail."""
+    work = "/tmp/fixture-work"
+    # the run directory: this launcher's naming is accepted, anything else is not
+    for socket in (
+        f"{work}/cardano-e2e-1a2b3c/node.sock",
+        f"{work}/cardano-e2e/node.sock",
+    ):
+        assert owned_run_directory(work, socket) == Path(socket).parent, socket
+    for socket in (
+        f"{work}/elsewhere/node.sock",
+        f"{work}/nested/cardano-e2e-1a2b/node.sock",
+        f"/tmp/other/cardano-e2e-1a2b/node.sock",
+        f"{work}/cardano-e2e-zz/node.sock",
+        f"{work}/cardano-e2e-1a2b-extra/node.sock",
+    ):
+        try:
+            owned_run_directory(work, socket)
+        except RuntimeError:
+            continue
+        raise AssertionError(f"a foreign run directory was accepted: {socket}")
+    # the process: exactly the node of the named run, and only it
+    run = f"{work}/cardano-e2e-1a2b3c"
+    config = f"{run}/node-config.json"
+    socket = f"{run}/node.sock"
+    exact = {
+        "pid": 4242,
+        "executable": "/nix/store/x-cardano-node/bin/cardano-node",
+        "arguments": ["cardano-node", "run", "--config", config, "--socket-path", socket],
+    }
+    yes = lambda pid, owner: True  # noqa: E731
+    no = lambda pid, owner: False  # noqa: E731
+    assert is_owned_node(exact, config, socket, 1, descends=yes)
+    unrelated = {
+        "another run's config": dict(
+            exact,
+            arguments=["cardano-node", "run", "--config", f"{work}/cardano-e2e-ffff/node-config.json", "--socket-path", socket],
+        ),
+        "another run's socket": dict(
+            exact,
+            arguments=["cardano-node", "run", "--config", config, "--socket-path", f"{work}/cardano-e2e-ffff/node.sock"],
+        ),
+        "not a cardano-node": dict(exact, executable="/nix/store/x-sleep/bin/sleep"),
+        "not started as run": dict(
+            exact, arguments=["cardano-node", "version", "--config", config, "--socket-path", socket]
+        ),
+    }
+    for name, record in unrelated.items():
+        assert not is_owned_node(record, config, socket, 1, descends=yes), name
+    assert not is_owned_node(exact, config, socket, 1, descends=no), "another owner's node"
+    # descent is real: a child descends from this process, this process not from it
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        assert descendant(child.pid, os.getpid())
+        assert not descendant(os.getpid(), child.pid)
+    finally:
+        child.kill()
+        child.wait()
+    # nothing on the host answers to a run directory that is not this fixture's
+    try:
+        find_node(config, socket, os.getpid())
+    except RuntimeError as error:
+        assert "found 0" in str(error), error
+    else:
+        raise AssertionError("a node was found for a run that does not exist")
 
 
 def stop(record, kind, seconds, child_owner=None):
