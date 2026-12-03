@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/lambdasistemi/singular/compare/v1.1.0...v1.2.0) (2026-12-03)
+
+
+### Features
+
+* record release 1.1.0 in the packaged contract table ([8280da7](https://github.com/lambdasistemi/singular/commit/8280da7b53f992daa2c4e919cdd7177d2345bffb))
+* record release 1.1.0 in the packaged contract table ([96fbf5d](https://github.com/lambdasistemi/singular/commit/96fbf5d925f3c2f5d8163998930bfba45073e6e3))
+
+
+### Fixes
+
+* the launcher keeps no record of its exchanges and no archive of archives ([fff520e](https://github.com/lambdasistemi/singular/commit/fff520e6a3b01042cecff33b7a24eb6506b5d208))
+* the smoke observer appends and keeps each event under one lock ([0daccc0](https://github.com/lambdasistemi/singular/commit/0daccc0231c04feaf620607c2a9147040946f61b))
+
 ## [1.1.0](https://github.com/lambdasistemi/singular/compare/v1.0.0...v1.1.0) (2026-11-04)
 
 
