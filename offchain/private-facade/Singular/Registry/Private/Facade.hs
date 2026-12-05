@@ -178,6 +178,7 @@ import Singular.Registry.NetworkTime
 import Singular.Registry.Private.Archive
 import Singular.Registry.Private.EpochParameters (epochParameters)
 import Singular.Registry.Private.Source
+import Singular.Registry.Private.SubmissionAnswer (submissionAnswer)
 import Singular.Registry.Private.TimePublication (publishTime)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Signing (signTx, signedTx)
@@ -748,9 +749,7 @@ answer server request body
                 )
         result <-
             Node.submitTx (mkN2CSubmitter (serverSubmit server)) transaction
-        let (status, value) = case result of
-                Node.Submitted identity -> (status200, toJSON (Wire.txIdHex identity))
-                Node.Rejected reason -> (status400, toJSON (decodeUtf8 reason))
+        let (status, value) = submissionAnswer result
         pure
             ( status
             , []
