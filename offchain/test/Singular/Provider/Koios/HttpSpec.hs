@@ -61,7 +61,11 @@ import Singular.Provider.Koios.Recorder
     , recordFixtures
     )
 import Singular.Provider.Koios.Scripted
-    ( assetTxRow
+    ( SubmitClass (..)
+    , assetTxRow
+    , classOfOutcome
+    , ledgerRefusalBody
+    , observedConnectionFailure
     , pageAnswer
     , scriptHashOfByte
     , signedTransaction
@@ -653,11 +657,22 @@ assertAbsent token = inspect (3 :: Int)
 
 submitSpec :: Spec
 submitSpec = describe "submission" $ do
-    it "returns a 400's refusal text after exactly one attempt" $
-        withFakeKoios (\_ _ -> respond 400 [] "BadInputsUTxO") $ \base logOf -> do
+    it
+        "returns a 400's validation failure as the refusal after exactly one attempt"
+        $ withFakeKoios (\_ _ -> respond 400 [] ledgerRefusalBody)
+        $ \base logOf -> do
             k <- clientFor (fast base)
             submitTx k signedTransaction
-                `shouldReturn` Right (SubmitRefused "BadInputsUTxO")
+                `shouldReturn` Right (SubmitRefused (TE.decodeUtf8 ledgerRefusalBody))
+            countAt "/submittx" <$> logOf `shouldReturn` 1
+
+    it
+        "asks once and reports a 400 saying the submit service could not reach its node as a transport failure, not the ledger's refusal"
+        $ withFakeKoios (\_ _ -> respond 400 [] observedConnectionFailure)
+        $ \base logOf -> do
+            k <- clientFor (fast base)
+            result <- submitTx k signedTransaction
+            classOfOutcome result `shouldBe` TransportFailure
             countAt "/submittx" <$> logOf `shouldReturn` 1
 
     it "does not retry a 503 or a 429 at submission"

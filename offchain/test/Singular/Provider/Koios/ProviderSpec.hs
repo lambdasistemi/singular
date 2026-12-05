@@ -106,12 +106,18 @@ import Singular.Provider.Koios.Recorded
     )
 import Singular.Provider.Koios.Runtime (newIORuntime)
 import Singular.Provider.Koios.Scripted
-    ( assetTxRow
+    ( SubmitClass (..)
+    , assetTxRow
+    , connectionFailureBody
+    , ledgerRefusalBody
+    , observedConnectionFailure
     , okJson
     , pageAnswer
     , queryParam
     , scriptHashOfByte
     , signedTransaction
+    , submitFailureBody
+    , validationFailureBody
     )
 import Singular.Provider.Koios.State
 import Singular.Provider.Koios.Wire qualified as Wire
@@ -1610,7 +1616,7 @@ spec = describe "Koios ledger provider constructor" $ do
             let expectedId = keyOf (signedTx signedTransaction)
                 accepted = okJson [] (LBS.toStrict (encode (Wire.txIdHex expectedId)))
                 refused =
-                    Client.singleExchange (Right (Client.Answer 400 [] "BadInputsUTxO"))
+                    Client.singleExchange (Right (Client.Answer 400 [] ledgerRefusalBody))
                 unavailable =
                     Client.singleExchange (Left (Client.NoRecording "unavailable submit"))
                 run response =
@@ -1651,7 +1657,8 @@ spec = describe "Koios ledger provider constructor" $ do
                     wrong `shouldBe` SubmitWrongNetwork (Network 1) (Network 42)
                     case (name, answer) of
                         ("accepted", SubmitAccepted key) -> key `shouldBe` expectedId
-                        ("refused", SubmitRefused reason) -> reason `shouldBe` "BadInputsUTxO"
+                        ("refused", SubmitRefused reason) ->
+                            reason `shouldBe` TE.decodeUtf8 ledgerRefusalBody
                         ("unavailable", SubmitFailed reason) -> reason `shouldSatisfy` Text.isInfixOf "unavailable submit"
                         _ -> expectationFailure "the actual raw submit verdict changed class"
                     map Client.rawCall requests `shouldBe` [Wire.CallSubmitTx]
@@ -1663,6 +1670,38 @@ spec = describe "Koios ledger provider constructor" $ do
                                    ]
                     nextSessionNumber state `shouldBe` 0
 
+    forM_ submitAnswers $ \(name, body, expected) ->
+        it
+            ( "classes the submit service's answer ("
+                <> name
+                <> ") as "
+                <> show expected
+                <> ", sending the signed body once"
+            )
+            $ do
+                source <- timeSource
+                requests <- newIORef []
+                runtime <- newIORuntime nullTracer (const (pure ()))
+                let client = Client.Koios recordedConfig $ Client.Transport $ \request -> do
+                        modifyIORef' requests (<> [request])
+                        pure (Client.singleExchange (Right (Client.Answer 400 [] body)))
+                    provider = koiosProvider runtime (Network 1) (pure (Right source)) client
+                answer <- submitTx provider (Network 1) signedTransaction
+                classOfAnswer answer `shouldBe` expected
+                length <$> readIORef requests `shouldReturn` 1
+    it
+        "answers a submit service that could not reach its node as undelivered, with the service's own answer"
+        $ do
+            source <- timeSource
+            runtime <- newIORuntime nullTracer (const (pure ()))
+            let client = Client.Koios recordedConfig $ Client.Transport $ \_ ->
+                    pure
+                        ( Client.singleExchange
+                            (Right (Client.Answer 400 [] observedConnectionFailure))
+                        )
+                provider = koiosProvider runtime (Network 1) (pure (Right source)) client
+            submitTx provider (Network 1) signedTransaction
+                `shouldReturn` SubmitUndelivered (TE.decodeUtf8 observedConnectionFailure)
     it
         "cancels a stalled constructor window read under the public IO confirmation bound"
         $ do
@@ -2011,6 +2050,48 @@ txIdOfHex spelling =
                 id
                 (B16.decode (TE.encodeUtf8 spelling))
             )
+
+{- | Each answer a Koios submit service can give to a transaction it did not
+accept, and the class the provider must give it. The failure tag alone
+decides: a text that mentions another kind of failure keeps the class of
+its own tag, and an answer that names no tag is uncertain.
+-}
+submitAnswers :: [(String, BS.ByteString, SubmitClass)]
+submitAnswers =
+    [ ("a validation failure", ledgerRefusalBody, LedgerRefusal)
+    ,
+        ( "a validation failure whose text mentions the connection error"
+        , validationFailureBody (String "TxCmdTxSubmitConnectionError")
+        , LedgerRefusal
+        )
+    ,
+        ( "the submit service could not reach its node, as observed"
+        , observedConnectionFailure
+        , TransportFailure
+        )
+    ,
+        ( "the submit service could not reach its node, its message naming a validation error"
+        , connectionFailureBody "TxCmdTxSubmitValidationError"
+        , TransportFailure
+        )
+    ,
+        ( "another submit failure"
+        , submitFailureBody "TxCmdSocketEnvError" (String "no socket")
+        , Uncertain
+        )
+    , ("a bare JSON string", "\"BadInputsUTxO\"", Uncertain)
+    , ("a bare text", "BadInputsUTxO", Uncertain)
+    , ("an empty body", "", Uncertain)
+    ]
+
+-- | The class of the provider's answer to a submission.
+classOfAnswer :: SubmitResult -> SubmitClass
+classOfAnswer = \case
+    SubmitRefused _ -> LedgerRefusal
+    SubmitUndelivered _ -> TransportFailure
+    SubmitFailed _ -> Uncertain
+    SubmitAccepted _ -> NotClassified
+    SubmitWrongNetwork _ _ -> NotClassified
 
 timeSource :: IO TimeSource
 timeSource = do

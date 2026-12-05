@@ -89,6 +89,8 @@ module Singular.Provider.Koios.Wire
     , decodeEpochParams
     , decodeCliProtocolParams
     , decodeSubmitted
+    , SubmitFailureKind (..)
+    , classifySubmitFailure
     , decodeTxStatuses
     , decodeAccountStatuses
     , decodeReferenceScriptUtxos
@@ -119,6 +121,7 @@ import Data.Aeson
     , (.:?)
     , (.=)
     )
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types
     ( IResult (..)
     , JSONPathElement (..)
@@ -1011,6 +1014,37 @@ decodeSubmitted body =
         Left _ -> txIdText (T.strip (TE.decodeUtf8Lenient body))
   where
     txIdText t = runParser (const (txIdOf t)) Null
+
+-- | What the submit service said about a transaction it did not accept.
+data SubmitFailureKind
+    = -- | The ledger refused the transaction: a validation failure
+      SubmitValidationFailure
+    | -- | The service could not reach its node: nothing was submitted
+      SubmitNodeUnreachable
+    | -- | An answer that names neither
+      SubmitFailureUnrecognised
+    deriving stock (Eq, Show)
+
+{- | Classify the body of a @submittx@ answer that was not an acceptance.
+
+The submit API reports every failure as @TxSubmitFail@ carrying its
+command error. Only that error's own tag decides: a validation error is the
+ledger's refusal and a connection error is the service failing to reach its
+node. A text that merely mentions either tag, a bare string, an empty body
+and every other failure name neither.
+-}
+classifySubmitFailure :: ByteString -> SubmitFailureKind
+classifySubmitFailure body = case eitherDecodeStrict' body of
+    Right (Object failure)
+        | Just (String "TxSubmitFail") <- KeyMap.lookup "tag" failure
+        , Just (Object command) <- KeyMap.lookup "contents" failure ->
+            case KeyMap.lookup "tag" command of
+                Just (String "TxCmdTxSubmitValidationError") ->
+                    SubmitValidationFailure
+                Just (String "TxCmdTxSubmitConnectionError") ->
+                    SubmitNodeUnreachable
+                _ -> SubmitFailureUnrecognised
+    _ -> SubmitFailureUnrecognised
 
 -- | Decode a @tx_status@ answer.
 decodeTxStatuses :: Value -> Either DecodeFailure [TxStatus]

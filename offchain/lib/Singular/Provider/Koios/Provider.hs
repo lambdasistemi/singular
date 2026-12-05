@@ -122,6 +122,7 @@ koiosProvider runtime configured loadSource client =
                         Left failure -> SubmitFailed (Text.pack (show failure))
                         Right (Client.SubmitAccepted key) -> SubmitAccepted key
                         Right (Client.SubmitRefused reason) -> SubmitRefused reason
+                        Right (Client.SubmitUndelivered answer) -> SubmitUndelivered answer
         }
   where
     timeEvent identity = either (RawTimeFailure identity) (RawTime identity)

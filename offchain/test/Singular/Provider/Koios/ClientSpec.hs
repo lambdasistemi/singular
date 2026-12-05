@@ -15,12 +15,13 @@ refusal and never in a shorter answer.
 module Singular.Provider.Koios.ClientSpec (spec) where
 
 import Control.Monad (void)
-import Data.Aeson (Value, encode, object, (.=))
+import Data.Aeson (Value (String), encode, object, (.=))
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Test.Hspec
 import Test.QuickCheck
 
@@ -429,18 +430,132 @@ unknownSpec = describe "unknown is not false" $ do
 someTxId :: TxId
 someTxId = txIdOfByte 0xaa
 
+-- | The class each kind of answer must be given.
+classOfKind :: SubmitAnswerKind -> SubmitClass
+classOfKind = \case
+    ValidationFailure -> LedgerRefusal
+    NodeUnreachable -> TransportFailure
+    Unrecognised -> Uncertain
+
+-- | What a submit service told us about a transaction it did not accept.
+data SubmitAnswerKind
+    = -- | the ledger refused it: a validation failure
+      ValidationFailure
+    | -- | the service could not reach its node
+      NodeUnreachable
+    | -- | an answer that names neither
+      Unrecognised
+    deriving stock (Eq, Show)
+
+{- | Answers of every kind, their texts drawn from names that belong to
+another kind, so that an answer cannot be told apart by what it mentions.
+-}
+genSubmitAnswer :: Gen (SubmitAnswerKind, BS.ByteString)
+genSubmitAnswer =
+    oneof
+        [ (,) ValidationFailure . validationFailureBody <$> genPayload
+        , (,) NodeUnreachable . connectionFailureBody <$> genMessage
+        , (,) Unrecognised <$> genUnrecognised
+        ]
+
+genMessage :: Gen Text
+genMessage =
+    oneof
+        [ T.pack <$> listOf (elements (['a' .. 'z'] <> " .:()<>"))
+        , elements
+            [ ""
+            , "TxCmdTxSubmitValidationError"
+            , "TxCmdTxSubmitConnectionError"
+            , "BadInputsUTxO"
+            , "{\"tag\":\"TxCmdTxSubmitValidationError\"}"
+            , "Network.Socket.connect: <socket: 14>: does not exist (No such file or directory)"
+            ]
+        ]
+
+genPayload :: Gen Value
+genPayload =
+    oneof
+        [ String <$> genMessage
+        , (\t m -> object ["tag" .= (t :: Text), "contents" .= (m :: Text)])
+            <$> genMessage
+            <*> genMessage
+        ]
+
+-- | Answers that name no validation failure and no unreachable node.
+genUnrecognised :: Gen BS.ByteString
+genUnrecognised =
+    oneof
+        [ pure ""
+        , TE.encodeUtf8 . ("refused: " <>) <$> genMessage
+        , jsonBytes . String <$> genMessage
+        , submitFailureBody
+            <$> elements
+                [ "TxCmdSocketEnvError"
+                , "TxCmdTxReadError"
+                , "TxCmdTxSubmitError"
+                , "TxCmdTxSubmitValidationErrorElsewhere"
+                ]
+            <*> (String <$> genMessage)
+        , jsonBytes . tagged "TxSubmitBadTx" . String <$> genMessage
+        , jsonBytes . tagged "TxCmdTxSubmitValidationError" <$> genPayload
+        , jsonBytes
+            . tagged "TxSomethingElse"
+            . tagged "TxCmdTxSubmitValidationError"
+            <$> genPayload
+        ]
+  where
+    tagged :: Text -> Value -> Value
+    tagged name contents = object ["tag" .= name, "contents" .= contents]
+    jsonBytes = BSL.toStrict . encode
+
 -- ---------------------------------------------------------------------------
 -- Submission
 -- ---------------------------------------------------------------------------
 
 submitSpec :: Spec
 submitSpec = describe "submission" $ do
-    it "a 400 is the server's refusal of the transaction, not a failure" $ do
-        (transport, seen) <-
-            scriptedTransport (\_ _ -> pure (answered 1 400 [] "BadInputsUTxO"))
-        result <- submitTx (koiosWith 10 10 transport) signedTransaction
-        result `shouldBe` Right (SubmitRefused "BadInputsUTxO")
-        map rawRetry <$> seen `shouldReturn` [RetryUnanswered]
+    it
+        "a 400 naming a validation failure is the server's refusal of the transaction, not a failure"
+        $ do
+            (transport, seen) <-
+                scriptedTransport (\_ _ -> pure (answered 1 400 [] ledgerRefusalBody))
+            result <- submitTx (koiosWith 10 10 transport) signedTransaction
+            result
+                `shouldBe` Right (SubmitRefused (TE.decodeUtf8 ledgerRefusalBody))
+            map rawRetry <$> seen `shouldReturn` [RetryUnanswered]
+    it
+        "a 400 saying the submit service could not reach its node is a transport failure, not the ledger's refusal, and is asked once"
+        $ do
+            (transport, seen) <-
+                scriptedTransport
+                    (\_ _ -> pure (answered 1 400 [] observedConnectionFailure))
+            result <- submitTx (koiosWith 10 10 transport) signedTransaction
+            classOfOutcome result `shouldBe` TransportFailure
+            map rawCall <$> seen `shouldReturn` [CallSubmitTx]
+    it
+        "a 400 saying the submit service could not reach its node keeps the server's own answer in the undelivered outcome"
+        $ do
+            (transport, _) <-
+                scriptedTransport
+                    (\_ _ -> pure (answered 1 400 [] observedConnectionFailure))
+            submitTx (koiosWith 10 10 transport) signedTransaction
+                `shouldReturn` Right
+                    (SubmitUndelivered (TE.decodeUtf8 observedConnectionFailure))
+    it
+        "a 400 is classed by the failure tag it names, whatever else its text says: \
+        \a validation failure is the ledger's refusal, a connection error is a \
+        \transport failure, anything else is uncertain"
+        $ forAll genSubmitAnswer
+        $ \(kind, body) -> ioProperty $ do
+            (transport, seen) <-
+                scriptedTransport (\_ _ -> pure (answered 1 400 [] body))
+            result <- submitTx (koiosWith 10 10 transport) signedTransaction
+            requests <- seen
+            pure
+                $ counterexample
+                    ("body: " <> show body <> "\nresult: " <> show result)
+                $ (classOfOutcome result === classOfKind kind)
+                    .&&. (length requests === 1)
     it "a 202 returns the accepted transaction id" $ do
         (transport, _) <-
             scriptedTransport
