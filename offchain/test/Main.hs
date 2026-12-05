@@ -47,6 +47,7 @@ import Singular.Registry.PhaseLogSpec qualified (spec)
 import Singular.Registry.PlainJsonSpec qualified (spec)
 import Singular.Registry.Private.ArchiveSpec qualified (spec)
 import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
+import Singular.Registry.Private.SubmissionAnswerSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
@@ -144,6 +145,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.Private.SmokeObserver" [Provider])
         Singular.Registry.Private.SmokeObserverSpec.spec
+    describe
+        (tagged "Singular.Registry.Private.SubmissionAnswer" [Provider])
+        Singular.Registry.Private.SubmissionAnswerSpec.spec
     describe
         (tagged "Singular.Registry.Lifecycle" [Provider])
         Singular.Registry.LifecycleSpec.spec

@@ -387,6 +387,14 @@ sendInOrder bytes caps = go []
         case answer of
             Left failure -> uncertain (show failure)
             Right (SubmitFailed reason) -> uncertain (T.unpack reason)
+            Right (SubmitUndelivered providerAnswer) ->
+                stop NodeUnavailable "provider-transport-failure" $
+                    identity
+                        <> " was not delivered: the provider's submit service could \
+                           \not reach its node, so nothing was submitted; nothing \
+                           \is retried, and the same signed body may be submitted \
+                           \again. The provider answered: "
+                        <> T.unpack providerAnswer
             Right (SubmitRefused reason) ->
                 stop LedgerRefusal "submission-refused" $
                     identity <> " refused by the node: " <> T.unpack reason

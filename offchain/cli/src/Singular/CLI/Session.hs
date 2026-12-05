@@ -1234,6 +1234,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                     Right (Cage.SubmitAccepted _) -> Accepted
                                     Right (Cage.SubmitRefused _) -> LedgerRefusedIt
                                     Right (Cage.SubmitFailed _) -> ProviderFailed
+                                    Right (Cage.SubmitUndelivered _) -> ProviderFailed
                                     Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
                                     Left c -> SubmitThrew c
                                 }
@@ -1262,6 +1263,14 @@ journalledSubmit tracer wc step ex scope unsigned = do
             journal "submit-unknown" (Just reason)
             refused tracer (Refused TransportFailed Nothing)
             reportedAs Partial ("no submission answer: " <> T.unpack reason)
+        Right (Cage.SubmitUndelivered providerAnswer) -> do
+            journal "submit-unknown" (Just providerAnswer)
+            refused tracer (Refused TransportFailed Nothing)
+            reportedAs
+                Partial
+                ( "the provider's submit service could not reach its node: "
+                    <> T.unpack providerAnswer
+                )
         Right (Cage.SubmitWrongNetwork wanted actual) -> do
             journal "rejected" (Just (T.pack (show (wanted, actual))))
             refused tracer (Refused ClientRefused Nothing)

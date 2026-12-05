@@ -132,6 +132,18 @@ import Singular.CLI.Command
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Sign (PlannedWitness (..), witnessPlan)
 import Singular.CLI.Submit (submitInMemory)
+import Singular.Provider.Koios.Client qualified as Client
+import Singular.Provider.Koios.Provider (koiosProvider)
+import Singular.Provider.Koios.Runtime (newIORuntime)
+import Singular.Provider.Koios.Scripted
+    ( connectionFailureBody
+    , koiosWith
+    , ledgerRefusalBody
+    , observedConnectionFailure
+    , scriptedTransport
+    , submitFailureBody
+    )
+import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -150,7 +162,7 @@ import Singular.Registry.RawChainFixture
     )
 import Singular.Registry.SessionEvidence (observeProvider)
 import Singular.Registry.SessionIO qualified as SessionIO
-import Singular.Registry.Signing (signedTx)
+import Singular.Registry.Signing (SignedTx, signedTx)
 import Singular.Registry.SyntheticTime (syntheticTime)
 import Singular.Registry.TxBuilder.BookingFixture (preprodParams)
 import Singular.Registry.Wallet
@@ -168,6 +180,7 @@ spec = describe "submitting a signed bundle" $ do
     theCore
     theRefusals
     theRerun
+    theKoiosAnswers
     theFoundWitnesses
 
 -- ---------------------------------------------------------
@@ -583,6 +596,208 @@ theRerun = describe "what the chain holds, by identity" $ do
             map fst <$> readIORef (rigSends rig)
                 `shouldReturn` [bodyIdentity body]
 
+-- ---------------------------------------------------------
+-- What Koios says about a body it did not accept
+-- ---------------------------------------------------------
+
+{- | The command over the real Koios provider, whose transport answers one
+body with a 400 carrying the given text and every other body with the rig's
+own course. The answers are the provider's own: the command is handed what
+the provider returns and nothing else.
+-}
+theKoiosAnswers :: Spec
+theKoiosAnswers = describe "a body the Koios submit service does not accept" $ do
+    it
+        "reports a submit service that could not reach its node as node-unavailable, \
+        \with the provider's answer and what the earlier bodies came to, \
+        \asking once and never again"
+        $ withRig
+        $ \rig -> do
+            tip <- tipSlot rig
+            let bodies = chainOf (replicate 3 (tip + 1000))
+                bundle = bundleOf bodies
+                identities = map bodyIdentity bodies
+            bundlePath <- writeBundle rig "bundle.json" bundle
+            witnesses <- writeWitnesses (rigDir rig </> "w") walletKey bundle
+            mapM_ (land rig) (take 1 bodies)
+            (provided, requests) <-
+                koiosRefusingOne rig (identities !! 2) observedConnectionFailure
+            (code, receipt, _) <-
+                runSubmitVia provided rig (witnessArgs witnesses <> [bundlePath])
+            code `shouldBe` ExitFailure 12
+            textAt "outcome" receipt `shouldBe` Just "node-unavailable"
+            textAt "cause" receipt `shouldBe` Just "provider-transport-failure"
+            reasonOf receipt `shouldContain` BC.unpack observedConnectionFailure
+            let entries = submissionsOf receipt
+            map (textAt "identity") entries
+                `shouldBe` map (Just . hexText') identities
+            map (textAt "how") entries
+                `shouldBe` [Just "found", Just "sent", Just "provider-transport-failure"]
+            map fst <$> readIORef (rigSends rig) `shouldReturn` drop 1 identities
+            readIORef (rigApplied rig) `shouldReturn` take 2 identities
+            map Client.rawCall <$> requests `shouldReturn` [Wire.CallSubmitTx]
+    it
+        "still reports the submit service's validation failure as the ledger's \
+        \refusal, with the provider's answer, asking once"
+        $ withRig
+        $ \rig -> do
+            tip <- tipSlot rig
+            let bodies = chainOf (replicate 2 (tip + 1000))
+                bundle = bundleOf bodies
+                identities = map bodyIdentity bodies
+            bundlePath <- writeBundle rig "bundle.json" bundle
+            witnesses <- writeWitnesses (rigDir rig </> "w") walletKey bundle
+            (provided, requests) <-
+                koiosRefusingOne rig (identities !! 1) ledgerRefusalBody
+            (code, receipt, _) <-
+                runSubmitVia provided rig (witnessArgs witnesses <> [bundlePath])
+            code `shouldBe` ExitFailure 11
+            textAt "outcome" receipt `shouldBe` Just "ledger-refusal"
+            textAt "cause" receipt `shouldBe` Just "submission-refused"
+            reasonOf receipt `shouldContain` BC.unpack ledgerRefusalBody
+            map (textAt "how") (submissionsOf receipt)
+                `shouldBe` [Just "sent", Just "submission-refused"]
+            map Client.rawCall <$> requests `shouldReturn` [Wire.CallSubmitTx]
+    forM_ transportAnswers $ \(name, body) ->
+        it
+            ( "reports a submit service that could not reach its node as \
+              \node-unavailable, never as the ledger's refusal or an uncertainty: "
+                <> name
+            )
+            $ withRig
+            $ \rig -> do
+                (code, receipt, requests) <- sendOneBodyRefusedBy rig body
+                code `shouldBe` ExitFailure 12
+                textAt "outcome" receipt `shouldBe` Just "node-unavailable"
+                textAt "cause" receipt `shouldBe` Just "provider-transport-failure"
+                reasonOf receipt `shouldContain` BC.unpack body
+                map Client.rawCall <$> requests `shouldReturn` [Wire.CallSubmitTx]
+    forM_ unrecognisedAnswers $ \(name, body) ->
+        it
+            ( "reports an answer that names no validation failure as uncertain, \
+              \never as the ledger's refusal: "
+                <> name
+            )
+            $ withRig
+            $ \rig -> do
+                (code, receipt, requests) <- sendOneBodyRefusedBy rig body
+                code `shouldBe` ExitFailure 15
+                textAt "outcome" receipt `shouldBe` Just "partial"
+                textAt "cause" receipt `shouldBe` Just "submission-uncertain"
+                map Client.rawCall <$> requests `shouldReturn` [Wire.CallSubmitTx]
+    it
+        "reads the provider's constructor and never the provider's text: an \
+        \answer naming a connection error stays a refusal or an uncertainty as \
+        \the provider classed it"
+        $ forM_
+            [
+                ( Cage.SubmitRefused connectionText
+                , ExitFailure 11
+                , "ledger-refusal"
+                , "submission-refused"
+                )
+            ,
+                ( Cage.SubmitFailed connectionText
+                , ExitFailure 15
+                , "partial"
+                , "submission-uncertain"
+                )
+            ]
+        $ \(answer, exit, outcome, cause) -> withRig $ \rig -> do
+            tip <- tipSlot rig
+            let bundle = bundleOf (chainOf [tip + 1000])
+            bundlePath <- writeBundle rig "bundle.json" bundle
+            witnesses <- writeWitnesses (rigDir rig </> "w") walletKey bundle
+            writeIORef (rigAnswers rig) [Just answer]
+            (code, receipt, _) <-
+                runSubmit rig (witnessArgs witnesses <> [bundlePath])
+            code `shouldBe` exit
+            textAt "outcome" receipt `shouldBe` Just outcome
+            textAt "cause" receipt `shouldBe` Just cause
+  where
+    connectionText = "TxCmdTxSubmitConnectionError: connection refused"
+
+{- | One body sent through the real Koios provider whose transport answers it
+with a 400 carrying this text: the command's exit, its receipt and the
+requests the transport saw.
+-}
+sendOneBodyRefusedBy
+    :: Rig
+    -> ByteString
+    -> IO (ExitCode, Aeson.Value, IO [Client.RawRequest])
+sendOneBodyRefusedBy rig body = do
+    tip <- tipSlot rig
+    let bodies = chainOf [tip + 1000]
+        bundle = bundleOf bodies
+        identity = case bodies of
+            b : _ -> bodyIdentity b
+            [] -> error "a bundle needs a transaction"
+    bundlePath <- writeBundle rig "bundle.json" bundle
+    witnesses <- writeWitnesses (rigDir rig </> "w") walletKey bundle
+    (provided, requests) <- koiosRefusingOne rig identity body
+    (code, receipt, _) <-
+        runSubmitVia provided rig (witnessArgs witnesses <> [bundlePath])
+    pure (code, receipt, requests)
+
+{- | Answers that say the submit service could not reach its node. The failure
+tag decides the class, whatever the message mentions.
+-}
+transportAnswers :: [(String, ByteString)]
+transportAnswers =
+    [ ("as observed on preprod", observedConnectionFailure)
+    ,
+        ( "its message naming a validation error"
+        , connectionFailureBody "TxCmdTxSubmitValidationError"
+        )
+    ,
+        ( "its message naming a ledger failure"
+        , connectionFailureBody "BadInputsUTxO"
+        )
+    , ("its message empty", connectionFailureBody "")
+    ]
+
+{- | Answers a submit service can give that name no validation failure and
+no unreachable node: a text of its own, a JSON string, nothing, and another
+failure.
+-}
+unrecognisedAnswers :: [(String, ByteString)]
+unrecognisedAnswers =
+    [ ("a bare text", "BadInputsUTxO")
+    , ("a bare JSON string", "\"BadInputsUTxO\"")
+    , ("an empty body", "")
+    ,
+        ( "another submit failure"
+        , submitFailureBody "TxCmdSocketEnvError" (Aeson.String "no socket")
+        )
+    ]
+
+{- | A Koios provider whose transport answers a body of this identity with a
+400 carrying the given text, and no other body; the actions read what the
+provider asked the transport.
+-}
+koiosRefusingOne
+    :: Rig
+    -> ByteString
+    -> ByteString
+    -> IO (SignedTx -> IO (Maybe Cage.SubmitResult), IO [Client.RawRequest])
+koiosRefusingOne rig identity body = do
+    (transport, requests) <-
+        scriptedTransport $ \_ _ ->
+            pure (Client.singleExchange (Right (Client.Answer 400 [] body)))
+    runtime <- newIORuntime nullTracer (const (pure ()))
+    let (network, _) = rawChainProvider (rigChain rig)
+        provider =
+            koiosProvider
+                runtime
+                network
+                (pure (Left (Cage.BackendReadFailure "a submission reads no time")))
+                (koiosWith 10 10 transport)
+        provided sealed
+            | bodyIdentity (signedTx sealed) == identity =
+                Just <$> Cage.submitTx provider network sealed
+            | otherwise = pure Nothing
+    pure (provided, requests)
+
 {- | One bundle of two chained bodies, signed for by the wallet and by a
 stranger the bundle also names, and every witness each of them writes:
 the same files serve a chain where the first body has landed and one
@@ -786,17 +1001,26 @@ withRig use = withSystemTempDirectory "submit" $ \dir -> do
 
 -- | The command's environment: the rig's reads, its recording submission.
 envOf :: Rig -> Env
-envOf rig =
+envOf = envVia (const (pure Nothing))
+
+{- | The command's environment where a provider may answer a send: a send it
+answers is recorded and returned unapplied, any other takes the rig's course.
+-}
+envVia :: (SignedTx -> IO (Maybe Cage.SubmitResult)) -> Rig -> Env
+envVia provided rig =
     Env
         { envTracer = nullTracer
         , envSource = "fixture"
-        , envReads = \_ k -> k (capabilitiesOf rig)
-        , envReaderReads = \_ k -> k (capabilitiesOf rig)
+        , envReads = \_ k -> k (capabilitiesVia provided rig)
+        , envReaderReads = \_ k -> k (capabilitiesVia provided rig)
         , envWrites = \_ _ -> fail "submit opened the write side"
         }
 
-capabilitiesOf :: Rig -> Capabilities NoWitness IO
-capabilitiesOf rig =
+capabilitiesVia
+    :: (SignedTx -> IO (Maybe Cage.SubmitResult))
+    -> Rig
+    -> Capabilities NoWitness IO
+capabilitiesVia provided rig =
     Capabilities
         { capReads =
             let (network, provider) = rawChainProvider (rigChain rig)
@@ -810,9 +1034,12 @@ capabilitiesOf rig =
         , capSubmit = \sealed -> do
             let tx = signedTx sealed
             modifyIORef' (rigSends rig) (<> [(bodyIdentity tx, witnessKeys tx)])
-            scripted <- atomicModifyIORef' (rigAnswers rig) $ \case
-                [] -> ([], Nothing)
-                next : rest -> (rest, next)
+            answered <- provided sealed
+            scripted <- case answered of
+                Just _ -> pure answered
+                Nothing -> atomicModifyIORef' (rigAnswers rig) $ \case
+                    [] -> ([], Nothing)
+                    next : rest -> (rest, next)
             case scripted of
                 Just answer -> pure answer
                 Nothing -> land rig tx >> pure (Cage.SubmitAccepted (txIdTx tx))
@@ -876,7 +1103,15 @@ tipSlot rig = fromIntegral . fst <$> tipOf (rigChain rig)
 
 -- | Run @singular submit@ in process: its exit, its receipt file and its output.
 runSubmit :: Rig -> [String] -> IO (ExitCode, Aeson.Value, ByteString)
-runSubmit rig args = do
+runSubmit = runSubmitVia (const (pure Nothing))
+
+-- | 'runSubmit', a provider answering the sends it chooses to.
+runSubmitVia
+    :: (SignedTx -> IO (Maybe Cage.SubmitResult))
+    -> Rig
+    -> [String]
+    -> IO (ExitCode, Aeson.Value, ByteString)
+runSubmitVia provided rig args = do
     let receiptPath = rigDir rig </> "receipt.json"
     command <-
         either (fail . renderCLIError) pure $
@@ -885,7 +1120,7 @@ runSubmit rig args = do
     (code, printed) <-
         capturingOutput
             (rigDir rig </> "stdout")
-            (runCommand neutralApplication (envOf rig) command)
+            (runCommand neutralApplication (envVia provided rig) command)
     receipt <-
         either fail pure . Aeson.eitherDecodeStrict
             =<< BS.readFile receiptPath

@@ -86,11 +86,20 @@ data ReadFailure
 
 instance Exception ReadFailure
 
--- | Signed submission's actual backend outcome.
+{- | Signed submission's actual backend outcome.
+
+'SubmitRefused' is the ledger's own refusal, named as such by the provider.
+'SubmitUndelivered' is the provider's answer that its submit service could
+not hand the transaction to its node, with that answer: nothing reached the
+ledger, and the same signed body may be submitted again. 'SubmitFailed' is
+every other non-acceptance, an answer the provider could not classify or no
+answer at all: the transaction may or may not have been accepted.
+-}
 data SubmitResult
     = SubmitAccepted TxId
     | SubmitRefused Text
     | SubmitFailed Text
+    | SubmitUndelivered Text
     | SubmitWrongNetwork Network Network
     deriving stock (Eq, Show)
 

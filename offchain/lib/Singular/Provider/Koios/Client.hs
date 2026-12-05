@@ -16,7 +16,10 @@ HTTP transport (@koios-http@) hand this module the same raw answers and
 every answer is paged and decoded here, once. The status is classified
 here too: 2xx is an answer, 429 is rate limited, 5xx is server failing,
 any other status is refused by the server — except a 400 at @submittx@,
-which is the server's refusal of the transaction.
+which is classified by the failure the submit service names: a validation
+failure is the ledger's refusal of the transaction, a connection error
+is the service failing to reach its node, and any other 400 is refused by
+the server.
 
 Every call ends in its decoded answer or in one 'ClientFailure' naming
 the call, the attempts the transport made and the evidence. An honestly
@@ -112,6 +115,7 @@ import Singular.Provider.Koios.Wire
     , DecodeFailure
     , Method
     , Request (..)
+    , SubmitFailureKind (..)
     , Tip
     , TxCbor (..)
     , TxInfo (..)
@@ -122,6 +126,7 @@ import Singular.Provider.Koios.Wire
     , assetInfoRequest
     , assetTxsRequest
     , assetUtxosRequest
+    , classifySubmitFailure
     , cliProtocolParamsRequest
     , decodeAccountStatuses
     , decodeAssetInfos
@@ -660,15 +665,21 @@ cliProtocolParams k =
 data SubmitOutcome
     = -- | Accepted, with the transaction id Koios returned
       SubmitAccepted TxId
-    | -- | Refused (400), with the server's reason
+    | -- | Refused by the ledger (a 400 naming a validation failure), with the server's answer
       SubmitRefused Text
+    | -- | A 400 saying the submit service could not reach its node, with the server's answer
+      SubmitUndelivered Text
     deriving stock (Eq, Show)
 
 {- | Submit a 'SignedTx', whose hidden constructor requires a payment-key
 witness through 'Singular.Registry.Signing.signTx'. Serialize that
 signed transaction as Conway CBOR without changing its body or witnesses.
-A 400 is the server's refusal of the transaction and is returned as its
-text; the transport retries the submission only when no answer arrived.
+A 400 is classified by the failure the submit service names
+('classifySubmitFailure'): a validation failure is the ledger's refusal of
+the transaction, a connection error is the service failing to reach its
+node, and a 400 that names neither is a failure of the call, never a
+refusal. Each is returned with the server's text; the transport retries
+the submission only when no answer arrived.
 -}
 submitTx
     :: (Monad m)
@@ -682,7 +693,11 @@ submitTx k tx = do
         attempts = exchangeAttempts ex
     pure $ case exchangeResult ex of
         Right a
-            | answerStatus a == 400 -> Right (SubmitRefused (bodyText a))
+            | answerStatus a == 400 -> case classifySubmitFailure (answerBody a) of
+                SubmitValidationFailure -> Right (SubmitRefused (bodyText a))
+                SubmitNodeUnreachable -> Right (SubmitUndelivered (bodyText a))
+                SubmitFailureUnrecognised ->
+                    Left (failure attempts (RefusedByServer 400 (bodyText a)))
         _ -> do
             a <- answerOf failure 0 ex
             first

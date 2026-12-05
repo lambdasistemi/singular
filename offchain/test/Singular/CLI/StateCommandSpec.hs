@@ -122,7 +122,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.LedgerProvider qualified as Cage
     ( LedgerProvider (acquire)
     , Session (outputs)
-    , SubmitResult (SubmitFailed)
+    , SubmitResult (SubmitFailed, SubmitUndelivered)
     )
 import Singular.Registry.RawChainFixture
     ( jumpChainTo
@@ -373,7 +373,18 @@ answeringWith
     :: Rig
     -> (Int -> Maybe Bool)
     -> IO (Env, IO [ConwayTx])
-answeringWith rig rule = do
+answeringWith rig =
+    answeringWithAnswer rig (Cage.SubmitFailed "the node did not answer")
+
+{- | 'answeringWith' where the answer given to a submission the rule names is
+this one.
+-}
+answeringWithAnswer
+    :: Rig
+    -> Cage.SubmitResult
+    -> (Int -> Maybe Bool)
+    -> IO (Env, IO [ConwayTx])
+answeringWithAnswer rig answer rule = do
     sent <- newIORef []
     count <- newIORef (0 :: Int)
     let caps = capabilities rig
@@ -387,7 +398,7 @@ answeringWith rig rule = do
                         Nothing -> capSubmit caps signed
                         Just applies -> do
                             when applies (void (capSubmit caps signed))
-                            pure (Cage.SubmitFailed "the node did not answer")
+                            pure answer
                 }
     pure
         ( (envOf rig){envWrites = \_ k -> k watching}
@@ -880,6 +891,31 @@ candidate ref found expected verdict =
 
 interruptionRows :: Spec
 interruptionRows = describe "an interrupted creation" $ do
+    it
+        "records a submit service that could not reach its node as an unknown outcome, partial and never a ledger refusal, and keeps the transaction"
+        $ withStateRig
+        $ \rig -> do
+            script <- stateScriptOf rig
+            first : _ <- spareSeeds rig
+            -- the publication is submission one, the creation is submission two
+            (env, sent) <-
+                answeringWithAnswer
+                    rig
+                    (Cage.SubmitUndelivered "TxCmdTxSubmitConnectionError")
+                    (\n -> if n == 2 then Just False else Nothing)
+            r <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "undelivered"
+                    ["--seed", T.unpack (renderOutRef first)]
+            runExit r `shouldBe` ExitFailure 15
+            outcomeOf (runReceipt r) `shouldBe` Just "partial"
+            length <$> sent `shouldReturn` 2
+            entries <- creationJournal rig "alice" script
+            [journalEvent e | e <- entries, journalStep e == "create"]
+                `shouldContain` ["submit-unknown"]
     it
         "keeps the transaction when the node's answer is lost after it took it, and the next command observes it once and sends nothing again"
         $ withStateRig

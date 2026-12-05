@@ -1,3 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
+
 {- |
 Module      : Singular.Provider.Koios.Scripted
 Description : In-memory Koios transports for client tests
@@ -18,9 +20,16 @@ module Singular.Provider.Koios.Scripted
     , txIdOfByte
     , scriptHashOfByte
     , signedTransaction
+    , submitFailureBody
+    , connectionFailureBody
+    , validationFailureBody
+    , observedConnectionFailure
+    , ledgerRefusalBody
+    , SubmitClass (..)
+    , classOfOutcome
     ) where
 
-import Data.Aeson (Value, encode, object, (.=))
+import Data.Aeson (Value (String), encode, object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
@@ -40,9 +49,12 @@ import Cardano.Ledger.TxIn (TxId (..))
 import Singular.Provider.Koios.Client
     ( Answer (..)
     , ClientConfig (..)
+    , ClientFailure (..)
     , Exchange
+    , FailureReason (..)
     , Koios (..)
     , RawRequest (..)
+    , SubmitOutcome (..)
     , Transport (..)
     , singleExchange
     )
@@ -75,6 +87,73 @@ scriptedTransport script = do
 koiosWith :: Int -> Int -> Transport IO -> Koios IO
 koiosWith size ceiling' =
     Koios ClientConfig{pageSize = size, pageCeiling = ceiling'}
+
+{- | The body a submit service answers with when it did not accept a
+transaction: its failure, named by the inner tag, wrapped as the submit
+web API wraps every failure it reports.
+-}
+submitFailureBody :: Text -> Value -> ByteString
+submitFailureBody inner contents =
+    BSL.toStrict . encode $
+        object
+            [ "tag" .= ("TxSubmitFail" :: Text)
+            , "contents" .= object ["tag" .= inner, "contents" .= contents]
+            ]
+
+-- | The submit service could not reach its node, in the message it gives.
+connectionFailureBody :: Text -> ByteString
+connectionFailureBody = submitFailureBody "TxCmdTxSubmitConnectionError" . String
+
+-- | The ledger refused the transaction, in the failure the service gives.
+validationFailureBody :: Value -> ByteString
+validationFailureBody = submitFailureBody "TxCmdTxSubmitValidationError"
+
+{- | The answer Koios gave on preprod on 5 December 2026 to a valid signed
+body its submit service could not hand to its node, as the issue that
+recorded it quotes it, byte for byte.
+-}
+observedConnectionFailure :: ByteString
+observedConnectionFailure =
+    "{\"contents\":{\"contents\":\"Network.Socket.connect: <socket: 14>: does not exist (No such file or directory)\",\"tag\":\"TxCmdTxSubmitConnectionError\"},\"tag\":\"TxSubmitFail\"}"
+
+{- | A ledger refusal shaped after the submit API's own types: a validation
+failure that names the spent input. It is not recorded from a live answer.
+-}
+ledgerRefusalBody :: ByteString
+ledgerRefusalBody =
+    validationFailureBody $
+        object
+            [ "tag" .= ("TxValidationErrorInCardanoMode" :: Text)
+            , "contents"
+                .= object
+                    [ "kind" .= ("ShelleyTxValidationError" :: Text)
+                    , "error"
+                        .= ["ConwayUtxowFailure (UtxoFailure (BadInputsUTxO))" :: Text]
+                    ]
+            ]
+
+{- | What a provider's answer to a submission tells its reader: the ledger
+refused the transaction, the submit service could not reach its node (the
+transaction may be sent again), or nothing is known of its fate. Assertions
+name the class they require, so one class cannot stand in for another.
+-}
+data SubmitClass
+    = LedgerRefusal
+    | TransportFailure
+    | Uncertain
+    | NotClassified
+    deriving stock (Eq, Show)
+
+{- | The class of the client's answer to a submission. Acceptance and every
+failure other than a 400 are 'NotClassified'.
+-}
+classOfOutcome :: Either ClientFailure SubmitOutcome -> SubmitClass
+classOfOutcome = \case
+    Right (SubmitRefused _) -> LedgerRefusal
+    Right (SubmitUndelivered _) -> TransportFailure
+    Right (SubmitAccepted _) -> NotClassified
+    Left ClientFailure{failureReason = RefusedByServer 400 _} -> Uncertain
+    Left _ -> NotClassified
 
 -- | A one-attempt 200 answer with a JSON body and these headers.
 okJson :: [(Text, Text)] -> ByteString -> Exchange

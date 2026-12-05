@@ -372,6 +372,7 @@ submitOnly caps transaction =
                 (fail "E2E accepted identity differs from signed transaction")
         SubmitRefused reason -> fail ("E2E transaction refused: " <> show reason)
         SubmitFailed reason -> fail ("E2E submission failed: " <> show reason)
+        SubmitUndelivered reason -> fail ("E2E submission not delivered: " <> show reason)
         SubmitWrongNetwork configured wanted ->
             fail ("E2E submission network differs: " <> show (configured, wanted))
 
