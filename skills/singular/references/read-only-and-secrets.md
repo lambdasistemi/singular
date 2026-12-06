@@ -16,7 +16,7 @@ Only the ones that print usage or a version and nothing else. A read of the chai
 
 | command | why | source |
 |---|---|---|
-| `singular --help`, `singular COMMAND --help`, `open-datum --help`, `open-datum COMMAND --help`, `singular --version`, `open-datum --version` | prints usage or the version; checked: with a log file, a trace file sink and an unreadable token file all set in the environment, none is created or opened | `docs/singular-node.md` "Asking the program for help" |
+| `singular --help`, `singular <command> --help`, `open-datum --help`, `open-datum <command> --help`, `singular --version`, `open-datum --version` | prints usage or the version; checked: with a log file, a trace file sink and an unreadable token file all set in the environment, none is created or opened | `docs/singular-node.md` "Asking the program for help" |
 
 In run mode the person has asked you to run their journey, so you run the commands of the journey, reads included, with their settings; the never list holds the same.
 

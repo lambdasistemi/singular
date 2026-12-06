@@ -9,3 +9,7 @@ Sources: `docs/folding-requests.md`, `docs/registry-commands.md` "Fold registrat
 - **Skips**, each with its reference and reason: a holder of an approval the application does not accept as a request; a request whose key is already registered; a termination whose key is not active; a deposit below the minimum the holding must keep; a request whose processing window has closed. The first individually foldable request for a key keeps it; later ones are skipped as duplicates. The registry's configuration output holds an approval but is not a request: neither folded nor listed.
 - A failed public read, a failed registry replay or another construction failure stops the fold with its own reason; it never becomes an empty or shorter answer.
 - **Receipt:** the registry's new root and state output; `folded` (each key, request kind and pending reference), `skipped` (reference and reason), what was left.
+
+## Provider premise
+
+The folder's discovery relies on the provider returning every request. Documented: a failed or incomplete read stops the fold with its reason, and a request that is not folded stays unspent (`docs/folding-requests.md`, "Choose a named batch" and "Read the fold receipt"). A provider that silently leaves a request out is not documented; what is known is that the request stays unspent.

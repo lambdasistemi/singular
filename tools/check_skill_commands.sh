@@ -50,6 +50,21 @@ usage_of() { # usage_of BIN WORDS...: the usage block of the command's own --hel
   shift
   help_of "$bin" "$@" | awk '/^Usage:/{u=1} u&&/^$/{exit} u{printf "%s ", $0}' | sed -E 's/ +/ /g'
 }
+normalise_tokens() { # normalise_tokens: from the global array tokens, drop shell redirections (N>file, N>>file, N<file, N>&M, N<&M, >file, <file, &>file, and a separate target word) and cut the line at a pipe, a list separator or a comment
+  local t skip=0 norm=()
+  for t in "${tokens[@]}"; do
+    if [[ $skip -eq 1 ]]; then skip=0; continue; fi
+    case $t in
+      '|' | '||' | '&&' | ';' | '#'*) break ;;
+      '<'[A-Za-z_-]*'>') norm+=("$t") ;;  # a placeholder such as <address>
+      [0-9]'>&'* | [0-9]'<&'* | '>&'* | '<&'* | [0-9]'>>'?* | [0-9]'>'?* | [0-9]'<'?* | '&>>'?* | '&>'?* | '>>'?* | '>'?* | '<'?*) ;;
+      [0-9]'>' | [0-9]'>>' | [0-9]'<' | '>' | '>>' | '<' | '&>' | '&>>') skip=1 ;;
+      *) norm+=("$t") ;;
+    esac
+  done
+  tokens=("${norm[@]}")
+}
+
 walk_operands() { # walk_operands BIN PATH-WORDS... -- TOKENS...: print why the tokens after the command path do not fit the command's own usage, or nothing
   local bin=$1 usage flat valued many declared count=0 t name
   shift
@@ -115,12 +130,13 @@ fail() { echo "FAIL $*" >&2; failures=$((failures + 1)); }
 
 while IFS=$'\t' read -r file statement; do
   read -ra tokens <<<"$statement"
+  normalise_tokens
   [[ ${#tokens[@]} -gt 0 ]] || continue
   bin=${tokens[0]}
   [[ $bin == singular || $bin == open-datum ]] || continue
   words=()
   for t in "${tokens[@]:1}"; do
-    [[ $t =~ ^[a-z][a-z-]*$ ]] || break
+    [[ $t == -* || $t == "<"*">" ]] && break
     words+=("$t")
   done
   checked=$((checked + 1))
@@ -182,6 +198,8 @@ if [[ $selftest -eq 1 ]]; then
                  "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
                  "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
                  "extra-word-after-leaf:\`singular registry inspect history\`:history" \
+                 "capitalised-command-word:\`singular wallet History\`:History" \
+                 "redirection-hides-extra-word:\`singular registry inspect --key my-key 2>/dev/null history\`:history" \
                  "extra-word-after-option:\`singular registry inspect --key my-key history\`:history" \
                  "capitalised-extra-word:\`singular registry inspect History\`:History" \
                  "extra-bundle-operand:\`singular wallet sign --vault v.vault bundle.json extra\`:extra" \
@@ -201,7 +219,7 @@ fi
 # the positive control: an operand where the usage declares one is accepted
 if [[ $selftest -eq 1 ]]; then
   copy=$work/control-operand/$(basename "$skill"); mkdir -p "$copy"; cp -r "$skill"/. "$copy"/; chmod -R u+w "$copy"
-  printf '\n`singular wallet sign --vault v.vault bundle.json` and `singular submit --witnesses w.json --koios-url http://x --network-magic 42 bundle.json`\n' >>"$copy/SKILL.md"
+  printf '\n`singular wallet sign --vault v.vault bundle.json` and `singular submit --witnesses w.json --koios-url http://x --network-magic 42 bundle.json` and `singular registry inspect --key my-key 2>/dev/null` and `singular wallet sign --vault v.vault 3<passphrase bundle.json 2>&1`\n' >>"$copy/SKILL.md"
   bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1 || { echo "FAIL: a valid operand after wallet sign and submit was refused" >&2; cat "$work/control.out" >&2; exit 1; }
   echo "control operand-after-leaf: accepted (the valid bundle lines of wallet sign and submit)"
 fi

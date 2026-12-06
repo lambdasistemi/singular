@@ -1,6 +1,6 @@
 # Singular's own registry journeys (open datum)
 
-Sources: `docs/registry-commands.md` (cited by section), `docs/folding-requests.md`, `open-datum COMMAND --help`, `singular registry create --help`. Roles in the document: Carol creates, Alice books and may take back, Bob folds, anyone cleans up. Every write is signed from a vault (`--vault FILE --passphrase-fd N`), or staged for an outside signer (`--wallet-address ADDR --bundle FILE`, see `sign-and-submit.md`).
+Sources: `docs/registry-commands.md` (cited by section), `docs/folding-requests.md`, `open-datum <command> --help`, `singular registry create --help`. Roles in the document: Carol creates, Alice books and may take back, Bob folds, anyone cleans up. Every write is signed from a vault (`--vault FILE --passphrase-fd N`), or staged for an outside signer (`--wallet-address ADDR --bundle FILE`, see `sign-and-submit.md`).
 
 | journey | command | who | signs and spends |
 |---|---|---|---|
@@ -21,3 +21,8 @@ Facts the document gives:
 - `inspect` exits 0 on an answer, 1 on an unavailable read, 2 on refused evidence or an invalid command line.
 
 For the fold's discovery rules and what the receipt lists: `folding.md`.
+
+## Not documented
+
+- A total price for creating a registry: the docs give the amounts of each command and no total. Quote only what a receipt shows.
+- Finding an expired registration other than through the fold's discovery or a known output reference (`--pending REF` of `open-datum cleanup`): no other search is described. A request that discovery did not list stays unspent and can be cleaned up after its window with its reference.
