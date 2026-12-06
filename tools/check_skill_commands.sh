@@ -36,6 +36,15 @@ allowed_for() { # allowed_for NAME PATH-WORDS...
   printf '%s' "${allowed[$key]}"
 }
 
+frontmatter() { # frontmatter DIR: the SKILL.md frontmatter must parse as YAML, name the folder and give a description
+  local dir=$1 f=$1/SKILL.md name desc
+  name=$(yq --front-matter=extract -r .name "$f" 2>&1) || { echo "FAIL SKILL.md: the frontmatter is not valid YAML: $name" >&2; return 1; }
+  desc=$(yq --front-matter=extract -r .description "$f" 2>&1) || { echo "FAIL SKILL.md: the frontmatter is not valid YAML: $desc" >&2; return 1; }
+  [[ $name == "${SKILL_NAME:-$(basename "$dir")}" ]] || { echo "FAIL SKILL.md: the frontmatter name '$name' is not the folder name" >&2; return 1; }
+  [[ ${#desc} -gt 60 ]] || { echo "FAIL SKILL.md: the frontmatter description is empty or too short" >&2; return 1; }
+  echo "frontmatter: valid YAML, name $name, description ${#desc} characters"
+}
+
 statements() {
   local f
   for f in "$skill"/SKILL.md "$skill"/references/*.md; do
@@ -59,6 +68,7 @@ statements() {
   done
 }
 
+frontmatter "$skill" || exit 1
 failures=0; checked=0
 declare -A seen
 fail() { echo "FAIL $*" >&2; failures=$((failures + 1)); }
@@ -76,11 +86,13 @@ while IFS=$'\t' read -r file statement; do
   checked=$((checked + 1))
   [[ $bin == singular ]] && cmds=$singular_cmds || cmds=$opendatum_cmds
   found=""
-  for n in 2 1; do
+  # the whole path must be a listed command; a bare group word (the first words of listed commands) is accepted only when it is all the statement says
+  for n in 3 2 1; do
     [[ ${#words[@]} -ge $n ]] || continue
     candidate="${words[*]:0:$n}"
-    if grep -qxF "$candidate" <<<"$cmds" || grep -qE "^$candidate " <<<"$cmds"; then found=$candidate; break; fi
+    if grep -qxF "$candidate" <<<"$cmds"; then found=$candidate; break; fi
   done
+  if [[ -z $found && ${#words[@]} -eq 1 ]] && grep -qE "^${words[0]} " <<<"$cmds"; then found=${words[0]}; fi
   if [[ -z $found && ${#words[@]} -gt 0 ]]; then
     fail "$file: $bin has no command '${words[*]}': $statement"
     continue
@@ -114,11 +126,19 @@ fi
 [[ $failures -eq 0 ]] || { echo "$failures failure(s)" >&2; exit 1; }
 
 if [[ $selftest -eq 1 ]]; then
+  # the frontmatter control: the plain description of the first draft, with a colon and a space inside
+  copy=$work/control-frontmatter/$(basename "$skill"); mkdir -p "$copy"; cp -r "$skill"/. "$copy"/; chmod -R u+w "$copy"
+  sed -i -E '/^description: >-$/{N;s/^description: >-\n  (.*)$/description: \1: x/}' "$copy/SKILL.md"
+  if bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1; then echo "FAIL: the control 'broken-frontmatter' passed: the check cannot fail" >&2; exit 1; fi
+  grep -qF "not valid YAML" "$work/control.out" || { echo "FAIL: the control 'broken-frontmatter' failed for another reason" >&2; cat "$work/control.out" >&2; exit 1; }
+  echo "control broken-frontmatter: refused, naming the YAML error"
   for control in "invented-flag:\`open-datum fold --frobnicate\`:--frobnicate" \
                  "invented-command:\`open-datum frobnicate\`:frobnicate" \
+                 "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
+                 "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
                  "invented-singular-flag:\`singular submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
     name=${control%%:*}; rest=${control#*:}; line=${rest%:*}; needle=${rest##*:}
-    copy=$work/control-$name
+    copy=$work/control-$name/$(basename "$skill")
     mkdir -p "$copy"; cp -r "$skill"/. "$copy"/
     chmod -R u+w "$copy"
     printf '\n%s\n' "$line" >>"$copy/SKILL.md"

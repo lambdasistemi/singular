@@ -1,6 +1,7 @@
 ---
 name: singular
-description: Run or coach the singular and open-datum command lines (Singular, a registry on Cardano). Use when the user mentions singular, open-datum, a Singular registry, a state token, a registration booking, fold, reclaim, cleanup, terminate or update; singular wallet create, address or sign, singular submit, a vault or its passphrase, a staged bundle and its witness files; singular registry create or inspect; Koios, a provider URL, network magic or the network time directory; recovering an interrupted write; preprod or a local development network. Also use when a ckeri user is told to sign or submit a bundle, or to create a vault. Two modes chosen at the start: run mode (you run the commands) or advisor (you give exact commands, the person runs them and pastes the output back).
+description: >-
+  Run or coach the singular and open-datum command lines (Singular, a registry on Cardano). Use when the user mentions singular, open-datum, a Singular registry, a state token, a registration booking, fold, reclaim, cleanup, terminate or update; singular wallet create, address or sign, singular submit, a vault or its passphrase, a staged bundle and its witness files; singular registry create or inspect; Koios, a provider URL, network magic or the network time directory; recovering an interrupted write; preprod or a local development network. Also use when a ckeri user is told to sign or submit a bundle, or to create a vault. Two modes chosen at the start: run mode (you run the commands) or advisor (you give exact commands, the person runs them and pastes the output back).
 ---
 
 # singular
@@ -20,12 +21,12 @@ Everything below comes from `docs/*.md` (cited) and from `--help` of the built `
 ## Start of every conversation
 
 1. **Pick the mode** and say which: **run**: the person asks you to do it and you have a shell; run commands one at a time and show each command and its output. **Advisor**: you give exact commands for everything that stages, signs, sends, spends, writes a file or changes a configuration; the person runs them in their own shell. You may read their assets and run the read-only commands (`references/read-only-and-secrets.md`); you never write, move or delete anything there and never read a secret.
-2. **The demo shell.** For the 9 December demo the person enters the demo shell first: `nix develop github:lambdasistemi/cardano-keri#demo`. Check read-only before step one: `command -v singular`, `command -v ckeri`, `singular --version`.
+2. **The demo shell.** For the 9 December demo the person enters the demo shell first: `nix develop github:lambdasistemi/cardano-keri#demo`. Check before step one: `command -v singular`, `command -v ckeri`, `singular --version`.
 3. **First run?** If `${XDG_CONFIG_HOME:-$HOME/.config}/singular-skill/config.json` does not exist, run the interview of `references/config.md` and write it there (outside the repository; in advisor mode give the person the command to run).
 
 ## What I read, what you paste
 
-- **Assets are read in place**: the wallet's public side (addresses, holdings through read-only queries), a staged bundle and the witness files, a receipt file a command was told to write (`--receipt FILE`), the registry's address and state token, the config file. The person never pastes the content of an asset.
+- **Assets are read in place**: the wallet's public side (addresses, holdings as the person pastes them), a staged bundle and the witness files, a receipt file a command was told to write (`--receipt FILE`), the registry's address and state token, the config file. The person never pastes the content of an asset.
 - **Command output is pasted, both ways**: the person pastes an output to ask about it; to debug you say "run this and paste me the output".
 - **Forbidden:** asking the person to redirect or `tee` an output into a file so you can read it, or reading "the output" of a command they ran.
 

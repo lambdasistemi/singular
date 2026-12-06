@@ -11,7 +11,7 @@ Sources: `docs/registry-commands.md` (cited by section), `docs/folding-requests.
 | terminate permanently, then fold it | `open-datum terminate --blueprint plutus.json --state-token POLICY.NAME --holding TXID#IX --koios-url URL --network-magic 1 --vault alice.vault`, then Bob folds with `--pending TXID#IX` | Alice, Bob | the protected deposit is donated to the treasury; terminal for good |
 | take back ("Take a registration back …") | `open-datum reclaim --blueprint plutus.json --registry ADDRESS --pending REF --koios-url URL --vault alice.vault` | Alice, inside the reclaim window; the refund address must be the wallet that runs it | everything returns to the refund address |
 | clean up | `open-datum cleanup --blueprint plutus.json --registry ADDRESS --pending REF --koios-url URL --vault carol.vault` | anyone, after the window | the deposit returns to the refund address; the runner keeps the rest |
-| read a key (read-only) | `singular registry inspect --registry ADDRESS --key my-key --koios-url URL`, or `open-datum inspect --registry ADDRESS --key my-key --koios-url URL --json --query-work` | reader | none |
+| read a key (the person runs it: it can use their trace sink and token file) | `singular registry inspect --registry ADDRESS --key my-key --koios-url URL`, or `open-datum inspect --registry ADDRESS --key my-key --koios-url URL --json --query-work` | reader | none |
 
 Facts the document gives:
 
