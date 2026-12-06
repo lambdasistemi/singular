@@ -222,11 +222,13 @@ while IFS= read -r c; do
   read -ra p <<<"$c"
   union+=" $(allowed_for open-datum "${p[@]}")"
 done <<<"$opendatum_cmds"
+# inline code spans that start with `nix ` are another program's command line and are not judged; a nix flag on a singular or open-datum line is still refused
 for f in "$skill"/SKILL.md "$skill"/references/*.md; do
   [[ -f $f ]] || continue
+  # shellcheck disable=SC2016
   while IFS= read -r flag; do
     [[ " $union " == *" $flag "* ]] || fail "$(basename "$f"): the flag $flag is a flag of no singular or open-datum command"
-  done < <(flags_in <"$f")
+  done < <(sed -E 's/`nix [^`]*`//g' <"$f" | flags_in)
 done
 
 echo "statements read: $checked; distinct commands: ${#seen[@]}"
@@ -260,6 +262,7 @@ if [[ $selftest -eq 1 ]]; then
     "invented-command:\`open-datum frobnicate\`:frobnicate" \
     "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
     "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
+    "nix-flag-on-a-program-line:\`singular submit --ignore-environment\`:--ignore-environment" \
     "extra-word-after-leaf:\`singular registry inspect history\`:history" \
     "capitalised-command-word:\`singular wallet History\`:History" \
     "redirection-hides-extra-word:\`singular registry inspect --key my-key 2>/dev/null history\`:history" \
