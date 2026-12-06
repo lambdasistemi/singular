@@ -901,6 +901,27 @@
         system: packages system // { build-gate = buildGate system; }
       )) bundles;
       checks = each (system: {
+        # #838: the agent skill names only commands and flags that the built programs have, and the check can fail (it refuses an invented flag and an invented command in controls).
+        skill-commands =
+          let
+            pkgs = import nixpkgs { inherit system; };
+          in
+          pkgs.runCommand "singular-skill-commands"
+            {
+              nativeBuildInputs = [
+                pkgs.bash
+                pkgs.coreutils
+                pkgs.gnugrep
+                pkgs.gnused
+                pkgs.gawk
+                pkgs.yq-go
+              ];
+            }
+            ''
+              SKILL_NAME=singular bash ${./tools/check_skill_commands.sh} --self-test ${./skills/singular} \
+                ${stampedSingular system}/bin/singular ${stampedOpenDatum system}/bin/open-datum
+              touch "$out"
+            '';
         docs = (project system).check;
         release = (project system).releaseCheck;
         coverage = (coverage system).check;

@@ -28,3 +28,9 @@ together, then the hash-bound corpora and the simulator mirror are rebuilt. A
 project that depends on this library through Lake builds it with its own
 compiler. Compiling together is not a behavioral migration or an integration
 acceptance of that project.
+
+## Skills
+
+Activatable procedures live under `skills/`. Load the one whose description matches your task:
+
+- [`skills/singular/`](skills/singular/SKILL.md): run or coach the `singular` and `open-datum` command lines: vault and wallet, signing and submitting a staged bundle, the provider, the registry journeys, recovery. It has two modes (deployment owner, advisor) and refuses secret material by name. A CI check fails when it names a command or flag the built programs do not have.
