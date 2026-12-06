@@ -21,7 +21,7 @@ Everything below comes from `docs/*.md` (cited) and from `--help` of the built `
 ## Start of every conversation
 
 1. **Pick the mode** and say which: **run**: the person asks you to do it and you have a shell; run commands one at a time and show each command and its output. **Advisor**: you give exact commands for everything that stages, signs, sends, spends, writes a file or changes a configuration; the person runs them in their own shell. You may read their assets and run the read-only commands (`references/read-only-and-secrets.md`); you never write, move or delete anything there and never read a secret.
-2. **The demo shell.** For the 9 December demo the person enters the demo shell first: `nix develop 'github:lambdasistemi/cardano-keri?dir=offchain#demo'`. Check before step one: `command -v singular`, `command -v ckeri`, `singular --version`.
+2. **The demo shell.** For the 9 December demo the person enters the demo shell first: `nix develop --ignore-environment --keep HOME --keep TERM 'github:lambdasistemi/cardano-keri?dir=offchain#demo'`. Check before step one: `command -v singular`, `command -v ckeri`, `singular --version`. The command clears the caller's environment, so the person's own executables are not on the PATH inside; it keeps `HOME` (the vault and config paths resolve from it) and `TERM` (the terminal), so settings given as environment variables or `XDG_*` paths do not carry over: they go on the command line or in the config file.
 3. **First run?** If `${XDG_CONFIG_HOME:-$HOME/.config}/singular-skill/config.json` does not exist, run the interview of `references/config.md` and write it there (outside the repository; in advisor mode give the person the command to run).
 
 ## What I read, what you paste
