@@ -45,6 +45,20 @@ frontmatter() { # frontmatter DIR: the SKILL.md frontmatter must parse as YAML, 
   echo "frontmatter: valid YAML, name $name, description ${#desc} characters"
 }
 
+positional_of() { # positional_of BIN WORDS...: the positional operands the command's own usage declares (uppercase words outside any flag), one per line
+  local bin=$1 usage prev
+  shift
+  usage=$(help_of "$bin" "$@" | awk '/^Usage:/{u=1} u&&/^$/{exit} u{printf "%s ", $0}' | sed -E 's/^Usage: *//')
+  usage=$(sed -E 's/^[^ ]+ [a-z -]*(\[|--|[A-Z])/\1/' <<<"$usage" | sed -E 's/^[a-z-]+ (\[|--|[A-Z])/\1/')
+  while :; do
+    prev=$usage
+    usage=$(sed -E 's/\[[^][]*--[^][]*\]//g' <<<"$usage")
+    [[ $usage != "$prev" ]] || break
+  done
+  usage=$(sed -E 's/ +/ /g; s/--[a-z][a-z0-9-]* [A-Z][A-Z0-9_.]*//g; s/--[a-z][a-z0-9-]*//g' <<<"$usage")
+  grep -oE '[A-Z][A-Z0-9_]+' <<<"$usage" || true
+}
+
 statements() {
   local f
   for f in "$skill"/SKILL.md "$skill"/references/*.md; do
@@ -98,6 +112,15 @@ while IFS=$'\t' read -r file statement; do
     continue
   fi
   read -ra path <<<"$found"
+  # a bare word after the command path is accepted only where the command's own usage declares a positional operand there
+  extra=$(( ${#words[@]} - ${#path[@]} ))
+  if [[ $extra -gt 0 ]]; then
+    declared=$(positional_of "$([[ $bin == singular ]] && echo "$singular" || echo "$opendatum")" "${path[@]}" | grep -c .)
+    if [[ $extra -gt $declared ]]; then
+      fail "$file: '$bin $found' takes $declared positional operand(s) and the statement gives $extra word(s) after it (${words[*]:${#path[@]}}): $statement"
+      continue
+    fi
+  fi
   seen["$bin $found"]=1
   allow=$(allowed_for "$bin" "${path[@]}")
   for t in "${tokens[@]:1}"; do
@@ -136,6 +159,7 @@ if [[ $selftest -eq 1 ]]; then
                  "invented-command:\`open-datum frobnicate\`:frobnicate" \
                  "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
                  "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
+                 "extra-word-after-leaf:\`singular registry inspect history\`:history" \
                  "invented-singular-flag:\`singular submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
     name=${control%%:*}; rest=${control#*:}; line=${rest%:*}; needle=${rest##*:}
     copy=$work/control-$name/$(basename "$skill")
@@ -148,5 +172,12 @@ if [[ $selftest -eq 1 ]]; then
     grep -qF -- "$needle" "$work/control.out" || { echo "FAIL: the control '$name' failed without naming $needle" >&2; cat "$work/control.out" >&2; exit 1; }
     echo "control $name: refused, naming $needle"
   done
+fi
+# the positive control: an operand where the usage declares one is accepted
+if [[ $selftest -eq 1 ]]; then
+  copy=$work/control-operand/$(basename "$skill"); mkdir -p "$copy"; cp -r "$skill"/. "$copy"/; chmod -R u+w "$copy"
+  printf '\n`singular wallet sign bundle` and `singular submit bundle`\n' >>"$copy/SKILL.md"
+  bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1 || { echo "FAIL: a valid operand after wallet sign and submit was refused" >&2; cat "$work/control.out" >&2; exit 1; }
+  echo "control operand-after-leaf: accepted (wallet sign and submit declare BUNDLE)"
 fi
 echo "ok: every singular and open-datum command and flag of the skill is in the built help"
