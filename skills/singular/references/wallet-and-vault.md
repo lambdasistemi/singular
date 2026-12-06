@@ -1,8 +1,8 @@
 # Wallet and vault
 
-Sources: `docs/singular-node.md` "Keeping your signing key in an encrypted vault"; `singular wallet create --help`, `singular wallet address --help`.
+Sources: `docs/singular-node.md` "Keeping your signing key in an encrypted vault"; the help of `singular wallet create`, the help of `singular wallet address`.
 
-The signing key lives in one encrypted **vault** file. The wallet commands are local: they take no provider, blueprint or registry setting (`singular wallet --help`).
+The signing key lives in one encrypted **vault** file. The wallet commands are local: they take no provider, blueprint or registry setting (the help of `singular wallet`).
 
 ## Create (writes a vault; asks a passphrase)
 
@@ -22,7 +22,7 @@ Prints the same address; opening the vault needs the passphrase, so the person r
 
 ## The passphrase
 
-At the terminal with the echo off, or one line on `--passphrase-fd N`, or on a development network the variable `SINGULAR_PASSPHRASE`; a command on preprod (magic 1), preview (2) or mainnet (764824073) refuses the variable (`singular wallet sign --help`). It is never an argument or a key of the config file, and no output, refusal or trace names it.
+At the terminal with the echo off, or one line on `--passphrase-fd N`, or on a development network the variable `SINGULAR_PASSPHRASE`; a command on preprod (magic 1), preview (2) or mainnet (764824073) refuses the variable (the help of `singular wallet sign`). It is never an argument or a key of the config file, and no output, refusal or trace names it.
 
 ## Funding
 

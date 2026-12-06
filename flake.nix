@@ -907,7 +907,16 @@
             pkgs = import nixpkgs { inherit system; };
           in
           pkgs.runCommand "singular-skill-commands"
-            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.yq-go ]; }
+            {
+              nativeBuildInputs = [
+                pkgs.bash
+                pkgs.coreutils
+                pkgs.gnugrep
+                pkgs.gnused
+                pkgs.gawk
+                pkgs.yq-go
+              ];
+            }
             ''
               SKILL_NAME=singular bash ${./tools/check_skill_commands.sh} --self-test ${./skills/singular} \
                 ${stampedSingular system}/bin/singular ${stampedOpenDatum system}/bin/open-datum

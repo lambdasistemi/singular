@@ -7,14 +7,21 @@
 # also shows that it can fail: a copy of the skill with one invented flag, one invented command and one invented flag of the other program must each be refused, naming it.
 set -uo pipefail
 selftest=0
-if [[ ${1:-} == --self-test ]]; then selftest=1; shift; fi
+if [[ ${1:-} == --self-test ]]; then
+  selftest=1
+  shift
+fi
 skill=${1:?usage: check_skill_commands.sh [--self-test] SKILL_DIR SINGULAR OPEN_DATUM}
 singular=${2:?}
 opendatum=${3:?}
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 
-help_of() { local bin=$1; shift; XDG_STATE_HOME=$work/state "$bin" "$@" --help 2>&1 || true; }
+help_of() {
+  local bin=$1
+  shift
+  XDG_STATE_HOME=$work/state "$bin" "$@" --help 2>&1 || true
+}
 flags_in() { grep -oE -- '--[a-z][a-z0-9-]*' | sort -u; }
 commands_of() { # the command paths a program lists under "All commands:", one per line, without the program's name
   local bin=$1 name=$2
@@ -22,7 +29,10 @@ commands_of() { # the command paths a program lists under "All commands:", one p
 }
 singular_cmds=$(commands_of "$singular" singular)
 opendatum_cmds=$(commands_of "$opendatum" open-datum)
-[[ -n $singular_cmds && -n $opendatum_cmds ]] || { echo "FAIL: the help of the programs gave no command list" >&2; exit 1; }
+[[ -n $singular_cmds && -n $opendatum_cmds ]] || {
+  echo "FAIL: the help of the programs gave no command list" >&2
+  exit 1
+}
 
 declare -A allowed
 allowed_for() { # allowed_for NAME PATH-WORDS...
@@ -38,10 +48,22 @@ allowed_for() { # allowed_for NAME PATH-WORDS...
 
 frontmatter() { # frontmatter DIR: the SKILL.md frontmatter must parse as YAML, name the folder and give a description
   local dir=$1 f=$1/SKILL.md name desc
-  name=$(yq --front-matter=extract -r .name "$f" 2>&1) || { echo "FAIL SKILL.md: the frontmatter is not valid YAML: $name" >&2; return 1; }
-  desc=$(yq --front-matter=extract -r .description "$f" 2>&1) || { echo "FAIL SKILL.md: the frontmatter is not valid YAML: $desc" >&2; return 1; }
-  [[ $name == "${SKILL_NAME:-$(basename "$dir")}" ]] || { echo "FAIL SKILL.md: the frontmatter name '$name' is not the folder name" >&2; return 1; }
-  [[ ${#desc} -gt 60 ]] || { echo "FAIL SKILL.md: the frontmatter description is empty or too short" >&2; return 1; }
+  name=$(yq --front-matter=extract -r .name "$f" 2>&1) || {
+    echo "FAIL SKILL.md: the frontmatter is not valid YAML: $name" >&2
+    return 1
+  }
+  desc=$(yq --front-matter=extract -r .description "$f" 2>&1) || {
+    echo "FAIL SKILL.md: the frontmatter is not valid YAML: $desc" >&2
+    return 1
+  }
+  [[ $name == "${SKILL_NAME:-$(basename "$dir")}" ]] || {
+    echo "FAIL SKILL.md: the frontmatter name '$name' is not the folder name" >&2
+    return 1
+  }
+  [[ ${#desc} -gt 60 ]] || {
+    echo "FAIL SKILL.md: the frontmatter description is empty or too short" >&2
+    return 1
+  }
   echo "frontmatter: valid YAML, name $name, description ${#desc} characters"
 }
 
@@ -53,12 +75,15 @@ usage_of() { # usage_of BIN WORDS...: the usage block of the command's own --hel
 normalise_tokens() { # normalise_tokens: from the global array tokens, drop shell redirections (N>file, N>>file, N<file, N>&M, N<&M, >file, <file, &>file, and a separate target word) and cut the line at a pipe, a list separator or a comment
   local t skip=0 norm=()
   for t in "${tokens[@]}"; do
-    if [[ $skip -eq 1 ]]; then skip=0; continue; fi
+    if [[ $skip -eq 1 ]]; then
+      skip=0
+      continue
+    fi
     case $t in
       '|' | '||' | '&&' | ';' | '#'*) break ;;
-      '<'[A-Za-z_-]*'>') norm+=("$t") ;;  # a placeholder such as <address>
-      [0-9]'>&'* | [0-9]'<&'* | '>&'* | '<&'* | [0-9]'>>'?* | [0-9]'>'?* | [0-9]'<'?* | '&>>'?* | '&>'?* | '>>'?* | '>'?* | '<'?*) ;;
+      '<'[A-Za-z_-]*'>') norm+=("$t") ;; # a placeholder such as <address>
       [0-9]'>' | [0-9]'>>' | [0-9]'<' | '>' | '>>' | '<' | '&>' | '&>>') skip=1 ;;
+      [0-9]'>&'* | [0-9]'<&'* | '>&'* | '<&'* | [0-9]'>>'?* | [0-9]'>'?* | [0-9]'<'?* | '&>>'?* | '&>'?* | '>>'?* | '>'?* | '<'?*) ;;
       *) norm+=("$t") ;;
     esac
   done
@@ -69,7 +94,10 @@ walk_operands() { # walk_operands BIN PATH-WORDS... -- TOKENS...: print why the 
   local bin=$1 usage flat valued many declared count=0 t name
   shift
   local path=()
-  while [[ $1 != -- ]]; do path+=("$1"); shift; done
+  while [[ $1 != -- ]]; do
+    path+=("$1")
+    shift
+  done
   shift
   usage=$(usage_of "$bin" "${path[@]}")
   flat=$usage
@@ -90,7 +118,11 @@ walk_operands() { # walk_operands BIN PATH-WORDS... -- TOKENS...: print why the 
     shift
     case $t in
       --*=*) ;;
-      --*) name=$t; name=${name#\"}; if [[ $valued == *" $name "* ]]; then shift || true; fi ;;
+      --*)
+        name=$t
+        name=${name#\"}
+        if [[ $valued == *" $name "* ]]; then shift || true; fi
+        ;;
       '|'* | '>'* | '<'* | '&'* | ';'* | '#'* | [0-9]'<'* | [0-9]'>'*) break ;;
       *) count=$((count + 1)) ;;
     esac
@@ -124,9 +156,13 @@ statements() {
 }
 
 frontmatter "$skill" || exit 1
-failures=0; checked=0
+failures=0
+checked=0
 declare -A seen
-fail() { echo "FAIL $*" >&2; failures=$((failures + 1)); }
+fail() {
+  echo "FAIL $*" >&2
+  failures=$((failures + 1))
+}
 
 while IFS=$'\t' read -r file statement; do
   read -ra tokens <<<"$statement"
@@ -146,7 +182,10 @@ while IFS=$'\t' read -r file statement; do
   for n in 3 2 1; do
     [[ ${#words[@]} -ge $n ]] || continue
     candidate="${words[*]:0:$n}"
-    if grep -qxF "$candidate" <<<"$cmds"; then found=$candidate; break; fi
+    if grep -qxF "$candidate" <<<"$cmds"; then
+      found=$candidate
+      break
+    fi
   done
   if [[ -z $found && ${#words[@]} -eq 1 ]] && grep -qE "^${words[0]} " <<<"$cmds"; then found=${words[0]}; fi
   if [[ -z $found && ${#words[@]} -gt 0 ]]; then
@@ -157,7 +196,10 @@ while IFS=$'\t' read -r file statement; do
   # the rest of the line is walked against the leaf's own usage: an option must be one of its options, takes its value if it has one, and a bare word counts against the operands it declares
   if grep -qxF "$found" <<<"$cmds"; then
     why=$(walk_operands "$([[ $bin == singular ]] && echo "$singular" || echo "$opendatum")" "${path[@]}" -- "${tokens[@]:$((1 + ${#path[@]}))}")
-    if [[ -n $why ]]; then fail "$file: '$bin $found' $why: $statement"; continue; fi
+    if [[ -n $why ]]; then
+      fail "$file: '$bin $found' $why: $statement"
+      continue
+    fi
   fi
   seen["$bin $found"]=1
   allow=$(allowed_for "$bin" "${path[@]}")
@@ -170,8 +212,16 @@ while IFS=$'\t' read -r file statement; do
 done < <(statements)
 
 union=" $(allowed_for singular) $(allowed_for open-datum)"
-while IFS= read -r c; do [[ -n $c ]] || continue; read -ra p <<<"$c"; union+=" $(allowed_for singular "${p[@]}")"; done <<<"$singular_cmds"
-while IFS= read -r c; do [[ -n $c ]] || continue; read -ra p <<<"$c"; union+=" $(allowed_for open-datum "${p[@]}")"; done <<<"$opendatum_cmds"
+while IFS= read -r c; do
+  [[ -n $c ]] || continue
+  read -ra p <<<"$c"
+  union+=" $(allowed_for singular "${p[@]}")"
+done <<<"$singular_cmds"
+while IFS= read -r c; do
+  [[ -n $c ]] || continue
+  read -ra p <<<"$c"
+  union+=" $(allowed_for open-datum "${p[@]}")"
+done <<<"$opendatum_cmds"
 for f in "$skill"/SKILL.md "$skill"/references/*.md; do
   [[ -f $f ]] || continue
   while IFS= read -r flag; do
@@ -184,43 +234,73 @@ if [[ $checked -eq 0 || ${#seen[@]} -lt 8 ]]; then
   echo "FAIL: the check found $checked statements and ${#seen[@]} distinct commands: it would pass on nothing" >&2
   exit 1
 fi
-[[ $failures -eq 0 ]] || { echo "$failures failure(s)" >&2; exit 1; }
+[[ $failures -eq 0 ]] || {
+  echo "$failures failure(s)" >&2
+  exit 1
+}
 
 if [[ $selftest -eq 1 ]]; then
   # the frontmatter control: the plain description of the first draft, with a colon and a space inside
-  copy=$work/control-frontmatter/$(basename "$skill"); mkdir -p "$copy"; cp -r "$skill"/. "$copy"/; chmod -R u+w "$copy"
+  copy=$work/control-frontmatter/$(basename "$skill")
+  mkdir -p "$copy"
+  cp -r "$skill"/. "$copy"/
+  chmod -R u+w "$copy"
   sed -i -E '/^description: >-$/{N;s/^description: >-\n  (.*)$/description: \1: x/}' "$copy/SKILL.md"
-  if bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1; then echo "FAIL: the control 'broken-frontmatter' passed: the check cannot fail" >&2; exit 1; fi
-  grep -qF "not valid YAML" "$work/control.out" || { echo "FAIL: the control 'broken-frontmatter' failed for another reason" >&2; cat "$work/control.out" >&2; exit 1; }
+  if bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1; then
+    echo "FAIL: the control 'broken-frontmatter' passed: the check cannot fail" >&2
+    exit 1
+  fi
+  grep -qF "not valid YAML" "$work/control.out" || {
+    echo "FAIL: the control 'broken-frontmatter' failed for another reason" >&2
+    cat "$work/control.out" >&2
+    exit 1
+  }
   echo "control broken-frontmatter: refused, naming the YAML error"
   for control in "invented-flag:\`open-datum fold --frobnicate\`:--frobnicate" \
-                 "invented-command:\`open-datum frobnicate\`:frobnicate" \
-                 "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
-                 "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
-                 "extra-word-after-leaf:\`singular registry inspect history\`:history" \
-                 "capitalised-command-word:\`singular wallet History\`:History" \
-                 "redirection-hides-extra-word:\`singular registry inspect --key my-key 2>/dev/null history\`:history" \
-                 "extra-word-after-option:\`singular registry inspect --key my-key history\`:history" \
-                 "capitalised-extra-word:\`singular registry inspect History\`:History" \
-                 "extra-bundle-operand:\`singular wallet sign --vault v.vault bundle.json extra\`:extra" \
-                 "invented-singular-flag:\`singular submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
-    name=${control%%:*}; rest=${control#*:}; line=${rest%:*}; needle=${rest##*:}
+    "invented-command:\`open-datum frobnicate\`:frobnicate" \
+    "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
+    "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
+    "extra-word-after-leaf:\`singular registry inspect history\`:history" \
+    "capitalised-command-word:\`singular wallet History\`:History" \
+    "redirection-hides-extra-word:\`singular registry inspect --key my-key 2>/dev/null history\`:history" \
+    "extra-word-after-option:\`singular registry inspect --key my-key history\`:history" \
+    "capitalised-extra-word:\`singular registry inspect History\`:History" \
+    "extra-bundle-operand:\`singular wallet sign --vault v.vault bundle.json extra\`:extra" \
+    "invented-singular-flag:\`singular submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
+    name=${control%%:*}
+    rest=${control#*:}
+    line=${rest%:*}
+    needle=${rest##*:}
     copy=$work/control-$name/$(basename "$skill")
-    mkdir -p "$copy"; cp -r "$skill"/. "$copy"/
+    mkdir -p "$copy"
+    cp -r "$skill"/. "$copy"/
     chmod -R u+w "$copy"
     printf '\n%s\n' "$line" >>"$copy/SKILL.md"
     if bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1; then
-      echo "FAIL: the control '$name' passed: the check cannot fail" >&2; exit 1
+      echo "FAIL: the control '$name' passed: the check cannot fail" >&2
+      exit 1
     fi
-    grep -qF -- "$needle" "$work/control.out" || { echo "FAIL: the control '$name' failed without naming $needle" >&2; cat "$work/control.out" >&2; exit 1; }
+    grep -qF -- "$needle" "$work/control.out" || {
+      echo "FAIL: the control '$name' failed without naming $needle" >&2
+      cat "$work/control.out" >&2
+      exit 1
+    }
     echo "control $name: refused, naming $needle"
   done
 fi
 # the positive control: an operand where the usage declares one is accepted
 if [[ $selftest -eq 1 ]]; then
-  copy=$work/control-operand/$(basename "$skill"); mkdir -p "$copy"; cp -r "$skill"/. "$copy"/; chmod -R u+w "$copy"
+  copy=$work/control-operand/$(basename "$skill")
+  mkdir -p "$copy"
+  cp -r "$skill"/. "$copy"/
+  chmod -R u+w "$copy"
+  # shellcheck disable=SC2016
   printf '\n`singular wallet sign --vault v.vault bundle.json` and `singular submit --witnesses w.json --koios-url http://x --network-magic 42 bundle.json` and `singular registry inspect --key my-key 2>/dev/null` and `singular wallet sign --vault v.vault 3<passphrase bundle.json 2>&1`\n' >>"$copy/SKILL.md"
-  bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1 || { echo "FAIL: a valid operand after wallet sign and submit was refused" >&2; cat "$work/control.out" >&2; exit 1; }
+  bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1 || {
+    echo "FAIL: a valid operand after wallet sign and submit was refused" >&2
+    cat "$work/control.out" >&2
+    exit 1
+  }
   echo "control operand-after-leaf: accepted (the valid bundle lines of wallet sign and submit)"
 fi
 echo "ok: every singular and open-datum command and flag of the skill is in the built help"

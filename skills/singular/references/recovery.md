@@ -1,6 +1,6 @@
 # An interrupted write; a provider failure
 
-Sources: `docs/cli-recovery.md`, `docs/registry-commands.md` "When a command is interrupted", `singular submit --help`.
+Sources: `docs/cli-recovery.md`, `docs/registry-commands.md` "When a command is interrupted", the help of `singular submit`.
 
 Every transaction is journalled as `prepared` before it is sent, under the step that names it, with what its first output must hold once on the chain. The **next write of the same wallet** reads the journal against the chain before it builds anything:
 

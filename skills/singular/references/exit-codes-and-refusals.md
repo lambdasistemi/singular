@@ -1,6 +1,6 @@
 # Exit statuses and refusals
 
-Sources: `singular submit --help` "Output and exit status", `singular wallet sign --help`, `docs/singular-node.md`, `docs/registry-commands.md`.
+Sources: the help of `singular submit` "Output and exit status", the help of `singular wallet sign`, `docs/singular-node.md`, `docs/registry-commands.md`.
 
 | status | meaning |
 |---|---|

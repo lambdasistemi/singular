@@ -4,11 +4,11 @@ The skill keeps the person's values in one file outside the repository: `${XDG_C
 
 | field | question | notes |
 |---|---|---|
-| `network` | "The local development network (magic 42) or preprod (magic 1)?" | `singular submit --help`: "1 for preprod, 42 for the generated development network". Mainnet: refuse. |
+| `network` | "The local development network (magic 42) or preprod (magic 1)?" | the help of `singular submit`: "1 for preprod, 42 for the generated development network". Mainnet: refuse. |
 | `network_magic` | derived | 42 or 1 |
 | `koios_url` | "Which Koios-compatible provider URL?" | the development network prints its `providerUrl` when it starts |
 | `koios_token_file` | "Is there a file holding a bearer token? Its path." | optional; never opened by the skill |
-| `network_time_dir` | "Which directory holds the pinned time-manifest.json, shelley-genesis.json and era-history.cbor?" | the development network prints its `networkTimeDirectory`; the default on preprod is the recording packaged with the program (`singular submit --help`) |
+| `network_time_dir` | "Which directory holds the pinned time-manifest.json, shelley-genesis.json and era-history.cbor?" | the development network prints its `networkTimeDirectory`; the default on preprod is the recording packaged with the program (the help of `singular submit`) |
 | `blueprint` | "Where is the plutus.json for the application?" | `--blueprint FILE` |
 | `vaults` | "Which vault file does each role use?" | paths only |
 | `registry` | "The registry's address, or its state token (POLICY.NAME)?" | printed by `create` |

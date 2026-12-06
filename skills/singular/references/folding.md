@@ -1,6 +1,6 @@
 # Folding pending requests
 
-Sources: `docs/folding-requests.md`, `docs/registry-commands.md` "Fold registrations and terminations into the registry"; `open-datum fold --help`.
+Sources: `docs/folding-requests.md`, `docs/registry-commands.md` "Fold registrations and terminations into the registry"; the help of `open-datum fold`.
 
 **Signs and spends** one transaction from the folder's wallet. Needs nothing from the person who booked.
 

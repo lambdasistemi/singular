@@ -1,6 +1,6 @@
 # Sign a staged bundle and send it
 
-Sources: `singular wallet sign --help`, `singular submit --help`, `docs/singular-node.md` "Signing a write elsewhere, or from your vault".
+Sources: the help of `singular wallet sign`, the help of `singular submit`, `docs/singular-node.md` "Signing a write elsewhere, or from your vault".
 
 A write command given `--wallet-address ADDR --bundle FILE` instead of a vault stages its unsigned transactions into the bundle file and sends nothing; the receipt's outcome is `waiting-for-signatures` and the exit status is 19 (expected). `FILE` must not exist.
 

@@ -1,6 +1,6 @@
 # Singular's own registry journeys (open datum)
 
-Sources: `docs/registry-commands.md` (cited by section), `docs/folding-requests.md`, `open-datum <command> --help`, `singular registry create --help`. Roles in the document: Carol creates, Alice books and may take back, Bob folds, anyone cleans up. Every write is signed from a vault (`--vault FILE --passphrase-fd N`), or staged for an outside signer (`--wallet-address ADDR --bundle FILE`, see `sign-and-submit.md`).
+Sources: `docs/registry-commands.md` (cited by section), `docs/folding-requests.md`, `open-datum <command> --help`, the help of `singular registry create`. Roles in the document: Carol creates, Alice books and may take back, Bob folds, anyone cleans up. Every write is signed from a vault (`--vault FILE --passphrase-fd N`), or staged for an outside signer (`--wallet-address ADDR --bundle FILE`, see `sign-and-submit.md`).
 
 | journey | command | who | signs and spends |
 |---|---|---|---|
