@@ -205,6 +205,29 @@ jobs:
       # unclassified sources with their intended diagnostics.
       - name: Refuse unclassified sources
         run: nix run --quiet .#inventory-controls
+  skill-commands:
+    if: github.event.action != 'closed'
+    needs: build-gate
+    name: The agent skill names only commands and flags the built programs have
+    runs-on: nixos
+    timeout-minutes: 15
+    steps:
+      - name: Reuse this runner's Nix cache
+        run: |
+          cache_dir="$HOME/.cache/singular-ci-nix"
+          mkdir -p "$cache_dir"
+          printf 'XDG_CACHE_HOME=%s\n' "$cache_dir" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      # #838: skills/singular is read by agents that run singular and open-datum. Every command and flag it names must be in the help of the built
+      # programs, and the check shows itself able to fail (an invented flag, an invented command and an invented flag of the other program are refused).
+      - run: nix build --quiet .#checks.x86_64-linux.skill-commands
   workflow-commands-resolve:
     if: github.event.action != 'closed'
     needs: build-gate

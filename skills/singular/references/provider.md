@@ -1,0 +1,9 @@
+# The provider and the network
+
+Sources: `docs/singular-node.md`, `docs/offchain-koios-client.md`, `docs/preprod.md`; `singular submit --help`.
+
+- `--koios-url URL`: the Koios API used to read the chain and to submit. `--network-magic N`: 1 for preprod, 42 for the generated development network. `--koios-token-file FILE`: a file holding a bearer token; its content is never printed and never opened by this skill.
+- `--network-time DIR`: the directory with the pinned `time-manifest.json`, `shelley-genesis.json` and `era-history.cbor`; the default is the preprod recording packaged with the program (`singular submit --help`). A development network needs its own directory.
+- Each setting can come from the flag, the variable (`SINGULAR_KOIOS_URL`, `SINGULAR_NETWORK_MAGIC`, `SINGULAR_NETWORK_TIME`, `SINGULAR_KOIOS_TOKEN_FILE`) or the key of `singular.json` in the working directory (or `--config FILE`), in that order; a passphrase is never read from the file (`singular submit --help`).
+- A missing setting is refused as `missing --koios-url` with one line naming the flag, the variable and the key that would give it.
+- The current provider session promises no coherent chain snapshot (`docs/singular-node.md`): a read can lag a write by a short time.
