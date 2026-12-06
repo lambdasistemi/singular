@@ -45,18 +45,44 @@ frontmatter() { # frontmatter DIR: the SKILL.md frontmatter must parse as YAML, 
   echo "frontmatter: valid YAML, name $name, description ${#desc} characters"
 }
 
-positional_of() { # positional_of BIN WORDS...: the positional operands the command's own usage declares (uppercase words outside any flag), one per line
-  local bin=$1 usage prev
+usage_of() { # usage_of BIN WORDS...: the usage block of the command's own --help, on one line
+  local bin=$1
   shift
-  usage=$(help_of "$bin" "$@" | awk '/^Usage:/{u=1} u&&/^$/{exit} u{printf "%s ", $0}' | sed -E 's/^Usage: *//')
-  usage=$(sed -E 's/^[^ ]+ [a-z -]*(\[|--|[A-Z])/\1/' <<<"$usage" | sed -E 's/^[a-z-]+ (\[|--|[A-Z])/\1/')
+  help_of "$bin" "$@" | awk '/^Usage:/{u=1} u&&/^$/{exit} u{printf "%s ", $0}' | sed -E 's/ +/ /g'
+}
+walk_operands() { # walk_operands BIN PATH-WORDS... -- TOKENS...: print why the tokens after the command path do not fit the command's own usage, or nothing
+  local bin=$1 usage flat valued many declared count=0 t name
+  shift
+  local path=()
+  while [[ $1 != -- ]]; do path+=("$1"); shift; done
+  shift
+  usage=$(usage_of "$bin" "${path[@]}")
+  flat=$usage
+  # the options that take a value: an option name followed by an uppercase value word in the usage
+  valued=" $(grep -oE -- '--[a-z][a-z0-9-]* [A-Z][A-Za-z0-9_.#-]*' <<<"$usage" | awk '{print $1}' | tr '\n' ' ')"
+  # the operands: uppercase words of the usage outside every option group and option value
   while :; do
-    prev=$usage
-    usage=$(sed -E 's/\[[^][]*--[^][]*\]//g' <<<"$usage")
-    [[ $usage != "$prev" ]] || break
+    local prev=$flat
+    flat=$(sed -E 's/\[[^][]*--[^][]*\]//g' <<<"$flat")
+    [[ $flat != "$prev" ]] || break
   done
-  usage=$(sed -E 's/ +/ /g; s/--[a-z][a-z0-9-]* [A-Z][A-Z0-9_.]*//g; s/--[a-z][a-z0-9-]*//g' <<<"$usage")
-  grep -oE '[A-Z][A-Z0-9_]+' <<<"$usage" || true
+  flat=$(sed -E 's/--[a-z][a-z0-9-]* [A-Z][A-Za-z0-9_.#-]*//g; s/--[a-z][a-z0-9-]*//g' <<<"$flat")
+  declared=$(grep -oE '[A-Z][A-Z0-9_]+(\.\.\.)?' <<<"$flat" | grep -c . || true)
+  many=0
+  grep -qE '[A-Z][A-Z0-9_]+\.\.\.' <<<"$flat" && many=1
+  while [[ $# -gt 0 ]]; do
+    t=$1
+    shift
+    case $t in
+      --*=*) ;;
+      --*) name=$t; name=${name#\"}; if [[ $valued == *" $name "* ]]; then shift || true; fi ;;
+      '|'* | '>'* | '<'* | '&'* | ';'* | '#'* | [0-9]'<'* | [0-9]'>'*) break ;;
+      *) count=$((count + 1)) ;;
+    esac
+  done
+  if [[ $many -eq 0 && $count -gt $declared ]]; then
+    echo "takes $declared operand(s) and the line gives $count"
+  fi
 }
 
 statements() {
@@ -112,14 +138,10 @@ while IFS=$'\t' read -r file statement; do
     continue
   fi
   read -ra path <<<"$found"
-  # a bare word after the command path is accepted only where the command's own usage declares a positional operand there
-  extra=$(( ${#words[@]} - ${#path[@]} ))
-  if [[ $extra -gt 0 ]]; then
-    declared=$(positional_of "$([[ $bin == singular ]] && echo "$singular" || echo "$opendatum")" "${path[@]}" | grep -c .)
-    if [[ $extra -gt $declared ]]; then
-      fail "$file: '$bin $found' takes $declared positional operand(s) and the statement gives $extra word(s) after it (${words[*]:${#path[@]}}): $statement"
-      continue
-    fi
+  # the rest of the line is walked against the leaf's own usage: an option must be one of its options, takes its value if it has one, and a bare word counts against the operands it declares
+  if grep -qxF "$found" <<<"$cmds"; then
+    why=$(walk_operands "$([[ $bin == singular ]] && echo "$singular" || echo "$opendatum")" "${path[@]}" -- "${tokens[@]:$((1 + ${#path[@]}))}")
+    if [[ -n $why ]]; then fail "$file: '$bin $found' $why: $statement"; continue; fi
   fi
   seen["$bin $found"]=1
   allow=$(allowed_for "$bin" "${path[@]}")
@@ -160,6 +182,9 @@ if [[ $selftest -eq 1 ]]; then
                  "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
                  "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
                  "extra-word-after-leaf:\`singular registry inspect history\`:history" \
+                 "extra-word-after-option:\`singular registry inspect --key my-key history\`:history" \
+                 "capitalised-extra-word:\`singular registry inspect History\`:History" \
+                 "extra-bundle-operand:\`singular wallet sign --vault v.vault bundle.json extra\`:extra" \
                  "invented-singular-flag:\`singular submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
     name=${control%%:*}; rest=${control#*:}; line=${rest%:*}; needle=${rest##*:}
     copy=$work/control-$name/$(basename "$skill")
@@ -176,8 +201,8 @@ fi
 # the positive control: an operand where the usage declares one is accepted
 if [[ $selftest -eq 1 ]]; then
   copy=$work/control-operand/$(basename "$skill"); mkdir -p "$copy"; cp -r "$skill"/. "$copy"/; chmod -R u+w "$copy"
-  printf '\n`singular wallet sign bundle` and `singular submit bundle`\n' >>"$copy/SKILL.md"
+  printf '\n`singular wallet sign --vault v.vault bundle.json` and `singular submit --witnesses w.json --koios-url http://x --network-magic 42 bundle.json`\n' >>"$copy/SKILL.md"
   bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1 || { echo "FAIL: a valid operand after wallet sign and submit was refused" >&2; cat "$work/control.out" >&2; exit 1; }
-  echo "control operand-after-leaf: accepted (wallet sign and submit declare BUNDLE)"
+  echo "control operand-after-leaf: accepted (the valid bundle lines of wallet sign and submit)"
 fi
 echo "ok: every singular and open-datum command and flag of the skill is in the built help"
