@@ -105,7 +105,7 @@ import Singular.CLI.Trace
         , SubmitThrew
         , WrongNetwork
         )
-    , TipAt (TipSlot, TipUnreadable)
+    , TipAt (TipPlanned, TipSlot, TipUnreadable)
     , Trace (Trace, traceEvent)
     , TraceFormat (JsonFormat, TextFormat)
     , TraceLevel (TraceHow, TraceOff, TraceWhat)
@@ -723,6 +723,7 @@ genTx =
             <*> oneof
                 [ TipSlot . fromIntegral <$> genWord
                 , pure TipUnreadable
+                , TipPlanned . fromIntegral <$> genWord
                 ]
             <*> genMs
             <*> oneof
@@ -1326,6 +1327,9 @@ lineKinds =
         (signing <> ["error_class"])
     , line (Tx (submitted (TipSlot 7) Accepted)) submitting
     , line (Tx (submitted TipUnreadable LedgerRefusedIt)) submitting
+    , line
+        (Tx (submitted (TipPlanned 7) Accepted))
+        (submitting <> ["planned_slot"])
     , line (Tx (submitted (TipSlot 7) ProviderFailed)) submitting
     , line (Tx (submitted (TipSlot 7) WrongNetwork)) submitting
     , line
