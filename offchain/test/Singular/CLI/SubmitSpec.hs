@@ -137,13 +137,15 @@ import Singular.CLI.Session (Env (..))
 import Singular.CLI.Sign (PlannedWitness (..), witnessPlan)
 import Singular.CLI.Submit (submitInMemory)
 import Singular.CLI.Trace
-    ( Event (..)
+    ( Ended (..)
+    , Event (..)
     , How (..)
     , Trace (..)
     , TraceLevel (..)
     , TraceRequest (..)
     , TraceSink (..)
     , TxEvent (..)
+    , levelOf
     , noTraceRequest
     , withTracing
     )
@@ -1239,6 +1241,70 @@ theNarration = describe
                 forM_ ["how  sign ", "how  submit tx ", "how  confirm tx "] $ \prefix ->
                     (prefix, length (filter (T.isPrefixOf prefix) shown))
                         `shouldBe` (prefix, 2)
+        it
+            "control: with tracing off the provider is acquired exactly as many times as at the base"
+            $ do
+                acquisitionsOfSend (\_ env -> env) `shouldReturn` baselineAcquisitions
+        it
+            "control: with a recording tracer on the provider is acquired exactly as many times as at the base"
+            $ do
+                recorded <- newIORef []
+                acquisitionsOfSend
+                    ( \_ env ->
+                        env{envTracer = Tracer (\event -> modifyIORef' recorded (<> [event]))}
+                    )
+                    `shouldReturn` baselineAcquisitions
+        it
+            "control against a mutant: an extra provider read on the send path is seen"
+            $ do
+                n <-
+                    acquisitionsOfSend
+                        ( \_ env ->
+                            env
+                                { envReads = \settings use ->
+                                    envReads
+                                        env
+                                        settings
+                                        ( \caps -> SessionIO.withLatest (capReads caps) SessionIO.tip >> use caps
+                                        )
+                                }
+                        )
+                n `shouldNotBe` baselineAcquisitions
+        it
+            "the events are at the level of the key-file route's own transaction events, which is the level a terminal shows when asked for transactions and not by default"
+            $ do
+                recorded <- newIORef []
+                _ <-
+                    sentWith
+                        ( \env use ->
+                            use
+                                env{envTracer = Tracer (\event -> modifyIORef' recorded (<> [event]))}
+                        )
+                events <- readIORef recorded
+                let keyFileRoute = Trace [] (How (Tx (TxBuilt "a step of the key-file route" 0 Done)))
+                    narrated =
+                        [ e
+                        | e@(Trace _ (How (Tx event))) <- events
+                        , (not . null) (narrationOf [Trace [] (How (Tx event))])
+                        ]
+                length narrated `shouldBe` 6
+                map levelOf narrated `shouldBe` replicate 6 (levelOf keyFileRoute)
+                levelOf keyFileRoute `shouldBe` TraceHow
+                -- at the default level a terminal shows none of them, for either route; at the level that shows transactions it shows them (the example above)
+                withSystemTempDirectory "narration-default" $ \dir -> do
+                    let errPath = dir </> "stderr"
+                    _ <- withFile errPath WriteMode $ \errHandle ->
+                        sentWith
+                            ( \env use ->
+                                withTracing
+                                    (Just errHandle)
+                                    True
+                                    Nothing
+                                    noTraceRequest
+                                    (\tracer -> use env{envTracer = tracer})
+                            )
+                    shown <- T.lines . TE.decodeUtf8 <$> BS.readFile errPath
+                    filter (T.isPrefixOf "how  ") shown `shouldBe` []
         it "control: a tracer sink that fails never changes the outcome" $ do
             untraced <- sentWith (\env use -> use env)
             let failing =
@@ -1383,3 +1449,21 @@ baselineStdout =
         , "    ]"
         , "}"
         ]
+
+-- | The provider acquisitions of one send of the two chained bodies on a rig of its own, the environment adapted by the function given.
+acquisitionsOfSend :: (Rig -> Env -> Env) -> IO Int
+acquisitionsOfSend adapt = withRig $ \rig -> do
+    tip <- tipSlot rig
+    let bundle = bundleOf (chained (tip + 1000))
+    path <- writeBundle rig "bundle.json" bundle
+    ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+    (code, _, _) <-
+        runSubmitIn rig (adapt rig (envOf rig)) (witnessArgs ws <> [path])
+    code `shouldBe` ExitSuccess
+    readIORef (rigAcquisitions rig)
+
+{- | How many times the provider is acquired by one send of the two chained bodies at the base commit (df4d0015), recorded once from that tree by this same harness: the
+chain facts before the sends and the read back after them.
+-}
+baselineAcquisitions :: Int
+baselineAcquisitions = 2
