@@ -140,13 +140,17 @@ import Singular.CLI.Trace
     ( Ended (..)
     , Event (..)
     , How (..)
+    , TipAt (..)
     , Trace (..)
     , TraceLevel (..)
     , TraceRequest (..)
     , TraceSink (..)
     , TxEvent (..)
+    , decodeJsonLine
     , levelOf
     , noTraceRequest
+    , renderJsonLine
+    , renderText
     , withTracing
     )
 import Singular.Registry.Application (neutralApplication)
@@ -1305,6 +1309,37 @@ theNarration = describe
                             )
                     shown <- T.lines . TE.decodeUtf8 <$> BS.readFile errPath
                     filter (T.isPrefixOf "how  ") shown `shouldBe` []
+        it
+            "two transactions in one send: no submitted event claims a tip that was not observed, each names the slot the bundle was planned at, in the line and in the structured trace"
+            $ withRig
+            $ \rig -> do
+                events <- newIORef []
+                tip <- tipSlot rig
+                let bundle = bundleOf (chained (tip + 1000))
+                path <- writeBundle rig "bundle.json" bundle
+                ws <- writeWitnesses (rigDir rig </> "planned") walletKey bundle
+                _ <-
+                    runSubmitIn
+                        rig
+                        (envOf rig)
+                            { envTracer = Tracer (\event -> modifyIORef' events (<> [event]))
+                            }
+                        (witnessArgs ws <> [path])
+                recorded <- readIORef events
+                let submitted = [t | t@(Trace _ (How (Tx TxSubmitted{}))) <- recorded]
+                length submitted `shouldBe` 2
+                [submitTip e | Trace _ (How (Tx e@TxSubmitted{})) <- submitted]
+                    `shouldBe` replicate 2 (TipPlanned tip)
+                forM_ submitted $ \t -> do
+                    fromMaybe "" (renderText t)
+                        `shouldSatisfy` T.isInfixOf ("its planning slot " <> T.pack (show tip))
+                    fromMaybe "" (renderText t)
+                        `shouldSatisfy` (not . T.isInfixOf "tip slot")
+                    let line = TE.decodeUtf8 (renderJsonLine t)
+                    line `shouldSatisfy` T.isInfixOf "\"tipSlot\":null"
+                    line
+                        `shouldSatisfy` T.isInfixOf ("\"plannedSlot\":" <> T.pack (show tip))
+                    decodeJsonLine (renderJsonLine t) `shouldBe` Just t
         it "control: a tracer sink that fails never changes the outcome" $ do
             untraced <- sentWith (\env use -> use env)
             let failing =

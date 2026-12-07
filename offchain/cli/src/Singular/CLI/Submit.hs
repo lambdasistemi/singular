@@ -437,7 +437,7 @@ sendInOrder tracer tip bytes caps = go []
                         , submitTxId = txid
                         , submitLower = lower
                         , submitUpper = upper
-                        , submitTip = TipSlot tip
+                        , submitTip = TipPlanned tip
                         , submitElapsed = ms
                         , submitVerdict = case end of
                             Right (Right (SubmitAccepted _)) -> Accepted
