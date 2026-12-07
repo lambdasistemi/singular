@@ -45,6 +45,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IORef
     ( IORef
@@ -70,9 +71,12 @@ import System.Directory (createDirectoryIfMissing)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO
-    ( IOMode (WriteMode)
+    ( Handle
+    , IOMode (WriteMode)
     , hClose
     , hFlush
+    , hPutStrLn
+    , stderr
     , stdout
     , withFile
     )
@@ -910,12 +914,16 @@ runSubmitIn rig env args = do
 
 -- | Standard output of an action, held in a file while it runs.
 capturingOutput :: FilePath -> IO a -> IO (a, ByteString)
-capturingOutput path action = do
-    hFlush stdout
-    saved <- hDuplicate stdout
+capturingOutput = capturingHandle stdout
+
+-- | What an action writes to a handle of the process, held in a file while it runs.
+capturingHandle :: Handle -> FilePath -> IO a -> IO (a, ByteString)
+capturingHandle handle path action = do
+    hFlush handle
+    saved <- hDuplicate handle
     a <-
-        withFile path WriteMode (\file -> hDuplicateTo file stdout >> action)
-            `finally` (hFlush stdout >> hDuplicateTo saved stdout >> hClose saved)
+        withFile path WriteMode (\file -> hDuplicateTo file handle >> action)
+            `finally` (hFlush handle >> hDuplicateTo saved handle >> hClose saved)
     (,) a <$> BS.readFile path
 
 -- | A refusal: client refusal, the cause named, no submission, nothing sent.
@@ -1200,23 +1208,37 @@ theNarration = describe
                     sentWith (\env use -> use env{envTracer = collecting recordedEvents})
                 collected `shouldBe` untraced
         it
-            "control: off a terminal what the run prints and exits with is what it was: the composed tracer prints nothing, and standard error stays empty"
+            "control: off a terminal a send prints and exits as it did at the base, byte for byte on both streams"
             $ do
-                untraced <- sentWith (\env use -> use env)
-                withSystemTempDirectory "narration-stderr" $ \dir -> do
-                    let errPath = dir </> "stderr"
-                    composed <- withFile errPath WriteMode $ \errHandle ->
-                        sentWith
-                            ( \env use ->
-                                withTracing
-                                    (Just errHandle)
-                                    False
-                                    Nothing
-                                    noTraceRequest
-                                    (\tracer -> use env{envTracer = tracer})
-                            )
-                    composed `shouldBe` untraced
-                    BS.readFile errPath `shouldReturn` BS.empty
+                observed <- offTerminalSend (pure ())
+                baselineVerdict observed `shouldBe` Right ()
+        it
+            "control against a mutant: a line written to standard error off a terminal is seen"
+            $ do
+                observed <- offTerminalSend (hPutStrLn stderr "a diagnostic")
+                baselineVerdict observed `shouldSatisfy` isLeft
+        it "control against a mutant: a change of standard output is seen" $ do
+            observed <- offTerminalSend (putStrLn "an extra line")
+            baselineVerdict observed `shouldSatisfy` isLeft
+        it
+            "on a terminal, at the level that shows transactions, standard error shows a sign, a submit and a confirm line for each transaction"
+            $ withSystemTempDirectory "narration-terminal"
+            $ \dir -> do
+                let errPath = dir </> "stderr"
+                _ <- withFile errPath WriteMode $ \errHandle ->
+                    sentWith
+                        ( \env use ->
+                            withTracing
+                                (Just errHandle)
+                                True
+                                Nothing
+                                (TraceRequest (Just TraceHow) [] Nothing)
+                                (\tracer -> use env{envTracer = tracer})
+                        )
+                shown <- T.lines . TE.decodeUtf8 <$> BS.readFile errPath
+                forM_ ["how  sign ", "how  submit tx ", "how  confirm tx "] $ \prefix ->
+                    (prefix, length (filter (T.isPrefixOf prefix) shown))
+                        `shouldBe` (prefix, 2)
         it "control: a tracer sink that fails never changes the outcome" $ do
             untraced <- sentWith (\env use -> use env)
             let failing =
@@ -1276,3 +1298,88 @@ sentWith adapt = withRig $ \rig -> do
     adapt
         (envOf rig)
         (\env -> runSubmitIn rig env (witnessArgs ws <> [path]))
+
+{- | One send of the two chained bodies, off a terminal, as @singular@ runs it there: its tracer composed for a standard error that is not a terminal, with the standard error of
+the process itself. What the run exits with and writes to both streams of the process is returned; the action given runs inside the capture, before the command (a mutant of
+the control writes there).
+-}
+offTerminalSend :: IO () -> IO (ExitCode, ByteString, ByteString)
+offTerminalSend prelude = withRig $ \rig -> do
+    tip <- tipSlot rig
+    let bundle = bundleOf (chained (tip + 1000))
+    path <- writeBundle rig "bundle.json" bundle
+    ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+    command <-
+        either (fail . renderCLIError) pure $
+            parseCommand (["submit"] <> witnessArgs ws <> [path] <> nodeSettings)
+    ((code, err), out) <-
+        capturingOutput (rigDir rig </> "stdout") $
+            capturingHandle stderr (rigDir rig </> "stderr") $
+                withTracing (Just stderr) False Nothing noTraceRequest $ \tracer -> do
+                    prelude
+                    runCommand neutralApplication (envOf rig){envTracer = tracer} command
+    pure (code, out, err)
+
+{- | What a send off a terminal printed and exited with at the base commit (df4d0015), recorded once from that tree by this same harness: the receipt on standard output
+and nothing on standard error.
+-}
+baselineVerdict
+    :: (ExitCode, ByteString, ByteString) -> Either String ()
+baselineVerdict (code, out, err)
+    | code /= ExitSuccess = Left ("the exit is " <> show code)
+    | out /= baselineStdout =
+        Left "standard output is not what the base printed"
+    | err /= BS.empty =
+        Left "standard error is not empty, as it was at the base"
+    | otherwise = Right ()
+
+baselineStdout :: ByteString
+baselineStdout =
+    BC.unlines
+        [ "{"
+        , "    \"bundleHash\": \"5cb5d8dfc9a22646834c752b645b56065082d0cb34be97533e415eba7abf02f7\","
+        , "    \"command\": \"submit\","
+        , "    \"outcome\": \"success\","
+        , "    \"submissions\": ["
+        , "        {"
+        , "            \"chainPoint\": {"
+        , "                \"blockHash\": \"0000000000000000000000000000000000000000000000000000000000000002\","
+        , "                \"slot\": 2"
+        , "            },"
+        , "            \"claims\": ["
+        , "                \"pays the wallet from 17a7d6da896e6f1ebd4fb60015bb61ed4427d96b94c2dfd7db74ae9c09c18be7\""
+        , "            ],"
+        , "            \"confirmations\": 2,"
+        , "            \"how\": \"sent\","
+        , "            \"identity\": \"17a7d6da896e6f1ebd4fb60015bb61ed4427d96b94c2dfd7db74ae9c09c18be7\","
+        , "            \"outputs\": ["
+        , "                {"
+        , "                    \"output\": \"17a7d6da896e6f1ebd4fb60015bb61ed4427d96b94c2dfd7db74ae9c09c18be7#0\","
+        , "                    \"unspent\": false"
+        , "                }"
+        , "            ]"
+        , "        },"
+        , "        {"
+        , "            \"chainPoint\": {"
+        , "                \"blockHash\": \"0000000000000000000000000000000000000000000000000000000000000003\","
+        , "                \"slot\": 3"
+        , "            },"
+        , "            \"claims\": ["
+        , "                \"pays the wallet from ed126c24f6126d4bda181bca402e675b6db7e7d4505e36e0272d880b0d6d89a1\""
+        , "            ],"
+        , "            \"confirmations\": 1,"
+        , "            \"how\": \"sent\","
+        , "            \"identity\": \"ed126c24f6126d4bda181bca402e675b6db7e7d4505e36e0272d880b0d6d89a1\","
+        , "            \"outputs\": ["
+        , "                {"
+        , "                    \"address\": \"addr_test1vpfdxlyayupwqgr7r4qdyuwt7h9utaq62aqmwgyc5vngn6csylg3v\","
+        , "                    \"assets\": [],"
+        , "                    \"lovelace\": 1000000000,"
+        , "                    \"output\": \"ed126c24f6126d4bda181bca402e675b6db7e7d4505e36e0272d880b0d6d89a1#0\","
+        , "                    \"unspent\": true"
+        , "                }"
+        , "            ]"
+        , "        }"
+        , "    ]"
+        , "}"
+        ]
