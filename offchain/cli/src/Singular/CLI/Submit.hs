@@ -225,7 +225,7 @@ submitInMemory env settings bundle bytes witnesses = do
                 refusedBy
                 pure
                 (planSubmission bundle witnesses resolved statuses tip)
-        done <- sendInOrder (envTracer env) bytes caps (toList plan)
+        done <- sendInOrder (envTracer env) tip bytes caps (toList plan)
         entries <-
             Wait.tryOutcome (readBack caps (zip done bodies)) >>= \case
                 Right entries -> pure entries
@@ -379,18 +379,20 @@ naming what this run did with each transaction up to that one.
 
 Each transaction sent is narrated through the run's tracer as the key-file
 route narrates its own: once its witnesses are on it (signed), when the
-node has answered the submission (submitted, at the tip read just before),
+node has answered the submission (submitted, at the tip the plan was made at: the
+run reads nothing for the sake of its events),
 and when the wait for its confirmation has ended (confirmed). The events
 are the run's tracer's to print or to drop; what the run answers and
 returns does not depend on them.
 -}
 sendInOrder
     :: Tracer IO Trace
+    -> Word64
     -> ByteString
     -> Capabilities NoWitness IO
     -> [PlanStep]
     -> IO [(BundleTransaction, Done)]
-sendInOrder tracer bytes caps = go []
+sendInOrder tracer tip bytes caps = go []
   where
     go done [] = pure (reverse done)
     go done (PlanFound t _ _ : rest) = go ((t, Found) : done) rest
@@ -425,7 +427,6 @@ sendInOrder tracer bytes caps = go []
                 txs
                 (\ms end -> TxSigned step txid (Just fee) ms (ended end))
                 (pure $! assembleSigned body (map keyWitness witnesses))
-        tip <- tipNow caps
         let (lower, upper) = validityOf body
         answer <-
             timedTrace
@@ -436,7 +437,7 @@ sendInOrder tracer bytes caps = go []
                         , submitTxId = txid
                         , submitLower = lower
                         , submitUpper = upper
-                        , submitTip = tip
+                        , submitTip = TipSlot tip
                         , submitElapsed = ms
                         , submitVerdict = case end of
                             Right (Right (SubmitAccepted _)) -> Accepted
@@ -487,23 +488,6 @@ sendInOrder tracer bytes caps = go []
                                     <> " was accepted but not seen on chain in time; \
                                        \it is never resubmitted"
                         Right (Just ()) -> go ((t, Sent) : done) rest
-
-{- | The tip of the chain just before a submission, for the event that narrates
-it: unreadable when the read fails. An asynchronous exception still propagates.
--}
-tipNow :: Capabilities NoWitness IO -> IO TipAt
-tipNow caps =
-    Wait.tryOutcome
-        ( SessionIO.withLatest
-            (capReads caps)
-            (fmap observedSlot . SessionIO.tip)
-        )
-        >>= \case
-            Right (SlotNo s) -> pure (TipSlot s)
-            Left failure
-                | Just (_ :: SomeAsyncException) <- fromException failure ->
-                    throwIO failure
-                | otherwise -> pure TipUnreadable
 
 -- | The validity interval of a body as slot numbers.
 validityOf :: ConwayTx -> (Maybe Word64, Maybe Word64)
