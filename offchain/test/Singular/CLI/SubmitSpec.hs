@@ -119,7 +119,7 @@ import Cardano.Ledger.Keys
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject)
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Tracer (nullTracer)
+import Control.Tracer (Tracer (..), nullTracer)
 
 import Singular.CLI (runCommand)
 import Singular.CLI.Command
@@ -132,6 +132,17 @@ import Singular.CLI.Command
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Sign (PlannedWitness (..), witnessPlan)
 import Singular.CLI.Submit (submitInMemory)
+import Singular.CLI.Trace
+    ( Event (..)
+    , How (..)
+    , Trace (..)
+    , TraceLevel (..)
+    , TraceRequest (..)
+    , TraceSink (..)
+    , TxEvent (..)
+    , noTraceRequest
+    , withTracing
+    )
 import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -169,6 +180,7 @@ spec = describe "submitting a signed bundle" $ do
     theRefusals
     theRerun
     theFoundWitnesses
+    theNarration
 
 -- ---------------------------------------------------------
 -- The command line
@@ -876,7 +888,12 @@ tipSlot rig = fromIntegral . fst <$> tipOf (rigChain rig)
 
 -- | Run @singular submit@ in process: its exit, its receipt file and its output.
 runSubmit :: Rig -> [String] -> IO (ExitCode, Aeson.Value, ByteString)
-runSubmit rig args = do
+runSubmit rig = runSubmitIn rig (envOf rig)
+
+-- | The same, in the environment given.
+runSubmitIn
+    :: Rig -> Env -> [String] -> IO (ExitCode, Aeson.Value, ByteString)
+runSubmitIn rig env args = do
     let receiptPath = rigDir rig </> "receipt.json"
     command <-
         either (fail . renderCLIError) pure $
@@ -885,7 +902,7 @@ runSubmit rig args = do
     (code, printed) <-
         capturingOutput
             (rigDir rig </> "stdout")
-            (runCommand neutralApplication (envOf rig) command)
+            (runCommand neutralApplication env command)
     receipt <-
         either fail pure . Aeson.eitherDecodeStrict
             =<< BS.readFile receiptPath
@@ -1110,3 +1127,152 @@ keysOf = \case
         concat [Key.toText k : keysOf v | (k, v) <- KeyMap.toList o]
     Aeson.Array xs -> concatMap keysOf xs
     _ -> []
+
+-- ---------------------------------------------------------
+-- The transactions of a send, narrated (#843)
+-- ---------------------------------------------------------
+
+{- | Each transaction a send puts on the chain is signed, submitted and confirmed, and each of those is an event of the run's tracer, as it is on the key-file route: the
+vault route ends in this core, and so does @singular submit@. Off a terminal the tracer prints nothing, so what a run prints and exits with is what it was.
+-}
+theNarration :: Spec
+theNarration = describe
+    "each transaction of a send is narrated through the run's tracer"
+    $ do
+        it
+            "singular submit: one signed, one submitted and one confirmed event for each transaction, in order, each naming its transaction"
+            $ withRig
+            $ \rig -> do
+                events <- newIORef []
+                tip <- tipSlot rig
+                let bodies = chained (tip + 1000)
+                    bundle = bundleOf bodies
+                path <- writeBundle rig "bundle.json" bundle
+                ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+                (code, _, _) <-
+                    runSubmitIn
+                        rig
+                        (envOf rig){envTracer = collecting events}
+                        (witnessArgs ws <> [path])
+                code `shouldBe` ExitSuccess
+                recorded <- readIORef events
+                narrationOf recorded
+                    `shouldBe` concat
+                        [ [("signed", ident b), ("submitted", ident b), ("confirmed", ident b)]
+                        | b <- bodies
+                        ]
+        it
+            "the core the vault route ends in: the same events for the bundle in memory"
+            $ withRig
+            $ \rig -> do
+                events <- newIORef []
+                tip <- tipSlot rig
+                let bodies = chained (tip + 1000)
+                    bundle = bundleOf bodies
+                    bytes = encodeBundle bundle
+                planned <- either (fail . show) pure (witnessPlan bytes walletKey)
+                witnesses <-
+                    either (fail . renderBundleRefusal) pure $
+                        mapM (decodeWitnessEnvelope . plannedBytes) planned
+                settings <- case parseCommand
+                    (["submit", "--witnesses", "w", "b.json"] <> nodeSettings) of
+                    Right (SubmitBundle a) -> pure (submitProvider a)
+                    other -> fail ("the submit line did not parse: " <> show other)
+                _ <-
+                    submitInMemory
+                        (envOf rig){envTracer = collecting events}
+                        settings
+                        bundle
+                        bytes
+                        witnesses
+                recorded <- readIORef events
+                narrationOf recorded
+                    `shouldBe` concat
+                        [ [("signed", ident b), ("submitted", ident b), ("confirmed", ident b)]
+                        | b <- bodies
+                        ]
+        it
+            "control: the exit and the receipt of a send are the same with a collecting tracer on as with none"
+            $ do
+                untraced <- sentWith (\env use -> use env)
+                recordedEvents <- newIORef []
+                collected <-
+                    sentWith (\env use -> use env{envTracer = collecting recordedEvents})
+                collected `shouldBe` untraced
+        it
+            "control: off a terminal what the run prints and exits with is what it was: the composed tracer prints nothing, and standard error stays empty"
+            $ do
+                untraced <- sentWith (\env use -> use env)
+                withSystemTempDirectory "narration-stderr" $ \dir -> do
+                    let errPath = dir </> "stderr"
+                    composed <- withFile errPath WriteMode $ \errHandle ->
+                        sentWith
+                            ( \env use ->
+                                withTracing
+                                    (Just errHandle)
+                                    False
+                                    Nothing
+                                    noTraceRequest
+                                    (\tracer -> use env{envTracer = tracer})
+                            )
+                    composed `shouldBe` untraced
+                    BS.readFile errPath `shouldReturn` BS.empty
+        it "control: a tracer sink that fails never changes the outcome" $ do
+            untraced <- sentWith (\env use -> use env)
+            let failing =
+                    TraceRequest
+                        (Just TraceHow)
+                        [ToFile "/nonexistent-directory-843/trace.jsonl"]
+                        Nothing
+            failed <-
+                sentWith
+                    ( \env use ->
+                        withTracing
+                            Nothing
+                            False
+                            Nothing
+                            failing
+                            (\tracer -> use env{envTracer = tracer})
+                    )
+            failed `shouldBe` untraced
+  where
+    ident = hexText' . bodyIdentity
+    collecting :: IORef [Trace] -> Tracer IO Trace
+    collecting ref = Tracer (\event -> modifyIORef' ref (<> [event]))
+
+-- | The transaction events of a run, in order: what happened and to which transaction.
+narrationOf :: [Trace] -> [(Text, Text)]
+narrationOf recorded =
+    [ narrated event
+    | Trace _ (How (Tx event)) <- recorded
+    , isNarrated event
+    ]
+  where
+    isNarrated = \case
+        TxSigned{} -> True
+        TxSubmitted{} -> True
+        TxConfirmed{} -> True
+        _ -> False
+    narrated = \case
+        TxSigned _ tx _ _ _ -> ("signed", tx)
+        TxSubmitted{submitTxId = tx} -> ("submitted", tx)
+        TxConfirmed _ tx _ _ -> ("confirmed", tx)
+        _ -> ("", "")
+
+{- | One send of the two chained bodies on a rig of its own, its environment adapted by the function given: the exit and the receipt, and what was printed with the rig's
+own paths out of it.
+-}
+sentWith
+    :: ( Env
+         -> (Env -> IO (ExitCode, Aeson.Value, ByteString))
+         -> IO (ExitCode, Aeson.Value, ByteString)
+       )
+    -> IO (ExitCode, Aeson.Value, ByteString)
+sentWith adapt = withRig $ \rig -> do
+    tip <- tipSlot rig
+    let bundle = bundleOf (chained (tip + 1000))
+    path <- writeBundle rig "bundle.json" bundle
+    ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+    adapt
+        (envOf rig)
+        (\env -> runSubmitIn rig env (witnessArgs ws <> [path]))
