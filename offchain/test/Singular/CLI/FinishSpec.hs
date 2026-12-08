@@ -26,6 +26,8 @@ import Control.Monad (forM_)
 import Control.Tracer (nullTracer)
 import Data.Aeson (Value, toJSON)
 import Data.Aeson.Encode.Pretty (encodePretty)
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -307,6 +309,62 @@ spec = describe "the receipt of a finished command" $ do
             out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
             length (BC.lines said') `shouldBe` 1
             doesFileExist unwritable `shouldReturn` False
+    describe
+        "a command that did not succeed shows no result key as if it had created it"
+        $ do
+            let keys = ["booking-output", "deadline-ms"]
+                planned =
+                    [ ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
+                    , ("deadline-ms", toJSON ("1796672420900" :: T.Text))
+                    ]
+                shownBy value =
+                    withSystemTempDirectory "finish" $ \dir ->
+                        atATerminal
+                            ( finishNaming
+                                keys
+                                nullTracer
+                                "registry register"
+                                (Just (dir </> "r.json"))
+                                (pure value)
+                            )
+                namedIn shown =
+                    [k | k <- keys, any ((T.unpack k <> ": ") `isPrefixOf`) (lines shown)]
+            forM_ [LedgerRefusal, ClientRefusal, Partial, Timeout] $ \outcome ->
+                it
+                    ( "at a terminal, "
+                        <> show outcome
+                        <> " with the keys at the top of its receipt shows none of them"
+                    )
+                    $ do
+                        (_, shown, _) <-
+                            shownBy
+                                ( receipt
+                                    "registry register"
+                                    outcome
+                                    (("reason", toJSON ("refused" :: T.Text)) : planned)
+                                )
+                        namedIn shown `shouldBe` []
+                        lines shown `shouldSatisfy` any ("reason: refused" `isInfixOf`)
+            it
+                "at a terminal, a refusal whose planned values sit under expected shows none of them"
+                $ do
+                    (_, shown, _) <-
+                        shownBy
+                            ( receipt
+                                "registry register"
+                                LedgerRefusal
+                                [ ("reason", toJSON ("refused" :: T.Text))
+                                ,
+                                    ( "expected"
+                                    , toJSON (KeyMap.fromList [(Key.fromText k, v) | (k, v) <- planned])
+                                    )
+                                ]
+                            )
+                    namedIn shown `shouldBe` []
+            it "control: a success shows the same keys" $ do
+                (_, shown, _) <- shownBy (receipt "registry register" Success planned)
+                namedIn shown `shouldBe` keys
+
     describe "a wait that gave up ends as a receipt" $ do
         forM_ [("finish", False), ("finishNaming", True)] $ \(entry, naming) ->
             forM_ waits $ \(label, failure, said) ->
