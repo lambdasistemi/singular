@@ -41,9 +41,11 @@ import Singular.CLI.Options
 import Singular.CLI.Packaged
     ( AppCommand (..)
     , AppGroup (..)
+    , Invocation (..)
     , Packaged (..)
     , composePackaged
     , neutralPackaged
+    , readPackaged
     )
 import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session
@@ -52,6 +54,7 @@ import Singular.CLI.Session
     , openSigner
     , openWriteSigner
     )
+import Singular.CLI.Sources (noSources)
 import Singular.CLI.Trace (Ended (..), TxEvent (..), txUnder)
 import Singular.Registry.RunStreams (captured)
 import Singular.Registry.Wallet (bech32Address)
@@ -213,6 +216,7 @@ spec = describe "an application's commands in the packaged front door" $ do
     singularCommandsUnderTheApplication
     inRunRefusals
     groupOrder
+    declarationShapes
     noShadowing
     oneApplicationValue
     signerOpenedOnce
@@ -656,12 +660,16 @@ contentsOf path = do
 
 -- | A command at this path that prints its own path when it runs.
 pingAt :: IORef [String] -> [String] -> AppCommand
-pingAt seen group =
+pingAt seen group = commandNamed seen group "ping"
+
+-- | A command of this name in this group that prints its own path when it runs.
+commandNamed :: IORef [String] -> [String] -> String -> AppCommand
+commandNamed seen group name =
     AppCommand
         { appGroup = group
         , appLeaf =
             Leaf
-                { leafName = "ping"
+                { leafName = name
                 , leafSummary = "Say where it stands"
                 , leafDescription = []
                 , leafShape = Each []
@@ -786,3 +794,97 @@ inRunRefusals = describe
                         drop 1 (words err) `shouldBe` drop 1 (words singularErr)
                     )
                     (zip [1 :: Int ..] attempts)
+
+{- | Every declaration over a small universe of groups and commands, each
+declared in two orders: composing refuses it, or each command it declares is
+reached by its path and listed in its group's help. The universe holds a path
+through a Singular command, through one of the application's commands, through
+a group nobody declares, a group Singular owns, a nested group and a top-level
+command, so a declaration that composes cannot hide a command.
+-}
+declarationShapes :: Spec
+declarationShapes = describe
+    "every declaration is refused, or every command it declares is reachable"
+    $ do
+        let groupUniverse =
+                [ ["outer"]
+                , ["outer", "inner"]
+                , ["registry"]
+                , ["submit"]
+                , ["ghost", "deep"]
+                , ["outer", "ping"]
+                ]
+            commandUniverse =
+                [ (["outer"], "ping")
+                , (["outer", "inner"], "ping")
+                , (["registry"], "ping")
+                , (["submit"], "ping")
+                , (["outer", "ping"], "deeper")
+                , (["ghost"], "ping")
+                , ([], "top")
+                ]
+            subsets = foldr (\x acc -> acc <> map (x :) acc) [[]]
+        it
+            "holds for every declaration of the universe, in two orders of its groups"
+            $ do
+                seen <- newIORef []
+                let declarations =
+                        [ (groups, commands, order)
+                        | groups <- subsets groupUniverse
+                        , commands <- subsets commandUniverse
+                        , order <- [id, reverse]
+                        ]
+                    outcome (groups, commands, order) =
+                        let app =
+                                (application seen)
+                                    { packagedGroups =
+                                        [AppGroup g (unwords g) [] | g <- order groups]
+                                    , packagedCommands =
+                                        [commandNamed seen g n | (g, n) <- commands]
+                                    }
+                        in  case composePackaged app of
+                                Left _ -> Nothing
+                                Right binary ->
+                                    Just
+                                        [ (g, n)
+                                        | (g, n) <- commands
+                                        , not (reachable app binary g n)
+                                        ]
+                    reachable app binary g n =
+                        case readPackaged app binary (noSources []) (g <> [n]) of
+                            Right (Applied _, _) ->
+                                n
+                                    `isInfixOf` helpText (binaryProgram binary) [] g
+                            _ -> False
+                    outcomes = map outcome declarations
+                -- no declaration that composes loses a command
+                [ (groups, commands, lost)
+                  | ((groups, commands, _), Just lost@(_ : _)) <-
+                        zip declarations outcomes
+                  ]
+                    `shouldBe` []
+                -- and the check is not vacuous: many declarations compose, many are refused
+                length [() | ((_, _ : _, _), Just _) <- zip declarations outcomes]
+                    `shouldSatisfy` (> 20)
+                length [() | Nothing <- outcomes] `shouldSatisfy` (> 1000)
+        it
+            "refuses a command in a group that runs through a Singular command, or through one of its own"
+            $ do
+                seen <- newIORef []
+                let through group =
+                        (application seen)
+                            { packagedCommands = [commandNamed seen group "ping"]
+                            }
+                    throughOwn =
+                        (application seen)
+                            { packagedCommands =
+                                [ commandNamed seen ["registry"] "own"
+                                , commandNamed seen ["registry", "own"] "deeper"
+                                ]
+                            }
+                refusal (composePackaged (through ["submit"]))
+                    `shouldSatisfy` any ("submit" `isInfixOf`)
+                refusal (composePackaged throughOwn)
+                    `shouldSatisfy` any ("registry own" `isInfixOf`)
+                refusal (composePackaged (through ["ghost"]))
+                    `shouldSatisfy` any ("ghost" `isInfixOf`)

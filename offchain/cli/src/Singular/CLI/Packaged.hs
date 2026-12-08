@@ -185,6 +185,7 @@ declaration the help library cannot draw.
 -}
 composePackaged :: Packaged -> Either String InvocationBinary
 composePackaged packaged = do
+    checkGroupsOnce declared
     mapM_ checkGroup (packagedGroups packaged)
     mapM_ checkCommand (packagedCommands packaged)
     checkOnce (map appPath (packagedCommands packaged))
@@ -203,6 +204,8 @@ composePackaged packaged = do
     program = packagedProgram packaged
     singular = singularProgram singularVersion
     singularPaths = commandPaths singular
+    singularGroups = groupPathsOf singular
+    commandPathsDeclared = map appPath (packagedCommands packaged)
     declared = [groupPath g | g <- packagedGroups packaged]
     quoted path = "`" <> unwords path <> "`"
     checkGroup (AppGroup path _ _)
@@ -213,7 +216,15 @@ composePackaged packaged = do
                     <> quoted path
                     <> " is Singular's own: declare the commands in it, not the group"
                 )
-        | init path `notElem` [] : singularPaths <> declared =
+        | path `elem` commandPathsDeclared =
+            Left
+                ( "the group "
+                    <> quoted path
+                    <> " is also the path of a command the application declares"
+                )
+        | not (all isWord path) =
+            Left ("the group " <> quoted path <> " is not named by words")
+        | init path `notElem` [] : singularGroups <> declared =
             Left
                 ( "the group "
                     <> quoted path
@@ -232,7 +243,9 @@ composePackaged packaged = do
                     <> quoted path
                     <> " is a path of a group the application declares"
                 )
-        | appGroup command `notElem` [] : singularPaths <> declared =
+        | not (all isWord path) =
+            Left ("the command " <> quoted path <> " is not named by words")
+        | appGroup command `notElem` [] : singularGroups <> declared =
             Left
                 ( "the command "
                     <> quoted path
@@ -243,6 +256,10 @@ composePackaged packaged = do
         | otherwise = Right ()
       where
         path = appPath command
+    checkGroupsOnce paths = case paths \\ nub paths of
+        path : _ -> Left ("two groups are declared at " <> quoted path)
+        [] -> Right ()
+    isWord word = not (null word) && ' ' `notElem` word && take 1 word /= "-"
     checkOnce paths = case paths \\ nub paths of
         path : _ -> Left ("two commands are declared at " <> quoted path)
         [] -> Right ()
@@ -364,3 +381,12 @@ runInvocation packaged env = \case
     Registered command ->
         runHosted (packagedHost packaged) (packagedName packaged) env command
     Applied run -> run env
+
+-- | The paths of the groups a program declares, not of its commands: a command has nothing inside it.
+groupPathsOf :: Program -> [[String]]
+groupPathsOf program = concatMap (below []) (programNodes program)
+  where
+    below prefix = \case
+        Runs _ -> []
+        Group name _ _ kids ->
+            (prefix <> [name]) : concatMap (below (prefix <> [name])) kids
