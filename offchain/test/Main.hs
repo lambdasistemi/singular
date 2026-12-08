@@ -3,6 +3,7 @@ module Main (main) where
 import Singular.CLI.CommandRunSpec qualified (spec)
 import Singular.CLI.CreateFundingSpec qualified (spec)
 import Singular.CLI.FailureSentenceSpec qualified (spec)
+import Singular.CLI.FinishSpec qualified (spec)
 import Singular.CLI.FlagGroupSpec qualified (spec)
 import Singular.CLI.HelpSnapshotSpec qualified (spec)
 import Singular.CLI.InspectSpec qualified (spec)
@@ -180,6 +181,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.NothingToFold" [Cli])
         Singular.CLI.NothingToFoldSpec.spec
+    describe
+        (tagged "Singular.CLI.Finish" [Cli])
+        Singular.CLI.FinishSpec.spec
     describe
         (tagged "Singular.CLI.FlagGroup" [Cli])
         Singular.CLI.FlagGroupSpec.spec

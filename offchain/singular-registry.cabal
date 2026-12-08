@@ -520,6 +520,7 @@ test-suite cage-tests
     Singular.CLI.PinGateSpec
     Singular.CLI.PrintedPayloadSpec
     Singular.CLI.FailureSentenceSpec
+    Singular.CLI.FinishSpec
     Singular.CLI.FlagGroupSpec
     Singular.CLI.NothingToFoldSpec
     Singular.CLI.InspectSpec

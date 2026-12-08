@@ -1,0 +1,316 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+
+{- |
+Module      : Singular.CLI.FinishSpec
+Description : The receipt at a terminal, and everywhere else
+License     : Apache-2.0
+
+Where a command's receipt goes when standard output is a terminal and when it is not.
+
+* At a terminal a person sees the command, its outcome, the time it took, the values the command names as its result and one line naming the file the whole
+  receipt was written to, and not the whole receipt.
+* Anywhere else the whole receipt is on standard output byte for byte as it was at the base commit, and the file asked for with @--receipt@ is what it was.
+* A receipt file that cannot be written never changes the outcome or the exit status of the command: it is said in one line.
+
+A terminal here is a pseudo-terminal that standard output is made to be for the length of the run: the test of "Singular.CLI.Root" is the same call.
+-}
+module Singular.CLI.FinishSpec
+    ( spec
+    ) where
+
+import Control.Exception (IOException, finally, try)
+import Control.Tracer (nullTracer)
+import Data.Aeson (Value, toJSON)
+import Data.Aeson.Encode.Pretty (encodePretty)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as BL
+import Data.Either (isLeft)
+import Data.List (isInfixOf, isPrefixOf)
+import Data.Text qualified as T
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import System.Directory (doesFileExist, listDirectory)
+import System.Environment (lookupEnv, setEnv, unsetEnv)
+import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
+import System.IO
+    ( Handle
+    , IOMode (WriteMode)
+    , hClose
+    , hFlush
+    , hPutStrLn
+    , stderr
+    , stdout
+    , withFile
+    )
+import System.IO.Temp (withSystemTempDirectory)
+import System.Posix.IO (closeFd, dup, dupTo, fdToHandle, stdOutput)
+import System.Posix.Terminal (openPseudoTerminal)
+import Test.Hspec
+
+import Singular.CLI.Finish (finish)
+import Singular.CLI.Live (receipt)
+import Singular.CLI.Receipt (OutcomeClass (..))
+
+spec :: Spec
+spec = describe "the receipt of a finished command" $ do
+    it
+        "at a terminal: the command, the outcome, the time, the named results and the file the receipt went to, and not the whole receipt"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+            (code, shown, _) <-
+                atATerminal
+                    (finish nullTracer "registry create" (Just file) (pure sample))
+            code `shouldBe` ExitSuccess
+            let ls = lines shown
+            ls `shouldSatisfy` any ("registry create" `isInfixOf`)
+            ls `shouldSatisfy` any ("success" `isInfixOf`)
+            ls `shouldSatisfy` elem ("stateToken: " <> sampleToken)
+            ls `shouldSatisfy` any (file `isInfixOf`)
+            -- the whole receipt is not on the screen
+            shown `shouldSatisfy` (not . isInfixOf "\"transactions\"")
+            length ls `shouldSatisfy` (< 12)
+            -- and it is in the file, whole
+            BS.readFile file
+                `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
+    it
+        "at a terminal with no file asked for: the whole receipt is in a file under the state directory, and the line names it"
+        $ withSystemTempDirectory "finish"
+        $ \dir ->
+            withStateIn dir $ do
+                (code, shown, _) <-
+                    atATerminal
+                        (finish nullTracer "registry create" Nothing (pure sample))
+                code `shouldBe` ExitSuccess
+                files <- receiptFilesIn dir
+                length files `shouldBe` 1
+                let named = [l | l <- lines shown, dir `isInfixOf` l]
+                length named `shouldBe` 1
+                case files of
+                    [only] ->
+                        BS.readFile only
+                            `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
+                    _ -> expectationFailure "not one receipt file"
+    it "at a terminal: a refusal shows its reason" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            (code, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just (dir </> "r.json"))
+                        (pure refused)
+                    )
+            code `shouldBe` ExitFailure 10
+            lines shown
+                `shouldSatisfy` any ("the blueprint cannot be read" `isInfixOf`)
+            -- a summary, not the receipt: no line of it opens a JSON document
+            lines shown `shouldSatisfy` notElem "{"
+    it
+        "control: not at a terminal the whole receipt is on standard output and in the file as it was at the base, byte for byte, and standard error stays empty"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            observed <- awayFromATerminal dir (pure ())
+            baselineVerdict observed `shouldBe` Right ()
+    it
+        "control against a mutant: a line written to standard error is seen"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            observed <- awayFromATerminal dir (hPutStrLn stderr "a diagnostic")
+            baselineVerdict observed `shouldSatisfy` isLeft
+    it "control against a mutant: a change of standard output is seen" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            observed <- awayFromATerminal dir (putStrLn "an extra line")
+            baselineVerdict observed `shouldSatisfy` isLeft
+    it
+        "a receipt file that cannot be written does not change the outcome or the exit status, at a terminal and not, and is said in one line"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let unwritable = dir </> "no-such-directory" </> "receipt.json"
+            (tcode, shown, said) <-
+                atATerminal
+                    (finish nullTracer "registry create" (Just unwritable) (pure sample))
+            tcode `shouldBe` ExitSuccess
+            shown `shouldSatisfy` isInfixOf ("stateToken: " <> sampleToken)
+            length (lines said) `shouldBe` 1
+            said `shouldSatisfy` isInfixOf "receipt"
+            ((ncode, out), said') <-
+                captured
+                    stderr
+                    (dir </> "err")
+                    ( captured
+                        stdout
+                        (dir </> "out")
+                        (finish nullTracer "registry create" (Just unwritable) (pure sample))
+                    )
+            ncode `shouldBe` ExitSuccess
+            out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
+            length (BC.lines said') `shouldBe` 1
+            doesFileExist unwritable `shouldReturn` False
+
+-- ---------------------------------------------------------
+-- The receipts
+-- ---------------------------------------------------------
+
+sampleToken :: String
+sampleToken =
+    "7d80a4f24efd11171d8cbba9ad46cff79b444bd1316430bc00f0d57f.cd8de8a0152459f77c785699e8e8213c99315f17532afadf44669185d8814deb"
+
+-- | A creation's receipt: the value the person must keep among lists they need not read.
+sample :: Value
+sample =
+    receipt
+        "registry create"
+        Success
+        [ ("reconciled", toJSON ([] :: [Int]))
+        ,
+            ( "transactions"
+            , toJSON [T.pack (replicate 64 c) | c <- "0123456789abcdef"]
+            )
+        ,
+            ( "steps"
+            , toJSON [T.pack ("publish-" <> show n) | n <- [1 .. 9 :: Int]]
+            )
+        , ("stateToken", toJSON (T.pack sampleToken))
+        ]
+
+refused :: Value
+refused =
+    receipt
+        "registry create"
+        ClientRefusal
+        [("reason", toJSON ("the blueprint cannot be read" :: T.Text))]
+
+-- ---------------------------------------------------------
+-- Standard output, a terminal or not
+-- ---------------------------------------------------------
+
+{- | An action with standard output a pseudo-terminal: its result, what the terminal showed (carriage returns removed) and what it wrote to standard error. The terminal test
+of the command is on the process's own standard output, so it is the process's descriptor that is made a terminal for the length of the action.
+-}
+atATerminal :: IO ExitCode -> IO (ExitCode, String, String)
+atATerminal action = withSystemTempDirectory "terminal" $ \dir -> do
+    (master, slave) <- openPseudoTerminal
+    masterHandle <- fdToHandle master
+    hFlush stdout
+    saved <- dup stdOutput
+    (code, said) <-
+        (dupTo slave stdOutput >> captured stderr (dir </> "stderr") action)
+            `finally` ( hFlush stdout
+                            >> dupTo saved stdOutput
+                            >> closeFd saved
+                            >> closeFd slave
+                      )
+    shown <- drain masterHandle
+    pure (code, filter (/= '\r') (BC.unpack shown), BC.unpack said)
+
+-- | What is left to read of a terminal's master side once the slave is closed.
+drain :: Handle -> IO ByteString
+drain handle = go []
+  where
+    go acc =
+        try (BS.hGetSome handle 4096) >>= \case
+            Right bytes | not (BS.null bytes) -> go (bytes : acc)
+            Left (_ :: IOException) -> pure (BS.concat (reverse acc))
+            Right _ -> pure (BS.concat (reverse acc))
+
+-- | What an action wrote to a handle of the process, held in a file while it runs.
+captured :: Handle -> FilePath -> IO a -> IO (a, ByteString)
+captured handle path action = do
+    hFlush handle
+    saved <- hDuplicate handle
+    a <-
+        withFile path WriteMode (\file -> hDuplicateTo file handle >> action)
+            `finally` (hFlush handle >> hDuplicateTo saved handle >> hClose saved)
+    (,) a <$> BS.readFile path
+
+-- | The default state root of the run, in a directory of the test's own.
+withStateIn :: FilePath -> IO a -> IO a
+withStateIn dir action = do
+    previous <- lookupEnv "XDG_STATE_HOME"
+    setEnv "XDG_STATE_HOME" dir
+    action
+        `finally` maybe (unsetEnv "XDG_STATE_HOME") (setEnv "XDG_STATE_HOME") previous
+
+-- | The receipt files a run left under a state directory.
+receiptFilesIn :: FilePath -> IO [FilePath]
+receiptFilesIn dir = do
+    names <- listDirectory (dir </> "singular" </> "receipts")
+    pure
+        [ dir </> "singular" </> "receipts" </> n
+        | n <- names
+        , not ("." `isPrefixOf` n)
+        ]
+
+-- | One finish of the sample receipt with standard output not a terminal: its exit, standard output, standard error and the file asked for; the action given runs inside the capture.
+awayFromATerminal
+    :: FilePath -> IO () -> IO (ExitCode, ByteString, ByteString, ByteString)
+awayFromATerminal dir prelude = do
+    let file = dir </> "receipt.json"
+    (((code, written), err), out) <-
+        captured stdout (dir </> "stdout") $
+            captured stderr (dir </> "stderr") $ do
+                prelude
+                c <- finish nullTracer "registry create" (Just file) (pure sample)
+                bytes <- BS.readFile file
+                pure (c, bytes)
+    pure (code, out, err, written)
+
+{- | What a finish of the sample receipt printed, wrote and exited with at the base commit, recorded once from that tree by this harness: the whole receipt on standard output
+and in the file, nothing on standard error.
+-}
+baselineVerdict
+    :: (ExitCode, ByteString, ByteString, ByteString) -> Either String ()
+baselineVerdict (code, out, err, written)
+    | code /= ExitSuccess = Left ("the exit is " <> show code)
+    | out /= baselineStdout =
+        Left "standard output is not what the base printed"
+    | written /= baselineStdout =
+        Left "the receipt file is not what the base wrote"
+    | err /= BS.empty =
+        Left "standard error is not empty, as it was at the base"
+    | otherwise = Right ()
+
+baselineStdout :: ByteString
+baselineStdout =
+    BC.unlines
+        [ "{"
+        , "    \"command\": \"registry create\","
+        , "    \"outcome\": \"success\","
+        , "    \"reconciled\": [],"
+        , "    \"stateToken\": \"7d80a4f24efd11171d8cbba9ad46cff79b444bd1316430bc00f0d57f.cd8de8a0152459f77c785699e8e8213c99315f17532afadf44669185d8814deb\","
+        , "    \"steps\": ["
+        , "        \"publish-1\","
+        , "        \"publish-2\","
+        , "        \"publish-3\","
+        , "        \"publish-4\","
+        , "        \"publish-5\","
+        , "        \"publish-6\","
+        , "        \"publish-7\","
+        , "        \"publish-8\","
+        , "        \"publish-9\""
+        , "    ],"
+        , "    \"transactions\": ["
+        , "        \"0000000000000000000000000000000000000000000000000000000000000000\","
+        , "        \"1111111111111111111111111111111111111111111111111111111111111111\","
+        , "        \"2222222222222222222222222222222222222222222222222222222222222222\","
+        , "        \"3333333333333333333333333333333333333333333333333333333333333333\","
+        , "        \"4444444444444444444444444444444444444444444444444444444444444444\","
+        , "        \"5555555555555555555555555555555555555555555555555555555555555555\","
+        , "        \"6666666666666666666666666666666666666666666666666666666666666666\","
+        , "        \"7777777777777777777777777777777777777777777777777777777777777777\","
+        , "        \"8888888888888888888888888888888888888888888888888888888888888888\","
+        , "        \"9999999999999999999999999999999999999999999999999999999999999999\","
+        , "        \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        , "        \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+        , "        \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\","
+        , "        \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\","
+        , "        \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\","
+        , "        \"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\""
+        , "    ]"
+        , "}"
+        ]
