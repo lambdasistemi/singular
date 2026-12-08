@@ -13,7 +13,7 @@ name, and Singular's commands keep working beside them.
 module Singular.CLI.PackagedSpec (spec) where
 
 import Control.Exception (try)
-import Control.Monad (join)
+import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -211,6 +211,8 @@ spec = describe "an application's commands in the packaged front door" $ do
     helpFromDeclarations
     refusalsNameTheProgram
     singularCommandsUnderTheApplication
+    inRunRefusals
+    groupOrder
     noShadowing
     oneApplicationValue
     signerOpenedOnce
@@ -651,3 +653,136 @@ contentsOf :: FilePath -> IO String
 contentsOf path = do
     there <- doesFileExist path
     if there then readFile path else pure ""
+
+-- | A command at this path that prints its own path when it runs.
+pingAt :: IORef [String] -> [String] -> AppCommand
+pingAt seen group =
+    AppCommand
+        { appGroup = group
+        , appLeaf =
+            Leaf
+                { leafName = "ping"
+                , leafSummary = "Say where it stands"
+                , leafDescription = []
+                , leafShape = Each []
+                , leafWord = Nothing
+                , leafEnvironment = []
+                , leafExamples = []
+                , leafNotes = []
+                }
+        , appReading = \_ _ _ ->
+            Right $ \_ -> do
+                modifyIORef' seen (<> [unwords group])
+                putStrLn (unwords group)
+                pure ExitSuccess
+        }
+
+groupOrder :: Spec
+groupOrder = describe "no declared command is unreachable" $ do
+    let groups =
+            [ AppGroup ["outer"] "Outer commands" ["Outer."]
+            , AppGroup ["outer", "inner"] "Inner commands" ["Inner."]
+            ]
+        declared seen order =
+            (application seen)
+                { packagedGroups = order groups
+                , packagedCommands =
+                    [pingAt seen ["outer"], pingAt seen ["outer", "inner"]]
+                }
+    forM_
+        [ ("a parent before its child", id)
+        , ("a child before its parent", reverse)
+        ]
+        $ \(label, order) ->
+            it ("runs and lists both commands of a nested group, " <> label) $ do
+                seen <- newIORef []
+                let app = declared seen order
+                (outerCode, outer, _) <- run app [] ["outer", "ping"]
+                (innerCode, inner, _) <- run app [] ["outer", "inner", "ping"]
+                (outerCode, outer) `shouldBe` (ExitSuccess, "outer\n")
+                (innerCode, inner) `shouldBe` (ExitSuccess, "outer inner\n")
+                (_, page, _) <- run app [] ["outer", "--help"]
+                mapM_
+                    (\word -> page `shouldSatisfy` (word `isInfixOf`))
+                    ["ping", "inner"]
+                (_, innerPage, _) <- run app [] ["outer", "inner", "--help"]
+                innerPage `shouldSatisfy` ("ping" `isInfixOf`)
+    it "refuses a group whose parent nobody declares" $ do
+        seen <- newIORef []
+        let orphan =
+                (application seen)
+                    { packagedGroups = [AppGroup ["outer", "inner"] "Inner" []]
+                    }
+        refusal (composePackaged orphan)
+            `shouldSatisfy` any ("outer" `isInfixOf`)
+
+inRunRefusals :: Spec
+inRunRefusals = describe
+    "what Singular's commands say while they run starts with the program's name"
+    $ do
+        let said program = firstWord . lines
+              where
+                firstWord ls = take 1 [w | l <- ls, w <- take 1 (words l), w == program <> ":"]
+        it
+            "in a refusal of wallet address, wallet create, wallet sign and a receipt that cannot be written"
+            $ withVault
+            $ \dir vault _ -> do
+                seen <- newIORef []
+                let attempts =
+                        [ \fd ->
+                            [ "wallet"
+                            , "address"
+                            , "--vault"
+                            , vault
+                            , "--network-magic"
+                            , "42"
+                            , "--passphrase-fd"
+                            , show fd
+                            ]
+                        , \fd ->
+                            [ "wallet"
+                            , "create"
+                            , "--vault"
+                            , vault
+                            , "--network-magic"
+                            , "42"
+                            , "--passphrase-fd"
+                            , show fd
+                            ]
+                        , \fd ->
+                            [ "wallet"
+                            , "sign"
+                            , dir </> "absent.bundle"
+                            , "--vault"
+                            , vault
+                            , "--passphrase-fd"
+                            , show fd
+                            ]
+                        , const
+                            [ "submit"
+                            , dir </> "absent.bundle"
+                            , "--witnesses"
+                            , dir
+                            , "--koios-url"
+                            , "http://fixture.invalid"
+                            , "--network-magic"
+                            , "42"
+                            , "--receipt"
+                            , dir </> "no" </> "such" </> "receipt.json"
+                            ]
+                        ]
+                mapM_
+                    ( \(n, line) -> do
+                        singularFd <-
+                            descriptorOf dir ("singular" <> show n) "another passphrase"
+                        applicationFd <-
+                            descriptorOf dir ("standin" <> show n) "another passphrase"
+                        (_, _, singularErr) <- run neutralPackaged [] (line singularFd)
+                        (_, _, err) <- run (application seen) [] (line applicationFd)
+                        singularErr `shouldSatisfy` (not . null)
+                        said "singular" singularErr `shouldBe` ["singular:"]
+                        said standIn err `shouldBe` [standIn <> ":"]
+                        take 1 (words err) `shouldBe` [standIn <> ":"]
+                        drop 1 (words err) `shouldBe` drop 1 (words singularErr)
+                    )
+                    (zip [1 :: Int ..] attempts)

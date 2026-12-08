@@ -56,9 +56,12 @@ module Singular.CLI.Command
 
       -- * The wallet verbs
     , walletCreateCommand
+    , walletCreateCommandFor
     , walletAddressCommand
+    , walletAddressCommandFor
     , SignArgs (..)
     , walletSignCommand
+    , walletSignCommandFor
 
       -- * Submitting a signed bundle
     , SubmitArgs (..)
@@ -120,7 +123,7 @@ import Singular.CLI.Passphrase
     , renderPassphraseRefusal
     , sourceFor
     )
-import Singular.CLI.Sign (signBundle)
+import Singular.CLI.Sign (signBundleFor)
 import Singular.CLI.Sources
     ( Sources (sourceConfig, sourceEnvironment)
     , applySources
@@ -811,24 +814,30 @@ refusal names its cause on standard error, prints nothing on standard
 output, and removes any file this run made.
 -}
 walletCreateCommand :: WalletArgs -> IO ExitCode
-walletCreateCommand WalletArgs{..} =
+walletCreateCommand = walletCreateCommandFor "singular"
+
+-- | 'walletCreateCommand' in a program of this name: a refusal's line starts with it.
+walletCreateCommandFor :: String -> WalletArgs -> IO ExitCode
+walletCreateCommandFor program WalletArgs{..} =
     vaultPathTaken walletVaultPath >>= \case
         True ->
-            walletRefused (renderVaultRefusal (VaultPathExists walletVaultPath))
+            walletRefused
+                program
+                (renderVaultRefusal (VaultPathExists walletVaultPath))
         False ->
             sourceFor walletNetworkMagic walletPassphraseFd >>= \case
-                Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+                Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
                 Right source ->
                     readPassphrase AskTwice source >>= \case
-                        Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+                        Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
                         Right passphrase -> do
                             key <- freshSignKey
                             sealed <- sealVault vaultWorkFactor passphrase key
                             case sealed of
-                                Left refusal -> walletRefused (renderVaultRefusal refusal)
+                                Left refusal -> walletRefused program (renderVaultRefusal refusal)
                                 Right bytes ->
                                     createVaultFile walletVaultPath bytes >>= \case
-                                        Left refusal -> walletRefused (renderVaultRefusal refusal)
+                                        Left refusal -> walletRefused program (renderVaultRefusal refusal)
                                         Right () -> do
                                             putStrLn (addressOf walletNetworkMagic key)
                                             pure ExitSuccess
@@ -838,18 +847,23 @@ and print exactly the address @wallet create@ printed for the same
 network.
 -}
 walletAddressCommand :: WalletArgs -> IO ExitCode
-walletAddressCommand WalletArgs{..} =
+walletAddressCommand = walletAddressCommandFor "singular"
+
+-- | 'walletAddressCommand' in a program of this name.
+walletAddressCommandFor :: String -> WalletArgs -> IO ExitCode
+walletAddressCommandFor program WalletArgs{..} =
     sourceFor walletNetworkMagic walletPassphraseFd >>= \case
-        Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+        Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
         Right source ->
             readVaultFile walletVaultPath >>= \case
-                Left refusal -> walletRefused (renderVaultRefusal refusal)
+                Left refusal -> walletRefused program (renderVaultRefusal refusal)
                 Right bytes ->
                     readPassphrase AskOnce source >>= \case
-                        Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+                        Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
                         Right passphrase -> case openVault passphrase bytes of
                             Left _ ->
                                 walletRefused
+                                    program
                                     ( "cannot open vault "
                                         <> walletVaultPath
                                         <> ": wrong passphrase, corrupt file, or not a singular vault"
@@ -863,16 +877,25 @@ vault, offline — one witness file per transaction, named by its
 identity and created exclusively. See "Singular.CLI.Sign".
 -}
 walletSignCommand :: SignArgs -> IO ExitCode
-walletSignCommand SignArgs{..} = do
+walletSignCommand = walletSignCommandFor "singular"
+
+-- | 'walletSignCommand' in a program of this name.
+walletSignCommandFor :: String -> SignArgs -> IO ExitCode
+walletSignCommandFor program SignArgs{..} = do
     source <- namedSource signPassphraseFd
-    signBundle signBundlePath signVaultPath source signOutputDir
+    signBundleFor
+        program
+        signBundlePath
+        signVaultPath
+        source
+        signOutputDir
 
 {- | One line on standard error naming the cause, nothing on standard
 output, exit 1. No refusal names the passphrase or the key.
 -}
-walletRefused :: String -> IO ExitCode
-walletRefused line = do
-    hPutStrLn stderr ("singular: " <> line)
+walletRefused :: String -> String -> IO ExitCode
+walletRefused program line = do
+    hPutStrLn stderr (program <> ": " <> line)
     pure (ExitFailure 1)
 
 {- | What a registry binary tells the shared invocation reader about itself: its program (the standing settings its commands declare, which the

@@ -31,7 +31,7 @@ module Singular.CLI.Packaged
     ) where
 
 import Control.Monad (unless)
-import Data.List (nub, (\\))
+import Data.List (nub, sortOn, (\\))
 import Data.Maybe (isNothing)
 import Data.Version (Version)
 import System.Exit (ExitCode)
@@ -147,7 +147,8 @@ packagedProgram packaged =
         { programName = packagedName packaged
         , programSummary = packagedSummary packaged
         , programVersion = packagedVersion packaged
-        , programNodes =
+        , -- a group stands inside its parent whatever order they were declared in
+          programNodes =
             foldl
                 ( \nodes command -> insertAt (appGroup command) (Runs (appLeaf command)) nodes
                 )
@@ -156,7 +157,7 @@ packagedProgram packaged =
                         insertAt (init path) (Group (last path) summary description []) nodes
                     )
                     (programNodes (singularProgram singularVersion))
-                    (packagedGroups packaged)
+                    (sortOn (length . groupPath) (packagedGroups packaged))
                 )
                 (packagedCommands packaged)
         , programFooter = packagedFooter packaged
@@ -360,5 +361,6 @@ leafPaths program = concatMap (below []) (programNodes program)
 -- | Run what a command line asked for in the environment the front door composed.
 runInvocation :: Packaged -> Env -> Invocation -> IO ExitCode
 runInvocation packaged env = \case
-    Registered command -> runHosted (packagedHost packaged) env command
+    Registered command ->
+        runHosted (packagedHost packaged) (packagedName packaged) env command
     Applied run -> run env

@@ -24,15 +24,15 @@ import Singular.CLI.Command
     ( Command (..)
     , StateCreateArgs (..)
     , SubmitArgs (..)
-    , walletAddressCommand
-    , walletCreateCommand
-    , walletSignCommand
+    , walletAddressCommandFor
+    , walletCreateCommandFor
+    , walletSignCommandFor
     )
-import Singular.CLI.Finish (finish)
+import Singular.CLI.Finish (finishFor)
 import Singular.CLI.Inspect (neutralInspection, runReader)
 import Singular.CLI.Session (Env (..), openWriteSigner)
 import Singular.CLI.State (Host, neutralHost, runStateCreate)
-import Singular.CLI.Submit (submitBundle)
+import Singular.CLI.Submit (submitBundleFor)
 import Singular.Registry.Application (Application)
 import System.Exit (ExitCode (..))
 
@@ -42,17 +42,19 @@ runCommand = runRegistryCommand
 
 -- | Run one registry command (was runCommand): registry create, wallet, submit and help.
 runRegistryCommand :: Application -> Env -> Command -> IO ExitCode
-runRegistryCommand _app = runHosted neutralHost
+runRegistryCommand _app = runHosted neutralHost "singular"
 
-{- | Run one registry command in a program that hosts an application: what the
-application adds to a creation is the host's.
+{- | Run one registry command in a program of this name that hosts an
+application: what the application adds to a creation is the host's, and what a
+command says on standard error starts with the program's name.
 -}
-runHosted :: Host -> Env -> Command -> IO ExitCode
-runHosted host env = \case
+runHosted :: Host -> String -> Env -> Command -> IO ExitCode
+runHosted host program env = \case
     Help text -> putStr text >> pure ExitSuccess
     RegistryInspect a -> runReader "registry inspect" env a neutralInspection
     StateCreate a ->
-        finish
+        finishFor
+            program
             (envTracer env)
             "registry create"
             (stateCreateReceipt a)
@@ -63,11 +65,12 @@ runHosted host env = \case
                     host
                     a{stateCreateWrite = ws}
             )
-    WalletCreate a -> walletCreateCommand a
-    WalletAddress a -> walletAddressCommand a
-    WalletSign a -> walletSignCommand a
+    WalletCreate a -> walletCreateCommandFor program a
+    WalletAddress a -> walletAddressCommandFor program a
+    WalletSign a -> walletSignCommandFor program a
     SubmitBundle a ->
-        submitBundle
+        submitBundleFor
+            program
             env
             (submitProvider a)
             (submitBundlePath a)
