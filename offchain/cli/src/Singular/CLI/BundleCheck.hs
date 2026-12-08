@@ -57,6 +57,7 @@ import Lens.Micro ((^.))
 import System.Exit (ExitCode (..))
 import System.IO (hPutStrLn, stderr)
 
+import Singular.CLI.Finish (saying, writeReceipt)
 import Singular.CLI.FlagGroup (signerAddress)
 import Singular.CLI.Session (Env (..))
 import Singular.Registry.Bundle
@@ -123,9 +124,7 @@ bundleCheck env settings bundlePath receiptPath =
                             document = LBS.toStrict (Aeson.encode (reportValue report)) <> "\n"
                         BS.putStr document
                         forM_ receiptPath $ \path ->
-                            try @IOException (BS.writeFile path document) >>= \case
-                                Left _ -> hPutStrLn stderr ("cannot write the receipt file: " <> path)
-                                Right () -> pure ()
+                            saying (writeReceipt path (LBS.fromStrict document))
                         pure (if reportPasses report then ExitSuccess else ExitFailure 1)
   where
     refused why = hPutStrLn stderr why >> pure (ExitFailure 2)

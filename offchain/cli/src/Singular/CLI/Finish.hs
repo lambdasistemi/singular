@@ -32,6 +32,8 @@ module Singular.CLI.Finish
     , finishNaming
     , finishNamingFor
     , defaultResultKeys
+    , saying
+    , writeReceipt
     ) where
 
 import Control.Exception

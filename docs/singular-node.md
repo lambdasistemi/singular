@@ -385,8 +385,8 @@ Each transaction gets ten checks, reported in this order:
 
 | Check | What it establishes |
 | --- | --- |
-| `inputs-resolved` | every input, reference input and collateral input is a live output of the chain or an output an earlier transaction of the bundle creates |
-| `inputs-unspent` | none of the chain outputs it names is gone from the chain, and no earlier transaction of the bundle already spends it |
+| `inputs-resolved` | every input, reference input and collateral input is a live output of the chain, or an output an earlier transaction of the bundle creates as the ledger applies it (a body whose validity flag is false creates only its collateral return); an output of a transaction the chain holds that the chain does not return as live has no known value, so it fails this check |
+| `inputs-unspent` | no chain output the bundle names is missing from the live chain although the chain holds the transaction that made it (spent, or no such index: the provider does not tell which), and no earlier transaction of the bundle already spends it (a body whose validity flag is false spends only its collateral) |
 | `minimum-fee` | the fee covers the minimum for the signed size, the execution prices and the reference-script bytes |
 | `script-integrity` | the stated integrity hash equals the one recomputed from the live cost models, redeemers and datums |
 | `signed-size` | the signed size is within the transaction size limit |
@@ -398,10 +398,12 @@ Each transaction gets ten checks, reported in this order:
 
 A check that cannot be computed because an input is not resolved fails;
 it is never skipped. The provider answers only for outputs that are
-live, so an output it does not return is reported as no longer live
-(when the chain holds the transaction that made it) or as made by a
-transaction the chain does not hold; the report never says which of
-spent or never existing the first case is.
+live, so an output it does not return has no value to check: it fails
+`inputs-resolved`, and the checks that need its value fail as not
+computed. When the chain holds the transaction that made the output,
+`inputs-unspent` fails too and says the output is no longer live; the
+report never says whether it was spent or never existed. When the chain
+holds no such transaction, only `inputs-resolved` says so.
 
 The report is one JSON value on standard output (and in the file
 `--receipt` names): the command and network the bundle records, the tip,

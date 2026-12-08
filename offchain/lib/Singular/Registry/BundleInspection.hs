@@ -14,9 +14,14 @@ Every check names one thing the owner would otherwise take on trust:
 
 * @inputs-resolved@: every input, reference input and collateral input is a
   live output of the chain or an output an earlier transaction of the bundle
-  creates;
-* @inputs-unspent@: none of the chain outputs it names is already gone from
-  the chain, and no earlier transaction of the bundle spends it;
+  creates, as the ledger applies it (a body whose validity flag is false
+  creates only its collateral return); an output the chain holds the
+  producing transaction of but does not return as live has no known value and
+  is not resolved;
+* @inputs-unspent@: none of the chain outputs it names is gone from the chain
+  although the chain holds the transaction that made it, and no earlier
+  transaction of the bundle spends it (a body whose validity flag is false
+  spends only its collateral);
 * @minimum-fee@: the fee is at least the minimum recomputed from the size the
   signed transaction will have (dummy witnesses of the expected key count),
   the execution prices and the bytes of the reference scripts it reads;
@@ -67,6 +72,7 @@ import Cardano.Ledger.Alonzo.PParams
     , ppMaxTxExUnitsL
     )
 import Cardano.Ledger.Alonzo.Scripts (ExUnits (..))
+import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
 import Cardano.Ledger.Api
     ( PParams
@@ -78,6 +84,7 @@ import Cardano.Ledger.Api
     , datsTxWitsL
     , feeTxBodyL
     , inputsTxBodyL
+    , isValidTxL
     , mintTxBodyL
     , outputsTxBodyL
     , ppMaxTxSizeL
@@ -264,16 +271,32 @@ inspectDecoded chain decoded =
                             position
                             (txIdHex tx)
                             (inspectTransaction chain known created consumed deadlineOf tx)
-                    -- what this body spends is gone for the later ones; a
-                    -- reference input and a collateral input are not spent
-                    -- by a valid transaction
+                    -- what this body spends is gone for the later ones, and
+                    -- what it creates is there for them, as the ledger applies
+                    -- it: a valid transaction spends its inputs (a reference
+                    -- input and a collateral input are not spent) and creates
+                    -- its outputs; one whose validity flag is false spends its
+                    -- collateral and creates its collateral return alone,
+                    -- after the outputs it never made
+                    valid = tx ^. isValidTxL == IsValid True
+                    outputsOfTx = toList (tx ^. bodyTxL . outputsTxBodyL)
+                    createdByTx
+                        | valid = zip [0 :: Int ..] outputsOfTx
+                        | otherwise = case tx ^. bodyTxL . collateralReturnTxBodyL of
+                            SJust out -> [(length outputsOfTx, out)]
+                            SNothing -> []
                     made =
                         Map.fromList
                             [ (TxIn (txIdTx tx) (mkTxIxPartial (toInteger ix)), out)
-                            | (ix, out) <-
-                                zip [0 :: Int ..] (toList (tx ^. bodyTxL . outputsTxBodyL))
+                            | (ix, out) <- createdByTx
                             ]
-                    spentNow = Map.fromSet (const position) (tx ^. bodyTxL . inputsTxBodyL)
+                    spentNow =
+                        Map.fromSet
+                            (const position)
+                            ( if valid
+                                then tx ^. bodyTxL . inputsTxBodyL
+                                else tx ^. bodyTxL . collateralInputsTxBodyL
+                            )
                 in  report
                         : go (Map.union made created) (Map.union spentNow consumed) rest
 
@@ -347,13 +370,16 @@ inspectTransaction chain known created consumed deadline tx =
                 , "the chain holds no such transaction and no earlier transaction of the bundle creates it: "
                     <> refsText (Set.difference unresolvedRefs fromEarlierBody)
                 )
+            ,
+                ( Set.null gone
+                , "the chain holds the producing transaction but returns no live output for: "
+                    <> refsText gone
+                )
             ]
             ( int (Set.size needed)
                 <> " outputs named, "
                 <> int (Set.size needed - Set.size missing)
-                <> " resolved, "
-                <> int (Set.size gone)
-                <> " no longer live on the chain (see inputs-unspent)"
+                <> " resolved"
             )
     unspent =
         let live = Set.filter (`Map.member` viewOutputs chain) needed
