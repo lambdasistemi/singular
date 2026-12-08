@@ -250,8 +250,9 @@ commandsRun = describe "application commands run" $ do
                     ["registry", "note", "--config", file, "--label", "from the line"]
             line `shouldBe` "from the line\n"
     it
-        "honour --trace-format: the format asked for, which differs from a file's default" $
-        withSystemTempDirectory "packaged" $ \dir -> do
+        "honour --trace-format: the format asked for, which differs from a file's default"
+        $ withSystemTempDirectory "packaged"
+        $ \dir -> do
             seen <- newIORef []
             let note = ["registry", "note", "--label", "x", "--trace", "how"]
                 into path format = ["--trace-to", "file:" <> path, "--trace-format", format]
@@ -281,6 +282,8 @@ commandsRun = describe "application commands run" $ do
                     , level
                     , "--trace-to"
                     , "file:" <> path
+                    , "--trace-format"
+                    , "text"
                     ]
                 mechanics = dir </> "how.log"
                 protocol = dir </> "what.log"
@@ -289,8 +292,9 @@ commandsRun = describe "application commands run" $ do
             contentsOf mechanics >>= (`shouldSatisfy` ("build note" `isInfixOf`))
             contentsOf protocol `shouldReturn` ""
     it
-        "honour --trace-to: a file sink takes the narration off standard error, and none asked takes it nowhere" $
-        withSystemTempDirectory "packaged" $ \dir -> do
+        "honour --trace-to: a file sink takes the narration off standard error, and none asked takes it nowhere"
+        $ withSystemTempDirectory "packaged"
+        $ \dir -> do
             seen <- newIORef []
             let note = ["registry", "note", "--label", "x"]
                 path = dir </> "narration.log"
@@ -298,7 +302,15 @@ commandsRun = describe "application commands run" $ do
                 run
                     (application seen)
                     []
-                    (note <> ["--trace", "how", "--trace-to", "file:" <> path])
+                    ( note
+                        <> [ "--trace"
+                           , "how"
+                           , "--trace-to"
+                           , "file:" <> path
+                           , "--trace-format"
+                           , "text"
+                           ]
+                    )
             toFile `shouldBe` ""
             contentsOf path >>= (`shouldSatisfy` ("build note" `isInfixOf`))
             (_, _, toStderr) <-
@@ -307,8 +319,9 @@ commandsRun = describe "application commands run" $ do
             (_, _, nothingAsked) <- run (application seen) [] note
             nothingAsked `shouldBe` ""
     it
-        "write the phase log named by the log variable, and no file when it is not named" $
-        withSystemTempDirectory "packaged" $ \dir -> do
+        "write the phase log named by the log variable, and no file when it is not named"
+        $ withSystemTempDirectory "packaged"
+        $ \dir -> do
             seen <- newIORef []
             let phases = dir </> "phases.log"
                 note = ["registry", "note", "--label", "x"]
