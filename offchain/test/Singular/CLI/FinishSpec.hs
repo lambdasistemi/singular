@@ -28,14 +28,15 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
+import Data.Char (isDigit)
 import Data.Either (isLeft)
-import Data.List (isInfixOf, isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
 import Data.Text qualified as T
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import System.Directory (doesFileExist, listDirectory)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.Exit (ExitCode (..))
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, takeFileName, (</>))
 import System.IO
     ( Handle
     , IOMode (WriteMode)
@@ -71,6 +72,13 @@ spec = describe "the receipt of a finished command" $ do
             ls `shouldSatisfy` any ("success" `isInfixOf`)
             ls `shouldSatisfy` elem ("stateToken: " <> sampleToken)
             ls `shouldSatisfy` any (file `isInfixOf`)
+            summaryVerdict
+                "registry create"
+                "success"
+                [("stateToken", sampleToken)]
+                (Just file)
+                shown
+                `shouldBe` Right ()
             -- the whole receipt is not on the screen
             shown `shouldSatisfy` (not . isInfixOf "\"transactions\"")
             length ls `shouldSatisfy` (< 12)
@@ -91,10 +99,67 @@ spec = describe "the receipt of a finished command" $ do
                 let named = [l | l <- lines shown, dir `isInfixOf` l]
                 length named `shouldBe` 1
                 case files of
-                    [only] ->
+                    [only] -> do
+                        receiptLineVerdict dir "registry create" shown only
+                            `shouldBe` Right ()
                         BS.readFile only
                             `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
                     _ -> expectationFailure "not one receipt file"
+    it
+        "at a terminal a booking's own result keys are shown, exactly those and in order, and no state token it does not have"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "booking.json"
+            (code, shown, _) <-
+                atATerminal
+                    (finish nullTracer "registry register" (Just file) (pure booking))
+            code `shouldBe` ExitSuccess
+            summaryVerdict
+                "registry register"
+                "success"
+                bookingKeys
+                (Just file)
+                shown
+                `shouldBe` Right ()
+    it
+        "control against mutants of the summary: one that hard-codes the state token, one that leaves out the time, one that names another file, and one that puts the automatic file elsewhere are seen"
+        $ do
+            let header = "registry register success (1.2 s)"
+                keyLines = [k <> ": " <> v | (k, v) <- bookingKeys]
+                screen h ks r = unlines ([h] <> ks <> ["receipt: " <> r])
+                verdict =
+                    summaryVerdict
+                        "registry register"
+                        "success"
+                        bookingKeys
+                        (Just "/x/booking.json")
+            verdict (screen header keyLines "/x/booking.json") `shouldBe` Right ()
+            verdict
+                (screen header ["stateToken: " <> sampleToken] "/x/booking.json")
+                `shouldSatisfy` isLeft
+            verdict
+                (screen "registry register success" keyLines "/x/booking.json")
+                `shouldSatisfy` isLeft
+            verdict (screen header keyLines "/x/other.json")
+                `shouldSatisfy` isLeft
+            receiptLineVerdict
+                "/s"
+                "registry register"
+                "receipt: /s/singular/receipts/registry-register-20261208T001900Z.json"
+                "/s/singular/receipts/registry-register-20261208T001900Z.json"
+                `shouldBe` Right ()
+            receiptLineVerdict
+                "/s"
+                "registry register"
+                "receipt: /s/receipt-1.json"
+                "/s/receipt-1.json"
+                `shouldSatisfy` isLeft
+            receiptLineVerdict
+                "/s"
+                "registry register"
+                "receipt: /s/singular/receipts/other.json"
+                "/s/singular/receipts/other.json"
+                `shouldSatisfy` isLeft
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-
@@ -314,3 +379,107 @@ baselineStdout =
         , "    ]"
         , "}"
         ]
+
+-- ---------------------------------------------------------
+-- What the summary must be, as a verdict a mutant can fail
+-- ---------------------------------------------------------
+
+-- | A booking's receipt: the keys a person keeps, among lists they need not read, and no state token.
+booking :: Value
+booking =
+    receipt
+        "registry register"
+        Success
+        [ ("booking-fee", toJSON ("2485074" :: T.Text))
+        , ("bundle", toJSON [T.pack (replicate 64 c) | c <- "0123456789abcdef"])
+        , ("deadline-ms", toJSON ("1796672420900" :: T.Text))
+        , ("booking-transaction", toJSON (T.pack bookingTransaction))
+        , ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
+        ]
+
+bookingTransaction :: String
+bookingTransaction = "6f7f75b6fa5fe51d93499788d7baaff52a1c21a7339acd38ad6b3ce0bebfb97f"
+
+-- | The keys of a booking's summary, in the order the command names them.
+bookingKeys :: [(String, String)]
+bookingKeys =
+    [ ("booking-output", bookingTransaction <> "#0")
+    , ("booking-transaction", bookingTransaction)
+    , ("deadline-ms", "1796672420900")
+    ]
+
+{- | What a summary must be: first the command, its outcome and the time it took (in milliseconds or in seconds), then exactly the named results the receipt has, in the order the
+command names them, and the line naming the receipt file when one is expected.
+-}
+summaryVerdict
+    :: String
+    -> String
+    -> [(String, String)]
+    -> Maybe FilePath
+    -> String
+    -> Either String ()
+summaryVerdict command outcome keys file shown = case lines shown of
+    [] -> Left "nothing was shown"
+    header : rest
+        | not (timedHeader header) ->
+            Left
+                ( "the first line is not the command, its outcome and its time: "
+                    <> header
+                )
+        | resultLines /= [k <> ": " <> v | (k, v) <- keys] ->
+            Left ("the results shown are " <> show resultLines)
+        | otherwise -> case (file, receiptLines) of
+            (Just f, [l]) | l == "receipt: " <> f -> Right ()
+            (Just f, _) ->
+                Left
+                    ( "the line naming "
+                        <> f
+                        <> " is missing or names another file: "
+                        <> show receiptLines
+                    )
+            (Nothing, [_]) -> Right ()
+            (Nothing, _) -> Left "the line naming the receipt file is missing"
+      where
+        receiptLines = [l | l <- rest, "receipt: " `isPrefixOf` l]
+        resultLines =
+            [ l
+            | l <- rest
+            , not ("receipt: " `isPrefixOf` l)
+            , not ("reason: " `isPrefixOf` l)
+            ]
+  where
+    prefix = command <> " " <> outcome <> " ("
+    timedHeader header =
+        prefix `isPrefixOf` header
+            && any (`isSuffixOf` header) [" ms)", " s)"]
+            && let amount = takeWhile (/= ' ') (drop (length prefix) header)
+               in  not (null amount) && all (`elem` ("0123456789." :: String)) amount
+
+-- | The automatic receipt file: under the state directory, in its directory of receipts, named for the command and the instant, and named on the summary's line.
+receiptLineVerdict
+    :: FilePath -> String -> String -> FilePath -> Either String ()
+receiptLineVerdict dir command shown file
+    | takeDirectory file /= dir </> "singular" </> "receipts" =
+        Left
+            ("the receipt is not in the state directory's receipts: " <> file)
+    | not (nameOk (takeFileName file)) =
+        Left
+            ( "the receipt's name is not the command and an instant: "
+                <> takeFileName file
+            )
+    | ("receipt: " <> file) `notElem` lines shown =
+        Left "the summary does not name the file"
+    | otherwise = Right ()
+  where
+    stem = map (\c -> if c == ' ' then '-' else c) command <> "-"
+    nameOk name = stem `isPrefixOf` name && instantOk (drop (length stem) name)
+    instantOk s = case span isDigit s of
+        (day, 'T' : r) | length day == 8 -> case span isDigit r of
+            (time, rest) | length time == 6 -> case rest of
+                "Z.json" -> True
+                '.' : f ->
+                    let (fraction, end) = span isDigit f
+                    in  not (null fraction) && end == "Z.json"
+                _ -> False
+            _ -> False
+        _ -> False
