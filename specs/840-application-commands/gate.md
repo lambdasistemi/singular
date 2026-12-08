@@ -19,7 +19,8 @@ head are the net; the commands below run scoped to what the slice can break.
 ## Controls
 
 - G1's new checks fail on the base: the stand-in application cannot be passed to the base's front door.
-- The help snapshot and parser corpus fixtures, and the open-datum test tree, are not in the diff.
+- The help snapshot and parser corpus fixtures are not in the diff. The open-datum test tree has one change: the call in
+  `ReaderSpec.hs` that passes the front door's argument follows the new value; no assertion or fixture changes.
 
 ## Budget
 
