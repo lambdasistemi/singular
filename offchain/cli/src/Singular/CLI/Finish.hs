@@ -63,6 +63,14 @@ import System.Directory
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import System.IO (hIsTerminalDevice, hPutStrLn, stderr, stdout)
+import System.Posix.Files
+    ( ownerExecuteMode
+    , ownerReadMode
+    , ownerWriteMode
+    , setFileMode
+    , unionFileModes
+    )
+import System.Posix.IO (closeFd, createFile)
 
 import Singular.CLI.Failure (CommandFailure (..), reportedOf)
 import Singular.CLI.Live (receipt)
@@ -192,11 +200,9 @@ atATerminal keys command outcome value ms whole target = do
     path <- maybe (defaultReceiptPath command) pure target
     written <-
         saying
-            ( maybe
-                (createDirectoryIfMissing True (takeDirectory path))
-                (const (pure ()))
-                target
-                >> writeReceipt path whole
+            ( case target of
+                Nothing -> writePrivateReceipt path whole
+                Just _ -> writeReceipt path whole
             )
     TIO.putStrLn
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
@@ -210,12 +216,33 @@ saying act =
     try @IOException act >>= \case
         Right () -> pure True
         Left failure -> do
-            hPutStrLn
-                stderr
-                ( "singular: the receipt could not be written: "
-                    <> takeWhile (/= '\n') (show failure)
-                )
+            -- the diagnostic is contained as a trace sink is: when it cannot be written it is dropped, and the outcome stays the command's
+            _ <-
+                try @IOException
+                    ( hPutStrLn
+                        stderr
+                        ( "singular: the receipt could not be written: "
+                            <> takeWhile (/= '\n') (show failure)
+                        )
+                    )
             pure False
+
+{- | The receipt file that was not asked for, in the receipts directory of the state directory: private to its owner, as the vault file is (the mode of the file is 0600 whatever the
+process mask, and that of its directory 0700), since a receipt names the values a person keeps.
+-}
+writePrivateReceipt :: FilePath -> BLC.ByteString -> IO ()
+writePrivateReceipt path bytes = do
+    let directory = takeDirectory path
+    createDirectoryIfMissing True directory
+    setFileMode directory ownerModes
+    createFile path (ownerReadMode `unionFileModes` ownerWriteMode)
+        >>= closeFd
+    BLC.writeFile path bytes
+  where
+    ownerModes =
+        ownerReadMode
+            `unionFileModes` ownerWriteMode
+            `unionFileModes` ownerExecuteMode
 
 -- | Write a receipt file where it was asked for: its directory is the person's to have made.
 writeReceipt :: FilePath -> BLC.ByteString -> IO ()

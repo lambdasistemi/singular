@@ -21,9 +21,11 @@ module Singular.CLI.FinishSpec
     ) where
 
 import Control.Exception (IOException, finally, try)
+import Control.Monad (forM_)
 import Control.Tracer (nullTracer)
 import Data.Aeson (Value, toJSON)
 import Data.Aeson.Encode.Pretty (encodePretty)
+import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -48,8 +50,20 @@ import System.IO
     , withFile
     )
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.IO (closeFd, dup, dupTo, fdToHandle, stdOutput)
+import System.Posix.Files
+    ( fileMode
+    , getFileStatus
+    , setFileCreationMask
+    )
+import System.Posix.IO
+    ( closeFd
+    , dup
+    , dupTo
+    , fdToHandle
+    , stdOutput
+    )
 import System.Posix.Terminal (openPseudoTerminal)
+import System.Posix.Types (FileMode)
 import Test.Hspec
 
 import Singular.CLI.Finish (finish, finishNaming)
@@ -202,6 +216,37 @@ spec = describe "the receipt of a finished command" $ do
             verdict (screen ["demo-key-a: one", "demo-key-b: two"])
                 `shouldSatisfy` isLeft
             verdict (screen ["demo-key-b: two"]) `shouldSatisfy` isLeft
+    it
+        "the automatic receipt file is private to its owner under a permissive umask: mode 0600, in a directory of mode 0700"
+        $ withSystemTempDirectory "finish"
+        $ \dir ->
+            withStateIn dir $
+                withUmask 0o022 $ do
+                    (code, _, _) <-
+                        atATerminal
+                            (finish nullTracer "registry create" Nothing (pure sample))
+                    code `shouldBe` ExitSuccess
+                    files <- receiptFilesIn dir
+                    length files `shouldBe` 1
+                    forM_ files $ \f -> do
+                        status <- getFileStatus f
+                        (fileMode status .&. 0o777) `shouldBe` 0o600
+                    directory <- getFileStatus (dir </> "singular" </> "receipts")
+                    (fileMode directory .&. 0o777) `shouldBe` 0o700
+    it
+        "a receipt that cannot be written, and a diagnostic that cannot be written either, leave the exit status the command's own"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let unwritable = dir </> "no-such-directory" </> "receipt.json"
+            (code, out) <-
+                captured
+                    stdout
+                    (dir </> "out")
+                    ( withFailingStandardError
+                        (finish nullTracer "registry create" (Just unwritable) (pure sample))
+                    )
+            code `shouldBe` ExitSuccess
+            out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-
@@ -537,3 +582,17 @@ demoReceipt =
         , ("demo-key-b", toJSON ("two" :: T.Text))
         , ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
         ]
+
+-- | An action under a file creation mask, restored after it.
+withUmask :: FileMode -> IO a -> IO a
+withUmask mask action = do
+    previous <- setFileCreationMask mask
+    action `finally` setFileCreationMask previous
+
+-- | An action whose standard error cannot be written to: its handle is closed for the length of the action, so every write to it fails.
+withFailingStandardError :: IO a -> IO a
+withFailingStandardError action = do
+    hFlush stderr
+    saved <- hDuplicate stderr
+    hClose stderr
+    action `finally` (hDuplicateTo saved stderr >> hClose saved)
