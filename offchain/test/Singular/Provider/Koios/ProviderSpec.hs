@@ -1424,7 +1424,13 @@ spec = describe "Koios ledger provider constructor" $ do
                         )
                         (Network 42)
                         (pure (Right source))
-                        (pollingClient target visibleAt (timeSystemStartMs manifest))
+                        ( pollingClientTip
+                            id
+                            (Just (base + 312000))
+                            target
+                            visibleAt
+                            (timeSystemStartMs manifest)
+                        )
             forM_ [Just (base + 300), Just (base + 10000), Nothing] $ \visibleAt -> do
                 let action =
                         Confirmation.confirmTransaction
@@ -1459,7 +1465,8 @@ spec = describe "Koios ledger provider constructor" $ do
                     (Nothing, Left (Confirmation.ConfirmationWaitFailure failure)) -> do
                         waitStage failure `shouldBe` SessionConfirmationWait
                         waitTxId failure `shouldBe` keyOf target
-                        waitClosedAt failure `shouldBe` Just (base + 300000)
+                        -- a window made of the clock alone, with no upper slot, is never called closed: the transaction may still land
+                        waitClosedAt failure `shouldBe` Nothing
                         waitBound failure `shouldBe` 310
                         length
                             [ ()
@@ -1585,6 +1592,48 @@ spec = describe "Koios ledger provider constructor" $ do
                                     <> show result
                                 )
                     Set.null (openSessions state) `shouldBe` True
+
+    it
+        "does not call a window closed when its upper slot could not be resolved: the transaction may still land"
+        $ do
+            (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
+            let source = TimeSource manifest genesis eras
+                genesisMs = timeSystemStartMs manifest
+                base = genesisMs + 1000
+                (original, _, _) = dependentPair True
+                target =
+                    original
+                        & bodyTxL . vldtTxBodyL
+                            .~ ValidityInterval SNothing (SJust (SlotNo 400))
+                provider =
+                    koiosProvider
+                        pollProviderRuntime
+                        (Network 42)
+                        (pure (Right source))
+                        (pollingClientTip id (Just (base + 312000)) target Nothing genesisMs)
+                -- the read of the window fails: the upper slot is not resolved, and the wait falls back on the clock
+                runtime =
+                    (pollingRuntime base)
+                        { Confirmation.attemptWindowRead = \_ ->
+                            pure
+                                ( Left
+                                    ( Confirmation.ConfirmationReadFailure
+                                        (BackendReadFailure "the window could not be read")
+                                    )
+                                )
+                        }
+                (result, (state, now, _)) =
+                    runState
+                        (Confirmation.confirmTransaction runtime provider (Network 42) target)
+                        (initialProviderState, base, [])
+            case result of
+                Left (Confirmation.ConfirmationWaitFailure failure) -> do
+                    waitClosedAt failure `shouldBe` Nothing
+                    now `shouldSatisfy` (>= base + 300000)
+                _ ->
+                    expectationFailure
+                        ("an unresolved window ended some other way: " <> show result)
+            Set.null (openSessions state) `shouldBe` True
 
     it "retains the validated upper-bound start and uncapped margin" $ do
         (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
