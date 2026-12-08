@@ -310,7 +310,7 @@ data BundleCheckArgs = BundleCheckArgs
     -- ^ The bundle of unsigned transactions, the command's one argument
     , bundleCheckProvider :: ProviderSettings
     -- ^ The node settings, read exactly as @submit@ reads them
-    , bundleCheckReport :: Maybe FilePath
+    , bundleCheckReceipt :: Maybe FilePath
     -- ^ @--report FILE@: also write the report here
     }
     deriving stock (Eq, Show)
@@ -716,7 +716,7 @@ commandOver program environment (Raw ws allFlags) = do
             BundleCheckArgs
                 { bundleCheckBundlePath = bundle
                 , bundleCheckProvider = settings
-                , bundleCheckReport = optional "--report" flags
+                , bundleCheckReceipt = optional "--report" flags
                 }
     bundleCheckTakes =
         [ "--koios-url"

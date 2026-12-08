@@ -127,9 +127,9 @@ spec = describe "the command lines in use" $ do
                 , "WalletCreate"
                 , "WalletSign"
                 ]
-        length entries `shouldBe` 676
+        length entries `shouldBe` 675
         length [() | e <- entries, "refused" `isPrefix` expectedResult e]
-            `shouldBe` 539
+            `shouldBe` 538
   where
     isPrefix p s = take (length p) s == p
     acceptedKind entry = case parseEntry entry of

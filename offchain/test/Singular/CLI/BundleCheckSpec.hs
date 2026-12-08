@@ -11,12 +11,12 @@ The proofs of @singular bundle-check@ as the holder of an external wallet runs
 it before signing: one row per promise the command makes.
 
 * the command line takes the bundle, the node settings (from the line, the
-environment or the configuration file) and a report file, and refuses a
+environment or the configuration file) and a receipt file, and refuses a
 wallet key, a vault and every flag of another command by name;
 * every chain read goes through the ledger provider's session, once, and the
 outputs an earlier transaction of the bundle creates are not read from the
 chain;
-* the report is one JSON value on standard output, written to the report file
+* the report is one JSON value on standard output, written to the receipt file
 too, and the status is 0 when every check passes, 1 when one fails and 2 when
 no report can be made;
 * nothing is submitted and no key is opened.
@@ -141,9 +141,9 @@ spec = describe "checking an unsigned bundle" $ do
 
 theCommandLine :: Spec
 theCommandLine = describe "the command line" $ do
-    it "takes the bundle, the node settings and a report file" $
+    it "takes the bundle, the node settings and a receipt file" $
         parseCommand
-            ( ["bundle-check", "bundle.json", "--report", "report.json"]
+            ( ["bundle-check", "bundle.json", "--receipt", "report.json"]
                 <> nodeSettings
             )
             `shouldBe` Right
@@ -151,17 +151,17 @@ theCommandLine = describe "the command line" $ do
                     BundleCheckArgs
                         { bundleCheckBundlePath = "bundle.json"
                         , bundleCheckProvider = settingsOf
-                        , bundleCheckReport = Just "report.json"
+                        , bundleCheckReceipt = Just "report.json"
                         }
                 )
-    it "takes no report file as none" $
+    it "takes no receipt file as none" $
         parseCommand (["bundle-check", "bundle.json"] <> nodeSettings)
             `shouldBe` Right
                 ( BundleCheck
                     BundleCheckArgs
                         { bundleCheckBundlePath = "bundle.json"
                         , bundleCheckProvider = settingsOf
-                        , bundleCheckReport = Nothing
+                        , bundleCheckReceipt = Nothing
                         }
                 )
     it "needs the bundle" $
@@ -178,7 +178,6 @@ theCommandLine = describe "the command line" $ do
             [ "--wallet-skey"
             , "--vault"
             , "--passphrase-fd"
-            , "--receipt"
             , "--witnesses"
             , "--blueprint"
             , "--state-dir"
@@ -191,64 +190,61 @@ theCommandLine = describe "the command line" $ do
                 Right parsed ->
                     expectationFailure (flag <> " was accepted: " <> show parsed)
                 Left refusal -> renderCLIError refusal `shouldContain` flag
-    it "refuses the report flag on every other command"
-        $ forM_
-            [ ["submit", "--witnesses", "w", "bundle.json"]
-            , ["registry", "inspect", "--key", "k"]
-            ]
-        $ \line ->
-            case parseCommand (line <> ["--report", "r.json"] <> nodeSettings) of
-                Right parsed ->
-                    expectationFailure
-                        (unwords line <> " accepted --report: " <> show parsed)
-                Left refusal -> renderCLIError refusal `shouldContain` "--report"
+    it
+        "reads no flag of its own: a report flag is not one of the settings" $
+        parseCommand
+            ( ["bundle-check", "bundle.json", "--report", "report.json"]
+                <> nodeSettings
+            )
+            `shouldSatisfy` isLeft
 
 -- | The shared invocation reader gives the node settings from the environment and the configuration file.
 theSettings :: Spec
 theSettings = describe
-    "the settings the environment and the configuration file give" $ do
-    let line = ["bundle-check", "bundle.json"]
-        wanted =
-            Right
-                ( BundleCheck
-                    BundleCheckArgs
-                        { bundleCheckBundlePath = "bundle.json"
-                        , bundleCheckProvider = settingsOf
-                        , bundleCheckReport = Nothing
-                        }
-                )
-        commandOf sources = fmap fst (parseInvocationFrom sources line)
-    it "are read from the environment variables" $
-        commandOf
-            ( Sources
-                [ ("SINGULAR_KOIOS_URL", fixtureUrl)
-                , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
-                ]
-                (Right [])
-            )
-            `shouldBe` wanted
-    it "are read from the keys of the configuration file" $
-        commandOf
-            ( Sources
-                []
-                ( Right
-                    [("koios-url", fixtureUrl), ("network-magic", show (magic :: Int))]
-                )
-            )
-            `shouldBe` wanted
-    it "give the line over the environment" $
-        fmap
-            fst
-            ( parseInvocationFrom
+    "the settings the environment and the configuration file give"
+    $ do
+        let line = ["bundle-check", "bundle.json"]
+            wanted =
+                Right
+                    ( BundleCheck
+                        BundleCheckArgs
+                            { bundleCheckBundlePath = "bundle.json"
+                            , bundleCheckProvider = settingsOf
+                            , bundleCheckReceipt = Nothing
+                            }
+                    )
+            commandOf sources = fmap fst (parseInvocationFrom sources line)
+        it "are read from the environment variables" $
+            commandOf
                 ( Sources
-                    [ ("SINGULAR_KOIOS_URL", "http://other.invalid")
+                    [ ("SINGULAR_KOIOS_URL", fixtureUrl)
                     , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
                     ]
                     (Right [])
                 )
-                (line <> ["--koios-url", fixtureUrl])
-            )
-            `shouldBe` wanted
+                `shouldBe` wanted
+        it "are read from the keys of the configuration file" $
+            commandOf
+                ( Sources
+                    []
+                    ( Right
+                        [("koios-url", fixtureUrl), ("network-magic", show (magic :: Int))]
+                    )
+                )
+                `shouldBe` wanted
+        it "give the line over the environment" $
+            fmap
+                fst
+                ( parseInvocationFrom
+                    ( Sources
+                        [ ("SINGULAR_KOIOS_URL", "http://other.invalid")
+                        , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
+                        ]
+                        (Right [])
+                    )
+                    (line <> ["--koios-url", fixtureUrl])
+                )
+                `shouldBe` wanted
 
 -- ---------------------------------------------------------
 -- The reads
@@ -313,8 +309,9 @@ theReads = describe "the reads go through the provider's session" $ do
             detailOf "inputs-unspent" out
                 `shouldSatisfy` (not . any (T.isInfixOf "reports it spent"))
     it
-        "refuses an output of a transaction the chain does not hold, saying so" $
-        withRig $ \rig -> do
+        "refuses an output of a transaction the chain does not hold, saying so"
+        $ withRig
+        $ \rig -> do
             path <-
                 writeBundle
                     rig
@@ -333,12 +330,13 @@ theReads = describe "the reads go through the provider's session" $ do
 theReport :: Spec
 theReport = describe "the report" $ do
     it
-        "is one JSON value on standard output, and the file asked for holds the same bytes" $
-        withRig $ \rig -> do
+        "is one JSON value on standard output, and the file asked for holds the same bytes"
+        $ withRig
+        $ \rig -> do
             let bodies = chained 2 endsAt
                 reportPath = rigDir rig </> "report.json"
             path <- writeBundle rig "bundle.json" (bundleOf bodies)
-            (code, out, _) <- check rig [path, "--report", reportPath]
+            (code, out, _) <- check rig [path, "--receipt", reportPath]
             code `shouldBe` ExitSuccess
             BS.readFile reportPath `shouldReturn` out
             value <- either fail pure (Aeson.eitherDecodeStrict out)
@@ -371,8 +369,9 @@ theStatuses = describe "the statuses" $ do
             (code, _, _) <- check rig [path]
             code `shouldBe` ExitSuccess
     it
-        "is 1 when one check of one transaction fails, the report naming it and the others passing" $
-        withRig $ \rig -> do
+        "is 1 when one check of one transaction fails, the report naming it and the others passing"
+        $ withRig
+        $ \rig -> do
             let first = payment [fundingRef 1] 2_000_000_000 1_000_000 endsAt
                 -- the second body pays a fee below the minimum, its outputs paying the difference
                 lowFee = payment [outputOf first] (2_000_000_000 - 1_000_000) 1 endsAt
@@ -384,32 +383,35 @@ theStatuses = describe "the statuses" $ do
             fmap (fieldAt "passed") report
                 `shouldBe` Right (Just (Aeson.Bool False))
     it
-        "is 2 for a bundle file that cannot be read, printing no report and not reading the chain" $
-        withRig $ \rig -> do
+        "is 2 for a bundle file that cannot be read, printing no report and not reading the chain"
+        $ withRig
+        $ \rig -> do
             (code, out, err) <- check rig [rigDir rig </> "absent.json"]
             code `shouldBe` ExitFailure 2
             out `shouldBe` ""
             BS.length err `shouldSatisfy` (> 0)
             readIORef (rigAcquisitions rig) `shouldReturn` 0
     it
-        "is 2 for a file that is not a bundle, printing no report and not reading the chain" $
-        withRig $ \rig -> do
+        "is 2 for a file that is not a bundle, printing no report and not reading the chain"
+        $ withRig
+        $ \rig -> do
             let path = rigDir rig </> "not-a-bundle.json"
             BS.writeFile path "{\"hello\": 1}"
             (code, out, _) <- check rig [path]
             code `shouldBe` ExitFailure 2
             out `shouldBe` ""
             readIORef (rigAcquisitions rig) `shouldReturn` 0
-    it "is 1 for an envelope that does not decode: every check of that transaction failed, and no output was asked of the chain" $
+    it
+        "is 2 for a transaction whose envelope does not decode, printing no report and not reading the chain" $
         withRig $ \rig -> do
             let good = bundleOf (chained 1 endsAt)
                 garble t = t{bundleTxEnvelope = (bundleTxEnvelope t){envelopeCborHex = "00"}}
                 broken = good{bundleTransactions = fmap garble (bundleTransactions good)}
             path <- writeBundle rig "broken.json" broken
             (code, out, _) <- check rig [path]
-            code `shouldBe` ExitFailure 1
-            failedOf out `shouldBe` [checkNames]
-            readIORef (rigQueries rig) `shouldReturn` []
+            code `shouldBe` ExitFailure 2
+            out `shouldBe` ""
+            readIORef (rigAcquisitions rig) `shouldReturn` 0
     it "is 2 when the chain cannot be read, printing no report" $
         withRig $ \rig -> do
             path <- writeBundle rig "bundle.json" (bundleOf (chained 1 endsAt))

@@ -83,4 +83,4 @@ runHosted host program env = \case
             env
             (bundleCheckProvider a)
             (bundleCheckBundlePath a)
-            (bundleCheckReport a)
+            (bundleCheckReceipt a)
