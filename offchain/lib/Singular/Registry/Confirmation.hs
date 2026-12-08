@@ -68,6 +68,13 @@ instance Exception ConfirmationFailure
 
 data PollObservation = OutputVisible | WindowOpen | WindowClosed
 
+{- | How long after the slot that ends a transaction's validity the confirmation waits before it
+ calls the window closed: the provider's index of outputs may trail the chain by that much, so an
+ output that is on its way is not given up.
+-}
+windowMargin :: Integer
+windowMargin = 120000
+
 {- | Output zero must be visible under its exact transaction reference.
 The finite upper bound is validated before its uncapped two-minute margin;
 an unbounded body keeps the existing five-minute wall-clock window.
@@ -96,7 +103,11 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
   where
     tid = txIdTx tx
     wanted = TxIn tid (TxIx 0)
+    bounded = case tx ^. bodyTxL . vldtTxBodyL of
+        ValidityInterval _ (SJust _) -> True
+        ValidityInterval _ SNothing -> False
     poll deadline delay = do
+        now <- currentPosixMs runtime
         observed <- readScope provider network $ \session -> do
             exact <- outputs session (AtTxIn wanted)
             case exact of
@@ -114,9 +125,13 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
                         Left failure -> Left (ConfirmationReadFailure failure)
                         Right fact ->
                             Right
-                                ( if toInteger (observedBlockTime (value fact)) * 1000 < deadline
-                                    then WindowOpen
-                                    else WindowClosed
+                                ( if windowClosed
+                                    bounded
+                                    now
+                                    deadline
+                                    (toInteger (observedBlockTime (value fact)) * 1000)
+                                    then WindowClosed
+                                    else WindowOpen
                                 )
         case observed of
             Left failure -> pure (Right (Left failure))
@@ -146,7 +161,7 @@ confirmationWindow runtime provider network tx = do
             SJust upper -> do
                 start <- Services.slotStart session upper
                 pure $ case start of
-                    Right ms -> Right (Just (ms + 120000))
+                    Right ms -> Right (Just (ms + windowMargin))
                     Left (Services.ServiceTimeFailure failure) -> Left (ConfirmationTimeFailure failure)
                     Left (Services.ServiceReadFailure failure) -> Left (ConfirmationReadFailure failure)
                     Left failure ->
@@ -233,3 +248,14 @@ awaitTransaction provider network tx = do
 
 showService :: Services.ServiceFailure -> Text.Text
 showService = Text.pack . show
+
+{- | Whether the transaction can no longer be included. A body with an upper bound is closed once
+the chain has shown a block at or after the slot that ends its validity, no later block can take
+it, and the margin for the output index has elapsed on the clock. Without an upper bound, or
+before the chain has shown such a block, only a block time at the deadline itself closes it: a
+chain that stopped before the window ended never lets it be called closed.
+-}
+windowClosed :: Bool -> Integer -> Integer -> Integer -> Bool
+windowClosed bounded now deadline observedMs =
+    observedMs >= deadline
+        || (bounded && now >= deadline && observedMs >= deadline - windowMargin)
