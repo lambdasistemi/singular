@@ -52,7 +52,7 @@ import System.Posix.IO (closeFd, dup, dupTo, fdToHandle, stdOutput)
 import System.Posix.Terminal (openPseudoTerminal)
 import Test.Hspec
 
-import Singular.CLI.Finish (finish)
+import Singular.CLI.Finish (finish, finishNaming)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..))
 
@@ -160,6 +160,48 @@ spec = describe "the receipt of a finished command" $ do
                 "receipt: /s/singular/receipts/other.json"
                 "/s/singular/receipts/other.json"
                 `shouldSatisfy` isLeft
+    it
+        "at a terminal an application that names its own keys gets exactly those, in the order it names them: keys no Singular command uses, in a receipt that also holds Singular's keys"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "demo.json"
+            (code, shown, _) <-
+                atATerminal
+                    ( finishNaming
+                        ["demo-key-b", "demo-key-a"]
+                        nullTracer
+                        "demo command"
+                        (Just file)
+                        (pure demoReceipt)
+                    )
+            code `shouldBe` ExitSuccess
+            summaryVerdict
+                "demo command"
+                "success"
+                [("demo-key-b", "two"), ("demo-key-a", "one")]
+                (Just file)
+                shown
+                `shouldBe` Right ()
+    it
+        "control against a mutant of the application's keys: a formatter that ignores the keys passed and shows a built-in table is seen"
+        $ do
+            let header = "demo command success (3 ms)"
+                wanted = [("demo-key-b", "two"), ("demo-key-a", "one")]
+                screen ks = unlines ([header] <> ks <> ["receipt: /x/demo.json"])
+                verdict =
+                    summaryVerdict "demo command" "success" wanted (Just "/x/demo.json")
+            verdict (screen ["demo-key-b: two", "demo-key-a: one"])
+                `shouldBe` Right ()
+            verdict
+                ( screen
+                    [ "stateToken: " <> sampleToken
+                    , "booking-output: " <> bookingTransaction <> "#0"
+                    ]
+                )
+                `shouldSatisfy` isLeft
+            verdict (screen ["demo-key-a: one", "demo-key-b: two"])
+                `shouldSatisfy` isLeft
+            verdict (screen ["demo-key-b: two"]) `shouldSatisfy` isLeft
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-
@@ -483,3 +525,15 @@ receiptLineVerdict dir command shown file
                 _ -> False
             _ -> False
         _ -> False
+
+-- | A receipt of an application's own: two keys no Singular command uses, among keys Singular's commands do.
+demoReceipt :: Value
+demoReceipt =
+    receipt
+        "demo command"
+        Success
+        [ ("demo-key-a", toJSON ("one" :: T.Text))
+        , ("stateToken", toJSON (T.pack sampleToken))
+        , ("demo-key-b", toJSON ("two" :: T.Text))
+        , ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
+        ]
