@@ -617,17 +617,14 @@ openSigner magic = \case
         pure (Right (opened, walletAddr wallet))
     external@(SignerExternal given _) ->
         pure ((,) external <$> signerAddress given)
-    keyFile@(SignerKeyFile path) ->
-        try @SomeException (loadWallet magic path) >>= \case
-            Right wallet -> pure (Right (keyFile, walletAddr wallet))
-            Left e -> case fromException e of
-                Just (async :: SomeAsyncException) -> throwIO async
-                Nothing -> pure (Left (keyFileSentence path e))
+    keyFile@(SignerKeyFile path) -> do
+        loaded <- try @IOException (try @ErrorCall (loadWallet magic path))
+        pure $ case loaded of
+            Left io -> Left (path <> ": " <> ioReason io)
+            Right (Left (ErrorCall said)) -> Left (takeWhile (/= '\n') said)
+            Right (Right wallet) -> Right (keyFile, walletAddr wallet)
   where
     notOpened = renderSignRefusal . SignVaultNotOpened
-    keyFileSentence path e = case fromException e of
-        Just (io :: IOException) -> path <> ": " <> ioReason io
-        Nothing -> takeWhile (/= '\n') (displayException e)
 
 {- | Open the vault a write names, once and before anything else of the run
 is read or written, by 'openSigner'; a refusal is a client refusal. Every

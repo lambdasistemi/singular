@@ -32,6 +32,7 @@ module Singular.CLI.Packaged
 
 import Control.Monad (unless)
 import Data.List (nub, (\\))
+import Data.Maybe (isNothing)
 import Data.Version (Version)
 import System.Exit (ExitCode)
 
@@ -193,9 +194,9 @@ composePackaged packaged = do
     Right
         singularBinary
             { binaryProgram = program
-            , binaryValued = binaryValued singularBinary <> (map flagName valuedNew)
+            , binaryValued = binaryValued singularBinary <> map flagName valuedNew
             , binarySwitches =
-                binarySwitches singularBinary <> (map flagName switchesNew)
+                binarySwitches singularBinary <> map flagName switchesNew
             }
   where
     program = packagedProgram packaged
@@ -257,7 +258,7 @@ composePackaged packaged = do
                     <> " is declared with a value, and Singular reads it as a switch"
                 )
         | otherwise = Right ()
-    isSwitch flag = flagMetavar flag == Nothing
+    isSwitch = isNothing . flagMetavar
     new =
         [ flag
         | flag <- applicationFlags packaged
