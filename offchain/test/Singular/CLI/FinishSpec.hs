@@ -336,7 +336,7 @@ spec = describe "the receipt of a finished command" $ do
                 lines shown
                     `shouldSatisfy` any ("registry register timeout (" `isPrefixOf`)
                 lines shown
-                    `shouldSatisfy` any (("reason: " <> thatTransaction) `isInfixOf`)
+                    `shouldSatisfy` any (\l -> "reason: " `isPrefixOf` l && thatTransaction `isInfixOf` l)
                 (shown <> said) `shouldSatisfy` (not . isInfixOf "HasCallStack")
         it
             "control against mutants: a receipt of another outcome, a reason that claims too much or too little, a backtrace, or another exit is seen"
