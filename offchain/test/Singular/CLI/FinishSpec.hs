@@ -1,0 +1,598 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+
+{- |
+Module      : Singular.CLI.FinishSpec
+Description : The receipt at a terminal, and everywhere else
+License     : Apache-2.0
+
+Where a command's receipt goes when standard output is a terminal and when it is not.
+
+* At a terminal a person sees the command, its outcome, the time it took, the values the command names as its result and one line naming the file the whole
+  receipt was written to, and not the whole receipt.
+* Anywhere else the whole receipt is on standard output byte for byte as it was at the base commit, and the file asked for with @--receipt@ is what it was.
+* A receipt file that cannot be written never changes the outcome or the exit status of the command: it is said in one line.
+
+A terminal here is a pseudo-terminal that standard output is made to be for the length of the run: the test of "Singular.CLI.Root" is the same call.
+-}
+module Singular.CLI.FinishSpec
+    ( spec
+    ) where
+
+import Control.Exception (IOException, finally, try)
+import Control.Monad (forM_)
+import Control.Tracer (nullTracer)
+import Data.Aeson (Value, toJSON)
+import Data.Aeson.Encode.Pretty (encodePretty)
+import Data.Bits ((.&.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as BL
+import Data.Char (isDigit)
+import Data.Either (isLeft)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
+import Data.Text qualified as T
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import System.Directory (doesFileExist, listDirectory)
+import System.Environment (lookupEnv, setEnv, unsetEnv)
+import System.Exit (ExitCode (..))
+import System.FilePath (takeDirectory, takeFileName, (</>))
+import System.IO
+    ( Handle
+    , IOMode (WriteMode)
+    , hClose
+    , hFlush
+    , hPutStrLn
+    , stderr
+    , stdout
+    , withFile
+    )
+import System.IO.Temp (withSystemTempDirectory)
+import System.Posix.Files
+    ( fileMode
+    , getFileStatus
+    , setFileCreationMask
+    )
+import System.Posix.IO
+    ( closeFd
+    , dup
+    , dupTo
+    , fdToHandle
+    , stdOutput
+    )
+import System.Posix.Terminal (openPseudoTerminal)
+import System.Posix.Types (FileMode)
+import Test.Hspec
+
+import Singular.CLI.Finish (finish, finishNaming)
+import Singular.CLI.Live (receipt)
+import Singular.CLI.Receipt (OutcomeClass (..))
+
+spec :: Spec
+spec = describe "the receipt of a finished command" $ do
+    it
+        "at a terminal: the command, the outcome, the time, the named results and the file the receipt went to, and not the whole receipt"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+            (code, shown, _) <-
+                atATerminal
+                    (finish nullTracer "registry create" (Just file) (pure sample))
+            code `shouldBe` ExitSuccess
+            let ls = lines shown
+            ls `shouldSatisfy` any ("registry create" `isInfixOf`)
+            ls `shouldSatisfy` any ("success" `isInfixOf`)
+            ls `shouldSatisfy` elem ("stateToken: " <> sampleToken)
+            ls `shouldSatisfy` any (file `isInfixOf`)
+            summaryVerdict
+                "registry create"
+                "success"
+                [("stateToken", sampleToken)]
+                (Just file)
+                shown
+                `shouldBe` Right ()
+            -- the whole receipt is not on the screen
+            shown `shouldSatisfy` (not . isInfixOf "\"transactions\"")
+            length ls `shouldSatisfy` (< 12)
+            -- and it is in the file, whole
+            BS.readFile file
+                `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
+    it
+        "at a terminal with no file asked for: the whole receipt is in a file under the state directory, and the line names it"
+        $ withSystemTempDirectory "finish"
+        $ \dir ->
+            withStateIn dir $ do
+                (code, shown, _) <-
+                    atATerminal
+                        (finish nullTracer "registry create" Nothing (pure sample))
+                code `shouldBe` ExitSuccess
+                files <- receiptFilesIn dir
+                length files `shouldBe` 1
+                let named = [l | l <- lines shown, dir `isInfixOf` l]
+                length named `shouldBe` 1
+                case files of
+                    [only] -> do
+                        receiptLineVerdict dir "registry create" shown only
+                            `shouldBe` Right ()
+                        BS.readFile only
+                            `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
+                    _ -> expectationFailure "not one receipt file"
+    it
+        "at a terminal a booking's own result keys are shown, exactly those and in order, and no state token it does not have"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "booking.json"
+            (code, shown, _) <-
+                atATerminal
+                    (finish nullTracer "registry register" (Just file) (pure booking))
+            code `shouldBe` ExitSuccess
+            summaryVerdict
+                "registry register"
+                "success"
+                bookingKeys
+                (Just file)
+                shown
+                `shouldBe` Right ()
+    it
+        "control against mutants of the summary: one that hard-codes the state token, one that leaves out the time, one that names another file, and one that puts the automatic file elsewhere are seen"
+        $ do
+            let header = "registry register success (1.2 s)"
+                keyLines = [k <> ": " <> v | (k, v) <- bookingKeys]
+                screen h ks r = unlines ([h] <> ks <> ["receipt: " <> r])
+                verdict =
+                    summaryVerdict
+                        "registry register"
+                        "success"
+                        bookingKeys
+                        (Just "/x/booking.json")
+            verdict (screen header keyLines "/x/booking.json") `shouldBe` Right ()
+            verdict
+                (screen header ["stateToken: " <> sampleToken] "/x/booking.json")
+                `shouldSatisfy` isLeft
+            verdict
+                (screen "registry register success" keyLines "/x/booking.json")
+                `shouldSatisfy` isLeft
+            verdict (screen header keyLines "/x/other.json")
+                `shouldSatisfy` isLeft
+            receiptLineVerdict
+                "/s"
+                "registry register"
+                "receipt: /s/singular/receipts/registry-register-20261208T001900Z.json"
+                "/s/singular/receipts/registry-register-20261208T001900Z.json"
+                `shouldBe` Right ()
+            receiptLineVerdict
+                "/s"
+                "registry register"
+                "receipt: /s/receipt-1.json"
+                "/s/receipt-1.json"
+                `shouldSatisfy` isLeft
+            receiptLineVerdict
+                "/s"
+                "registry register"
+                "receipt: /s/singular/receipts/other.json"
+                "/s/singular/receipts/other.json"
+                `shouldSatisfy` isLeft
+    it
+        "at a terminal an application that names its own keys gets exactly those, in the order it names them: keys no Singular command uses, in a receipt that also holds Singular's keys"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "demo.json"
+            (code, shown, _) <-
+                atATerminal
+                    ( finishNaming
+                        ["demo-key-b", "demo-key-a"]
+                        nullTracer
+                        "demo command"
+                        (Just file)
+                        (pure demoReceipt)
+                    )
+            code `shouldBe` ExitSuccess
+            summaryVerdict
+                "demo command"
+                "success"
+                [("demo-key-b", "two"), ("demo-key-a", "one")]
+                (Just file)
+                shown
+                `shouldBe` Right ()
+    it
+        "control against a mutant of the application's keys: a formatter that ignores the keys passed and shows a built-in table is seen"
+        $ do
+            let header = "demo command success (3 ms)"
+                wanted = [("demo-key-b", "two"), ("demo-key-a", "one")]
+                screen ks = unlines ([header] <> ks <> ["receipt: /x/demo.json"])
+                verdict =
+                    summaryVerdict "demo command" "success" wanted (Just "/x/demo.json")
+            verdict (screen ["demo-key-b: two", "demo-key-a: one"])
+                `shouldBe` Right ()
+            verdict
+                ( screen
+                    [ "stateToken: " <> sampleToken
+                    , "booking-output: " <> bookingTransaction <> "#0"
+                    ]
+                )
+                `shouldSatisfy` isLeft
+            verdict (screen ["demo-key-a: one", "demo-key-b: two"])
+                `shouldSatisfy` isLeft
+            verdict (screen ["demo-key-b: two"]) `shouldSatisfy` isLeft
+    it
+        "the automatic receipt file is private to its owner under a permissive umask: mode 0600, in a directory of mode 0700"
+        $ withSystemTempDirectory "finish"
+        $ \dir ->
+            withStateIn dir $
+                withUmask 0o022 $ do
+                    (code, _, _) <-
+                        atATerminal
+                            (finish nullTracer "registry create" Nothing (pure sample))
+                    code `shouldBe` ExitSuccess
+                    files <- receiptFilesIn dir
+                    length files `shouldBe` 1
+                    forM_ files $ \f -> do
+                        status <- getFileStatus f
+                        (fileMode status .&. 0o777) `shouldBe` 0o600
+                    directory <- getFileStatus (dir </> "singular" </> "receipts")
+                    (fileMode directory .&. 0o777) `shouldBe` 0o700
+    it
+        "a receipt that cannot be written, and a diagnostic that cannot be written either, leave the exit status the command's own"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let unwritable = dir </> "no-such-directory" </> "receipt.json"
+            (code, out) <-
+                captured
+                    stdout
+                    (dir </> "out")
+                    ( withFailingStandardError
+                        (finish nullTracer "registry create" (Just unwritable) (pure sample))
+                    )
+            code `shouldBe` ExitSuccess
+            out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
+    it "at a terminal: a refusal shows its reason" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            (code, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just (dir </> "r.json"))
+                        (pure refused)
+                    )
+            code `shouldBe` ExitFailure 10
+            lines shown
+                `shouldSatisfy` any ("the blueprint cannot be read" `isInfixOf`)
+            -- a summary, not the receipt: no line of it opens a JSON document
+            lines shown `shouldSatisfy` notElem "{"
+    it
+        "control: not at a terminal the whole receipt is on standard output and in the file as it was at the base, byte for byte, and standard error stays empty"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            observed <- awayFromATerminal dir (pure ())
+            baselineVerdict observed `shouldBe` Right ()
+    it
+        "control against a mutant: a line written to standard error is seen"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            observed <- awayFromATerminal dir (hPutStrLn stderr "a diagnostic")
+            baselineVerdict observed `shouldSatisfy` isLeft
+    it "control against a mutant: a change of standard output is seen" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            observed <- awayFromATerminal dir (putStrLn "an extra line")
+            baselineVerdict observed `shouldSatisfy` isLeft
+    it
+        "a receipt file that cannot be written does not change the outcome or the exit status, at a terminal and not, and is said in one line"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let unwritable = dir </> "no-such-directory" </> "receipt.json"
+            (tcode, shown, said) <-
+                atATerminal
+                    (finish nullTracer "registry create" (Just unwritable) (pure sample))
+            tcode `shouldBe` ExitSuccess
+            shown `shouldSatisfy` isInfixOf ("stateToken: " <> sampleToken)
+            length (lines said) `shouldBe` 1
+            said `shouldSatisfy` isInfixOf "receipt"
+            ((ncode, out), said') <-
+                captured
+                    stderr
+                    (dir </> "err")
+                    ( captured
+                        stdout
+                        (dir </> "out")
+                        (finish nullTracer "registry create" (Just unwritable) (pure sample))
+                    )
+            ncode `shouldBe` ExitSuccess
+            out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
+            length (BC.lines said') `shouldBe` 1
+            doesFileExist unwritable `shouldReturn` False
+
+-- ---------------------------------------------------------
+-- The receipts
+-- ---------------------------------------------------------
+
+sampleToken :: String
+sampleToken =
+    "7d80a4f24efd11171d8cbba9ad46cff79b444bd1316430bc00f0d57f.cd8de8a0152459f77c785699e8e8213c99315f17532afadf44669185d8814deb"
+
+-- | A creation's receipt: the value the person must keep among lists they need not read.
+sample :: Value
+sample =
+    receipt
+        "registry create"
+        Success
+        [ ("reconciled", toJSON ([] :: [Int]))
+        ,
+            ( "transactions"
+            , toJSON [T.pack (replicate 64 c) | c <- "0123456789abcdef"]
+            )
+        ,
+            ( "steps"
+            , toJSON [T.pack ("publish-" <> show n) | n <- [1 .. 9 :: Int]]
+            )
+        , ("stateToken", toJSON (T.pack sampleToken))
+        ]
+
+refused :: Value
+refused =
+    receipt
+        "registry create"
+        ClientRefusal
+        [("reason", toJSON ("the blueprint cannot be read" :: T.Text))]
+
+-- ---------------------------------------------------------
+-- Standard output, a terminal or not
+-- ---------------------------------------------------------
+
+{- | An action with standard output a pseudo-terminal: its result, what the terminal showed (carriage returns removed) and what it wrote to standard error. The terminal test
+of the command is on the process's own standard output, so it is the process's descriptor that is made a terminal for the length of the action.
+-}
+atATerminal :: IO ExitCode -> IO (ExitCode, String, String)
+atATerminal action = withSystemTempDirectory "terminal" $ \dir -> do
+    (master, slave) <- openPseudoTerminal
+    masterHandle <- fdToHandle master
+    hFlush stdout
+    saved <- dup stdOutput
+    (code, said) <-
+        (dupTo slave stdOutput >> captured stderr (dir </> "stderr") action)
+            `finally` ( hFlush stdout
+                            >> dupTo saved stdOutput
+                            >> closeFd saved
+                            >> closeFd slave
+                      )
+    shown <- drain masterHandle
+    pure (code, filter (/= '\r') (BC.unpack shown), BC.unpack said)
+
+-- | What is left to read of a terminal's master side once the slave is closed.
+drain :: Handle -> IO ByteString
+drain handle = go []
+  where
+    go acc =
+        try (BS.hGetSome handle 4096) >>= \case
+            Right bytes | not (BS.null bytes) -> go (bytes : acc)
+            Left (_ :: IOException) -> pure (BS.concat (reverse acc))
+            Right _ -> pure (BS.concat (reverse acc))
+
+-- | What an action wrote to a handle of the process, held in a file while it runs.
+captured :: Handle -> FilePath -> IO a -> IO (a, ByteString)
+captured handle path action = do
+    hFlush handle
+    saved <- hDuplicate handle
+    a <-
+        withFile path WriteMode (\file -> hDuplicateTo file handle >> action)
+            `finally` (hFlush handle >> hDuplicateTo saved handle >> hClose saved)
+    (,) a <$> BS.readFile path
+
+-- | The default state root of the run, in a directory of the test's own.
+withStateIn :: FilePath -> IO a -> IO a
+withStateIn dir action = do
+    previous <- lookupEnv "XDG_STATE_HOME"
+    setEnv "XDG_STATE_HOME" dir
+    action
+        `finally` maybe (unsetEnv "XDG_STATE_HOME") (setEnv "XDG_STATE_HOME") previous
+
+-- | The receipt files a run left under a state directory.
+receiptFilesIn :: FilePath -> IO [FilePath]
+receiptFilesIn dir = do
+    names <- listDirectory (dir </> "singular" </> "receipts")
+    pure
+        [ dir </> "singular" </> "receipts" </> n
+        | n <- names
+        , not ("." `isPrefixOf` n)
+        ]
+
+-- | One finish of the sample receipt with standard output not a terminal: its exit, standard output, standard error and the file asked for; the action given runs inside the capture.
+awayFromATerminal
+    :: FilePath -> IO () -> IO (ExitCode, ByteString, ByteString, ByteString)
+awayFromATerminal dir prelude = do
+    let file = dir </> "receipt.json"
+    (((code, written), err), out) <-
+        captured stdout (dir </> "stdout") $
+            captured stderr (dir </> "stderr") $ do
+                prelude
+                c <- finish nullTracer "registry create" (Just file) (pure sample)
+                bytes <- BS.readFile file
+                pure (c, bytes)
+    pure (code, out, err, written)
+
+{- | What a finish of the sample receipt printed, wrote and exited with at the base commit, recorded once from that tree by this harness: the whole receipt on standard output
+and in the file, nothing on standard error.
+-}
+baselineVerdict
+    :: (ExitCode, ByteString, ByteString, ByteString) -> Either String ()
+baselineVerdict (code, out, err, written)
+    | code /= ExitSuccess = Left ("the exit is " <> show code)
+    | out /= baselineStdout =
+        Left "standard output is not what the base printed"
+    | written /= baselineStdout =
+        Left "the receipt file is not what the base wrote"
+    | err /= BS.empty =
+        Left "standard error is not empty, as it was at the base"
+    | otherwise = Right ()
+
+baselineStdout :: ByteString
+baselineStdout =
+    BC.unlines
+        [ "{"
+        , "    \"command\": \"registry create\","
+        , "    \"outcome\": \"success\","
+        , "    \"reconciled\": [],"
+        , "    \"stateToken\": \"7d80a4f24efd11171d8cbba9ad46cff79b444bd1316430bc00f0d57f.cd8de8a0152459f77c785699e8e8213c99315f17532afadf44669185d8814deb\","
+        , "    \"steps\": ["
+        , "        \"publish-1\","
+        , "        \"publish-2\","
+        , "        \"publish-3\","
+        , "        \"publish-4\","
+        , "        \"publish-5\","
+        , "        \"publish-6\","
+        , "        \"publish-7\","
+        , "        \"publish-8\","
+        , "        \"publish-9\""
+        , "    ],"
+        , "    \"transactions\": ["
+        , "        \"0000000000000000000000000000000000000000000000000000000000000000\","
+        , "        \"1111111111111111111111111111111111111111111111111111111111111111\","
+        , "        \"2222222222222222222222222222222222222222222222222222222222222222\","
+        , "        \"3333333333333333333333333333333333333333333333333333333333333333\","
+        , "        \"4444444444444444444444444444444444444444444444444444444444444444\","
+        , "        \"5555555555555555555555555555555555555555555555555555555555555555\","
+        , "        \"6666666666666666666666666666666666666666666666666666666666666666\","
+        , "        \"7777777777777777777777777777777777777777777777777777777777777777\","
+        , "        \"8888888888888888888888888888888888888888888888888888888888888888\","
+        , "        \"9999999999999999999999999999999999999999999999999999999999999999\","
+        , "        \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        , "        \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+        , "        \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\","
+        , "        \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\","
+        , "        \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\","
+        , "        \"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\""
+        , "    ]"
+        , "}"
+        ]
+
+-- ---------------------------------------------------------
+-- What the summary must be, as a verdict a mutant can fail
+-- ---------------------------------------------------------
+
+-- | A booking's receipt: the keys a person keeps, among lists they need not read, and no state token.
+booking :: Value
+booking =
+    receipt
+        "registry register"
+        Success
+        [ ("booking-fee", toJSON ("2485074" :: T.Text))
+        , ("bundle", toJSON [T.pack (replicate 64 c) | c <- "0123456789abcdef"])
+        , ("deadline-ms", toJSON ("1796672420900" :: T.Text))
+        , ("booking-transaction", toJSON (T.pack bookingTransaction))
+        , ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
+        ]
+
+bookingTransaction :: String
+bookingTransaction = "6f7f75b6fa5fe51d93499788d7baaff52a1c21a7339acd38ad6b3ce0bebfb97f"
+
+-- | The keys of a booking's summary, in the order the command names them.
+bookingKeys :: [(String, String)]
+bookingKeys =
+    [ ("booking-output", bookingTransaction <> "#0")
+    , ("booking-transaction", bookingTransaction)
+    , ("deadline-ms", "1796672420900")
+    ]
+
+{- | What a summary must be: first the command, its outcome and the time it took (in milliseconds or in seconds), then exactly the named results the receipt has, in the order the
+command names them, and the line naming the receipt file when one is expected.
+-}
+summaryVerdict
+    :: String
+    -> String
+    -> [(String, String)]
+    -> Maybe FilePath
+    -> String
+    -> Either String ()
+summaryVerdict command outcome keys file shown = case lines shown of
+    [] -> Left "nothing was shown"
+    header : rest
+        | not (timedHeader header) ->
+            Left
+                ( "the first line is not the command, its outcome and its time: "
+                    <> header
+                )
+        | resultLines /= [k <> ": " <> v | (k, v) <- keys] ->
+            Left ("the results shown are " <> show resultLines)
+        | otherwise -> case (file, receiptLines) of
+            (Just f, [l]) | l == "receipt: " <> f -> Right ()
+            (Just f, _) ->
+                Left
+                    ( "the line naming "
+                        <> f
+                        <> " is missing or names another file: "
+                        <> show receiptLines
+                    )
+            (Nothing, [_]) -> Right ()
+            (Nothing, _) -> Left "the line naming the receipt file is missing"
+      where
+        receiptLines = [l | l <- rest, "receipt: " `isPrefixOf` l]
+        resultLines =
+            [ l
+            | l <- rest
+            , not ("receipt: " `isPrefixOf` l)
+            , not ("reason: " `isPrefixOf` l)
+            ]
+  where
+    prefix = command <> " " <> outcome <> " ("
+    timedHeader header =
+        prefix `isPrefixOf` header
+            && any (`isSuffixOf` header) [" ms)", " s)"]
+            && let amount = takeWhile (/= ' ') (drop (length prefix) header)
+               in  not (null amount) && all (`elem` ("0123456789." :: String)) amount
+
+-- | The automatic receipt file: under the state directory, in its directory of receipts, named for the command and the instant, and named on the summary's line.
+receiptLineVerdict
+    :: FilePath -> String -> String -> FilePath -> Either String ()
+receiptLineVerdict dir command shown file
+    | takeDirectory file /= dir </> "singular" </> "receipts" =
+        Left
+            ("the receipt is not in the state directory's receipts: " <> file)
+    | not (nameOk (takeFileName file)) =
+        Left
+            ( "the receipt's name is not the command and an instant: "
+                <> takeFileName file
+            )
+    | ("receipt: " <> file) `notElem` lines shown =
+        Left "the summary does not name the file"
+    | otherwise = Right ()
+  where
+    stem = map (\c -> if c == ' ' then '-' else c) command <> "-"
+    nameOk name = stem `isPrefixOf` name && instantOk (drop (length stem) name)
+    instantOk s = case span isDigit s of
+        (day, 'T' : r) | length day == 8 -> case span isDigit r of
+            (time, rest) | length time == 6 -> case rest of
+                "Z.json" -> True
+                '.' : f ->
+                    let (fraction, end) = span isDigit f
+                    in  not (null fraction) && end == "Z.json"
+                _ -> False
+            _ -> False
+        _ -> False
+
+-- | A receipt of an application's own: two keys no Singular command uses, among keys Singular's commands do.
+demoReceipt :: Value
+demoReceipt =
+    receipt
+        "demo command"
+        Success
+        [ ("demo-key-a", toJSON ("one" :: T.Text))
+        , ("stateToken", toJSON (T.pack sampleToken))
+        , ("demo-key-b", toJSON ("two" :: T.Text))
+        , ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
+        ]
+
+-- | An action under a file creation mask, restored after it.
+withUmask :: FileMode -> IO a -> IO a
+withUmask mask action = do
+    previous <- setFileCreationMask mask
+    action `finally` setFileCreationMask previous
+
+-- | An action whose standard error cannot be written to: its handle is closed for the length of the action, so every write to it fails.
+withFailingStandardError :: IO a -> IO a
+withFailingStandardError action = do
+    hFlush stderr
+    saved <- hDuplicate stderr
+    hClose stderr
+    action `finally` (hDuplicateTo saved stderr >> hClose saved)

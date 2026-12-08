@@ -1,16 +1,26 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 {- |
 Module      : Singular.CLI.Finish
 Description : Print a command's receipt and name its exit status
 License     : Apache-2.0
 
-Every command ends here: its receipt is printed as JSON on standard output
-(and to @--receipt FILE@ when given), and the exit status is that of its
-outcome class ("Singular.CLI.Receipt"). A command that stops early is its
-own receipt, naming its outcome class and why.
+Every command ends here, and the exit status is that of its outcome class
+("Singular.CLI.Receipt"). A command that stops early is its own receipt, naming
+its outcome class and why.
+
+Where the receipt goes depends on standard output. When it is not a terminal the
+whole receipt is printed there as JSON, and written to @--receipt FILE@ when one
+is given, as it always was. When it is a terminal the whole receipt is written to a
+file (the one named, or one under the state directory) and a person is shown a
+summary: the command, its outcome, the time it took, the values the command names
+as its result, and one line naming the file. A receipt file that cannot be written
+never changes the outcome or the exit status: it is said in one line on standard
+error. The terminal test is the one 'withTracing' is given by the entry point:
+'hIsTerminalDevice'.
 
 Asynchronous cancellation and infrastructure wait failures propagate unchanged
 after the action's cleanup and journal preservation. They supply no command
@@ -18,22 +28,49 @@ verdict and must not become client or ledger refusals here.
 -}
 module Singular.CLI.Finish
     ( finish
+    , finishNaming
+    , defaultResultKeys
     ) where
 
 import Control.Exception
-    ( SomeAsyncException
+    ( IOException
+    , SomeAsyncException
     , SomeException
     , fromException
+    , try
     , tryJust
     )
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import Control.Tracer (Tracer, traceWith)
 import Data.Aeson (Value (..), toJSON)
+import Data.Aeson qualified as Aeson
 import Data.Aeson.Encode.Pretty (encodePretty)
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.Either (fromRight)
+import Data.Maybe (mapMaybe)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import Data.Time.Clock (getCurrentTime)
+import Data.Time.Format (defaultTimeLocale, formatTime)
+import Numeric (showFFloat)
+import System.Directory
+    ( XdgDirectory (XdgState)
+    , createDirectoryIfMissing
+    , getXdgDirectory
+    )
 import System.Exit (ExitCode (..))
+import System.FilePath (takeDirectory, (</>))
+import System.IO (hIsTerminalDevice, hPutStrLn, stderr, stdout)
+import System.Posix.Files
+    ( ownerExecuteMode
+    , ownerReadMode
+    , ownerWriteMode
+    , setFileMode
+    , unionFileModes
+    )
+import System.Posix.IO (closeFd, createFile)
 
 import Singular.CLI.Failure (CommandFailure (..), reportedOf)
 import Singular.CLI.Live (receipt)
@@ -60,7 +97,32 @@ every refusal receipt has exactly one refusal event.
 -}
 finish
     :: Tracer IO Trace -> T.Text -> Maybe FilePath -> IO Value -> IO ExitCode
-finish tracer command target action = do
+finish = finishNaming defaultResultKeys
+
+{- | The values a person keeps from a receipt, in the order they are shown: the registry's state token and address, the reference of a booking and its transaction, the instant
+its request is due, the hash of a bundle and the two files a deployment writes. A receipt that has none of them shows the command, its outcome and the file.
+-}
+defaultResultKeys :: [T.Text]
+defaultResultKeys =
+    [ "stateToken"
+    , "registry"
+    , "booking-output"
+    , "booking-transaction"
+    , "deadline-ms"
+    , "bundleHash"
+    , "releaseIdentity"
+    , "referenceRecord"
+    ]
+
+-- | 'finish' for a command that names the keys of its result: at a terminal the summary shows those of them the receipt has, in the order given.
+finishNaming
+    :: [T.Text]
+    -> Tracer IO Trace
+    -> T.Text
+    -> Maybe FilePath
+    -> IO Value
+    -> IO ExitCode
+finishNaming keys tracer command target action = do
     traceWith tracer (Trace [] (What (CommandStarted command)))
     elapsed <- startTimer
     result <- tryJust receiptFailure action
@@ -90,8 +152,15 @@ finish tracer command target action = do
     traceWith
         tracer
         (Trace [] (What (CommandEnded command (outcomeName outcome) ms)))
-    BLC.putStrLn rendered
-    maybe (pure ()) (\p -> BLC.writeFile p (rendered <> "\n")) target
+    terminal <-
+        fromRight False
+            <$> try @IOException (hIsTerminalDevice stdout)
+    if terminal
+        then
+            atATerminal keys command outcome value ms (rendered <> "\n") target
+        else do
+            BLC.putStrLn rendered
+            forM_ target $ \p -> saying (writeReceipt p (rendered <> "\n"))
     pure (exitCodeOf outcome)
   where
     receiptFailure failure
@@ -114,3 +183,107 @@ refusalOf = \case
     ClientRefusal -> Just ClientRefused
     LedgerRefusal -> Just LedgerRejected
     _ -> Nothing
+
+{- | What a person at a terminal is shown, and the file the whole receipt is written to: the command, its outcome and the time it took on one line, the reason when the command
+was refused or failed, the values the command names that its receipt has, and the file. When the file cannot be written no file is named and the failure is said on standard error.
+-}
+atATerminal
+    :: [T.Text]
+    -> T.Text
+    -> OutcomeClass
+    -> Value
+    -> Double
+    -> BLC.ByteString
+    -> Maybe FilePath
+    -> IO ()
+atATerminal keys command outcome value ms whole target = do
+    path <- maybe (defaultReceiptPath command) pure target
+    written <-
+        saying
+            ( case target of
+                Nothing -> writePrivateReceipt path whole
+                Just _ -> writeReceipt path whole
+            )
+    TIO.putStrLn
+        (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
+    forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> why)
+    forM_ (resultsOf keys value) $ \(key, shown) -> TIO.putStrLn (key <> ": " <> shown)
+    when written $ putStrLn ("receipt: " <> path)
+
+-- | A receipt file written, and whether it was: a failure is one line on standard error and never an exception.
+saying :: IO () -> IO Bool
+saying act =
+    try @IOException act >>= \case
+        Right () -> pure True
+        Left failure -> do
+            -- the diagnostic is contained as a trace sink is: when it cannot be written it is dropped, and the outcome stays the command's
+            _ <-
+                try @IOException
+                    ( hPutStrLn
+                        stderr
+                        ( "singular: the receipt could not be written: "
+                            <> takeWhile (/= '\n') (show failure)
+                        )
+                    )
+            pure False
+
+{- | The receipt file that was not asked for, in the receipts directory of the state directory: private to its owner, as the vault file is (the mode of the file is 0600 whatever the
+process mask, and that of its directory 0700), since a receipt names the values a person keeps.
+-}
+writePrivateReceipt :: FilePath -> BLC.ByteString -> IO ()
+writePrivateReceipt path bytes = do
+    let directory = takeDirectory path
+    createDirectoryIfMissing True directory
+    setFileMode directory ownerModes
+    createFile path (ownerReadMode `unionFileModes` ownerWriteMode)
+        >>= closeFd
+    BLC.writeFile path bytes
+  where
+    ownerModes =
+        ownerReadMode
+            `unionFileModes` ownerWriteMode
+            `unionFileModes` ownerExecuteMode
+
+-- | Write a receipt file where it was asked for: its directory is the person's to have made.
+writeReceipt :: FilePath -> BLC.ByteString -> IO ()
+writeReceipt = BLC.writeFile
+
+-- | Where a receipt goes when none is asked for: the per-user state directory of Singular, its own directory of receipts, a name of the command and the instant.
+defaultReceiptPath :: T.Text -> IO FilePath
+defaultReceiptPath command = do
+    root <- getXdgDirectory XdgState "singular"
+    now <- getCurrentTime
+    pure
+        ( root
+            </> "receipts"
+            </> ( T.unpack (T.intercalate "-" (T.words command))
+                    <> "-"
+                    <> formatTime defaultTimeLocale "%Y%m%dT%H%M%S%QZ" now
+                    <> ".json"
+                )
+        )
+
+-- | The time a command took, as a person reads it.
+elapsedText :: Double -> T.Text
+elapsedText ms
+    | ms >= 1000 = T.pack (showFFloat (Just 1) (ms / 1000) " s")
+    | otherwise = T.pack (showFFloat (Just 0) ms " ms")
+
+-- | Why a command was refused or failed, when its receipt says.
+reasonOf :: Value -> Maybe T.Text
+reasonOf = \case
+    Object o | Just (String why) <- KeyMap.lookup "reason" o -> Just why
+    _ -> Nothing
+
+-- | The named values a receipt has, as they are shown: text as it is, anything else as compact JSON.
+resultsOf :: [T.Text] -> Value -> [(T.Text, T.Text)]
+resultsOf keys = \case
+    Object o ->
+        mapMaybe
+            (\key -> (,) key . shown <$> KeyMap.lookup (Key.fromText key) o)
+            keys
+    _ -> []
+  where
+    shown = \case
+        String s -> s
+        other -> T.pack (BLC.unpack (Aeson.encode other))
