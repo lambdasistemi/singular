@@ -241,7 +241,7 @@ refusalOf = \case
     _ -> Nothing
 
 {- | What a person at a terminal is shown, and the file the whole receipt is written to: the command, its outcome and the time it took on one line, the reason when the command
-was refused or failed, the values the command names that its receipt has, and the file. When the file cannot be written no file is named and the failure is said on standard error.
+was refused or failed, the values the command names that its receipt has when it succeeded (a command that did not succeed made none of them, whatever its receipt carries), and the file. When the file cannot be written no file is named and the failure is said on standard error.
 -}
 atATerminal
     :: [T.Text]
@@ -263,7 +263,9 @@ atATerminal keys command outcome value ms whole target = do
     TIO.putStrLn
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
     forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> why)
-    forM_ (resultsOf keys value) $ \(key, shown) -> TIO.putStrLn (key <> ": " <> shown)
+    when (outcome == Success) $
+        forM_ (resultsOf keys value) $
+            \(key, shown) -> TIO.putStrLn (key <> ": " <> shown)
     when written $ putStrLn ("receipt: " <> path)
 
 -- | A receipt file written, and whether it was: a failure is one line on standard error and never an exception.
