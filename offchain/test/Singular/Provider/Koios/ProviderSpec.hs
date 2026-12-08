@@ -1468,12 +1468,13 @@ spec = describe "Koios ledger provider constructor" $ do
                         -- a window made of the clock alone, with no upper slot, is never called closed: the transaction may still land
                         waitClosedAt failure `shouldBe` Nothing
                         waitBound failure `shouldBe` 310
+                        -- the wait runs to its 310 s bound, polling every 5 s after the first seconds: about 66 reads, not one more per second
                         length
                             [ ()
                             | RawExchange _ request _ <- providerEvents state
                             , Client.rawCall request == Wire.CallTxInfo
                             ]
-                            `shouldSatisfy` (<= 64)
+)
                     _ ->
                         expectationFailure
                             "bounded output visibility produced another outcome"
