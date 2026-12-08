@@ -304,14 +304,14 @@ data SubmitArgs = SubmitArgs
     }
     deriving stock (Eq, Show)
 
--- | @bundle-check@: the unsigned bundle, the chain settings read as @submit@ reads them, and the file the report is also written to. No key, no vault: it reads and sends nothing.
+-- | @bundle-check@: the unsigned bundle, the chain settings read as @submit@ reads them, and the file the report is also written to (@--receipt@). No key, no vault: it reads and sends nothing.
 data BundleCheckArgs = BundleCheckArgs
     { bundleCheckBundlePath :: FilePath
     -- ^ The bundle of unsigned transactions, the command's one argument
     , bundleCheckProvider :: ProviderSettings
     -- ^ The node settings, read exactly as @submit@ reads them
     , bundleCheckReceipt :: Maybe FilePath
-    -- ^ @--report FILE@: also write the report here
+    -- ^ @--receipt FILE@: also write the report here
     }
     deriving stock (Eq, Show)
 
@@ -418,7 +418,6 @@ commandOver program environment (Raw ws allFlags) = do
                         >> refuseWindows ws flags
                         >> refuseSaveStateToken ws flags
                         >> refuseWitnesses ws witnesses
-                        >> refuseReport ws flags
                         >> refuseWalletSettings ws flags
                         >> case ws of
                             [] -> Right askedFor
@@ -464,16 +463,6 @@ commandOver program environment (Raw ws allFlags) = do
                 ( BadValue
                     "--witnesses"
                     "is a submit flag: only submit reads witness files"
-                )
-    -- @--report@ names where @bundle-check@ also writes its report; any
-    -- other command refuses it by name rather than ignore it.
-    refuseReport words' flags =
-        when
-            (isJust (lookup "--report" flags) && take 1 words' /= ["bundle-check"]) $
-            Left
-                ( BadValue
-                    "--report"
-                    "is a bundle-check flag: only bundle-check writes a report"
                 )
     -- @--save-state-token@ keeps the name of the registry a create makes; any
     -- other command refuses it by name rather than ignore it.
@@ -708,7 +697,7 @@ commandOver program environment (Raw ws allFlags) = do
                                 then
                                     "is not accepted by bundle-check: it takes no wallet key and no vault, it reads the chain and signs nothing"
                                 else
-                                    "is not accepted by bundle-check: it takes the bundle, the node settings and a report file"
+                                    "is not accepted by bundle-check: it takes the bundle, the node settings and a receipt file"
                             )
                         )
         settings <- readProviderSettings MissingFlag BadValue flags
@@ -716,14 +705,14 @@ commandOver program environment (Raw ws allFlags) = do
             BundleCheckArgs
                 { bundleCheckBundlePath = bundle
                 , bundleCheckProvider = settings
-                , bundleCheckReceipt = optional "--report" flags
+                , bundleCheckReceipt = optional "--receipt" flags
                 }
     bundleCheckTakes =
         [ "--koios-url"
         , "--koios-token-file"
         , "--network-time"
         , "--network-magic"
-        , "--report"
+        , "--receipt"
         ]
     required name flags = case lookup name flags of
         Just (Just v) -> Right v
@@ -780,11 +769,10 @@ invocationFlags :: [String]
 invocationFlags = commonFlagGroup <> extraValuedFlags <> traceFlags
 
 {- | The valued flags this binary owns beyond the common group: create pins
-an application policy, the wallet commands name an output directory and
-@bundle-check@ names a report file.
+an application policy, and the wallet commands name an output directory.
 -}
 extraValuedFlags :: [String]
-extraValuedFlags = ["--application-policy", "--out", "--report"]
+extraValuedFlags = ["--application-policy", "--out"]
 
 renderCLIError :: CLIError -> String
 renderCLIError = renderCLIErrorFor "singular"

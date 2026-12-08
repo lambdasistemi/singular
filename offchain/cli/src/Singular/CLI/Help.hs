@@ -295,7 +295,7 @@ bundleCheckLeaf =
             , leafShape =
                 Each
                     [ nodeShape
-                    , Takes report
+                    , Takes receipt
                     , tracingShape
                     ]
             , leafWord = Just ("BUNDLE", "The bundle of unsigned transactions.")
@@ -305,8 +305,8 @@ bundleCheckLeaf =
                 , "    " <> preprodExample
                 ]
             , leafNotes =
-                [ "The report is printed as JSON on standard output."
-                , "Exit status 0 when every check of every transaction passes, 1 when one fails, 2 for a command line it refused or when the bundle or the chain cannot be read."
+                [ "The report is printed as JSON on standard output; --receipt also writes it to FILE."
+                , "Exit status 0 when every check of every transaction passes, 1 when one fails, 2 for a command line it refused, a bundle it cannot read or decode, or a chain it cannot read."
                 ]
             }
 
@@ -341,9 +341,6 @@ witnessDirectory =
     (valued "--out" "DIR" "Directory the witness files are written to.")
         { flagDefault = Just "the bundle's directory"
         }
-
-report :: Flag
-report = valued "--report" "FILE" "Also write the JSON report to FILE."
 
 witnesses :: Flag
 witnesses =

@@ -40,13 +40,14 @@ import Control.Exception
     , throwIO
     , try
     )
-import Control.Monad (forM, unless)
+import Control.Monad (forM, forM_, unless)
 import Data.Aeson qualified as Aeson
+import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Containers.ListUtils (nubOrd)
-import Data.Either (rights)
 import Data.Foldable (toList)
+import Data.Functor ((<&>))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Set (Set)
@@ -84,9 +85,10 @@ import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as SessionIO
 
 {- | @singular bundle-check@: read the bundle, read the chain, print the
-report (also to the report file when one is named) and end with the report's
-status. A bundle or a chain that cannot be read prints no report: the reason
-goes to standard error and the status is 2.
+report (also to the receipt file when one is named) and end with the report's
+status. A bundle that cannot be read or decoded, or a chain that cannot be
+read, prints no report: the reason goes to standard error and the status is 2,
+and a bundle is refused before the chain is read.
 -}
 bundleCheck
     :: Env
@@ -96,50 +98,74 @@ bundleCheck
     -> Maybe FilePath
     -- ^ where the report is also written
     -> IO ExitCode
-bundleCheck env settings bundlePath reportPath =
-    try @IOException (BS.readFile bundlePath) >>= \case
-        Left _ -> refused ("cannot read the bundle file: " <> bundlePath)
-        Right bytes -> case decodeBundle bytes of
-            Left refusal ->
-                refused
-                    ( "the file "
-                        <> bundlePath
-                        <> " is not a bundle: "
-                        <> renderBundleRefusal refusal
-                    )
-            Right bundle -> case traverse signerAddress (toList (bundleSigners bundle)) of
-                Left why -> refused ("the bundle's signers cannot be read: " <> why)
-                Right payers ->
-                    try
-                        ( envReaderReads env settings $ \caps ->
-                            SessionIO.withLatest (capReads caps) $ \session ->
-                                readChainView session payers bundle
-                        )
-                        >>= \case
-                            Left (failure :: SomeException)
-                                | Just (_ :: SomeAsyncException) <- fromException failure ->
-                                    throwIO failure
-                                | otherwise ->
-                                    refused
-                                        ( "the provider at "
-                                            <> providerUrl settings
-                                            <> " could not be read: "
-                                            <> show failure
-                                        )
-                            Right view -> do
-                                let report = inspectBundle view bundle
-                                    document = LBS.toStrict (Aeson.encode (reportValue report)) <> "\n"
-                                BS.putStr document
-                                case reportPath of
-                                    Nothing -> pure ()
-                                    Just path ->
-                                        try @IOException (BS.writeFile path document) >>= \case
-                                            Left _ ->
-                                                hPutStrLn stderr ("cannot write the report file: " <> path)
-                                            Right () -> pure ()
-                                pure (if reportPasses report then ExitSuccess else ExitFailure 1)
+bundleCheck env settings bundlePath receiptPath =
+    readBundle bundlePath >>= \case
+        Left why -> refused why
+        Right (bundle, bodies, payers) ->
+            try
+                ( envReaderReads env settings $ \caps ->
+                    SessionIO.withLatest (capReads caps) $ \session ->
+                        readChainView session payers bodies
+                )
+                >>= \case
+                    Left (failure :: SomeException)
+                        | Just (_ :: SomeAsyncException) <- fromException failure ->
+                            throwIO failure
+                        | otherwise ->
+                            refused
+                                ( "the provider at "
+                                    <> providerUrl settings
+                                    <> " could not be read: "
+                                    <> show failure
+                                )
+                    Right view -> do
+                        let report = inspectBundle view bundle
+                            document = LBS.toStrict (Aeson.encode (reportValue report)) <> "\n"
+                        BS.putStr document
+                        forM_ receiptPath $ \path ->
+                            try @IOException (BS.writeFile path document) >>= \case
+                                Left _ -> hPutStrLn stderr ("cannot write the receipt file: " <> path)
+                                Right () -> pure ()
+                        pure (if reportPasses report then ExitSuccess else ExitFailure 1)
   where
     refused why = hPutStrLn stderr why >> pure (ExitFailure 2)
+
+{- | The bundle file, its transactions decoded and its signers' addresses, or
+why it cannot be read: nothing is read from the chain before this succeeds.
+-}
+readBundle
+    :: FilePath -> IO (Either String (Bundle, [ConwayTx], [Addr]))
+readBundle path =
+    try @IOException (BS.readFile path) <&> \case
+        Left _ -> Left ("cannot read the bundle file: " <> path)
+        Right bytes -> do
+            bundle <-
+                first
+                    ( \refusal ->
+                        "the file "
+                            <> path
+                            <> " is not a bundle: "
+                            <> renderBundleRefusal refusal
+                    )
+                    (decodeBundle bytes)
+            bodies <-
+                traverse
+                    ( \(position, entry) ->
+                        first
+                            ( \why ->
+                                "transaction "
+                                    <> show position
+                                    <> " of the bundle cannot be decoded: "
+                                    <> why
+                            )
+                            (decodeTransactionEnvelope (bundleTxEnvelope entry))
+                    )
+                    (zip [1 :: Int ..] (toList (bundleTransactions bundle)))
+            payers <-
+                first
+                    ("the bundle's signers cannot be read: " <>)
+                    (traverse signerAddress (toList (bundleSigners bundle)))
+            pure (bundle, bodies, payers)
 
 {- | What the chain tells about a bundle, read once through one session: the
 tip, the live parameters, each named output the chain holds as live, and, for
@@ -148,10 +174,9 @@ them. What the bundle's own transactions create is not read from the chain: it
 is not there yet. A failed read stops the reading.
 -}
 readChainView
-    :: Session NoWitness IO -> [Addr] -> Bundle -> IO ChainView
-readChainView session payers bundle = do
-    let bodies = decodedBodies bundle
-        bundleIds = Set.fromList (map txIdTx bodies)
+    :: Session NoWitness IO -> [Addr] -> [ConwayTx] -> IO ChainView
+readChainView session payers bodies = do
+    let bundleIds = Set.fromList (map txIdTx bodies)
         named = foldMap namedBy bodies
         onChain =
             [ i
@@ -204,14 +229,6 @@ readChainView session payers bundle = do
   where
     fact action = action >>= either throwIO (pure . value)
     count n what = T.pack (show n) <> " " <> what <> (if n == 1 then "" else "s")
-
--- | The bodies of the bundle that decode, in order.
-decodedBodies :: Bundle -> [ConwayTx]
-decodedBodies bundle =
-    rights
-        [ decodeTransactionEnvelope (bundleTxEnvelope entry)
-        | entry <- toList (bundleTransactions bundle)
-        ]
 
 -- | Every output the body names: its inputs, its reference inputs and its collateral.
 namedBy :: ConwayTx -> Set TxIn

@@ -126,8 +126,7 @@ what it does; standard output carries only the command's result.
 | `--holding TXID#IX` | `open-datum update`, `open-datum terminate` | The live holding to spend, by transaction identity and output index. Required; none is chosen automatically. The named registry and signing controller must match its protected control. |
 | `--pending TXID#IX` | `open-datum fold`, `open-datum reclaim`, `open-datum cleanup` | Name an explicit pending request from its booking receipt. Repeat it for a fold's whole named batch, which is built in order or refused. A fold without this flag discovers public requests; reclaim and cleanup require exactly one. |
 | `--limit N` | `open-datum fold` | Cap the number of automatically selected foldable requests. Without a cap, try the whole foldable set. Requests are ordered by the folder's take, greatest first, with output references breaking ties; the greatest fitting prefix is folded. An explicit `--pending` batch is never trimmed. |
-| `--receipt FILE` | `singular submit`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Also write the JSON receipt the command prints on standard output to this file. |
-| `--report FILE` | `singular bundle-check` | Also write the JSON report the command prints on standard output to this file. |
+| `--receipt FILE` | `singular submit`, `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Also write the JSON receipt the command prints on standard output to this file. |
 | `--vault FILE` | `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The encrypted wallet vault. `singular wallet create` creates it, and `singular wallet address` and `singular wallet sign` open it. On a retained writer it selects the signing key in place of a key file or external signer. The command opens it once before running. An unreadable vault or a wrong passphrase is refused. The flag, `SINGULAR_VAULT` and the config key `vault` follow the [settings precedence](#giving-the-chain-the-contracts-and-the-registry-once). |
 | `--passphrase-fd N` | `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The inherited file descriptor the passphrase is read from, one line: the way a script supplies it. It wins over the variable `SINGULAR_PASSPHRASE`, which gives the passphrase on a development network only (see [the passphrase from the environment](#the-passphrase-from-the-environment-on-a-development-network)). Without either, the passphrase is typed at a prompt on the terminal with the echo off — twice on a creation, once on an opening or a signing — and a differing confirmation is refused. On a write it goes with `--vault`, and alone it is refused. The passphrase itself is never taken as an argument, and no output, refusal, journal line or trace names it. The commands of the proved design take it the same way. |
 | `--wallet-skey FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | A supported signer for all of 1.x, beside the vault and the external signer; the vault is the recommended route. Your payment signing key: a `cardano-cli` text envelope, its `cborHex` value or the 32 key bytes as bare hex, or the 32 raw key bytes. The key funds and signs every write; it is read and never printed — only the address derived from it appears. `inspect` refuse it. Every command in this row accepts the key file; the negative host, the bounded journey and the deployment tool, which are harnesses, sign with key files as well. |
@@ -370,7 +369,7 @@ bundle create laid over the chain. It opens no key and sends nothing.
 ```sh
 singular bundle-check --koios-url "$koios_url" --network-magic 1 bundle.json
 singular bundle-check --koios-url "$koios_url" --network-magic 1 \
-  --report report.json bundle.json
+  --receipt report.json bundle.json
 ```
 
 ```mermaid
@@ -405,13 +404,13 @@ transaction the chain does not hold; the report never says which of
 spent or never existing the first case is.
 
 The report is one JSON value on standard output (and in the file
-`--report` names): the command and network the bundle records, the tip,
+`--receipt` names): the command and network the bundle records, the tip,
 what was read, whether every check passed, and for each transaction its
 position, its identity and its ten checks with their verdict and the
 numbers behind it. The command exits 0 when every check of every
 transaction passes and 1 when one fails; 2 means a command line it
-refused, or a bundle or a chain it could not read, and no report is
-printed.
+refused, a bundle it could not read or decode (checked before the chain
+is read), or a chain it could not read, and no report is printed.
 
 ## Submitting a signed bundle
 

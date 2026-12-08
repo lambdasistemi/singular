@@ -1,8 +1,8 @@
 singular VERSION (commit unknown)
 
 Usage: singular bundle-check [--config FILE] --koios-url URL --network-magic N
-       [--koios-token-file FILE] [--network-time DIR] [--report FILE] [--trace
-       LEVEL] [--trace-to SINK] [--trace-format FORMAT] BUNDLE
+       [--koios-token-file FILE] [--network-time DIR] [--receipt FILE]
+       [--trace LEVEL] [--trace-to SINK] [--trace-format FORMAT] BUNDLE
 
 Check an unsigned bundle against the chain, print its report
 
@@ -58,8 +58,8 @@ Available settings:
       <string>
   default: the preprod recording packaged with the program
 
-  Also write the JSON report to FILE.
-  option: --report FILE
+  Also write the JSON receipt to FILE.
+  option: --receipt FILE
 
   How much to narrate: off, what (protocol steps) or how (also their
   mechanics).
@@ -115,7 +115,8 @@ Example:
   singular bundle-check bundle.json
 
 Output and exit status:
-  The report is printed as JSON on standard output.
+  The report is printed as JSON on standard output; --receipt also writes it
+  to FILE.
   Exit status 0 when every check of every transaction passes, 1 when one
-  fails, 2 for a command line it refused or when the bundle or the chain
-  cannot be read.
+  fails, 2 for a command line it refused, a bundle it cannot read or decode,
+  or a chain it cannot read.
