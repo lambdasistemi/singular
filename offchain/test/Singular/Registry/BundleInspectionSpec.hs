@@ -33,16 +33,19 @@ import Cardano.Ledger.Alonzo.Scripts
     , mkPlutusScript
     )
 import Cardano.Ledger.Alonzo.Tx
-    ( ScriptIntegrity (..)
+    ( IsValid (..)
+    , ScriptIntegrity (..)
     , hashScriptIntegrity
     )
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..), TxDats (..))
 import Cardano.Ledger.Api
     ( bodyTxL
     , collateralInputsTxBodyL
+    , collateralReturnTxBodyL
     , datsTxWitsL
     , feeTxBodyL
     , inputsTxBodyL
+    , isValidTxL
     , mkBasicTx
     , mkBasicTxBody
     , mkBasicTxOut
@@ -581,18 +584,20 @@ spec = do
                             "inputs-resolved"
                             "an earlier transaction of the bundle has no such output"
             it
-                "inputs-unspent: a named output the chain no longer holds as live, the provider unable to say why"
+                "inputs-resolved and inputs-unspent: a named output the chain no longer holds as live, the provider unable to say why"
                 $ do
                     let report =
                             judge
                                 view{viewGone = Set.fromList [c2]}
                                 (transaction [c1, c2] [] (2 * chainValue) endsLater)
-                    failedChecks report `shouldBe` "inputs-unspent" : needingValues
+                    failedChecks report
+                        `shouldBe` "inputs-resolved" : "inputs-unspent" : needingValues
                     report
                         `shouldSatisfy` refusedFor "inputs-unspent" "no longer live on the chain"
+                    report
+                        `shouldSatisfy` refusedFor "inputs-resolved" "returns no live output"
                     findingDetail (finding "inputs-unspent" report)
                         `shouldSatisfy` (not . Text.isInfixOf "spent by transaction")
-                    findingVerdict (finding "inputs-resolved" report) `shouldBe` Passed
     describe "a later body of the bundle reads what the earlier ones did" $ do
         let first = spendC1
             outFirst = created first
@@ -646,6 +651,42 @@ spec = do
                             (chain [c1])
                             [(Just 1, Left "not a transaction"), entry first]
                 map (length . failedChecks) reports `shouldBe` [10, 0]
+    describe
+        "a body whose validity flag is false is read as the ledger applies it" $ do
+        let c3' = c3
+            -- phase-2 invalid: it is included for its collateral, which it spends, and returns the collateral return alone
+            invalid =
+                transaction [c1] [] chainValue endsLater
+                    & isValidTxL .~ IsValid False
+                    & bodyTxL . collateralInputsTxBodyL .~ Set.fromList [c3']
+                    & bodyTxL . collateralReturnTxBodyL .~ SJust (output 5_000_000)
+            normalOutput = created invalid
+            collateralReturn = TxIn (txIdTx invalid) (mkTxIxPartial 1)
+            after refs value =
+                inspectDecoded
+                    (chain [c1, c3'])
+                    [entry invalid, entry (transaction refs [] value (endsLater + 1))]
+        it
+            "refuses a later body that spends a normal output of it: it was never created" $ do
+            let reports = after [normalOutput] (chainValue - fee)
+            reports `shouldSatisfy` ((== 2) . length)
+            (reports !! 1)
+                `shouldSatisfy` refusedFor
+                    "inputs-resolved"
+                    "an earlier transaction of the bundle has no such output"
+        it
+            "accepts a later body that spends its collateral return (the companion)" $ do
+            let reports = after [collateralReturn] 5_000_000
+            map failedChecks reports `shouldBe` [[], []]
+        it
+            "accepts a later body that spends what it names as an input: it consumed only its collateral" $ do
+            let reports = after [c1] chainValue
+            map failedChecks reports `shouldBe` [[], []]
+        it
+            "refuses a later body that spends its collateral input, for that reason" $ do
+            let reports = after [c3'] chainValue
+            (reports !! 1)
+                `shouldSatisfy` refusedFor "inputs-unspent" "already spent by transaction 1"
     describe "the donation of a fold is part of the balance" $ do
         let donated = donating c1 chainValue 1_000_000 spendC1
         it

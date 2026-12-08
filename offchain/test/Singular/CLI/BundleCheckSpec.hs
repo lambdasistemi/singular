@@ -50,6 +50,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Word (Word64)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Lens.Micro ((&), (.~), (^.))
+import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO
@@ -295,7 +296,8 @@ theReads = describe "the reads go through the provider's session" $ do
             code `shouldBe` ExitFailure 1
             failedOf out
                 `shouldBe` [
-                               [ "inputs-unspent"
+                               [ "inputs-resolved"
+                               , "inputs-unspent"
                                , "minimum-fee"
                                , "script-integrity"
                                , "signed-size"
@@ -413,6 +415,22 @@ theStatuses = describe "the statuses" $ do
             code `shouldBe` ExitFailure 2
             out `shouldBe` ""
             readIORef (rigAcquisitions rig) `shouldReturn` 0
+    it
+        "keeps the report's status when the receipt file cannot be written, saying so in one line on standard error as every command does"
+        $ withRig
+        $ \rig -> do
+            let unwritable = rigDir rig </> "no-such-directory" </> "receipt.json"
+                lowFee = payment [fundingRef 1] 2_000_000_000 1 endsAt
+            passing <-
+                writeBundle rig "passing.json" (bundleOf (chained 1 endsAt))
+            failing <- writeBundle rig "failing.json" (bundleOf [lowFee])
+            forM_ [(passing, ExitSuccess), (failing, ExitFailure 1)] $ \(path, expected) -> do
+                (code, out, err) <- check rig [path, "--receipt", unwritable]
+                code `shouldBe` expected
+                BS.length out `shouldSatisfy` (> 0)
+                map (BC.take 44) (BC.lines err)
+                    `shouldBe` ["singular: the receipt could not be written: "]
+                doesFileExist unwritable `shouldReturn` False
     it "is 2 when the chain cannot be read, printing no report" $
         withRig $ \rig -> do
             path <- writeBundle rig "bundle.json" (bundleOf (chained 1 endsAt))
