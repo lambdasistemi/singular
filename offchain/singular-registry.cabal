@@ -178,6 +178,7 @@ library registry-cli
 
   exposed-modules:
     Singular.CLI
+    Singular.CLI.BundleCheck
     Singular.CLI.Command
     Singular.CLI.Declared
     Singular.CLI.Failure

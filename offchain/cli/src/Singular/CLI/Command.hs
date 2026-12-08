@@ -418,6 +418,7 @@ commandOver program environment (Raw ws allFlags) = do
                         >> refuseWindows ws flags
                         >> refuseSaveStateToken ws flags
                         >> refuseWitnesses ws witnesses
+                        >> refuseReport ws flags
                         >> refuseWalletSettings ws flags
                         >> case ws of
                             [] -> Right askedFor
@@ -436,6 +437,10 @@ commandOver program environment (Raw ws allFlags) = do
                             ["submit", bundle] ->
                                 SubmitBundle <$> submitArgs bundle witnesses flags
                             ["submit"] ->
+                                Left (MissingFlag "BUNDLE")
+                            ["bundle-check", bundle] ->
+                                BundleCheck <$> bundleCheckArgs bundle flags
+                            ["bundle-check"] ->
                                 Left (MissingFlag "BUNDLE")
                             ["registry"] -> Right askedFor
                             ["registry", "inspect"] ->
@@ -459,6 +464,16 @@ commandOver program environment (Raw ws allFlags) = do
                 ( BadValue
                     "--witnesses"
                     "is a submit flag: only submit reads witness files"
+                )
+    -- @--report@ names where @bundle-check@ also writes its report; any
+    -- other command refuses it by name rather than ignore it.
+    refuseReport words' flags =
+        when
+            (isJust (lookup "--report" flags) && take 1 words' /= ["bundle-check"]) $
+            Left
+                ( BadValue
+                    "--report"
+                    "is a bundle-check flag: only bundle-check writes a report"
                 )
     -- @--save-state-token@ keeps the name of the registry a create makes; any
     -- other command refuses it by name rather than ignore it.
@@ -680,6 +695,36 @@ commandOver program environment (Raw ws allFlags) = do
         , "--network-magic"
         , "--receipt"
         ]
+    -- @bundle-check@ takes the node settings and a report file and nothing
+    -- else from the shared group: no wallet key, no vault, no witnesses.
+    bundleCheckArgs bundle flags = do
+        forM_ (commonFlagGroup <> extraValuedFlags <> ["--preview"]) $ \flag ->
+            unless (flag `elem` bundleCheckTakes) $
+                when (isJust (lookup flag flags)) $
+                    Left
+                        ( BadValue
+                            flag
+                            ( if flag == "--wallet-skey"
+                                then
+                                    "is not accepted by bundle-check: it takes no wallet key and no vault, it reads the chain and signs nothing"
+                                else
+                                    "is not accepted by bundle-check: it takes the bundle, the node settings and a report file"
+                            )
+                        )
+        settings <- readProviderSettings MissingFlag BadValue flags
+        pure
+            BundleCheckArgs
+                { bundleCheckBundlePath = bundle
+                , bundleCheckProvider = settings
+                , bundleCheckReport = optional "--report" flags
+                }
+    bundleCheckTakes =
+        [ "--koios-url"
+        , "--koios-token-file"
+        , "--network-time"
+        , "--network-magic"
+        , "--report"
+        ]
     required name flags = case lookup name flags of
         Just (Just v) -> Right v
         _ -> Left (MissingFlag name)
@@ -735,10 +780,11 @@ invocationFlags :: [String]
 invocationFlags = commonFlagGroup <> extraValuedFlags <> traceFlags
 
 {- | The valued flags this binary owns beyond the common group: create pins
-an application policy, and the wallet commands name an output directory.
+an application policy, the wallet commands name an output directory and
+@bundle-check@ names a report file.
 -}
 extraValuedFlags :: [String]
-extraValuedFlags = ["--application-policy", "--out"]
+extraValuedFlags = ["--application-policy", "--out", "--report"]
 
 renderCLIError :: CLIError -> String
 renderCLIError = renderCLIErrorFor "singular"

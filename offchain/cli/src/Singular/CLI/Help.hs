@@ -55,7 +55,8 @@ singularProgram version =
         , programSummary =
             "Create and read a Singular registry on Cardano, and sign and submit bundles."
         , programVersion = version
-        , programNodes = [registryGroup, walletGroup, submitLeaf]
+        , programNodes =
+            [registryGroup, walletGroup, submitLeaf, bundleCheckLeaf]
         , programFooter =
             [ ""
             , "Every command takes --trace, --trace-to and --trace-format to narrate"
@@ -280,6 +281,35 @@ submitLeaf =
                     : drop 1 exitStatuses
             }
 
+bundleCheckLeaf :: Node
+bundleCheckLeaf =
+    Runs
+        Leaf
+            { leafName = "bundle-check"
+            , leafSummary =
+                "Check an unsigned bundle against the chain, print its report"
+            , leafDescription =
+                [ "Reads the unsigned bundle a command staged for an external signer, against the chain, before it is signed. Every transaction is checked in the bundle's order, with what the earlier transactions of the bundle create laid over the chain: its inputs, reference inputs and collateral are live outputs, the fee covers the minimum for the signed size, the integrity hash, the execution budgets, the collateral, the balance, the payer and the validity bound are what the protocol parameters and the tip require. A check that cannot be computed because an input is not resolved fails; none is skipped."
+                , "One JSON report names what was read, the numbers behind every check and each verdict. The command takes no wallet key and no vault, and sends nothing."
+                ]
+            , leafShape =
+                Each
+                    [ nodeShape
+                    , Takes report
+                    , tracingShape
+                    ]
+            , leafWord = Just ("BUNDLE", "The bundle of unsigned transactions.")
+            , leafEnvironment = [environmentLog]
+            , leafExamples =
+                [ "singular bundle-check bundle.json \\"
+                , "    " <> preprodExample
+                ]
+            , leafNotes =
+                [ "The report is printed as JSON on standard output."
+                , "Exit status 0 when every check of every transaction passes, 1 when one fails, 2 for a command line it refused or when the bundle or the chain cannot be read."
+                ]
+            }
+
 -- ---------------------------------------------------------------------------
 -- flags only this program reads, or reads with its own words
 
@@ -311,6 +341,9 @@ witnessDirectory =
     (valued "--out" "DIR" "Directory the witness files are written to.")
         { flagDefault = Just "the bundle's directory"
         }
+
+report :: Flag
+report = valued "--report" "FILE" "Also write the JSON report to FILE."
 
 witnesses :: Flag
 witnesses =

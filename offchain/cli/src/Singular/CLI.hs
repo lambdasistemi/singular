@@ -20,8 +20,10 @@ module Singular.CLI
     , runHosted
     ) where
 
+import Singular.CLI.BundleCheck (bundleCheck)
 import Singular.CLI.Command
-    ( Command (..)
+    ( BundleCheckArgs (..)
+    , Command (..)
     , StateCreateArgs (..)
     , SubmitArgs (..)
     , walletAddressCommandFor
@@ -76,4 +78,9 @@ runHosted host program env = \case
             (submitBundlePath a)
             (submitWitnessPaths a)
             (submitReceipt a)
-    BundleCheck _ -> pure (ExitFailure 70)
+    BundleCheck a ->
+        bundleCheck
+            env
+            (bundleCheckProvider a)
+            (bundleCheckBundlePath a)
+            (bundleCheckReport a)

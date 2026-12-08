@@ -1,12 +1,12 @@
 ---
 name: singular
 description: >-
-  Run or coach the singular and open-datum command lines (Singular, a registry on Cardano). Use when the user mentions singular, open-datum, a Singular registry, a state token, a registration booking, fold, reclaim, cleanup, terminate or update; singular wallet create, address or sign, singular submit, a vault or its passphrase, a staged bundle and its witness files; singular registry create or inspect; Koios, a provider URL, network magic or the network time directory; recovering an interrupted write; preprod or a local development network. Also use when a ckeri user is told to sign or submit a bundle, or to create a vault. Two modes chosen at the start: run mode (you run the commands) or advisor (you give exact commands, the person runs them and pastes the output back).
+  Run or coach the singular and open-datum command lines (Singular, a registry on Cardano). Use when the user mentions singular, open-datum, a Singular registry, a state token, a registration booking, fold, reclaim, cleanup, terminate or update; singular wallet create, address or sign, singular bundle-check, singular submit, a vault or its passphrase, a staged bundle and its witness files; singular registry create or inspect; Koios, a provider URL, network magic or the network time directory; recovering an interrupted write; preprod or a local development network. Also use when a ckeri user is told to sign or submit a bundle, or to create a vault. Two modes chosen at the start: run mode (you run the commands) or advisor (you give exact commands, the person runs them and pastes the output back).
 ---
 
 # singular
 
-`singular` and `open-datum` are Singular's two command lines: `singular` creates and reads a registry and signs and submits bundles (`singular wallet`, `singular submit`); `open-datum` is the registry of open datum: create, insert, fold, update, terminate, reclaim, cleanup, inspect (`docs/singular-node.md`, `docs/registry-commands.md`). A user of the **ckeri** command line (cardano-keri) meets Singular for the vault, for signing and submitting a staged bundle, and for the provider settings; its own skill, `skills/ckeri` in lambdasistemi/cardano-keri, points here and does not repeat it.
+`singular` and `open-datum` are Singular's two command lines: `singular` creates and reads a registry and signs and submits bundles (`singular wallet`, `singular bundle-check`, `singular submit`); `open-datum` is the registry of open datum: create, insert, fold, update, terminate, reclaim, cleanup, inspect (`docs/singular-node.md`, `docs/registry-commands.md`). A user of the **ckeri** command line (cardano-keri) meets Singular for the vault, for signing and submitting a staged bundle, and for the provider settings; its own skill, `skills/ckeri` in lambdasistemi/cardano-keri, points here and does not repeat it.
 
 Everything below comes from `docs/*.md` (cited) and from `--help` of the built `singular` and `open-datum`. A question the documents and the help do not answer: say "not documented"; do not guess. A check in CI fails when this skill names a command or flag the built binaries do not have.
 
@@ -42,7 +42,7 @@ Everything below comes from `docs/*.md` (cited) and from `--help` of the built `
 | to do | page |
 |---|---|
 | make a vault, read its address | `references/wallet-and-vault.md` |
-| sign a staged bundle and send it | `references/sign-and-submit.md` |
+| check a staged bundle against the chain, sign it and send it | `references/sign-and-submit.md` |
 | connect to a provider and a network | `references/provider.md` |
 | create a registry; read a key | `references/registry-journeys.md` |
 | book, fold, update, terminate, reclaim, clean up | `references/registry-journeys.md`, `references/folding.md` |
