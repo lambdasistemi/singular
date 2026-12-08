@@ -1474,7 +1474,7 @@ spec = describe "Koios ledger provider constructor" $ do
                             | RawExchange _ request _ <- providerEvents state
                             , Client.rawCall request == Wire.CallTxInfo
                             ]
-)
+                            `shouldSatisfy` (<= readsBound)
                     _ ->
                         expectationFailure
                             "bounded output visibility produced another outcome"
@@ -1635,6 +1635,13 @@ spec = describe "Koios ledger provider constructor" $ do
                     expectationFailure
                         ("an unresolved window ended some other way: " <> show result)
             Set.null (openSessions state) `shouldBe` True
+
+    it
+        "the bound on the reads of a 310 s wait holds the schedule of the wait and not a poll every second"
+        $ do
+            readsOver (\delay -> min 5 (delay * 2)) 310
+                `shouldSatisfy` (<= readsBound)
+            readsOver (const 1) 310 `shouldSatisfy` (> readsBound)
 
     it "retains the validated upper-bound start and uncapped margin" $ do
         (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
@@ -2811,6 +2818,21 @@ pollingRuntime origin =
 
 -- Synthetic time-dependent raw responses pass through the actual shared
 -- client/Wire and shipping constructor. An unrelated output is visible first.
+
+{- | The most reads of a transaction a wait of 310 s may make: the schedule of the wait is one second, then doubling to five, then every five seconds, about 66 reads; a poll every second
+would make 311.
+-}
+readsBound :: Int
+readsBound = 70
+
+-- | The reads a schedule of delays (seconds, from the first) makes until the bound (seconds).
+readsOver :: (Int -> Int) -> Int -> Int
+readsOver next bound = go 0 1
+  where
+    go elapsed delay
+        | elapsed > bound = 0
+        | otherwise = 1 + go (elapsed + delay) (next delay)
+
 pollingClient
     :: ConwayTx -> Maybe Integer -> Integer -> Client.Koios (State PollState)
 pollingClient = pollingClientTip id Nothing
