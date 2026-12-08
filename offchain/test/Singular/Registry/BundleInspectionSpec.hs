@@ -20,7 +20,12 @@ import Cardano.Crypto.DSIGN.Class (rawDeserialiseVerKeyDSIGN)
 import Cardano.Crypto.Hash.Class (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
-import Cardano.Ledger.Alonzo.PParams (getLanguageView, ppCollateralPercentageL, ppMaxCollateralInputsL, ppMaxTxExUnitsL)
+import Cardano.Ledger.Alonzo.PParams
+    ( getLanguageView
+    , ppCollateralPercentageL
+    , ppMaxCollateralInputsL
+    , ppMaxTxExUnitsL
+    )
 import Cardano.Ledger.Alonzo.Scripts
     ( AsIx (..)
     , ExUnits (..)
@@ -519,31 +524,33 @@ spec = do
             $ failedChecks (judge view (transaction [c1] [] chainValue (tip + 1)))
                 `shouldBe` []
     describe
-        "the integrity hash of a body that runs a Plutus V3 script over a datum" $ do
-        let correct = integrityFor [PlutusV3] plutusRedeemers plutusDatums
-            withoutLanguage = integrityFor [] plutusRedeemers plutusDatums
-            withoutDatum = integrityFor [PlutusV3] plutusRedeemers (TxDats mempty)
-        it
-            "is stated by the ledger's own function as four hashes that differ, so omitting either input is seen" $
-            length (nub [correct, withoutLanguage, withoutDatum, SNothing])
-                `shouldBe` 4
-        it
-            "passes all ten checks when the body states the hash of the language view, the redeemers and the datum (the companion)" $
-            failedChecks (judge plutusView (plutusTx correct)) `shouldBe` []
-        it
-            "refuses the hash of a recomputation that leaves out the language view" $ do
-            let report = judge plutusView (plutusTx withoutLanguage)
-            failedChecks report `shouldBe` ["script-integrity"]
-            report
-                `shouldSatisfy` refusedFor
-                    "script-integrity"
-                    "the stated hash is not the recomputed one"
-        it "refuses the hash of a recomputation that leaves out the datum" $ do
-            let report = judge plutusView (plutusTx withoutDatum)
-            failedChecks report `shouldBe` ["script-integrity"]
-        it "refuses a body that states no hash at all" $
-            failedChecks (judge plutusView (plutusTx SNothing))
-                `shouldBe` ["script-integrity"]
+        "the integrity hash of a body that runs a Plutus V3 script over a datum"
+        $ do
+            let correct = integrityFor [PlutusV3] plutusRedeemers plutusDatums
+                withoutLanguage = integrityFor [] plutusRedeemers plutusDatums
+                withoutDatum = integrityFor [PlutusV3] plutusRedeemers (TxDats mempty)
+            it
+                "is stated by the ledger's own function as four hashes that differ, so omitting either input is seen"
+                $ length (nub [correct, withoutLanguage, withoutDatum, SNothing])
+                    `shouldBe` 4
+            it
+                "passes all ten checks when the body states the hash of the language view, the redeemers and the datum (the companion)"
+                $ failedChecks (judge plutusView (plutusTx correct)) `shouldBe` []
+            it
+                "refuses the hash of a recomputation that leaves out the language view"
+                $ do
+                    let report = judge plutusView (plutusTx withoutLanguage)
+                    failedChecks report `shouldBe` ["script-integrity"]
+                    report
+                        `shouldSatisfy` refusedFor
+                            "script-integrity"
+                            "the stated hash is not the recomputed one"
+            it "refuses the hash of a recomputation that leaves out the datum" $ do
+                let report = judge plutusView (plutusTx withoutDatum)
+                failedChecks report `shouldBe` ["script-integrity"]
+            it "refuses a body that states no hash at all" $
+                failedChecks (judge plutusView (plutusTx SNothing))
+                    `shouldBe` ["script-integrity"]
     describe
         "an output that is not resolved fails, and so does what needs its value"
         $ do

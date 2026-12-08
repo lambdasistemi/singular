@@ -191,8 +191,8 @@ theCommandLine = describe "the command line" $ do
                     expectationFailure (flag <> " was accepted: " <> show parsed)
                 Left refusal -> renderCLIError refusal `shouldContain` flag
     it
-        "reads no flag of its own: a report flag is not one of the settings" $
-        parseCommand
+        "reads no flag of its own: a report flag is not one of the settings"
+        $ parseCommand
             ( ["bundle-check", "bundle.json", "--report", "report.json"]
                 <> nodeSettings
             )
@@ -402,8 +402,9 @@ theStatuses = describe "the statuses" $ do
             out `shouldBe` ""
             readIORef (rigAcquisitions rig) `shouldReturn` 0
     it
-        "is 2 for a transaction whose envelope does not decode, printing no report and not reading the chain" $
-        withRig $ \rig -> do
+        "is 2 for a transaction whose envelope does not decode, printing no report and not reading the chain"
+        $ withRig
+        $ \rig -> do
             let good = bundleOf (chained 1 endsAt)
                 garble t = t{bundleTxEnvelope = (bundleTxEnvelope t){envelopeCborHex = "00"}}
                 broken = good{bundleTransactions = fmap garble (bundleTransactions good)}
