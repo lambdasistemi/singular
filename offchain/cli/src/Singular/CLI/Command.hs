@@ -65,6 +65,9 @@ module Singular.CLI.Command
 
       -- * Submitting a signed bundle
     , SubmitArgs (..)
+
+      -- * Checking an unsigned bundle
+    , BundleCheckArgs (..)
     ) where
 
 import Cardano.Crypto.DSIGN (Ed25519DSIGN, SignKeyDSIGN)
@@ -301,6 +304,17 @@ data SubmitArgs = SubmitArgs
     }
     deriving stock (Eq, Show)
 
+-- | @bundle-check@: the unsigned bundle, the chain settings read as @submit@ reads them, and the file the report is also written to. No key, no vault: it reads and sends nothing.
+data BundleCheckArgs = BundleCheckArgs
+    { bundleCheckBundlePath :: FilePath
+    -- ^ The bundle of unsigned transactions, the command's one argument
+    , bundleCheckProvider :: ProviderSettings
+    -- ^ The node settings, read exactly as @submit@ reads them
+    , bundleCheckReport :: Maybe FilePath
+    -- ^ @--report FILE@: also write the report here
+    }
+    deriving stock (Eq, Show)
+
 -- | One parsed command line.
 data Command
     = {- | A help page or the version line, to print as it stands: the command
@@ -313,6 +327,7 @@ data Command
     | WalletAddress WalletArgs
     | WalletSign SignArgs
     | SubmitBundle SubmitArgs
+    | BundleCheck BundleCheckArgs
     deriving stock (Eq, Show, Generic)
 
 -- | Why a command line was refused before anything ran.

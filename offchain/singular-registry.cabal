@@ -102,6 +102,7 @@ library
     Singular.Registry.Blueprint.Load
     Singular.Registry.Blueprint.Params
     Singular.Registry.Blueprint.Schema
+    Singular.Registry.BundleInspection
     Singular.Registry.Capabilities
     Singular.Registry.Config
     Singular.Registry.Config.Application
@@ -533,6 +534,7 @@ test-suite cage-tests
     Singular.CLI.StateCommandSpec
     Singular.CLI.JournalTransitionsSpec
     Singular.CLI.SignSpec
+    Singular.CLI.BundleCheckSpec
     Singular.CLI.SubmitSpec
     Singular.CLI.TrieRefusalSpec
     Singular.CLI.VaultSpec
@@ -552,6 +554,7 @@ test-suite cage-tests
     Singular.Registry.BlueprintParametersSpec
     Singular.Registry.ContractTableSpec
     Singular.Registry.ReaderSpec
+    Singular.Registry.BundleInspectionSpec
     Singular.Registry.BundleSpec
     Singular.Registry.SubmitSpec
     Singular.Registry.ChainedViewSpec

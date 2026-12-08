@@ -76,3 +76,4 @@ runHosted host program env = \case
             (submitBundlePath a)
             (submitWitnessPaths a)
             (submitReceipt a)
+    BundleCheck _ -> pure (ExitFailure 70)
