@@ -239,6 +239,7 @@ offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows takeMVar 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows waitCatch 2
 offchain/test/Singular/CLI/SubmitSpec.hs <decl> IORef 5
+offchain/test/Singular/CLI/SubmitSpec.hs acquisitionsOfSend readIORef 1
 offchain/test/Singular/CLI/SubmitSpec.hs capabilitiesOf atomicModifyIORef' 1
 offchain/test/Singular/CLI/SubmitSpec.hs capabilitiesOf modifyIORef' 2
 offchain/test/Singular/CLI/SubmitSpec.hs expectChainFacts readIORef 2
@@ -246,6 +247,10 @@ offchain/test/Singular/CLI/SubmitSpec.hs expectRefused readIORef 1
 offchain/test/Singular/CLI/SubmitSpec.hs land modifyIORef' 2
 offchain/test/Singular/CLI/SubmitSpec.hs theCore readIORef 2
 offchain/test/Singular/CLI/SubmitSpec.hs theFoundWitnesses readIORef 4
+offchain/test/Singular/CLI/SubmitSpec.hs theNarration IORef 1
+offchain/test/Singular/CLI/SubmitSpec.hs theNarration modifyIORef' 4
+offchain/test/Singular/CLI/SubmitSpec.hs theNarration newIORef 6
+offchain/test/Singular/CLI/SubmitSpec.hs theNarration readIORef 4
 offchain/test/Singular/CLI/SubmitSpec.hs theRefusals readIORef 3
 offchain/test/Singular/CLI/SubmitSpec.hs theRegistryName readIORef 1
 offchain/test/Singular/CLI/SubmitSpec.hs theRerun readIORef 6

@@ -45,6 +45,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IORef
     ( IORef
@@ -70,9 +71,12 @@ import System.Directory (createDirectoryIfMissing)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO
-    ( IOMode (WriteMode)
+    ( Handle
+    , IOMode (WriteMode)
     , hClose
     , hFlush
+    , hPutStrLn
+    , stderr
     , stdout
     , withFile
     )
@@ -119,7 +123,7 @@ import Cardano.Ledger.Keys
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject)
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Tracer (nullTracer)
+import Control.Tracer (Tracer (..), nullTracer)
 
 import Singular.CLI (runCommand)
 import Singular.CLI.Command
@@ -132,6 +136,23 @@ import Singular.CLI.Command
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Sign (PlannedWitness (..), witnessPlan)
 import Singular.CLI.Submit (submitInMemory)
+import Singular.CLI.Trace
+    ( Ended (..)
+    , Event (..)
+    , How (..)
+    , TipAt (..)
+    , Trace (..)
+    , TraceLevel (..)
+    , TraceRequest (..)
+    , TraceSink (..)
+    , TxEvent (..)
+    , decodeJsonLine
+    , levelOf
+    , noTraceRequest
+    , renderJsonLine
+    , renderText
+    , withTracing
+    )
 import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -169,6 +190,7 @@ spec = describe "submitting a signed bundle" $ do
     theRefusals
     theRerun
     theFoundWitnesses
+    theNarration
 
 -- ---------------------------------------------------------
 -- The command line
@@ -876,7 +898,12 @@ tipSlot rig = fromIntegral . fst <$> tipOf (rigChain rig)
 
 -- | Run @singular submit@ in process: its exit, its receipt file and its output.
 runSubmit :: Rig -> [String] -> IO (ExitCode, Aeson.Value, ByteString)
-runSubmit rig args = do
+runSubmit rig = runSubmitIn rig (envOf rig)
+
+-- | The same, in the environment given.
+runSubmitIn
+    :: Rig -> Env -> [String] -> IO (ExitCode, Aeson.Value, ByteString)
+runSubmitIn rig env args = do
     let receiptPath = rigDir rig </> "receipt.json"
     command <-
         either (fail . renderCLIError) pure $
@@ -885,7 +912,7 @@ runSubmit rig args = do
     (code, printed) <-
         capturingOutput
             (rigDir rig </> "stdout")
-            (runCommand neutralApplication (envOf rig) command)
+            (runCommand neutralApplication env command)
     receipt <-
         either fail pure . Aeson.eitherDecodeStrict
             =<< BS.readFile receiptPath
@@ -893,12 +920,16 @@ runSubmit rig args = do
 
 -- | Standard output of an action, held in a file while it runs.
 capturingOutput :: FilePath -> IO a -> IO (a, ByteString)
-capturingOutput path action = do
-    hFlush stdout
-    saved <- hDuplicate stdout
+capturingOutput = capturingHandle stdout
+
+-- | What an action writes to a handle of the process, held in a file while it runs.
+capturingHandle :: Handle -> FilePath -> IO a -> IO (a, ByteString)
+capturingHandle handle path action = do
+    hFlush handle
+    saved <- hDuplicate handle
     a <-
-        withFile path WriteMode (\file -> hDuplicateTo file stdout >> action)
-            `finally` (hFlush stdout >> hDuplicateTo saved stdout >> hClose saved)
+        withFile path WriteMode (\file -> hDuplicateTo file handle >> action)
+            `finally` (hFlush handle >> hDuplicateTo saved handle >> hClose saved)
     (,) a <$> BS.readFile path
 
 -- | A refusal: client refusal, the cause named, no submission, nothing sent.
@@ -1110,3 +1141,364 @@ keysOf = \case
         concat [Key.toText k : keysOf v | (k, v) <- KeyMap.toList o]
     Aeson.Array xs -> concatMap keysOf xs
     _ -> []
+
+-- ---------------------------------------------------------
+-- The transactions of a send, narrated (#843)
+-- ---------------------------------------------------------
+
+{- | Each transaction a send puts on the chain is signed, submitted and confirmed, and each of those is an event of the run's tracer, as it is on the key-file route: the
+vault route ends in this core, and so does @singular submit@. Off a terminal the tracer prints nothing, so what a run prints and exits with is what it was.
+-}
+theNarration :: Spec
+theNarration = describe
+    "each transaction of a send is narrated through the run's tracer"
+    $ do
+        it
+            "singular submit: one signed, one submitted and one confirmed event for each transaction, in order, each naming its transaction"
+            $ withRig
+            $ \rig -> do
+                events <- newIORef []
+                tip <- tipSlot rig
+                let bodies = chained (tip + 1000)
+                    bundle = bundleOf bodies
+                path <- writeBundle rig "bundle.json" bundle
+                ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+                (code, _, _) <-
+                    runSubmitIn
+                        rig
+                        (envOf rig){envTracer = collecting events}
+                        (witnessArgs ws <> [path])
+                code `shouldBe` ExitSuccess
+                recorded <- readIORef events
+                narrationOf recorded
+                    `shouldBe` concat
+                        [ [("signed", ident b), ("submitted", ident b), ("confirmed", ident b)]
+                        | b <- bodies
+                        ]
+        it
+            "the core the vault route ends in: the same events for the bundle in memory"
+            $ withRig
+            $ \rig -> do
+                events <- newIORef []
+                tip <- tipSlot rig
+                let bodies = chained (tip + 1000)
+                    bundle = bundleOf bodies
+                    bytes = encodeBundle bundle
+                planned <- either (fail . show) pure (witnessPlan bytes walletKey)
+                witnesses <-
+                    either (fail . renderBundleRefusal) pure $
+                        mapM (decodeWitnessEnvelope . plannedBytes) planned
+                settings <- case parseCommand
+                    (["submit", "--witnesses", "w", "b.json"] <> nodeSettings) of
+                    Right (SubmitBundle a) -> pure (submitProvider a)
+                    other -> fail ("the submit line did not parse: " <> show other)
+                _ <-
+                    submitInMemory
+                        (envOf rig){envTracer = collecting events}
+                        settings
+                        bundle
+                        bytes
+                        witnesses
+                recorded <- readIORef events
+                narrationOf recorded
+                    `shouldBe` concat
+                        [ [("signed", ident b), ("submitted", ident b), ("confirmed", ident b)]
+                        | b <- bodies
+                        ]
+        it
+            "control: the exit and the receipt of a send are the same with a collecting tracer on as with none"
+            $ do
+                untraced <- sentWith (\env use -> use env)
+                recordedEvents <- newIORef []
+                collected <-
+                    sentWith (\env use -> use env{envTracer = collecting recordedEvents})
+                collected `shouldBe` untraced
+        it
+            "control: off a terminal a send prints and exits as it did at the base, byte for byte on both streams"
+            $ do
+                observed <- offTerminalSend (pure ())
+                baselineVerdict observed `shouldBe` Right ()
+        it
+            "control against a mutant: a line written to standard error off a terminal is seen"
+            $ do
+                observed <- offTerminalSend (hPutStrLn stderr "a diagnostic")
+                baselineVerdict observed `shouldSatisfy` isLeft
+        it "control against a mutant: a change of standard output is seen" $ do
+            observed <- offTerminalSend (putStrLn "an extra line")
+            baselineVerdict observed `shouldSatisfy` isLeft
+        it
+            "on a terminal, at the level that shows transactions, standard error shows a sign, a submit and a confirm line for each transaction"
+            $ withSystemTempDirectory "narration-terminal"
+            $ \dir -> do
+                let errPath = dir </> "stderr"
+                _ <- withFile errPath WriteMode $ \errHandle ->
+                    sentWith
+                        ( \env use ->
+                            withTracing
+                                (Just errHandle)
+                                True
+                                Nothing
+                                (TraceRequest (Just TraceHow) [] Nothing)
+                                (\tracer -> use env{envTracer = tracer})
+                        )
+                shown <- T.lines . TE.decodeUtf8 <$> BS.readFile errPath
+                forM_ ["how  sign ", "how  submit tx ", "how  confirm tx "] $ \prefix ->
+                    (prefix, length (filter (T.isPrefixOf prefix) shown))
+                        `shouldBe` (prefix, 2)
+        it
+            "control: with tracing off the provider is acquired exactly as many times as at the base"
+            $ do
+                acquisitionsOfSend (\_ env -> env) `shouldReturn` baselineAcquisitions
+        it
+            "control: with a recording tracer on the provider is acquired exactly as many times as at the base"
+            $ do
+                recorded <- newIORef []
+                acquisitionsOfSend
+                    ( \_ env ->
+                        env{envTracer = Tracer (\event -> modifyIORef' recorded (<> [event]))}
+                    )
+                    `shouldReturn` baselineAcquisitions
+        it
+            "control against a mutant: an extra provider read on the send path is seen"
+            $ do
+                n <-
+                    acquisitionsOfSend
+                        ( \_ env ->
+                            env
+                                { envReads = \settings use ->
+                                    envReads
+                                        env
+                                        settings
+                                        ( \caps -> SessionIO.withLatest (capReads caps) SessionIO.tip >> use caps
+                                        )
+                                }
+                        )
+                n `shouldNotBe` baselineAcquisitions
+        it
+            "the events are at the level of the key-file route's own transaction events, which is the level a terminal shows when asked for transactions and not by default"
+            $ do
+                recorded <- newIORef []
+                _ <-
+                    sentWith
+                        ( \env use ->
+                            use
+                                env{envTracer = Tracer (\event -> modifyIORef' recorded (<> [event]))}
+                        )
+                events <- readIORef recorded
+                let keyFileRoute = Trace [] (How (Tx (TxBuilt "a step of the key-file route" 0 Done)))
+                    narrated =
+                        [ e
+                        | e@(Trace _ (How (Tx event))) <- events
+                        , (not . null) (narrationOf [Trace [] (How (Tx event))])
+                        ]
+                length narrated `shouldBe` 6
+                map levelOf narrated `shouldBe` replicate 6 (levelOf keyFileRoute)
+                levelOf keyFileRoute `shouldBe` TraceHow
+                -- at the default level a terminal shows none of them, for either route; at the level that shows transactions it shows them (the example above)
+                withSystemTempDirectory "narration-default" $ \dir -> do
+                    let errPath = dir </> "stderr"
+                    _ <- withFile errPath WriteMode $ \errHandle ->
+                        sentWith
+                            ( \env use ->
+                                withTracing
+                                    (Just errHandle)
+                                    True
+                                    Nothing
+                                    noTraceRequest
+                                    (\tracer -> use env{envTracer = tracer})
+                            )
+                    shown <- T.lines . TE.decodeUtf8 <$> BS.readFile errPath
+                    filter (T.isPrefixOf "how  ") shown `shouldBe` []
+        it
+            "two transactions in one send: no submitted event claims a tip that was not observed, each names the slot the bundle was planned at, in the line and in the structured trace"
+            $ withRig
+            $ \rig -> do
+                events <- newIORef []
+                tip <- tipSlot rig
+                let bundle = bundleOf (chained (tip + 1000))
+                path <- writeBundle rig "bundle.json" bundle
+                ws <- writeWitnesses (rigDir rig </> "planned") walletKey bundle
+                _ <-
+                    runSubmitIn
+                        rig
+                        (envOf rig)
+                            { envTracer = Tracer (\event -> modifyIORef' events (<> [event]))
+                            }
+                        (witnessArgs ws <> [path])
+                recorded <- readIORef events
+                let submitted = [t | t@(Trace _ (How (Tx TxSubmitted{}))) <- recorded]
+                length submitted `shouldBe` 2
+                [submitTip e | Trace _ (How (Tx e@TxSubmitted{})) <- submitted]
+                    `shouldBe` replicate 2 (TipPlanned tip)
+                forM_ submitted $ \t -> do
+                    fromMaybe "" (renderText t)
+                        `shouldSatisfy` T.isInfixOf ("its planning slot " <> T.pack (show tip))
+                    fromMaybe "" (renderText t)
+                        `shouldSatisfy` (not . T.isInfixOf "tip slot")
+                    let line = TE.decodeUtf8 (renderJsonLine t)
+                    line `shouldSatisfy` T.isInfixOf "\"tipSlot\":null"
+                    line
+                        `shouldSatisfy` T.isInfixOf ("\"plannedSlot\":" <> T.pack (show tip))
+                    decodeJsonLine (renderJsonLine t) `shouldBe` Just t
+        it "control: a tracer sink that fails never changes the outcome" $ do
+            untraced <- sentWith (\env use -> use env)
+            let failing =
+                    TraceRequest
+                        (Just TraceHow)
+                        [ToFile "/nonexistent-directory-843/trace.jsonl"]
+                        Nothing
+            failed <-
+                sentWith
+                    ( \env use ->
+                        withTracing
+                            Nothing
+                            False
+                            Nothing
+                            failing
+                            (\tracer -> use env{envTracer = tracer})
+                    )
+            failed `shouldBe` untraced
+  where
+    ident = hexText' . bodyIdentity
+    collecting :: IORef [Trace] -> Tracer IO Trace
+    collecting ref = Tracer (\event -> modifyIORef' ref (<> [event]))
+
+-- | The transaction events of a run, in order: what happened and to which transaction.
+narrationOf :: [Trace] -> [(Text, Text)]
+narrationOf recorded =
+    [ narrated event
+    | Trace _ (How (Tx event)) <- recorded
+    , isNarrated event
+    ]
+  where
+    isNarrated = \case
+        TxSigned{} -> True
+        TxSubmitted{} -> True
+        TxConfirmed{} -> True
+        _ -> False
+    narrated = \case
+        TxSigned _ tx _ _ _ -> ("signed", tx)
+        TxSubmitted{submitTxId = tx} -> ("submitted", tx)
+        TxConfirmed _ tx _ _ -> ("confirmed", tx)
+        _ -> ("", "")
+
+{- | One send of the two chained bodies on a rig of its own, its environment adapted by the function given: the exit and the receipt, and what was printed with the rig's
+own paths out of it.
+-}
+sentWith
+    :: ( Env
+         -> (Env -> IO (ExitCode, Aeson.Value, ByteString))
+         -> IO (ExitCode, Aeson.Value, ByteString)
+       )
+    -> IO (ExitCode, Aeson.Value, ByteString)
+sentWith adapt = withRig $ \rig -> do
+    tip <- tipSlot rig
+    let bundle = bundleOf (chained (tip + 1000))
+    path <- writeBundle rig "bundle.json" bundle
+    ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+    adapt
+        (envOf rig)
+        (\env -> runSubmitIn rig env (witnessArgs ws <> [path]))
+
+{- | One send of the two chained bodies, off a terminal, as @singular@ runs it there: its tracer composed for a standard error that is not a terminal, with the standard error of
+the process itself. What the run exits with and writes to both streams of the process is returned; the action given runs inside the capture, before the command (a mutant of
+the control writes there).
+-}
+offTerminalSend :: IO () -> IO (ExitCode, ByteString, ByteString)
+offTerminalSend prelude = withRig $ \rig -> do
+    tip <- tipSlot rig
+    let bundle = bundleOf (chained (tip + 1000))
+    path <- writeBundle rig "bundle.json" bundle
+    ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+    command <-
+        either (fail . renderCLIError) pure $
+            parseCommand (["submit"] <> witnessArgs ws <> [path] <> nodeSettings)
+    ((code, err), out) <-
+        capturingOutput (rigDir rig </> "stdout") $
+            capturingHandle stderr (rigDir rig </> "stderr") $
+                withTracing (Just stderr) False Nothing noTraceRequest $ \tracer -> do
+                    prelude
+                    runCommand neutralApplication (envOf rig){envTracer = tracer} command
+    pure (code, out, err)
+
+{- | What a send off a terminal printed and exited with at the base commit (df4d0015), recorded once from that tree by this same harness: the receipt on standard output
+and nothing on standard error.
+-}
+baselineVerdict
+    :: (ExitCode, ByteString, ByteString) -> Either String ()
+baselineVerdict (code, out, err)
+    | code /= ExitSuccess = Left ("the exit is " <> show code)
+    | out /= baselineStdout =
+        Left "standard output is not what the base printed"
+    | err /= BS.empty =
+        Left "standard error is not empty, as it was at the base"
+    | otherwise = Right ()
+
+baselineStdout :: ByteString
+baselineStdout =
+    BC.unlines
+        [ "{"
+        , "    \"bundleHash\": \"5cb5d8dfc9a22646834c752b645b56065082d0cb34be97533e415eba7abf02f7\","
+        , "    \"command\": \"submit\","
+        , "    \"outcome\": \"success\","
+        , "    \"submissions\": ["
+        , "        {"
+        , "            \"chainPoint\": {"
+        , "                \"blockHash\": \"0000000000000000000000000000000000000000000000000000000000000002\","
+        , "                \"slot\": 2"
+        , "            },"
+        , "            \"claims\": ["
+        , "                \"pays the wallet from 17a7d6da896e6f1ebd4fb60015bb61ed4427d96b94c2dfd7db74ae9c09c18be7\""
+        , "            ],"
+        , "            \"confirmations\": 2,"
+        , "            \"how\": \"sent\","
+        , "            \"identity\": \"17a7d6da896e6f1ebd4fb60015bb61ed4427d96b94c2dfd7db74ae9c09c18be7\","
+        , "            \"outputs\": ["
+        , "                {"
+        , "                    \"output\": \"17a7d6da896e6f1ebd4fb60015bb61ed4427d96b94c2dfd7db74ae9c09c18be7#0\","
+        , "                    \"unspent\": false"
+        , "                }"
+        , "            ]"
+        , "        },"
+        , "        {"
+        , "            \"chainPoint\": {"
+        , "                \"blockHash\": \"0000000000000000000000000000000000000000000000000000000000000003\","
+        , "                \"slot\": 3"
+        , "            },"
+        , "            \"claims\": ["
+        , "                \"pays the wallet from ed126c24f6126d4bda181bca402e675b6db7e7d4505e36e0272d880b0d6d89a1\""
+        , "            ],"
+        , "            \"confirmations\": 1,"
+        , "            \"how\": \"sent\","
+        , "            \"identity\": \"ed126c24f6126d4bda181bca402e675b6db7e7d4505e36e0272d880b0d6d89a1\","
+        , "            \"outputs\": ["
+        , "                {"
+        , "                    \"address\": \"addr_test1vpfdxlyayupwqgr7r4qdyuwt7h9utaq62aqmwgyc5vngn6csylg3v\","
+        , "                    \"assets\": [],"
+        , "                    \"lovelace\": 1000000000,"
+        , "                    \"output\": \"ed126c24f6126d4bda181bca402e675b6db7e7d4505e36e0272d880b0d6d89a1#0\","
+        , "                    \"unspent\": true"
+        , "                }"
+        , "            ]"
+        , "        }"
+        , "    ]"
+        , "}"
+        ]
+
+-- | The provider acquisitions of one send of the two chained bodies on a rig of its own, the environment adapted by the function given.
+acquisitionsOfSend :: (Rig -> Env -> Env) -> IO Int
+acquisitionsOfSend adapt = withRig $ \rig -> do
+    tip <- tipSlot rig
+    let bundle = bundleOf (chained (tip + 1000))
+    path <- writeBundle rig "bundle.json" bundle
+    ws <- writeWitnesses (rigDir rig </> "narrated") walletKey bundle
+    (code, _, _) <-
+        runSubmitIn rig (adapt rig (envOf rig)) (witnessArgs ws <> [path])
+    code `shouldBe` ExitSuccess
+    readIORef (rigAcquisitions rig)
+
+{- | How many times the provider is acquired by one send of the two chained bodies at the base commit (df4d0015), recorded once from that tree by this same harness: the
+chain facts before the sends and the read back after them.
+-}
+baselineAcquisitions :: Int
+baselineAcquisitions = 2

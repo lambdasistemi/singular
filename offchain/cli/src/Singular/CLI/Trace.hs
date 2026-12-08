@@ -262,6 +262,8 @@ data Ended
 data TipAt
     = TipSlot Word64
     | TipUnreadable
+    | -- | the slot a bundle was planned at: no read at the submission observed a tip, so none is claimed
+      TipPlanned Word64
     deriving stock (Eq, Show, Data)
 
 -- | What the provider answered a submission.
@@ -590,6 +592,7 @@ howLine = \case
                     <> ( case submitTip of
                             TipSlot s -> "tip slot " <> tshow s
                             TipUnreadable -> "an unreadable tip"
+                            TipPlanned s -> "its planning slot " <> tshow s
                        )
                     <> case submitVerdict of
                         Accepted -> ""
@@ -859,6 +862,7 @@ howJson = \case
                 , "tipSlot" .= tipSlot submitTip
                 , "elapsedMs" .= submitElapsed
                 ]
+                    <> plannedSlot submitTip
                     <> case submitVerdict of
                         Accepted -> verdict "accepted"
                         LedgerRefusedIt -> verdict "ledger-refused"
@@ -882,6 +886,10 @@ howJson = \case
     tipSlot = \case
         TipSlot s -> Just s
         TipUnreadable -> Nothing
+        TipPlanned _ -> Nothing
+    plannedSlot = \case
+        TipPlanned s -> ["plannedSlot" .= s]
+        _ -> []
 
 endJson :: Ended -> [Pair]
 endJson = \case
@@ -1085,7 +1093,11 @@ howParser name o = case name of
                 <*> o .: "tx"
                 <*> o .:? "validityLower"
                 <*> o .:? "validityUpper"
-                <*> (maybe TipUnreadable TipSlot <$> o .:? "tipSlot")
+                <*> ( do
+                        observed <- o .:? "tipSlot"
+                        planned <- o .:? "plannedSlot"
+                        pure (maybe (maybe TipUnreadable TipPlanned planned) TipSlot observed)
+                    )
                 <*> o .: "elapsedMs"
                 <*> pure submitted
     "tx-confirmed" -> do
@@ -1174,6 +1186,7 @@ txPhase = \case
                 <> case submitTip of
                     TipSlot s -> ["tip_slot" .= s]
                     TipUnreadable -> ["tip_slot" .= Null]
+                    TipPlanned s -> ["tip_slot" .= Null, "planned_slot" .= s]
                 <> case submitVerdict of
                     Accepted -> outcome "submitted"
                     LedgerRefusedIt -> outcome "rejected"

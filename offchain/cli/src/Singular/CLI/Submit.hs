@@ -43,8 +43,15 @@ module Singular.CLI.Submit
     , earlierBodyInputs
     ) where
 
-import Control.Exception (IOException, fromException, throwIO, try)
+import Control.Exception
+    ( IOException
+    , SomeAsyncException
+    , fromException
+    , throwIO
+    , try
+    )
 import Control.Monad (forM, forM_, unless)
+import Control.Tracer (Tracer)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -77,12 +84,19 @@ import Cardano.Crypto.Hash.Blake2b (Blake2b_256)
 import Cardano.Crypto.Hash.Class (hashToBytes, hashWith)
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
-    ( collateralInputsTxBodyL
+    ( ValidityInterval (..)
+    , collateralInputsTxBodyL
+    , feeTxBodyL
     , inputsTxBodyL
     , outputsTxBodyL
+    , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out (TxOut, addrTxOutL)
-import Cardano.Ledger.BaseTypes (SlotNo (..), TxIx (..))
+import Cardano.Ledger.BaseTypes
+    ( SlotNo (..)
+    , StrictMaybe (..)
+    , TxIx (..)
+    )
 import Cardano.Ledger.Keys
     ( KeyRole (Witness)
     , VKey (..)
@@ -90,7 +104,7 @@ import Cardano.Ledger.Keys
     )
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Singular.Registry.Ledger (ConwayEra)
+import Singular.Registry.Ledger (Coin (..), ConwayEra)
 
 import Singular.CLI.Failure (CommandFailure, Env (..), failWithFields)
 import Singular.CLI.Finish (finish)
@@ -101,6 +115,17 @@ import Singular.CLI.Live
     , txInText
     )
 import Singular.CLI.Receipt (OutcomeClass (..))
+import Singular.CLI.Trace
+    ( ConfirmVerdict (..)
+    , Scope (..)
+    , SubmitVerdict (..)
+    , TipAt (..)
+    , Trace
+    , TxEvent (..)
+    , ended
+    , txUnder
+    , within
+    )
 import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Evidence (Evidenced (..), NoWitness)
@@ -124,6 +149,7 @@ import Singular.Registry.Submit
     , planSubmission
     , renderSubmitRefusal
     )
+import Singular.Registry.Trace (errorClassOf, timedTrace)
 import Singular.Registry.Wait qualified as Wait
 import Singular.Registry.Wallet (bech32Address)
 
@@ -199,7 +225,7 @@ submitInMemory env settings bundle bytes witnesses = do
                 refusedBy
                 pure
                 (planSubmission bundle witnesses resolved statuses tip)
-        done <- sendInOrder bytes caps (toList plan)
+        done <- sendInOrder (envTracer env) tip bytes caps (toList plan)
         entries <-
             Wait.tryOutcome (readBack caps (zip done bodies)) >>= \case
                 Right entries -> pure entries
@@ -350,19 +376,32 @@ data Done
 confirmation before the next; a body the chain holds is skipped. The
 first answer that is not an acceptance stops the run, its receipt
 naming what this run did with each transaction up to that one.
+
+Each transaction sent is narrated through the run's tracer as the key-file
+route narrates its own: once its witnesses are on it (signed), when the
+node has answered the submission (submitted, at the tip the plan was made at: the
+run reads nothing for the sake of its events),
+and when the wait for its confirmation has ended (confirmed). The events
+are the run's tracer's to print or to drop; what the run answers and
+returns does not depend on them.
 -}
 sendInOrder
-    :: ByteString
+    :: Tracer IO Trace
+    -> Word64
+    -> ByteString
     -> Capabilities NoWitness IO
     -> [PlanStep]
     -> IO [(BundleTransaction, Done)]
-sendInOrder bytes caps = go []
+sendInOrder tracer tip bytes caps = go []
   where
     go done [] = pure (reverse done)
     go done (PlanFound t _ _ : rest) = go ((t, Found) : done) rest
     go done (PlanSend t body witnesses : rest) = do
-        let sealed = assembleSigned body (map keyWitness witnesses)
-            identity = hexOf (bundleTxIdentity t)
+        let identity = hexOf (bundleTxIdentity t)
+            step = "transaction " <> T.pack (show (length done + 1))
+            txid = T.pack identity
+            txs = txUnder (within (InTransaction step) tracer)
+            Coin fee = body ^. bodyTxL . feeTxBodyL
             stop outcome cause why =
                 failWithFields
                     outcome
@@ -383,7 +422,33 @@ sendInOrder bytes caps = go []
                         <> identity
                         <> "; it may or may not have been accepted, and nothing is retried: "
                         <> why
-        answer <- Wait.tryOutcome (capSubmit caps sealed)
+        sealed <-
+            timedTrace
+                txs
+                (\ms end -> TxSigned step txid (Just fee) ms (ended end))
+                (pure $! assembleSigned body (map keyWitness witnesses))
+        let (lower, upper) = validityOf body
+        answer <-
+            timedTrace
+                txs
+                ( \ms end ->
+                    TxSubmitted
+                        { submitStep = step
+                        , submitTxId = txid
+                        , submitLower = lower
+                        , submitUpper = upper
+                        , submitTip = TipPlanned tip
+                        , submitElapsed = ms
+                        , submitVerdict = case end of
+                            Right (Right (SubmitAccepted _)) -> Accepted
+                            Right (Right (SubmitRefused _)) -> LedgerRefusedIt
+                            Right (Right (SubmitFailed _)) -> ProviderFailed
+                            Right (Right (SubmitWrongNetwork _ _)) -> WrongNetwork
+                            Right (Left failure) -> SubmitThrew (errorClassOf failure)
+                            Left c -> SubmitThrew c
+                        }
+                )
+                (Wait.tryOutcome (capSubmit caps sealed))
         case answer of
             Left failure -> uncertain (show failure)
             Right (SubmitFailed reason) -> uncertain (T.unpack reason)
@@ -395,8 +460,21 @@ sendInOrder bytes caps = go []
                     "the node runs network " <> show actual <> ", not " <> show wanted
             Right (SubmitAccepted _) ->
                 -- confirmation belongs to this thread; capConfirm is interruptible
-                Wait.tryOutcome
-                    (timeout confirmMicros (capConfirm caps (signedTx sealed)))
+                timedTrace
+                    txs
+                    ( \ms end ->
+                        TxConfirmed step txid ms $ case end of
+                            Right (Left failure)
+                                | Just (_ :: SomeAsyncException) <- fromException failure ->
+                                    ConfirmThrew (errorClassOf failure)
+                                | otherwise -> ConfirmFailed (errorClassOf failure)
+                            Right (Right Nothing) -> ConfirmTimedOut
+                            Right (Right (Just ())) -> Confirmed
+                            Left c -> ConfirmThrew c
+                    )
+                    ( Wait.tryOutcome
+                        (timeout confirmMicros (capConfirm caps (signedTx sealed)))
+                    )
                     >>= \case
                         Left failure ->
                             stop Partial "confirmation-failed" $
@@ -410,6 +488,15 @@ sendInOrder bytes caps = go []
                                     <> " was accepted but not seen on chain in time; \
                                        \it is never resubmitted"
                         Right (Just ()) -> go ((t, Sent) : done) rest
+
+-- | The validity interval of a body as slot numbers.
+validityOf :: ConwayTx -> (Maybe Word64, Maybe Word64)
+validityOf tx =
+    let ValidityInterval lower upper = tx ^. bodyTxL . vldtTxBodyL
+        slot = \case
+            SJust (SlotNo s) -> Just s
+            SNothing -> Nothing
+    in  (slot lower, slot upper)
 
 -- | What this run did with one transaction, when it stopped before the read back.
 stopped :: BundleTransaction -> Text -> Value
