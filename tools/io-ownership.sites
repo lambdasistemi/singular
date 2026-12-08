@@ -211,6 +211,11 @@ offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver
 offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver newMVar 1
 offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver readIORef 1
 offchain/private-facade/Singular/Registry/Private/SmokeObserver.hs smokeObserver withMVar 1
+offchain/test/Singular/CLI/BundleCheckSpec.hs <decl> IORef 2
+offchain/test/Singular/CLI/BundleCheckSpec.hs capabilitiesOf modifyIORef' 2
+offchain/test/Singular/CLI/BundleCheckSpec.hs theReads readIORef 2
+offchain/test/Singular/CLI/BundleCheckSpec.hs theStatuses readIORef 3
+offchain/test/Singular/CLI/BundleCheckSpec.hs withRig newIORef 2
 offchain/test/Singular/CLI/CommandRunSpec.hs <decl> IORef 2
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities readIORef 1
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities writeIORef 1
