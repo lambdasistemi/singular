@@ -39,6 +39,7 @@ import PlutusCore.Data qualified as PLC
 import Singular.Application.OpenDatum.CommandRunSpec (captured)
 import Singular.Application.OpenDatum.Root (runPackagedOpenDatumVia)
 import Singular.Application.OpenDatum.Value qualified as Host
+import Singular.CLI.Packaged (Packaged (..), neutralPackaged)
 import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Version (releaseTag)
@@ -593,10 +594,16 @@ commandRead application world registry key extra = do
                    , T.unpack (TE.decodeUtf8 (B16.encode key))
                    ]
                 <> extra
-        run = if application then runPackagedOpenDatumVia else runPackagedVia
+        run
+            | application =
+                runPackagedOpenDatumVia provider Host.openDatumApplication
+            | otherwise =
+                runPackagedVia
+                    provider
+                    neutralPackaged{packagedApplication = Host.openDatumApplication}
     (code, out, err) <-
         captured
-            (run provider Host.openDatumApplication (pure Nothing) line [])
+            (run (pure Nothing) line [])
     document <-
         either
             (fail . (<> "; stdout=" <> show out <> "; stderr=" <> show err))

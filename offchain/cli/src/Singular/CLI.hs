@@ -17,6 +17,7 @@ when requested, with its reader-specific exit statuses.
 module Singular.CLI
     ( runCommand
     , runRegistryCommand
+    , runHosted
     ) where
 
 import Singular.CLI.Command
@@ -30,7 +31,7 @@ import Singular.CLI.Command
 import Singular.CLI.Finish (finish)
 import Singular.CLI.Inspect (neutralInspection, runReader)
 import Singular.CLI.Session (Env (..), openWriteSigner)
-import Singular.CLI.State (neutralHost, runStateCreate)
+import Singular.CLI.State (Host, neutralHost, runStateCreate)
 import Singular.CLI.Submit (submitBundle)
 import Singular.Registry.Application (Application)
 import System.Exit (ExitCode (..))
@@ -41,7 +42,13 @@ runCommand = runRegistryCommand
 
 -- | Run one registry command (was runCommand): registry create, wallet, submit and help.
 runRegistryCommand :: Application -> Env -> Command -> IO ExitCode
-runRegistryCommand _app env = \case
+runRegistryCommand _app = runHosted neutralHost
+
+{- | Run one registry command in a program that hosts an application: what the
+application adds to a creation is the host's.
+-}
+runHosted :: Host -> Env -> Command -> IO ExitCode
+runHosted host env = \case
     Help text -> putStr text >> pure ExitSuccess
     RegistryInspect a -> runReader "registry inspect" env a neutralInspection
     StateCreate a ->
@@ -53,7 +60,7 @@ runRegistryCommand _app env = \case
                 runStateCreate
                     "registry create"
                     env
-                    neutralHost
+                    host
                     a{stateCreateWrite = ws}
             )
     WalletCreate a -> walletCreateCommand a
