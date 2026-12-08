@@ -45,6 +45,7 @@ module Singular.CLI.Session
     , WriteContext (..)
     , StagedRun (..)
     , StagedEnd (..)
+    , openSigner
     , openWriteSigner
     , reportSeen
     , ConfirmedSubmission
@@ -582,6 +583,12 @@ unopenedVault vault =
             <> vault
             <> ": name a key file, or an address with a bundle file"
         )
+
+{- | The signer ready to sign with its payment address, or the sentence that
+refuses it.
+-}
+openSigner :: Word32 -> Signer -> IO (Either String (Signer, Addr))
+openSigner _ _ = pure (Left "the signer is not opened")
 
 {- | Open the vault a write names, once and before anything else of the
 run is read or written: the passphrase is read from its descriptor, or from

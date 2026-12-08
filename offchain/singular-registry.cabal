@@ -188,6 +188,7 @@ library registry-cli
     Singular.CLI.Live
     Singular.CLI.ManagedState
     Singular.CLI.Options
+    Singular.CLI.Packaged
     Singular.CLI.Passphrase
     Singular.CLI.Payload
     Singular.CLI.Plan
@@ -516,6 +517,7 @@ test-suite cage-tests
     Singular.CLI.SyntheticReleaseSpec
     Singular.CLI.CreateFundingSpec
     Singular.CLI.OneOutputCreateSpec
+    Singular.CLI.PackagedSpec
     Singular.CLI.PayloadSpec
     Singular.CLI.PinGateSpec
     Singular.CLI.PrintedPayloadSpec

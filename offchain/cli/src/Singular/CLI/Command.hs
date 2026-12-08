@@ -37,6 +37,7 @@ module Singular.CLI.Command
     , parseInvocation
     , parseInvocationFrom
     , InvocationBinary (..)
+    , singularBinary
     , readInvocationFrom
     , loadInvocationSourcesFor
     , loadInvocationSources

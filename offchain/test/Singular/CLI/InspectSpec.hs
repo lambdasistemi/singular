@@ -51,12 +51,12 @@ import Singular.CLI.CommandRunSpec
     , envOf
     , withRig
     )
+import Singular.CLI.Packaged (neutralPackaged)
 import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Trace (Trace)
 import Singular.CLI.Version (releaseTag)
 import Singular.Registry.Address (renderRegistryAddress)
-import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.ContractTable
     ( ApplicationIdentity (..)
@@ -98,7 +98,7 @@ spec = describe "inspect a registry key without a signer" $ do
                 captured
                     ( runPackagedVia
                         provider
-                        neutralApplication
+                        neutralPackaged
                         (pure Nothing)
                         ["registry", "inspect", "--help"]
                         []
@@ -116,7 +116,7 @@ spec = describe "inspect a registry key without a signer" $ do
                 captured
                     ( runPackagedVia
                         provider
-                        neutralApplication
+                        neutralPackaged
                         (pure Nothing)
                         (line <> ["--json"])
                         []
@@ -131,7 +131,7 @@ spec = describe "inspect a registry key without a signer" $ do
         withReader $ \line provider _ _ -> do
             (code, out, _) <-
                 captured
-                    (runPackagedVia provider neutralApplication (pure Nothing) line [])
+                    (runPackagedVia provider neutralPackaged (pure Nothing) line [])
             code `shouldBe` ExitSuccess
             BC.unpack out `shouldContain` "active"
             BC.unpack out `shouldContain` "Application policy:"
@@ -146,7 +146,7 @@ spec = describe "inspect a registry key without a signer" $ do
                 captured
                     ( runPackagedVia
                         provider
-                        neutralApplication
+                        neutralPackaged
                         (pure Nothing)
                         (line <> ["--json", "--query-work"])
                         []
@@ -172,7 +172,7 @@ spec = describe "inspect a registry key without a signer" $ do
                 captured
                     ( runPackagedVia
                         failed
-                        neutralApplication
+                        neutralPackaged
                         (pure Nothing)
                         (line <> ["--json"])
                         []
@@ -245,7 +245,7 @@ spec = describe "inspect a registry key without a signer" $ do
                 captured
                     ( runPackagedVia
                         provider
-                        neutralApplication
+                        neutralPackaged
                         (pure Nothing)
                         (line <> ["--json"])
                         []
@@ -326,7 +326,7 @@ inspectPolicy json policy = withRig $ \rig -> do
                 <> ["--json" | json]
     (code, out, _) <-
         captured
-            (runPackagedVia provider neutralApplication (pure Nothing) line [])
+            (runPackagedVia provider neutralPackaged (pure Nothing) line [])
     asked <- readIORef seen
     pure (code, out, asked)
 

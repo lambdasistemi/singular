@@ -52,10 +52,10 @@ import Singular.CLI.Command
     )
 import Singular.CLI.Help (singularProgram)
 import Singular.CLI.Options (builtinCommand)
+import Singular.CLI.Packaged (Packaged (..))
 import Singular.CLI.Session (Env, koiosEnv)
 import Singular.CLI.Trace (Trace, withTracing)
 import Singular.CLI.Vault (ioReason)
-import Singular.Registry.Application (Application)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, hIsTerminalDevice, hPutStrLn, stderr)
 import System.IO.Error (ioeGetFileName)
@@ -70,7 +70,7 @@ import System.Posix.Types (Fd (..))
 
 -- | Run one command line, with this environment and standard error.
 runSingular
-    :: Application
+    :: Packaged
     -> Maybe Handle
     -> [(String, String)]
     -> [String]
@@ -80,7 +80,7 @@ runSingular = runSingularVia koiosEnv
 -- | The same, over the chain provider built from the composed tracer.
 runSingularVia
     :: (Tracer IO Trace -> Env)
-    -> Application
+    -> Packaged
     -> Maybe Handle
     -> [(String, String)]
     -> [String]
@@ -106,7 +106,8 @@ runSingularVia provider app errors environment args =
                         terminal
                         (phaseLog environment)
                         request
-                        (\tracer -> runCommand app (provider tracer) command)
+                        ( \tracer -> runCommand (packagedApplication app) (provider tracer) command
+                        )
   where
     phaseLog env = case lookup "SINGULAR_LOG" env of
         Just path | not (null path) -> Just path
@@ -141,7 +142,7 @@ and its sink dropped, never an aborted command. Asynchronous exceptions
 propagate.
 -}
 runPackagedWith
-    :: Application
+    :: Packaged
     -> IO (Maybe Handle)
     -> [String]
     -> [(String, String)]
@@ -155,7 +156,7 @@ run with that provider. The packaged binary is this with Koios.
 -}
 runPackagedVia
     :: (Tracer IO Trace -> Env)
-    -> Application
+    -> Packaged
     -> IO (Maybe Handle)
     -> [String]
     -> [(String, String)]
@@ -167,7 +168,7 @@ runPackagedVia provider app getErrors args environment =
 
 -- | The packaged command with the process's own standard error.
 runPackaged
-    :: Application -> [String] -> [(String, String)] -> IO ExitCode
+    :: Packaged -> [String] -> [(String, String)] -> IO ExitCode
 runPackaged app = runPackagedWith app standardError
 
 {- | The last resort for a failure no command reported: one line on standard
