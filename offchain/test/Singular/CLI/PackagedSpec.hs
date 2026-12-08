@@ -228,8 +228,9 @@ commandsRun = describe "application commands run" $ do
         out `shouldBe` "hello\nhello\n"
         readIORef seen `shouldReturn` ["note hello from in-memory"]
     it
-        "fill what the line leaves out from the environment, then the configuration file" $
-        withSystemTempDirectory "packaged" $ \dir -> do
+        "fill what the line leaves out from the environment, then the configuration file"
+        $ withSystemTempDirectory "packaged"
+        $ \dir -> do
             seen <- newIORef []
             (_, fromEnvironment, _) <-
                 run
@@ -248,44 +249,83 @@ commandsRun = describe "application commands run" $ do
                     [("SINGULAR_LABEL", "from the variable")]
                     ["registry", "note", "--config", file, "--label", "from the line"]
             line `shouldBe` "from the line\n"
-    it "honour the tracing flags, and not without them" $
+    it
+        "honour --trace-format: the format asked for, which differs from a file's default" $
         withSystemTempDirectory "packaged" $ \dir -> do
             seen <- newIORef []
-            let traced = dir </> "trace.jsonl"
-            (code, _, _) <-
-                run
-                    (application seen)
-                    []
+            let note = ["registry", "note", "--label", "x", "--trace", "how"]
+                into path format = ["--trace-to", "file:" <> path, "--trace-format", format]
+                asText = dir </> "text.log"
+                asJson = dir </> "json.log"
+            (textCode, _, _) <-
+                run (application seen) [] (note <> into asText "text")
+            (jsonCode, _, _) <-
+                run (application seen) [] (note <> into asJson "json")
+            textCode `shouldBe` ExitSuccess
+            jsonCode `shouldBe` ExitSuccess
+            text <- contentsOf asText
+            text `shouldSatisfy` ("build note" `isInfixOf`)
+            text `shouldNotSatisfy` ("tx-built" `isInfixOf`)
+            json <- contentsOf asJson
+            json `shouldSatisfy` ("tx-built" `isInfixOf`)
+            json `shouldNotSatisfy` ("build note" `isInfixOf`)
+    it "honour --trace: the level asked for, and no more" $
+        withSystemTempDirectory "packaged" $ \dir -> do
+            seen <- newIORef []
+            let line level path =
                     [ "registry"
                     , "note"
                     , "--label"
                     , "x"
+                    , "--trace"
+                    , level
                     , "--trace-to"
-                    , traced
-                    , "--trace-format"
-                    , "json"
+                    , "file:" <> path
                     ]
-            code `shouldBe` ExitSuccess
-            written <- readFile traced
-            written `shouldSatisfy` ("tx-built" `isInfixOf`)
-            let untraced = dir </> "untraced.jsonl"
-            _ <- run (application seen) [] ["registry", "note", "--label", "x"]
-            doesFileExist untraced `shouldReturn` False
-    it "write the phase log named by the log variable" $
+                mechanics = dir </> "how.log"
+                protocol = dir </> "what.log"
+            _ <- run (application seen) [] (line "how" mechanics)
+            _ <- run (application seen) [] (line "what" protocol)
+            contentsOf mechanics >>= (`shouldSatisfy` ("build note" `isInfixOf`))
+            contentsOf protocol `shouldReturn` ""
+    it
+        "honour --trace-to: a file sink takes the narration off standard error, and none asked takes it nowhere" $
+        withSystemTempDirectory "packaged" $ \dir -> do
+            seen <- newIORef []
+            let note = ["registry", "note", "--label", "x"]
+                path = dir </> "narration.log"
+            (_, _, toFile) <-
+                run
+                    (application seen)
+                    []
+                    (note <> ["--trace", "how", "--trace-to", "file:" <> path])
+            toFile `shouldBe` ""
+            contentsOf path >>= (`shouldSatisfy` ("build note" `isInfixOf`))
+            (_, _, toStderr) <-
+                run (application seen) [] (note <> ["--trace", "how"])
+            toStderr `shouldSatisfy` ("build note" `isInfixOf`)
+            (_, _, nothingAsked) <- run (application seen) [] note
+            nothingAsked `shouldBe` ""
+    it
+        "write the phase log named by the log variable, and no file when it is not named" $
         withSystemTempDirectory "packaged" $ \dir -> do
             seen <- newIORef []
             let phases = dir </> "phases.log"
-            (code, _, _) <-
-                run
-                    (application seen)
-                    [("SINGULAR_LOG", phases)]
-                    ["registry", "note", "--label", "x"]
+                note = ["registry", "note", "--label", "x"]
+            (code, _, narration) <-
+                run (application seen) [("SINGULAR_LOG", phases)] note
             code `shouldBe` ExitSuccess
-            written <- readFile phases
+            narration `shouldBe` ""
+            written <- contentsOf phases
             written `shouldSatisfy` ("build" `isInfixOf`)
+            written `shouldSatisfy` ("note" `isInfixOf`)
+            let absent = dir </> "absent.log"
+            _ <- run (application seen) [] note
+            contentsOf absent `shouldReturn` ""
     it
-        "include a writing command that opens the signer through the exported function" $
-        withVault $ \dir vault address -> do
+        "include a writing command that opens the signer through the exported function"
+        $ withVault
+        $ \dir vault address -> do
             seen <- newIORef []
             fd <- descriptorOf dir "post.pass" "the right passphrase"
             (code, out, _) <-
@@ -310,23 +350,24 @@ commandsRun = describe "application commands run" $ do
 flagsDeclaredOnce :: Spec
 flagsDeclaredOnce = describe "flags declared once" $ do
     it
-        "refuses by name a flag the command's declaration does not have, before its runner starts" $ do
-        seen <- newIORef []
-        (code, _, err) <-
-            run
-                (application seen)
-                []
-                [ "registry"
-                , "note"
-                , "--label"
-                , "x"
-                , "--koios-url"
-                , "http://fixture.invalid"
-                ]
-        code `shouldBe` ExitFailure 2
-        take 1 (lines err)
-            `shouldBe` ["standin: --koios-url is not accepted by registry note"]
-        readIORef seen `shouldReturn` []
+        "refuses by name a flag the command's declaration does not have, before its runner starts"
+        $ do
+            seen <- newIORef []
+            (code, _, err) <-
+                run
+                    (application seen)
+                    []
+                    [ "registry"
+                    , "note"
+                    , "--label"
+                    , "x"
+                    , "--koios-url"
+                    , "http://fixture.invalid"
+                    ]
+            code `shouldBe` ExitFailure 2
+            take 1 (lines err)
+                `shouldBe` ["standin: --koios-url is not accepted by registry note"]
+            readIORef seen `shouldReturn` []
     it "refuses by name a flag no command of the binary declares" $ do
         seen <- newIORef []
         (code, _, err) <-
@@ -342,22 +383,23 @@ flagsDeclaredOnce = describe "flags declared once" $ do
 helpFromDeclarations :: Spec
 helpFromDeclarations = describe "help from the declarations" $ do
     it
-        "lists the application's commands beside Singular's in the overview and the group pages" $ do
-        seen <- newIORef []
-        (code, overview, _) <- run (application seen) [] ["--help"]
-        code `shouldBe` ExitSuccess
-        take 1 (lines overview) `shouldBe` ["standin 9.8.7 (commit unknown)"]
-        mapM_
-            (\word -> overview `shouldSatisfy` (word `isInfixOf`))
-            ["note", "stand", "wallet", "submit", "Stand-in footer."]
-        overview
-            `shouldNotSatisfy` ("Every command takes --trace" `isInfixOf`)
-        (_, registry, _) <- run (application seen) [] ["registry", "--help"]
-        mapM_
-            (\word -> registry `shouldSatisfy` (word `isInfixOf`))
-            ["create", "inspect", "note"]
-        (_, stand, _) <- run (application seen) [] ["stand", "--help"]
-        stand `shouldSatisfy` ("post" `isInfixOf`)
+        "lists the application's commands beside Singular's in the overview and the group pages"
+        $ do
+            seen <- newIORef []
+            (code, overview, _) <- run (application seen) [] ["--help"]
+            code `shouldBe` ExitSuccess
+            take 1 (lines overview) `shouldBe` ["standin 9.8.7 (commit unknown)"]
+            mapM_
+                (\word -> overview `shouldSatisfy` (word `isInfixOf`))
+                ["note", "stand", "wallet", "submit", "Stand-in footer."]
+            overview
+                `shouldNotSatisfy` ("Every command takes --trace" `isInfixOf`)
+            (_, registry, _) <- run (application seen) [] ["registry", "--help"]
+            mapM_
+                (\word -> registry `shouldSatisfy` (word `isInfixOf`))
+                ["create", "inspect", "note"]
+            (_, stand, _) <- run (application seen) [] ["stand", "--help"]
+            stand `shouldSatisfy` ("post" `isInfixOf`)
     it "gives each application command a page from its declaration" $ do
         seen <- newIORef []
         (code, page, _) <-
@@ -380,24 +422,26 @@ helpFromDeclarations = describe "help from the declarations" $ do
 refusalsNameTheProgram :: Spec
 refusalsNameTheProgram = describe "refusals name the program" $ do
     it
-        "starts with the program, carries the usage and the hint, and ends with status 2" $ do
-        seen <- newIORef []
-        (code, _, err) <- run (application seen) [] ["registry", "note"]
-        code `shouldBe` ExitFailure 2
-        let ls = lines err
-        take 1 ls `shouldBe` ["standin: missing --label"]
-        err `shouldSatisfy` ("SINGULAR_LABEL" `isInfixOf`)
-        err `shouldSatisfy` ("Usage: standin registry note" `isInfixOf`)
-        take 1 (reverse ls) `shouldBe` ["Try 'standin registry note --help'."]
+        "starts with the program, carries the usage and the hint, and ends with status 2"
+        $ do
+            seen <- newIORef []
+            (code, _, err) <- run (application seen) [] ["registry", "note"]
+            code `shouldBe` ExitFailure 2
+            let ls = lines err
+            take 1 ls `shouldBe` ["standin: missing --label"]
+            err `shouldSatisfy` ("SINGULAR_LABEL" `isInfixOf`)
+            err `shouldSatisfy` ("Usage: standin registry note" `isInfixOf`)
+            take 1 (reverse ls) `shouldBe` ["Try 'standin registry note --help'."]
     it
-        "says a path that is neither Singular's nor the application's is not a command, with the nearest" $ do
-        seen <- newIORef []
-        (code, _, err) <- run (application seen) [] ["registry", "nout"]
-        code `shouldBe` ExitFailure 2
-        take 1 (lines err)
-            `shouldBe` ["standin: not a command standin supports: registry nout"]
-        err
-            `shouldSatisfy` ("Did you mean `standin registry note`?" `isInfixOf`)
+        "says a path that is neither Singular's nor the application's is not a command, with the nearest"
+        $ do
+            seen <- newIORef []
+            (code, _, err) <- run (application seen) [] ["registry", "nout"]
+            code `shouldBe` ExitFailure 2
+            take 1 (lines err)
+                `shouldBe` ["standin: not a command standin supports: registry nout"]
+            err
+                `shouldSatisfy` ("Did you mean `standin registry note`?" `isInfixOf`)
 
 singularCommandsUnderTheApplication :: Spec
 singularCommandsUnderTheApplication = describe "Singular's commands under an application" $ do
@@ -469,19 +513,21 @@ noShadowing = describe "no shadowing" $ do
                     ]
                 }
     it
-        "refuses, when composed, a command whose path Singular already runs" $ do
-        seen <- newIORef []
-        refusal (composePackaged (shadowing seen))
-            `shouldSatisfy` any ("registry create" `isInfixOf`)
+        "refuses, when composed, a command whose path Singular already runs"
+        $ do
+            seen <- newIORef []
+            refusal (composePackaged (shadowing seen))
+                `shouldSatisfy` any ("registry create" `isInfixOf`)
     it
-        "never replaces Singular's command: the front door refuses to start naming the path" $ do
-        seen <- newIORef []
-        (code, out, err) <- run (shadowing seen) [] ["registry", "create"]
-        code `shouldNotBe` ExitSuccess
-        out `shouldBe` ""
-        take 1 (lines err) `shouldSatisfy` all ("standin: " `isPrefixOf`)
-        err `shouldSatisfy` ("registry create" `isInfixOf`)
-        readIORef seen `shouldReturn` []
+        "never replaces Singular's command: the front door refuses to start naming the path"
+        $ do
+            seen <- newIORef []
+            (code, out, err) <- run (shadowing seen) [] ["registry", "create"]
+            code `shouldNotBe` ExitSuccess
+            out `shouldBe` ""
+            take 1 (lines err) `shouldSatisfy` all ("standin: " `isPrefixOf`)
+            err `shouldSatisfy` ("registry create" `isInfixOf`)
+            readIORef seen `shouldReturn` []
     it "refuses a command whose path is one of Singular's groups" $ do
         seen <- newIORef []
         let onGroup =
@@ -496,20 +542,21 @@ noShadowing = describe "no shadowing" $ do
         refusal (composePackaged onGroup)
             `shouldSatisfy` any ("wallet" `isInfixOf`)
     it
-        "refuses two commands at one path, and a command in a group nobody declares" $ do
-        seen <- newIORef []
-        let twice =
-                (application seen)
-                    { packagedCommands = [noteCommand seen, noteCommand seen]
-                    }
-            lost =
-                (application seen)
-                    { packagedCommands = [(noteCommand seen){appGroup = ["nowhere"]}]
-                    }
-        refusal (composePackaged twice)
-            `shouldSatisfy` any ("registry note" `isInfixOf`)
-        refusal (composePackaged lost)
-            `shouldSatisfy` any ("nowhere" `isInfixOf`)
+        "refuses two commands at one path, and a command in a group nobody declares"
+        $ do
+            seen <- newIORef []
+            let twice =
+                    (application seen)
+                        { packagedCommands = [noteCommand seen, noteCommand seen]
+                        }
+                lost =
+                    (application seen)
+                        { packagedCommands = [(noteCommand seen){appGroup = ["nowhere"]}]
+                        }
+            refusal (composePackaged twice)
+                `shouldSatisfy` any ("registry note" `isInfixOf`)
+            refusal (composePackaged lost)
+                `shouldSatisfy` any ("nowhere" `isInfixOf`)
     it "composes the stand-in itself" $ do
         seen <- newIORef []
         refusal (composePackaged (application seen)) `shouldBe` Nothing
@@ -522,16 +569,18 @@ oneApplicationValue = describe "one application value" $ do
             (composePackaged neutralPackaged)
             `shouldBe` Right usage
     it
-        "is run by the front door as Singular's own program, name and summary included" $ do
-        (code, out, _) <- run neutralPackaged [] ["--help"]
-        code `shouldBe` ExitSuccess
-        out `shouldBe` usage
+        "is run by the front door as Singular's own program, name and summary included"
+        $ do
+            (code, out, _) <- run neutralPackaged [] ["--help"]
+            code `shouldBe` ExitSuccess
+            out `shouldBe` usage
 
 signerOpenedOnce :: Spec
 signerOpenedOnce = describe "signer opened once" $ do
     it
-        "opens a sealed vault and returns the address wallet address prints for it" $
-        withVault $ \dir vault address -> do
+        "opens a sealed vault and returns the address wallet address prints for it"
+        $ withVault
+        $ \dir vault address -> do
             fd <- descriptorOf dir "open.pass" "the right passphrase"
             opened <- openSigner 42 (SignerVault vault (Just fd))
             fmap (bech32Address . snd) opened `shouldBe` Right address
@@ -541,14 +590,16 @@ signerOpenedOnce = describe "signer opened once" $ do
                     expectationFailure
                         ("the vault was not returned open: " <> show (fmap fst other))
     it
-        "reads the passphrase once: a descriptor holding one line serves one opening" $
-        withVault $ \dir vault _ -> do
+        "reads the passphrase once: a descriptor holding one line serves one opening"
+        $ withVault
+        $ \dir vault _ -> do
             fd <- descriptorOf dir "once.pass" "the right passphrase"
             first <- openSigner 42 (SignerVault vault (Just fd))
             first `shouldSatisfy` either (const False) (const True)
     it
-        "refuses a wrong passphrase with the sentence the write commands give" $
-        withVault $ \dir vault _ -> do
+        "refuses a wrong passphrase with the sentence the write commands give"
+        $ withVault
+        $ \dir vault _ -> do
             wrong <- descriptorOf dir "wrong.pass" "another passphrase"
             refused <- openSigner 42 (SignerVault vault (Just wrong))
             sentence <- case refused of
@@ -581,3 +632,9 @@ signerOpenedOnce = describe "signer opened once" $ do
             , ("--vault", Just vault)
             , ("--passphrase-fd", Just (show fd))
             ]
+
+-- | What a file holds, nothing when it is not there.
+contentsOf :: FilePath -> IO String
+contentsOf path = do
+    there <- doesFileExist path
+    if there then readFile path else pure ""
