@@ -86,7 +86,11 @@ import Singular.CLI.Trace
     , What (..)
     )
 import Singular.Registry.Trace (startTimer)
-import Singular.Registry.WaitTypes (WaitFailure)
+import Singular.Registry.WaitTypes
+    ( WaitFailure (..)
+    , WaitStage (..)
+    , txIdHex
+    )
 
 {- | Print the receipt, write it where asked, and exit with the class of
 its outcome. A failure is its own receipt. The command's stream opens with
@@ -135,14 +139,17 @@ finishNaming keys tracer command target action = do
                         , c
                         , marked
                         )
-                    Nothing ->
-                        ( receipt
-                            command
-                            ClientRefusal
-                            [("reason", toJSON (T.pack (show failure)))]
-                        , ClientRefusal
-                        , marked
-                        )
+                    Nothing -> case fromException failure of
+                        Just (waited :: WaitFailure) ->
+                            (receipt command Timeout (waitFields waited), Timeout, marked)
+                        Nothing ->
+                            ( receipt
+                                command
+                                ClientRefusal
+                                [("reason", toJSON (T.pack (show failure)))]
+                            , ClientRefusal
+                            , marked
+                            )
         rendered = encodePretty value
     ms <- elapsed
     -- a refusal not reported where it happened is reported here, once
@@ -165,8 +172,57 @@ finishNaming keys tracer command target action = do
   where
     receiptFailure failure
         | Just (_ :: SomeAsyncException) <- fromException failure = Nothing
-        | Just (_ :: WaitFailure) <- fromException failure = Nothing
         | otherwise = Just failure
+
+{- | What a wait that gave up leaves in its receipt: the transaction, the stage, the seconds it waited against its bound, and the reason in plain words. Only a window seen to close says
+the transaction is not on the chain; every other end says it may still land or be accepted, and to look before running the command again. The reason never claims more than the wait saw.
+-}
+waitFields :: WaitFailure -> [(T.Text, Value)]
+waitFields waited =
+    [ ("reason", toJSON (T.pack reason))
+    , ("transaction", toJSON (T.pack identity))
+    , ("stage", toJSON (T.pack stage))
+    , ("waited-seconds", toJSON (waitElapsed waited))
+    , ("bound-seconds", toJSON (waitBound waited))
+    ]
+  where
+    identity = txIdHex (waitTxId waited)
+    seconds = show (waitBound waited) <> " s"
+    lookFirst = "look for it on the chain before running the command again"
+    (stage, reason) = case (waitStage waited, waitClosedAt waited) of
+        (SessionConfirmationWait, Just _) ->
+            ( "session-confirmation"
+            , "transaction "
+                <> identity
+                <> " was accepted by the node, and no block took it before its validity window closed; it is not on the chain and nothing was spent by it: run the command again; a transaction of the same command that landed earlier stays landed"
+            )
+        (SessionConfirmationWait, Nothing) ->
+            ( "session-confirmation"
+            , "transaction "
+                <> identity
+                <> " was accepted by the node; after "
+                <> seconds
+                <> " the chain showed neither it nor the end of its validity window, so it may still land: "
+                <> lookFirst
+            )
+        (SubmissionWait, _) ->
+            ( "submission"
+            , "the node gave no answer for transaction "
+                <> identity
+                <> " within "
+                <> seconds
+                <> "; it may or may not have been accepted: "
+                <> lookFirst
+            )
+        (IndexedConfirmationWait, _) ->
+            ( "indexed-confirmation"
+            , "the node accepted transaction "
+                <> identity
+                <> ", but its first output did not reach the indexer within "
+                <> seconds
+                <> ": "
+                <> lookFirst
+            )
 
 -- | The outcome class a receipt names.
 outcomeOf :: Value -> OutcomeClass
@@ -185,7 +241,7 @@ refusalOf = \case
     _ -> Nothing
 
 {- | What a person at a terminal is shown, and the file the whole receipt is written to: the command, its outcome and the time it took on one line, the reason when the command
-was refused or failed, the values the command names that its receipt has, and the file. When the file cannot be written no file is named and the failure is said on standard error.
+was refused or failed, the values the command names that its receipt has when it succeeded (a command that did not succeed made none of them, whatever its receipt carries), and the file. When the file cannot be written no file is named and the failure is said on standard error.
 -}
 atATerminal
     :: [T.Text]
@@ -207,7 +263,9 @@ atATerminal keys command outcome value ms whole target = do
     TIO.putStrLn
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
     forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> why)
-    forM_ (resultsOf keys value) $ \(key, shown) -> TIO.putStrLn (key <> ": " <> shown)
+    when (outcome == Success) $
+        forM_ (resultsOf keys value) $
+            \(key, shown) -> TIO.putStrLn (key <> ": " <> shown)
     when written $ putStrLn ("receipt: " <> path)
 
 -- | A receipt file written, and whether it was: a failure is one line on standard error and never an exception.

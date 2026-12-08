@@ -68,9 +68,17 @@ instance Exception ConfirmationFailure
 
 data PollObservation = OutputVisible | WindowOpen | WindowClosed
 
+{- | How long after the slot that ends a transaction's validity the confirmation waits before it
+ calls the window closed: the provider's index of outputs may trail the chain by that much, so an
+ output that is on its way is not given up.
+-}
+windowMargin :: Integer
+windowMargin = 120000
+
 {- | Output zero must be visible under its exact transaction reference.
 The finite upper bound is validated before its uncapped two-minute margin;
-an unbounded body keeps the existing five-minute wall-clock window.
+an unbounded body, or one whose bound could not be resolved, waits the five-minute wall-clock window and
+ends by that bound, never as a closed window: the transaction may still land.
 Retry after one second, then back off to the original five-second interval
 so a slow or missing transaction does not multiply provider traffic.
 -}
@@ -85,18 +93,20 @@ confirmTransaction
 confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . outputsTxBodyL) of
     [] -> pure (Left (ConfirmationNoOutput tid))
     _ : _ -> do
-        windowResult <- confirmationWindow runtime provider network tx
+        windowResult <- derivedWindow runtime provider network tx
         case windowResult of
             Left failure -> pure (Left failure)
-            Right (deadline, bound) -> do
-                result <- boundedConfirmation runtime tid bound (poll deadline 1)
+            Right (resolved, deadline, bound) -> do
+                result <-
+                    boundedConfirmation runtime tid bound (poll resolved deadline 1)
                 pure $ case result of
                     Left failure -> Left (ConfirmationWaitFailure failure)
                     Right outcome -> outcome
   where
     tid = txIdTx tx
     wanted = TxIn tid (TxIx 0)
-    poll deadline delay = do
+    poll resolved deadline delay = do
+        now <- currentPosixMs runtime
         observed <- readScope provider network $ \session -> do
             exact <- outputs session (AtTxIn wanted)
             case exact of
@@ -114,15 +124,20 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
                         Left failure -> Left (ConfirmationReadFailure failure)
                         Right fact ->
                             Right
-                                ( if toInteger (observedBlockTime (value fact)) * 1000 < deadline
-                                    then WindowOpen
-                                    else WindowClosed
+                                ( if windowClosed
+                                    resolved
+                                    now
+                                    deadline
+                                    (toInteger (observedBlockTime (value fact)) * 1000)
+                                    then WindowClosed
+                                    else WindowOpen
                                 )
         case observed of
             Left failure -> pure (Right (Left failure))
             Right WindowClosed -> pure (Left deadline)
             Right WindowOpen ->
-                pausePolling runtime delay >> poll deadline (min 5 (delay * 2))
+                pausePolling runtime delay
+                    >> poll resolved deadline (min 5 (delay * 2))
             Right OutputVisible -> pure (Right (Right ()))
 
 {- | Derive the same bounded window used by 'confirmTransaction'. A private
@@ -136,7 +151,22 @@ confirmationWindow
     -> Network
     -> ConwayTx
     -> m (Either ConfirmationFailure (Integer, Int))
-confirmationWindow runtime provider network tx = do
+confirmationWindow runtime provider network tx =
+    fmap (\(_, deadline, bound) -> (deadline, bound))
+        <$> derivedWindow runtime provider network tx
+
+{- | The window, with whether its end is a slot the transaction names and the provider resolved. A window
+without that (no upper slot, or one that could not be read) is made of the clock alone, and ends only by
+its bound: it is never a closed window.
+-}
+derivedWindow
+    :: (Monad m)
+    => ConfirmationRuntime m
+    -> LedgerProvider w m
+    -> Network
+    -> ConwayTx
+    -> m (Either ConfirmationFailure (Bool, Integer, Int))
+derivedWindow runtime provider network tx = do
     result <-
         boundedConfirmation runtime (txIdTx tx) 30 (Right <$> window)
     pure (either (Left . ConfirmationWaitFailure) id result)
@@ -146,7 +176,7 @@ confirmationWindow runtime provider network tx = do
             SJust upper -> do
                 start <- Services.slotStart session upper
                 pure $ case start of
-                    Right ms -> Right (Just (ms + 120000))
+                    Right ms -> Right (Just (ms + windowMargin))
                     Left (Services.ServiceTimeFailure failure) -> Left (ConfirmationTimeFailure failure)
                     Left (Services.ServiceReadFailure failure) -> Left (ConfirmationReadFailure failure)
                     Left failure ->
@@ -182,7 +212,8 @@ confirmationWindow runtime provider network tx = do
                 now <- currentPosixMs runtime
                 let deadline = Data.Maybe.fromMaybe (now + 300000) supplied
                     seconds = max 0 ((deadline - now + 999) `div` 1000)
-                pure (Right (deadline, fromInteger seconds + 10))
+                pure
+                    (Right (Data.Maybe.isJust supplied, deadline, fromInteger seconds + 10))
 
 readScope
     :: (Monad m)
@@ -233,3 +264,13 @@ awaitTransaction provider network tx = do
 
 showService :: Services.ServiceFailure -> Text.Text
 showService = Text.pack . show
+
+{- | Whether the transaction can no longer be included. Only a window whose end is a resolved upper slot
+can be closed: once the chain has shown a block at or after that slot, no later block can take the
+transaction, and the margin for the output index has elapsed on the clock. A window made of the clock
+alone is never closed, and neither is one the chain has not passed: the wait then ends by its bound,
+with the transaction possibly still to land.
+-}
+windowClosed :: Bool -> Integer -> Integer -> Integer -> Bool
+windowClosed resolved now deadline observedMs =
+    resolved && now >= deadline && observedMs >= deadline - windowMargin

@@ -20,11 +20,14 @@ module Singular.CLI.FinishSpec
     ( spec
     ) where
 
-import Control.Exception (IOException, finally, try)
+import Cardano.Ledger.Api.Tx (txIdTx)
+import Control.Exception (IOException, finally, throwIO, try)
 import Control.Monad (forM_)
 import Control.Tracer (nullTracer)
 import Data.Aeson (Value, toJSON)
 import Data.Aeson.Encode.Pretty (encodePretty)
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -69,6 +72,9 @@ import Test.Hspec
 import Singular.CLI.Finish (finish, finishNaming)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..))
+import Singular.Provider.Koios.Scripted (signedTransaction)
+import Singular.Registry.Signing (signedTx)
+import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
 
 spec :: Spec
 spec = describe "the receipt of a finished command" $ do
@@ -303,6 +309,255 @@ spec = describe "the receipt of a finished command" $ do
             out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
             length (BC.lines said') `shouldBe` 1
             doesFileExist unwritable `shouldReturn` False
+    describe
+        "a command that did not succeed shows no result key as if it had created it"
+        $ do
+            let keys = ["booking-output", "deadline-ms"]
+                planned =
+                    [ ("booking-output", toJSON (T.pack (bookingTransaction <> "#0")))
+                    , ("deadline-ms", toJSON ("1796672420900" :: T.Text))
+                    ]
+                shownBy value =
+                    withSystemTempDirectory "finish" $ \dir ->
+                        atATerminal
+                            ( finishNaming
+                                keys
+                                nullTracer
+                                "registry register"
+                                (Just (dir </> "r.json"))
+                                (pure value)
+                            )
+                namedIn shown =
+                    [k | k <- keys, any ((T.unpack k <> ": ") `isPrefixOf`) (lines shown)]
+            forM_ [LedgerRefusal, ClientRefusal, Partial, Timeout] $ \outcome ->
+                it
+                    ( "at a terminal, "
+                        <> show outcome
+                        <> " with the keys at the top of its receipt shows none of them"
+                    )
+                    $ do
+                        (_, shown, _) <-
+                            shownBy
+                                ( receipt
+                                    "registry register"
+                                    outcome
+                                    (("reason", toJSON ("refused" :: T.Text)) : planned)
+                                )
+                        namedIn shown `shouldBe` []
+                        lines shown `shouldSatisfy` any ("reason: refused" `isInfixOf`)
+            it
+                "at a terminal, a refusal whose planned values sit under expected shows none of them"
+                $ do
+                    (_, shown, _) <-
+                        shownBy
+                            ( receipt
+                                "registry register"
+                                LedgerRefusal
+                                [ ("reason", toJSON ("refused" :: T.Text))
+                                ,
+                                    ( "expected"
+                                    , toJSON (KeyMap.fromList [(Key.fromText k, v) | (k, v) <- planned])
+                                    )
+                                ]
+                            )
+                    namedIn shown `shouldBe` []
+            it "control: a success shows the same keys" $ do
+                (_, shown, _) <- shownBy (receipt "registry register" Success planned)
+                namedIn shown `shouldBe` keys
+
+    describe "a wait that gave up ends as a receipt" $ do
+        forM_ [("finish", False), ("finishNaming", True)] $ \(entry, naming) ->
+            forM_ waits $ \(label, failure, said) ->
+                it
+                    ( entry
+                        <> ", "
+                        <> label
+                        <> ": a timeout receipt with its reason in plain words, exit 13, no exception"
+                    )
+                    $ withSystemTempDirectory "finish"
+                    $ \dir -> do
+                        observed <- awayFromATerminalFor naming dir (throwIO failure)
+                        waitVerdict said observed `shouldBe` Right ()
+        it
+            "at a terminal: the summary names the outcome and the reason, and no backtrace"
+            $ withSystemTempDirectory "finish"
+            $ \dir -> do
+                (code, shown, said) <-
+                    atATerminal
+                        ( finish
+                            nullTracer
+                            "registry register"
+                            (Just (dir </> "r.json"))
+                            (throwIO (gaveUp (Just 1796698977000)))
+                        )
+                code `shouldBe` ExitFailure 13
+                lines shown
+                    `shouldSatisfy` any ("registry register timeout (" `isPrefixOf`)
+                lines shown
+                    `shouldSatisfy` any (\l -> "reason: " `isPrefixOf` l && thatTransaction `isInfixOf` l)
+                (shown <> said) `shouldSatisfy` (not . isInfixOf "HasCallStack")
+        it
+            "control against mutants: a receipt of another outcome, a reason that claims too much or too little, a backtrace, or another exit is seen"
+            $ withSystemTempDirectory "finish"
+            $ \dir -> do
+                observed@(_, out, _, _) <-
+                    awayFromATerminalFor False dir (throwIO (gaveUp (Just 1796698977000)))
+                let said = case [s | (_, _, s) <- waits] of
+                        s : _ -> s
+                        [] -> error "no wait"
+                waitVerdict said observed `shouldBe` Right ()
+                let swap from to = BC.pack . replaceAll from to . BC.unpack
+                    (code, _, err, written) = observed
+                waitVerdict
+                    said
+                    (code, swap "\"timeout\"" "\"client-refusal\"" out, err, written)
+                    `shouldSatisfy` isLeft
+                waitVerdict
+                    said
+                    ( code
+                    , swap "nothing was spent" "something was spent" out
+                    , err
+                    , written
+                    )
+                    `shouldSatisfy` isLeft
+                waitVerdict
+                    said
+                    (code, swap "run the command again" "" out, err, written)
+                    `shouldSatisfy` isLeft
+                waitVerdict
+                    said
+                    (code, out, err <> "HasCallStack backtrace:", written)
+                    `shouldSatisfy` isLeft
+                waitVerdict said (ExitFailure 10, out, err, written)
+                    `shouldSatisfy` isLeft
+        it
+            "a wait that did not see the end of its window does not claim that nothing was spent"
+            $ withSystemTempDirectory "finish"
+            $ \dir -> do
+                (_, out, _, _) <-
+                    awayFromATerminalFor False dir (throwIO (gaveUp Nothing))
+                BC.unpack out `shouldSatisfy` not . isInfixOf "nothing was spent"
+                BC.unpack out `shouldSatisfy` isInfixOf "it may still land"
+
+-- ---------------------------------------------------------
+-- The waits that gave up
+-- ---------------------------------------------------------
+
+-- | The transaction every wait below was on.
+thatTransaction :: String
+thatTransaction =
+    takeWhile
+        (/= ' ')
+        ( drop
+            (length ("the session confirmation wait for transaction " :: String))
+            (show (gaveUp Nothing))
+        )
+
+-- | A confirmation wait that gave up after 122 s against its 122 s bound, its window closed at the given time or not seen to close.
+gaveUp :: Maybe Integer -> WaitFailure
+gaveUp =
+    WaitFailure
+        SessionConfirmationWait
+        (txIdTx (signedTx signedTransaction))
+        122.0
+        122
+
+-- | The waits that end a command, with a phrase of the plain-words reason each must carry.
+waits :: [(String, WaitFailure, String)]
+waits =
+    [
+        ( "a window seen to close"
+        , gaveUp (Just 1796698977000)
+        , "no block took it before its validity window closed"
+        )
+    ,
+        ( "a window not seen to close"
+        , gaveUp Nothing
+        , "it may still land"
+        )
+    ,
+        ( "a submission without an answer"
+        , WaitFailure
+            SubmissionWait
+            (txIdTx (signedTx signedTransaction))
+            300.0
+            300
+            Nothing
+        , "may or may not have been accepted"
+        )
+    ,
+        ( "an output that never reached the indexer"
+        , WaitFailure
+            IndexedConfirmationWait
+            (txIdTx (signedTx signedTransaction))
+            30.0
+            30
+            Nothing
+        , "did not reach the indexer"
+        )
+    ]
+
+replaceAll :: String -> String -> String -> String
+replaceAll from to = go
+  where
+    go [] = []
+    go s@(c : rest)
+        | from `isPrefixOf` s = to <> go (drop (length from) s)
+        | otherwise = c : go rest
+
+{- | What a wait that gave up must leave: a receipt of outcome timeout on standard output and in the file, the transaction named, the plain phrase of its reason, exit 13, and
+standard error holding no exception or backtrace. A window seen to close says that nothing was spent and to run the command again; one not seen to close says the
+transaction may still land and to look before running again, and never that nothing was spent.
+-}
+waitVerdict
+    :: String
+    -> (ExitCode, ByteString, ByteString, ByteString)
+    -> Either String ()
+waitVerdict phrase (code, out, err, written)
+    | code /= ExitFailure 13 = Left ("the exit is " <> show code)
+    | "\"outcome\": \"timeout\"" `notInfixOf` shown =
+        Left "the receipt does not say timeout"
+    | thatTransaction `notInfixOf` shown =
+        Left "the receipt does not name the transaction"
+    | phrase `notInfixOf` shown = Left ("the reason lacks: " <> phrase)
+    | closed && "nothing was spent" `notInfixOf` shown =
+        Left "a closed window does not say nothing was spent"
+    | closed && "run the command again" `notInfixOf` shown =
+        Left "a closed window does not say to run the command again"
+    | not closed && "nothing was spent" `isInfixOf` shown =
+        Left "an open window claims that nothing was spent"
+    | not closed && "before running the command again" `notInfixOf` shown =
+        Left "no advice to look before running again"
+    | written /= out =
+        Left "the receipt file is not the receipt on standard output"
+    | any
+        (`isInfixOf` BC.unpack err)
+        ["HasCallStack", "Uncaught", "backtrace"] =
+        Left "an exception reached standard error"
+    | otherwise = Right ()
+  where
+    shown = BC.unpack out
+    closed =
+        "no block took it before its validity window closed" `isInfixOf` shown
+    notInfixOf a b = not (a `isInfixOf` b)
+
+-- | One finish, through the entry asked for, of an action, with standard output not a terminal: exit, standard output, standard error and the file asked for.
+awayFromATerminalFor
+    :: Bool
+    -> FilePath
+    -> IO Value
+    -> IO (ExitCode, ByteString, ByteString, ByteString)
+awayFromATerminalFor naming dir action = do
+    let file = dir </> "receipt.json"
+        end
+            | naming =
+                finishNaming [] nullTracer "registry register" (Just file) action
+            | otherwise = finish nullTracer "registry register" (Just file) action
+    ((code, err), out) <-
+        captured stdout (dir </> "stdout") $
+            captured stderr (dir </> "stderr") end
+    written <- BS.readFile file
+    pure (code, out, err, written)
 
 -- ---------------------------------------------------------
 -- The receipts

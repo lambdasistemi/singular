@@ -3,7 +3,7 @@
 {- | Stable bounded-wait failure identity, shared during the provider migration.
 Existing failure fields and rendering are preserved for callers and journals.
 -}
-module Singular.Registry.WaitTypes (WaitStage (..), WaitFailure (..)) where
+module Singular.Registry.WaitTypes (WaitStage (..), WaitFailure (..), txIdHex) where
 
 import Cardano.Crypto.Hash (hashToBytes)
 import Cardano.Ledger.Hashes (extractHash)

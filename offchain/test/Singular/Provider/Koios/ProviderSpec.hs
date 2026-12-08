@@ -1424,7 +1424,13 @@ spec = describe "Koios ledger provider constructor" $ do
                         )
                         (Network 42)
                         (pure (Right source))
-                        (pollingClient target visibleAt (timeSystemStartMs manifest))
+                        ( pollingClientTip
+                            id
+                            (Just (base + 312000))
+                            target
+                            visibleAt
+                            (timeSystemStartMs manifest)
+                        )
             forM_ [Just (base + 300), Just (base + 10000), Nothing] $ \visibleAt -> do
                 let action =
                         Confirmation.confirmTransaction
@@ -1459,14 +1465,16 @@ spec = describe "Koios ledger provider constructor" $ do
                     (Nothing, Left (Confirmation.ConfirmationWaitFailure failure)) -> do
                         waitStage failure `shouldBe` SessionConfirmationWait
                         waitTxId failure `shouldBe` keyOf target
-                        waitClosedAt failure `shouldBe` Just (base + 300000)
+                        -- a window made of the clock alone, with no upper slot, is never called closed: the transaction may still land
+                        waitClosedAt failure `shouldBe` Nothing
                         waitBound failure `shouldBe` 310
+                        -- the wait runs to its 310 s bound, polling every 5 s after the first seconds: about 66 reads, not one more per second
                         length
                             [ ()
                             | RawExchange _ request _ <- providerEvents state
                             , Client.rawCall request == Wire.CallTxInfo
                             ]
-                            `shouldSatisfy` (<= 64)
+                            `shouldSatisfy` (<= readsBound)
                     _ ->
                         expectationFailure
                             "bounded output visibility produced another outcome"
@@ -1518,6 +1526,122 @@ spec = describe "Koios ledger provider constructor" $ do
                             expectationFailure
                                 "confirmation changed a provider failure into another outcome"
                     now `shouldBe` base
+
+    forM_
+        [
+            ( "a chain that stopped just after the window"
+            , (+ 3000)
+            , True
+            )
+        ,
+            ( "a chain that stopped before the window ended"
+            , \upperStart -> upperStart - 1000
+            , False
+            )
+        ]
+        $ \(label, stoppedAt, closes) ->
+            it
+                ( "ends a transaction that was not included as window closed when the chain passed its window and the margin has elapsed, and does not when the chain did not: "
+                    <> label
+                )
+                $ do
+                    (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
+                    let source = TimeSource manifest genesis eras
+                        genesisMs = timeSystemStartMs manifest
+                        upperStart = genesisMs + 40000
+                        deadline = upperStart + 120000
+                        -- the clock starts after the window, before the margin has elapsed
+                        base = upperStart + 5000
+                        (original, _, _) = dependentPair True
+                        target =
+                            original
+                                & bodyTxL . vldtTxBodyL
+                                    .~ ValidityInterval SNothing (SJust (SlotNo 400))
+                        provider =
+                            koiosProvider
+                                pollProviderRuntime
+                                (Network 42)
+                                (pure (Right source))
+                                ( pollingClientTip
+                                    (min (stoppedAt upperStart))
+                                    (Just (deadline + 20000))
+                                    target
+                                    Nothing
+                                    genesisMs
+                                )
+                        (result, (state, now, _)) =
+                            runState
+                                ( Confirmation.confirmTransaction
+                                    (pollingRuntime base)
+                                    provider
+                                    (Network 42)
+                                    target
+                                )
+                                (initialProviderState, base, [])
+                    case (closes, result) of
+                        (True, Left (Confirmation.ConfirmationWaitFailure failure)) -> do
+                            waitClosedAt failure `shouldBe` Just deadline
+                            now `shouldSatisfy` (>= deadline)
+                            now `shouldSatisfy` (< deadline + 5000)
+                        (False, Left (Confirmation.ConfirmationWaitFailure failure)) -> do
+                            -- the poll went on through the margin and gave up by its bound: it never claimed a closed window
+                            waitClosedAt failure `shouldBe` Nothing
+                            now `shouldSatisfy` (> deadline + 15000)
+                        _ ->
+                            expectationFailure
+                                ( "a transaction that was not included ended some other way: "
+                                    <> show result
+                                )
+                    Set.null (openSessions state) `shouldBe` True
+
+    it
+        "does not call a window closed when its upper slot could not be resolved: the transaction may still land"
+        $ do
+            (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
+            let source = TimeSource manifest genesis eras
+                genesisMs = timeSystemStartMs manifest
+                base = genesisMs + 1000
+                (original, _, _) = dependentPair True
+                target =
+                    original
+                        & bodyTxL . vldtTxBodyL
+                            .~ ValidityInterval SNothing (SJust (SlotNo 400))
+                provider =
+                    koiosProvider
+                        pollProviderRuntime
+                        (Network 42)
+                        (pure (Right source))
+                        (pollingClientTip id (Just (base + 312000)) target Nothing genesisMs)
+                -- the read of the window fails: the upper slot is not resolved, and the wait falls back on the clock
+                runtime =
+                    (pollingRuntime base)
+                        { Confirmation.attemptWindowRead = \_ ->
+                            pure
+                                ( Left
+                                    ( Confirmation.ConfirmationReadFailure
+                                        (BackendReadFailure "the window could not be read")
+                                    )
+                                )
+                        }
+                (result, (state, now, _)) =
+                    runState
+                        (Confirmation.confirmTransaction runtime provider (Network 42) target)
+                        (initialProviderState, base, [])
+            case result of
+                Left (Confirmation.ConfirmationWaitFailure failure) -> do
+                    waitClosedAt failure `shouldBe` Nothing
+                    now `shouldSatisfy` (>= base + 300000)
+                _ ->
+                    expectationFailure
+                        ("an unresolved window ended some other way: " <> show result)
+            Set.null (openSessions state) `shouldBe` True
+
+    it
+        "the bound on the reads of a 310 s wait holds the schedule of the wait and not a poll every second"
+        $ do
+            readsOver (\delay -> min 5 (delay * 2)) 310
+                `shouldSatisfy` (<= readsBound)
+            readsOver (const 1) 310 `shouldSatisfy` (> readsBound)
 
     it "retains the validated upper-bound start and uncapped margin" $ do
         (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
@@ -2694,9 +2818,34 @@ pollingRuntime origin =
 
 -- Synthetic time-dependent raw responses pass through the actual shared
 -- client/Wire and shipping constructor. An unrelated output is visible first.
+
+{- | The most reads of a transaction a wait of 310 s may make: the schedule of the wait is one second, then doubling to five, then every five seconds, about 66 reads; a poll every second
+would make 311.
+-}
+readsBound :: Int
+readsBound = 70
+
+-- | The reads a schedule of delays (seconds, from the first) makes until the bound (seconds).
+readsOver :: (Int -> Int) -> Int -> Int
+readsOver next bound = go 0 1
+  where
+    go elapsed delay
+        | elapsed > bound = 0
+        | otherwise = 1 + go (elapsed + delay) (next delay)
+
 pollingClient
     :: ConwayTx -> Maybe Integer -> Integer -> Client.Koios (State PollState)
-pollingClient target visibleAt genesisMs = Client.Koios recordedConfig (Client.Transport answer)
+pollingClient = pollingClientTip id Nothing
+
+-- | The polling client whose tip shows the chain as it was at the time the function gives for the clock: a chain that has stopped, or lags. Past the clock given, the tip read fails: the pure clock cannot interrupt a poll, so a poll that never ends is made to end.
+pollingClientTip
+    :: (Integer -> Integer)
+    -> Maybe Integer
+    -> ConwayTx
+    -> Maybe Integer
+    -> Integer
+    -> Client.Koios (State PollState)
+pollingClientTip tipOf failAfter target visibleAt genesisMs = Client.Koios recordedConfig (Client.Transport answer)
   where
     reference = TxIn (keyOf target) (TxIx 0)
     output = case toList (target ^. bodyTxL . outputsTxBodyL) of
@@ -2712,18 +2861,27 @@ pollingClient target visibleAt genesisMs = Client.Koios recordedConfig (Client.T
         now <- gets (\(_, clock, _) -> clock)
         pure $ case Client.rawCall request of
             Wire.CallTip ->
-                okJson
-                    []
-                    ( jsonBytes
-                        [ object
-                            [ "abs_slot" .= ((now - genesisMs) `div` 100)
-                            , "hash" .= Text.replicate 32 "ab"
-                            , "block_height" .= (1 :: Int)
-                            , "epoch_no" .= (0 :: Int)
-                            , "block_time" .= (now `div` 1000)
-                            ]
-                        ]
-                    )
+                if maybe False (now >) failAfter
+                    then
+                        Client.singleExchange
+                            ( Left
+                                ( Client.NoRecording
+                                    "the tip read failed past the clock the control allows"
+                                )
+                            )
+                    else
+                        okJson
+                            []
+                            ( jsonBytes
+                                [ object
+                                    [ "abs_slot" .= ((tipOf now - genesisMs) `div` 100)
+                                    , "hash" .= Text.replicate 32 "ab"
+                                    , "block_height" .= (1 :: Int)
+                                    , "epoch_no" .= (0 :: Int)
+                                    , "block_time" .= (tipOf now `div` 1000)
+                                    ]
+                                ]
+                            )
             Wire.CallTxInfo ->
                 okJson
                     []
