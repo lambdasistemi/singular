@@ -1156,6 +1156,7 @@
                   python3 ${./tools/script_hash_comparison.py} \
                     --base "$root/specs/743-update-terminate-no-pin/evidence/onchain-removal-base.json" \
                     --record "$root/specs/743-update-terminate-no-pin/evidence/onchain-removals.json" \
+                    --record "$root/specs/855-configuration-token/evidence/declared-changes.json" \
                     --registry "$work/registry" --application "$work/application" \
                     --merged "$work/merged" \
                     --registry-manifest "$root/onchain/script-identity.json" \
