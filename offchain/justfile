@@ -19,7 +19,8 @@ provider-tests:
         bin=$(cabal list-bin -O0 cage-tests --enable-tests)
         root=$PWD
         stage=$(mktemp -d)
-        trap "rm -rf $stage" EXIT
+        cleanup() { rm -rf -- "$stage"; }
+        trap cleanup EXIT
         mkdir -p "$stage/test"
         cp -R test/fixtures "$stage/test/fixtures"
         chmod -R u+w "$stage/test/fixtures"

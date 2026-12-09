@@ -35,10 +35,14 @@ def main():
         for name in tool.CREATION.values()
     ]
     receipts = (*tool.BATCH_HISTORY, tool.BATCH_EARLIER, tool.BATCH)
-    recordings = [
+    # The path a receipt recorded, and where the recording lives now: the same
+    # resolution the generator applies, so a moved recording is staged where the
+    # generator looks for it and a receipt is never rewritten to follow it.
+    recorded = [
         json.loads((root / name).read_text())["claim"]["target"]["source"]
         for name in receipts
     ]
+    recordings = [tool.MOVED_RECORDINGS.get(name, name) for name in recorded]
     names = [tool.PAGE, *tool.CREATION.values(), *chains, *receipts, *recordings]
     controls = 0
 
@@ -179,10 +183,10 @@ def main():
             (scratch / name).write_bytes(kept)
 
         # A parameter recording that a receipt names is removed or altered: refused.
-        for name in recordings:
+        for named, name in zip(recorded, recordings):
             kept = (scratch / name).read_bytes()
             (scratch / name).unlink()
-            refuses(scratch, "source recording missing: " + name)
+            refuses(scratch, "source recording missing: " + named)
             (scratch / name).write_bytes(kept + b"\n")
             refuses(scratch, "differs from the hash its receipt names")
             (scratch / name).write_bytes(kept)
