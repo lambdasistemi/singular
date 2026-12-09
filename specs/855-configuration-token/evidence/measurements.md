@@ -15,6 +15,11 @@ The rows are `Singular.State.StateMeasurementSpec` (this branch, hosted in the `
 
 Both transactions carry the state script in the witness set (the builders' default when no reference output is named), so the sizes include about 8 KB of script; with a reference script the size falls by that amount. The application is a stand-in script that accepts everything; on this branch its step mints the configuration token the state script requires, on main there is no such step (the open-datum configuration record is added by the application's own builder in both cases and is not in these numbers).
 
+## Revisions
+
+- This branch: the figures were taken at `71302d8a9` and the measurement rows run again in the full `cage-tests` run at `1fd3622c3` (1802 examples, 0 failures; `receipts/part2b-1fd3622c3-O1.log`). The state script (hash `f2eda709…`) and the state builders are unchanged between them.
+- origin/main: `1475d69c1` for the numbers, with the state script and builders unchanged up to the current head `39b61ab76` (`git log 1475d69c1..origin/main -- onchain offchain/lib/Singular/State` is empty).
+
 ## Results
 
 | transaction | script | origin/main `1475d69c1` | this branch | 
