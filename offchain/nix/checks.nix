@@ -14,9 +14,7 @@ let
   # not in it.
   haskellSources = pkgs.lib.fileset.toSource {
     root = ../..;
-    fileset = pkgs.lib.fileset.fileFilter (
-      file: file.hasExt "hs" || file.hasExt "cabal"
-    ) ../..;
+    fileset = pkgs.lib.fileset.fileFilter (file: file.hasExt "hs" || file.hasExt "cabal") ../..;
   };
   # Recorded tests read fixtures relative to cwd and copy them for mutation.
   # Stage writable copies so their corruption controls work from any cwd.
