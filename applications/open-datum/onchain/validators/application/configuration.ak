@@ -57,6 +57,7 @@ pub fn configuration_shape(
 ) -> Bool {
   and {
     output.address.payment_credential == Script(application_policy),
+    output.address.stake_credential == None,
     when held_datum(output) is {
       Some(Configuration { .. }) -> True
       _ -> False
@@ -74,7 +75,7 @@ pub fn opened_registry(
   application_policy: PolicyId,
   seed: OutputReference,
 ) -> RegistryIdentity {
-  registry_identity(state_policy, seed, state_policy)
+  registry_identity(state_policy, seed, application_policy)
 }
 
 /// Model guard `configurationSeed`: the seed is spent by exactly one input.
@@ -98,8 +99,21 @@ pub fn configuration_unspendable(
   application_policy: PolicyId,
   inputs: List<Input>,
 ) -> Bool {
-  let _ = (application_policy, inputs)
-  True
+  list.all(
+    inputs,
+    fn(input) {
+      !(input.output.address.payment_credential == Script(application_policy) && is_record(
+        input.output,
+      ))
+    },
+  )
+}
+
+fn is_record(output: Output) -> Bool {
+  when held_datum(output) is {
+    Some(Configuration { .. }) -> True
+    _ -> False
+  }
 }
 
 /// Model guard `configurationMint`: the token of the record of `registry` is
