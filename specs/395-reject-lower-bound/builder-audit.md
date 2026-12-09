@@ -76,7 +76,7 @@ retained builder is safe or verified.
 ## Release failure
 
 The release job failed for a different timing cause: its untampered conformance
-reject batch's upper bound had expired. The [job](https://github.com/lambdasistemi/singular/actions/runs/37294907351/job/111713723071)
+reject batch's upper bound had expired. The job (Actions run 37294907351, job 111713723071; GitHub no longer serves its page)
 ran at `2a77ebbaf4ca30f2cda6c2fa29f10aad646e04b5`. Its archived node outcome for
 transaction `38a71ec287ea38fc50d5623f3c5f452e8e3d136771556e8e40be47446c17bae9`
 reports `OutsideValidityIntervalUTxO`: lower slot 1062, exclusive upper slot
