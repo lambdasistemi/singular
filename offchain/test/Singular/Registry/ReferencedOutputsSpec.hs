@@ -117,6 +117,7 @@ import Singular.Registry.Evidence
     )
 import Singular.Registry.Ledger (Addr, ConwayEra)
 import Singular.Registry.LedgerProvider
+import Singular.Registry.Lifecycle (fundingView)
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.ProviderTrace (tracedLedgerProvider)
 import Singular.Registry.SessionEvidence
@@ -324,6 +325,14 @@ agreesWithExactRead session ask = do
                 (oneAnswerEach ask . value)
                 batch
 
+-- | Whether a property holds, without reporting it.
+holds :: Property -> IO Bool
+holds property' = do
+    result <- quickCheckWithResult stdArgs{QC.chatty = False} property'
+    pure $ case result of
+        QC.Success{} -> True
+        _ -> False
+
 -- | Run a property and report its failure by name.
 runProperty :: Property -> Expectation
 runProperty property' = do
@@ -410,11 +419,7 @@ fakeKoios fault world request _ = pure $ case healthyReply of
     sent = \case
         Unpaged rows -> okJson [] (rowsBody rows)
         Paged rows -> pageAnswer rows (number "offset") (number "limit")
-    asked key = case Client.rawBody request of
-        Wire.JsonBody (Object body) -> case KM.lookup (Key.fromText key) body of
-            Just (Array items) -> [t | String t <- toList items]
-            _ -> []
-        _ -> []
+    asked key = askedIn key request
     number key = fromMaybe 0 (queryParam key request >>= readInt)
     readInt t = case reads (T.unpack t) of
         [(n, "")] -> Just n
@@ -506,6 +511,14 @@ stringsOf = \case
     Object fields -> concatMap stringsOf fields
     _ -> []
 
+-- | The texts a request's JSON body lists under a key.
+askedIn :: Text -> Client.RawRequest -> [Text]
+askedIn key request = case Client.rawBody request of
+    Wire.JsonBody (Object body) -> case KM.lookup (Key.fromText key) body of
+        Just (Array items) -> [t | String t <- toList items]
+        _ -> []
+    _ -> []
+
 rowsBody :: [Value] -> BS.ByteString
 rowsBody = BL.toStrict . encode
 
@@ -521,7 +534,15 @@ withKoios
     -> Int
     -> (Session NoWitness IO -> IO a)
     -> IO (a, [Client.RawRequest])
-withKoios fault size use = do
+withKoios fault size = withKoiosConfig fault (Client.ClientConfig size 200)
+
+-- | The same, over any paging configuration.
+withKoiosConfig
+    :: Fault
+    -> Client.ClientConfig
+    -> (Session NoWitness IO -> IO a)
+    -> IO (a, [Client.RawRequest])
+withKoiosConfig fault config use = do
     (manifest, genesis, historyBytes, _) <- loadNetworkFixture "preprod"
     runtime <- newIORuntime nullTracer (const (pure ()))
     (transport, requests) <- scriptedTransport (fakeKoios fault chain)
@@ -530,7 +551,7 @@ withKoios fault size use = do
                 runtime
                 (Network 1)
                 (pure (Right (TimeSource manifest genesis historyBytes)))
-                (Client.Koios (Client.ClientConfig size 200) transport)
+                (Client.Koios config transport)
     result <-
         acquire provider (Latest (Network 1)) use
             >>= either (fail . show) pure
@@ -540,6 +561,10 @@ withKoios fault size use = do
 -- | The same, when the requests are not what is looked at.
 inKoios :: Fault -> Int -> (Session NoWitness IO -> IO a) -> IO a
 inKoios fault size use = fst <$> withKoios fault size use
+
+inKoiosConfig
+    :: Fault -> Client.ClientConfig -> (Session NoWitness IO -> IO a) -> IO a
+inKoiosConfig fault config use = fst <$> withKoiosConfig fault config use
 
 -- ---------------------------------------------------------------------
 -- Staged transactions over the chain
@@ -662,6 +687,41 @@ agreementSpec = describe "agrees with the exact read" $ do
 
 failureSpec :: Spec
 failureSpec = describe "a missing reference is not a failure" $ do
+    describe "the agreement property" $ do
+        let refusing failure =
+                carryingSession
+                    { outputs = const (pure (Left failure))
+                    , referencedOutputs = const (pure (Left failure))
+                    }
+            ask = reference txA 0 NE.:| []
+            agrees session = holds (ioProperty (agreesWithExactRead session ask))
+        it "holds when the batch read refuses as the exact read does" $
+            agrees (refusing (BackendReadFailure "down")) `shouldReturn` True
+        it "fails when the batch read refuses differently from the exact read" $ do
+            let session =
+                    (refusing (BackendReadFailure "down"))
+                        { referencedOutputs =
+                            const (pure (Left (BackendReadFailure "another")))
+                        }
+            agrees session `shouldReturn` False
+        it "fails when the batch read answers where the exact read refuses" $ do
+            let session =
+                    (refusing (BackendReadFailure "down"))
+                        { referencedOutputs =
+                            const
+                                ( pure
+                                    ( Right
+                                        ( Evidenced
+                                            ReferencedOutputs
+                                                { liveOutputs = []
+                                                , missingReferences = [reference txA 0]
+                                                }
+                                            Nothing
+                                        )
+                                    )
+                                )
+                        }
+            agrees session `shouldReturn` False
     it
         "answers an ask of only spent and unknown references, not a refusal"
         $ do
@@ -896,6 +956,13 @@ wrapperSpec = describe "every session wrapper carries the read" $ do
                 runProperty . forAll (genAsk pool) $
                     ioProperty . agreesWithExactRead wrapped
     it
+        "agrees with the exact read through the funding view, which filters only address answers"
+        $ runProperty
+            . forAll (genAsk pool)
+        $ ioProperty
+            . agreesWithExactRead
+                (fundingView [reference txA 0] carryingSession)
+    it
         "traces the read as one call, with its answer, through the traced provider"
         $ do
             events <- newIORef []
@@ -976,21 +1043,55 @@ wrapperSpec = describe "every session wrapper carries the read" $ do
 batchingSpec :: Spec
 batchingSpec = describe "Koios reads in batches" $ do
     it
-        "makes the same requests for one reference as for a whole batch width"
+        "answers what the exact reads say when the page limit would refuse a grouped listing"
         $ do
-            let width = 20
-            counts <- forM [1 .. 5] $ \n -> do
-                let ask = NE.fromList (take n pool)
-                (answer, seen) <- withKoios Healthy width $ \session ->
-                    fmap (fmap value) (referencedOutputs session ask)
-                answer `shouldBe` Right (modelAnswer chain (NE.toList ask))
-                pure (length seen)
+            -- two addresses, each with three live rows, at two rows a page
+            -- and two pages: each exact read fits, one listing of both would not
+            let ask = reference txA 0 NE.:| [reference txA 3]
+            (batch, exact) <-
+                inKoiosConfig Healthy (Client.ClientConfig 2 2) $ \session -> do
+                    batchRead <- referencedOutputs session ask
+                    exactReads <- referencedFromExactReads (outputs session) ask
+                    pure (fmap value batchRead, fmap value exactReads)
+            exact `shouldBe` Right (modelAnswer chain (NE.toList ask))
+            batch `shouldBe` exact
+    it "reads each address as the exact read reads it, once per address" $ do
+        let ask = NE.fromList [reference txA 0, reference txA 3, reference txB 2]
+        (_, seen) <- withKoios Healthy 20 $ \session ->
+            referencedOutputs session ask
+        let addressReads =
+                [r | r <- seen, Client.rawCall r == Wire.CallAddressUtxos]
+        -- three references at two addresses: two reads, one address in each
+        map (length . askedIn "_addresses") addressReads `shouldBe` [1, 1]
+        length [() | r <- seen, Client.rawCall r == Wire.CallTxInfo]
+            `shouldBe` 1
+    it
+        "makes the same requests for references that share their producers and addresses"
+        $ do
+            -- A0, A2 and B2 sit at one address and come from two transactions
+            counts <-
+                forM
+                    [ [reference txA 0]
+                    , [reference txA 0, reference txA 2]
+                    , [reference txA 0, reference txA 2, reference txB 2]
+                    ]
+                    $ \asked -> do
+                        (answer, seen) <- withKoios Healthy 20 $ \session ->
+                            fmap (fmap value) (referencedOutputs session (NE.fromList asked))
+                        answer `shouldBe` Right (modelAnswer chain asked)
+                        pure (length seen)
             case counts of
                 first : rest -> do
                     first `shouldSatisfy` (>= 1)
                     rest `shouldSatisfy` all (== first)
-                    first `shouldSatisfy` (<= 3)
                 [] -> expectationFailure "no asks were made"
+    it "makes more requests for more distinct addresses" $ do
+        counts <-
+            forM [[reference txA 0], [reference txA 0, reference txA 3]] $ \asked -> do
+                (_, seen) <- withKoios Healthy 20 $ \session ->
+                    referencedOutputs session (NE.fromList asked)
+                pure (length seen)
+        counts `shouldSatisfy` (\xs -> and (zipWith (<) xs (drop 1 xs)))
     it "sees growth when each reference is read exactly" $ do
         -- the instrument can observe growth: the same references read one
         -- exact read at a time cost more requests as the ask grows
