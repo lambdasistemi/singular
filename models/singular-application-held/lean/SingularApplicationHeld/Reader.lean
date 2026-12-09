@@ -52,7 +52,8 @@ structure ReaderRequest where
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
 
 /-- Complete asset answers concern exactly activeAsset h c request.registry request.key.
-State evidence is needed only after a complete empty asset answer. -/
+State evidence is needed for every answer that rests on a registry: an active holding, a
+live or pending answer, and an absence. The trie is needed only for an absence. -/
 structure ReaderObservation where
   network : ReaderRead Nat
   release : Option PublishedRelease

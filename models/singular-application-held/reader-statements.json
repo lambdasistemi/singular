@@ -2589,7 +2589,7 @@
   },
   "closureMode": "shared",
   "proofSourceHashes": {
-    "models/singular-application-held/lean/SingularApplicationHeld/Reader.lean": "3f5ed2a03f4cc54650fdd5b9c88399ead17e78862e10dea0951e9cdde1a5b724",
+    "models/singular-application-held/lean/SingularApplicationHeld/Reader.lean": "57756bd86cd262cb2c27f1a3c0b3bc28db85e21458782a129642136193cf2444",
     "models/singular-application-held/lean/SingularApplicationHeld/ReaderQuery.lean": "af038eea4f499a12a39b91ed0ea37df8298e5777afd1470aff802b4d8fc2c7a6",
     "models/singular-application-held/lean/SingularApplicationHeld/ReaderStatements.lean": "57a31affb447892c2d113037bda2d7775f167deb9e15d338f66820a3150c3ad9",
     "models/singular-application-held/lean/ReaderMain.lean": "8e4a04874fe5a4e8953d61f54a1ee1df66c5c10fb1eb52eb8805d82bdcfecd69",
