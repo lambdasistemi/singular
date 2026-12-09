@@ -154,13 +154,13 @@ These figures are generated from the [kept measurement receipt](https://github.c
 
 | Binding | Recorded value |
 |---|---|
-| Receipt SHA-256 | `24d17325b6fba67f9cd3398ff242969a0e347080560303d23cb7a6315fdb8dae` |
+| Receipt SHA-256 | `013d8822b36f0339c0a6ac62e8bf5d15d8ddcacf703de2bd364633fb0ae1e892` |
 | Parameter recording date | Fri, 30 Oct 2026 13:24:40 GMT |
 | Parameter source | [test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json](https://github.com/lambdasistemi/singular/blob/main/test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json) |
 | Parameter source SHA-256 | `1211aa0b6219e5ba4248580882ff06fb60802b2b727a172ab8e5f288ad74e217` |
 | Evaluated parameter bytes SHA-256 | `49e19000ee0c4b8f7d289378b639693a987793fa5066f3080a83ad4013d6ef09` |
-| Applied request script | `ScriptHash "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7"` |
-| Applied state script | `ScriptHash "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679"` |
+| Applied request script | `ScriptHash "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5"` |
+| Applied state script | `ScriptHash "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a"` |
 | Maximum transaction memory | 17500000 |
 | Maximum transaction steps | 10000000000 |
 | Maximum ledger-counted bytes | 16384 |
@@ -170,25 +170,25 @@ Bytes are the complete signed transaction length; ledger-counted bytes are liste
 
 | Kind | Accepted requests | Next refused requests | Exceeded limit | Memory | Steps | Signed bytes | Fee (lovelace) | Ledger-counted bytes |
 |---|---|---|---|---|---|---|---|---|
-| registrations | 4 | 5 | memory | 13875377 | 5770269582 | 3219 | 1778010 | 3218 |
-| terminations | 7 | 8 | memory | 15666610 | 6324460088 | 4358 | 1971430 | 4357 |
-| mixed | 6 | 7 | memory | 17081874 | 7031315136 | 4320 | 2102386 | 4319 |
+| registrations | 4 | 5 | memory | 16269318 | 6552788980 | 3251 | 1984978 | 3250 |
+| terminations | 7 | 8 | memory | 16541578 | 6741851953 | 4388 | 2064339 | 4387 |
+| mixed | 5 | 6 | memory | 16295897 | 6533429816 | 3880 | 2012787 | 3879 |
 
 Per-request figures are exact total divided by accepted count, including transaction overhead. A fraction is exact, not a rounded price.
 
 | Kind | Memory per request | Steps per request | Signed bytes per request | Fee per request (lovelace) |
 |---|---|---|---|---|
-| registrations | 13875377/4 | 5770269582/4 | 3219/4 | 1778010/4 |
-| terminations | 15666610/7 | 6324460088/7 | 4358/7 | 1971430/7 |
-| mixed | 17081874/6 | 7031315136/6 | 4320/6 | 2102386/6 |
+| registrations | 16269318/4 | 6552788980/4 | 3251/4 | 1984978/4 |
+| terminations | 16541578/7 | 6741851953/7 | 4388/7 | 2064339/7 |
+| mixed | 16295897/5 | 6533429816/5 | 3880/5 | 2012787/5 |
 
 The marginal last request is the difference from the preceding kept prefix. It is an observation for this ordered workload, not a constant cost per request.
 
 | Kind | Last-request memory | Last-request steps | Last-request signed bytes | Last-request fee (lovelace) |
 |---|---|---|---|---|
-| registrations | 5289589 | 2187234113 | 723 | 494727 |
-| terminations | 3292625 | 1380971343 | 534 | 313051 |
-| mixed | 3151389 | 1314442221 | 470 | 297288 |
+| registrations | 6205512 | 2479516272 | 725 | 568737 |
+| terminations | 3476454 | 1467692396 | 534 | 329910 |
+| mixed | 5708671 | 2298306597 | 789 | 529819 |
 
 The workload starts from the registry sizes below. The listed sequence is the accepted named prefix; the mixed result concerns that alternating order only. The digest binds the full initial datum shapes in the receipt, alongside the kept trie inputs.
 
@@ -196,7 +196,7 @@ The workload starts from the registry sizes below. The listed sequence is the ac
 |---|---|---|---|---|---|
 | registrations | 12 | 0 | 10 | registration, registration, registration, registration | d4754712e4097fd3acda3aa98bbb0b8004aa824be54824b34997b03b1a6f0f33 |
 | terminations | 12 | 12 | 10 | termination, termination, termination, termination, termination, termination, termination | a17291318b46dbd97e13151f681e134e67617c6ee6db95065795e1dd9eb62b25 |
-| mixed | 12 | 6 | 10 | registration, termination, registration, termination, registration, termination | 4864cdd37ec32e5d745738367f3a662ef49c0eac5d6690bf5df1f638637dbacb |
+| mixed | 12 | 6 | 10 | registration, termination, registration, termination, registration | 070668bb9d50ddacf85fd5dc5de8f37d7fdc04b8e17359f766adcbbd1e522c6f |
 
 <!-- batch-limits:end -->
 
