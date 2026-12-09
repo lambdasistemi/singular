@@ -15,6 +15,7 @@ the verbatim command that proves it. Hosted checks on the pull request head are 
 | G5 | conformance support sessions carry the read | `conformance.yml` `conformance-checks`, `format-check` | `cd conformance && nix run --quiet .#conformance-appendix-tests`; `cd conformance && nix run --quiet .#format-check` | 0 |
 | G6 | node confinement, input-output ownership and root lint | `ci.yml` `dev-shell-checks`, `dev-shell` | `nix develop --quiet -c just node-confinement`; `nix develop --quiet -c just node-confinement-controls`; `nix develop --quiet -c just io-ownership-check`; `nix develop --quiet -c just lint` | 0 |
 | G7 | pages and the specification folder | `ci.yml` `rendered-docs` | `nix run --quiet .#docs-check`, run with only `nix` and `git` on the path | 0 |
+| G8 | the registry tree names no application (added in gate version 2, after the hosted run of 2b09c627 refused the census table) | `ci.yml` `offchain-component-build`, its separation steps | `nix run --quiet .#application-separation-check`; `nix run --quiet .#application-separation-controls`; both again under `env -i` with only `nix` and `git` on the path | 0 |
 
 ## Budget
 
