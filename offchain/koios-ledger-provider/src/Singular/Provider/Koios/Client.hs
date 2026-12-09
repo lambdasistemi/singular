@@ -407,7 +407,8 @@ readInt t = case reads (T.unpack (T.strip t)) of
     _ -> Nothing
 
 {- | One unpaged request, decoded, with the attempts it took. The answer
-must be whole before it is decoded: see 'wholeAnswer'.
+must not say it is partial before it is decoded: see 'partialContent'
+and 'wholeAnswer'.
 -}
 single
     :: (Monad m)
@@ -420,25 +421,33 @@ single k req decode = do
     let failure = failing (requestCall req)
         attempts = exchangeAttempts ex
         undecodable = failure attempts . Undecodable
+        refuse = failure attempts . IncompletePage
     pure $ do
         a <- answerOf failure 0 ex
+        first refuse (partialContent a)
         v <- first undecodable (parseBody (answerBody a))
-        first (failure attempts . IncompletePage) $
-            wholeAnswer (pageSize (koiosConfig k)) a v
+        first refuse (wholeAnswer (pageSize (koiosConfig k)) a v)
         (,) attempts <$> first undecodable (decode v)
 
-{- | Whether an answer to an unpaged request is the whole answer: nothing
-in it says otherwise. Its status is not 206, partial content; it holds no
-more rows than a page; and its @Content-Range@, when it has one, can be read
-and names exactly the rows the body holds, from the first, with no stated
-total that the rows do not match. A range that states no total, or no range
-at all, is an ordinary whole answer. Paged answers are 206 by design and
-never come here.
+{- | An answer with status 206, partial content, is not the whole answer
+whatever its body holds, so it is refused before the body is read. Paged
+answers are 206 by design and never come here.
+-}
+partialContent :: Answer -> Either PageRefusal ()
+partialContent a
+    | answerStatus a == 206 =
+        Left (PageCutOff 0 "the service answers 206, partial content")
+    | otherwise = Right ()
+
+{- | Whether the body of an answer to an unpaged request is the whole answer:
+nothing in it says otherwise. It holds no more rows than a page, and its
+@Content-Range@, when it has one, can be read and names exactly the rows the
+body holds, from the first, with no stated total that the rows do not match.
+A range that states no total, or no range at all, is an ordinary whole
+answer.
 -}
 wholeAnswer :: Int -> Answer -> Value -> Either PageRefusal ()
 wholeAnswer size a v
-    | answerStatus a == 206 =
-        Left (PageCutOff 0 "the service answers 206, partial content")
     | held > size = Left (PageOverLimit 0 held size)
     | otherwise = case header "content-range" a of
         Nothing -> Right ()
