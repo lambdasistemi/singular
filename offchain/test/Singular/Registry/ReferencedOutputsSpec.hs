@@ -144,6 +144,7 @@ spec = describe "reading several output references at once" $ do
     shapeSpec
     agreementSpec
     failureSpec
+    endpointSpec
     chainedSpec
     wrapperSpec
     batchingSpec
@@ -334,72 +335,80 @@ runProperty property' = do
 -- The fake Koios service: one consistent chain, every request counted
 -- ---------------------------------------------------------------------
 
+-- | How a service misbehaves at one endpoint.
+data Damage
+    = -- | no answer at all
+      Down
+    | -- | an answer that has no rows
+      Omits
+    | -- | rows that disagree with what the other endpoints say
+      Alters
+    deriving stock (Eq, Show, Enum, Bounded)
+
 data Fault
     = Healthy
-    | UtxoInfoDown
-    | TxInfoDown
+    | Damaged Wire.Call Damage
     | -- | tx_info names an output index twice with different outputs
       TxInfoRepeatsIndex TxId
-    | -- | tx_info has no row for this producer although the chain knows it
-      TxInfoOmits TxId
 
 instance Show Fault where
     show = \case
         Healthy -> "Healthy"
-        UtxoInfoDown -> "UtxoInfoDown"
-        TxInfoDown -> "TxInfoDown"
+        Damaged call damage -> show damage <> " at " <> T.unpack (Wire.callName call)
         TxInfoRepeatsIndex _ -> "TxInfoRepeatsIndex"
-        TxInfoOmits _ -> "TxInfoOmits"
+
+-- | The rows an endpoint answers, and whether it pages them.
+data Reply = Unpaged [Value] | Paged [Value]
 
 fakeKoios
     :: Fault -> Chain -> Client.RawRequest -> Int -> IO Client.Exchange
-fakeKoios fault world request _ = pure $ case Client.rawCall request of
-    Wire.CallTxInfo -> case fault of
-        TxInfoDown -> down
-        _ ->
-            okJson
-                []
-                ( rowsBody
-                    [ txInfoRow tx
-                    | tx <- chainTxs world
-                    , Wire.txIdHex (txIdTx tx) `elem` asked "_tx_hashes"
-                    , omitted /= Just (txIdTx tx)
-                    ]
-                )
-    Wire.CallUtxoInfo -> case fault of
-        UtxoInfoDown -> down
-        _ ->
-            okJson
-                []
-                ( rowsBody
-                    [ utxoInfoRow (r, out)
-                    | tx <- chainTxs world
-                    , (r, out) <- outputsOf tx
-                    , referenceText r `elem` asked "_utxo_refs"
-                    ]
-                )
-    Wire.CallAddressUtxos ->
-        pageAnswer
-            [ addressRow (r, out)
-            | tx <- chainTxs world
-            , (r, out) <- outputsOf tx
-            , not (Set.member r (chainSpent world))
-            , Wire.renderAddress (out ^. addrTxOutL) `elem` asked "_addresses"
-            ]
-            (number "offset")
-            (number "limit")
-    other ->
+fakeKoios fault world request _ = pure $ case healthyReply of
+    Nothing ->
         Client.singleExchange
             ( Left
-                (Client.NoRecording ("unexpected call " <> Wire.callName other))
+                ( Client.NoRecording
+                    ("unexpected call " <> Wire.callName (Client.rawCall request))
+                )
             )
+    Just reply -> case fault of
+        Damaged call damage
+            | call == Client.rawCall request -> case damage of
+                Down ->
+                    Client.singleExchange
+                        (Left (Client.NoConnection "the service is down"))
+                Omits -> sent (rowsOf (const []) reply)
+                Alters -> sent (rowsOf (map alter) reply)
+        _ -> sent reply
   where
-    down =
-        Client.singleExchange
-            (Left (Client.NoConnection "the service is down"))
-    omitted = case fault of
-        TxInfoOmits dropped -> Just dropped
+    healthyReply = case Client.rawCall request of
+        Wire.CallTxInfo ->
+            Just . Unpaged $
+                [ txInfoRow tx
+                | tx <- chainTxs world
+                , Wire.txIdHex (txIdTx tx) `elem` asked "_tx_hashes"
+                ]
+        Wire.CallUtxoInfo ->
+            Just . Unpaged $
+                [ utxoInfoRow (r, out)
+                | tx <- chainTxs world
+                , (r, out) <- outputsOf tx
+                , referenceText r `elem` asked "_utxo_refs"
+                ]
+        Wire.CallAddressUtxos ->
+            Just . Paged $
+                [ addressRow (r, out)
+                | tx <- chainTxs world
+                , (r, out) <- outputsOf tx
+                , not (Set.member r (chainSpent world))
+                , Wire.renderAddress (out ^. addrTxOutL) `elem` asked "_addresses"
+                ]
         _ -> Nothing
+    rowsOf change = \case
+        Unpaged rows -> Unpaged (change rows)
+        Paged rows -> Paged (change rows)
+    sent = \case
+        Unpaged rows -> okJson [] (rowsBody rows)
+        Paged rows -> pageAnswer rows (number "offset") (number "limit")
     asked key = case Client.rawBody request of
         Wire.JsonBody (Object body) -> case KM.lookup (Key.fromText key) body of
             Just (Array items) -> [t | String t <- toList items]
@@ -445,6 +454,25 @@ fakeKoios fault world request _ = pure $ case Client.rawCall request of
                 : ("is_spent" .= Set.member r (chainSpent world))
                 : outputFields (r, out)
             )
+
+{- | Every lovelace amount in a row, at any depth, one more than it was: the
+same output, said differently by this endpoint than by the others.
+-}
+alter :: Value -> Value
+alter = \case
+    Object fields -> Object (KM.mapWithKey change fields)
+    Array items -> Array (fmap alter items)
+    other -> other
+  where
+    change key = \case
+        String t
+            | key == Key.fromText "value"
+            , Just n <- readInteger t ->
+                String (T.pack (show (n + 1)))
+        other -> alter other
+    readInteger t = case reads (T.unpack t) of
+        [(n, "")] -> Just (n :: Integer)
+        _ -> Nothing
 
 outputFields :: (TxIn, TxOut ConwayEra) -> [Pair]
 outputFields (TxIn key (TxIx index), out) =
@@ -645,17 +673,17 @@ failureSpec = describe "a missing reference is not a failure" $ do
                         { liveOutputs = []
                         , missingReferences = sort (NE.toList ask)
                         }
-    it "refuses a backend failure by its own name, and never as missing" $
-        forM_ [UtxoInfoDown, TxInfoDown] $ \fault -> do
+    it "refuses a failing endpoint by its own name, and never as missing" $
+        forM_ [Wire.CallTxInfo, Wire.CallAddressUtxos] $ \call -> do
             let ask = NE.fromList liveRefs
             healthy <- inKoios Healthy 5 $ \session ->
                 fmap (fmap value) (referencedOutputs session ask)
             healthy `shouldBe` Right (modelAnswer chain liveRefs)
-            answer <- inKoios fault 5 $ \session ->
+            answer <- inKoios (Damaged call Down) 5 $ \session ->
                 fmap (fmap value) (referencedOutputs session ask)
             case answer of
                 Left (BackendReadFailure _) -> pure ()
-                other -> expectationFailure (show fault <> ": " <> show other)
+                other -> expectationFailure (show call <> ": " <> show other)
     it "refuses a conflicting output with the name the exact read gives" $ do
         let conflicted = reference txA 0
         (exact, batch) <-
@@ -673,21 +701,63 @@ failureSpec = describe "a missing reference is not a failure" $ do
                 (referencedOutputs session (reference txB 2 NE.:| []))
         answer `shouldBe` Right (modelAnswer chain [reference txB 2])
     it
-        "refuses, not misses, a producer the service reports live and then omits"
-        $ do
-            healthy <- inKoios Healthy 5 $ \session ->
-                fmap
-                    (fmap value)
-                    (referencedOutputs session (reference txB 2 NE.:| []))
-            healthy `shouldBe` Right (modelAnswer chain [reference txB 2])
-            answer <- inKoios (TxInfoOmits (txIdTx txB)) 5 $ \session ->
-                fmap
-                    (fmap value)
-                    (referencedOutputs session (reference txB 2 NE.:| []))
-            case answer of
-                Left (BackendReadFailure _) -> pure ()
-                other ->
-                    expectationFailure ("expected a backend failure, got " <> show other)
+        "answers a producer the service omits as the exact read does: missing" $ do
+        let asked = reference txB 2
+        (batch, exact) <- inKoios (Damaged Wire.CallTxInfo Omits) 5 $ \session -> do
+            batchRead <- referencedOutputs session (asked NE.:| [])
+            exactRead <- outputs session (AtTxIn asked)
+            pure (fmap value batchRead, fmap value exactRead)
+        exact `shouldBe` Left (MissingOutput asked)
+        batch
+            `shouldBe` Right
+                ReferencedOutputs{liveOutputs = [], missingReferences = [asked]}
+
+{- | The endpoints the reads call, discovered by making them over a healthy
+service: the exact read of every reference of the pool and the batch read
+of all of it. No endpoint is named here.
+-}
+calledEndpoints :: IO (Set Wire.Call)
+calledEndpoints = do
+    (_, seen) <- withKoios Healthy 5 $ \session -> do
+        forM_ pool $ \r -> outputs session (AtTxIn r)
+        referencedOutputs session (NE.fromList pool)
+    pure (Set.fromList (map Client.rawCall seen))
+
+-- | The exact and the batch answers over the whole pool, under a fault.
+answersUnder
+    :: Fault
+    -> IO
+        ( Either ReadFailure ReferencedOutputs
+        , Either ReadFailure ReferencedOutputs
+        )
+answersUnder fault = inKoios fault 5 $ \session -> do
+    exact <- referencedFromExactReads (outputs session) (NE.fromList pool)
+    batch <- referencedOutputs session (NE.fromList pool)
+    pure (fmap value exact, fmap value batch)
+
+endpointSpec :: Spec
+endpointSpec = describe
+    "agrees with the exact read when the service misbehaves at an endpoint"
+    $ do
+        it "discovers the endpoints the reads call" $ do
+            calls <- calledEndpoints
+            Set.fromList [Wire.CallTxInfo, Wire.CallAddressUtxos]
+                `shouldSatisfy` (`Set.isSubsetOf` calls)
+        it "for every endpoint a read calls and every way it misbehaves" $ do
+            calls <- calledEndpoints
+            healthy <- answersUnder Healthy
+            forM_
+                [ Damaged call damage
+                | call <- Set.toList calls
+                , damage <- [minBound .. maxBound]
+                ]
+                $ \fault -> do
+                    -- the fault must change an answer, or it tests nothing
+                    damaged <- answersUnder fault
+                    (show fault, damaged /= healthy) `shouldBe` (show fault, True)
+                    inKoios fault 5 $ \session ->
+                        runProperty . forAll (genAsk pool) $
+                            ioProperty . agreesWithExactRead session
 
 chainedSpec :: Spec
 chainedSpec = describe
@@ -906,8 +976,8 @@ batchingSpec = describe "Koios reads in batches" $ do
     it
         "makes the same requests for one reference as for a whole batch width"
         $ do
-            let width = 5
-            counts <- forM [1 .. width] $ \n -> do
+            let width = 20
+            counts <- forM [1 .. 5] $ \n -> do
                 let ask = NE.fromList (take n pool)
                 (answer, seen) <- withKoios Healthy width $ \session ->
                     fmap (fmap value) (referencedOutputs session ask)
