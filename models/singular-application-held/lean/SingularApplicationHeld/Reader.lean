@@ -83,6 +83,14 @@ def recognizeReaderState (release : PublishedRelease) (registry : TokenId)
   output.assets == [(registry, 1)] &&
   (match output.datum with | .root _ _ => true | _ => false)
 
+/-- The state evidence every active answer needs: the observed state output is recognised
+for the requested registry and names the published application. An active holding
+alone, without this evidence, is never an answer. -/
+def StateNamesPublished (release : PublishedRelease) (registry : TokenId)
+    (observed : ReaderObservation) : Prop :=
+  ∃ state, observed.state = .complete (some state) ∧
+    recognizeReaderState release registry state = true ∧ stateApplication state = release.applicationPolicy
+
 /-- Singular's neutral conclusion, before application interpretation. -/
 inductive NeutralReaderAnswer where
   | active (output : ObservedOutput)
@@ -97,7 +105,8 @@ def NeutralReaderAnswer.isAbsence : NeutralReaderAnswer → Bool
   | _ => false
 
 /-- Application-neutral evidence classification. An active answer establishes
-only genuine unit-token custody, without interpreting the application datum. -/
+genuine unit-token custody in a registry whose recognised state names the published
+application, without interpreting the application datum. -/
 def readNeutralKey (h : Hash) (c : Codec) (t : TrieCommit)
     (request : ReaderRequest) (observed : ReaderObservation) : NeutralReaderAnswer := Id.run do
   match observed.network with
@@ -122,7 +131,17 @@ def readNeutralKey (h : Hash) (c : Codec) (t : TrieCommit)
               return .refused .conflictingEvidence
             if output.credential != release.applicationCredential || output.credential == request.registry.policy then
               return .refused (.tokenOutsideApplicationCustody output.reference output.credential)
-            return .active output
+            match observed.state with
+            | .missing => return .unavailable .state .missing
+            | .failed why => return .unavailable .state (.failed why)
+            | .incomplete why => return .unavailable .state (.incomplete why)
+            | .complete none => return .unavailable .state .stateNotFound
+            | .complete (some state) =>
+              if !recognizeReaderState release request.registry state then
+                return .unavailable .state .stateNotRecognized
+              if stateApplication state != release.applicationPolicy then
+                return .refused (.foreignApplication (stateApplication state) release.applicationPolicy)
+              return .active output
           | [] =>
             match observed.state with
             | .missing => return .unavailable .state .missing

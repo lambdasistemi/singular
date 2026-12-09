@@ -196,7 +196,9 @@ def queryFor (request : ReaderRequest) (observed : ReaderObservation) : ReaderQu
 /-- Positive observations and single-atom evidence defects. Results are computed
 by runReaderQuery, not entered into this corpus. -/
 def corpus : List (String × ReaderQuery) :=
-  [("live", queryFor request {live with state := .missing, trie := .missing}),
+  [("live", queryFor request {live with trie := .missing}),
+   ("active holding without state evidence", queryFor request {live with state := .missing, trie := .missing}),
+   ("active holding, state names another application", queryFor request {live with state := .complete (some {liveFold.after.state with datum := .root (commit liveFold.after.trie) (release.applicationPolicy + 1)})}),
    ("pending termination", queryFor request pending),
    ("terminal", queryFor request terminal),
    ("never registered", queryFor {request with key := 9} neverRegistered),
