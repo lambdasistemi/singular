@@ -408,8 +408,7 @@ transactionOf client asked = do
                     }
         Right [] -> Left (MissingTransaction asked)
         Left failure -> Left $ case Client.failureReason failure of
-            Client.UnknownFact (Client.UnknownTransaction missing)
-                | missing == asked -> MissingTransaction asked
+            Client.UnknownFact (Client.UnknownTransaction _) -> MissingTransaction asked
             Client.Undecodable refused ->
                 BackendReadFailure
                     ( "tx_cbor refused the transaction "
