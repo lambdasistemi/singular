@@ -200,6 +200,8 @@ koiosProvider runtime configured loadSource client =
                     guarded identity
                         . fmap (fmap (`Evidenced` Nothing))
                         . inclusionOf scopedClient
+                , referencedOutputs = \_ ->
+                    pure (Left (BackendReadFailure "referencedOutputs: not implemented"))
                 }
     guarded identity action = do
         open <- sessionOpen runtime identity

@@ -46,6 +46,7 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/WriteSpec.h
 applications/open-datum/offchain/test/Singular/Provider/Koios/FakeServer.hs: ioref — harness; owner=one fake-server session; lifetime=single example; serial; scripted-answer refs for the fake transport
 applications/open-datum/offchain/test/Singular/Provider/Koios/Scripted.hs: ioref — harness; owner=one scripted session; lifetime=single example; serial; scripted-answer refs for the fake transport
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; raw-chain fixture refs for assertions
+offchain/test/Singular/Registry/ReferencedOutputsSpec.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; trace and evidence sinks collecting events for assertions
 applications/open-datum/offchain/test/Singular/Registry/StubSession.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; stub-session refs for assertions
 offchain/e2e-test/Singular/Registry/E2E/Fixture.hs: ioref,mvar — harness; owner=one e2e fixture session; lifetime=single example; serial registry lock via MVar with withMVar release; fixture refs for assertions
 offchain/e2e-test/Singular/Registry/E2E/NodeSpec.hs: async — harness; owner=the examples in this file; lifetime=single example; node and client run together under link withAsync, joined before the example ends

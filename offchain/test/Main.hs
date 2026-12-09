@@ -53,6 +53,7 @@ import Singular.Registry.Private.ArchiveSpec qualified (spec)
 import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
+import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SubmitSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
@@ -145,6 +146,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.Provider" [Provider])
         Singular.Registry.ProviderSpec.spec
+    describe
+        (tagged "Singular.Registry.ReferencedOutputs" [Provider])
+        Singular.Registry.ReferencedOutputsSpec.spec
     describe
         (tagged "Singular.Registry.Private.Archive" [History, Recovery])
         Singular.Registry.Private.ArchiveSpec.spec

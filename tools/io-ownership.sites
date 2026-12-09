@@ -342,6 +342,9 @@ offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider atomicModify
 offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider readIORef 7
 offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction atomicModifyIORef' 2
 offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction readIORef 2
+offchain/test/Singular/Registry/ReferencedOutputsSpec.hs wrapperSpec modifyIORef' 4
+offchain/test/Singular/Registry/ReferencedOutputsSpec.hs wrapperSpec newIORef 4
+offchain/test/Singular/Registry/ReferencedOutputsSpec.hs wrapperSpec readIORef 4
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId newIORef 1
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId readIORef 2
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId writeIORef 1
