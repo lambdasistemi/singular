@@ -80,6 +80,7 @@ runHosted host program env = \case
             (submitReceipt a)
     BundleCheck a ->
         bundleCheck
+            program
             env
             (bundleCheckProvider a)
             (bundleCheckBundlePath a)

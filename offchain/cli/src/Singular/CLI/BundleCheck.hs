@@ -92,14 +92,16 @@ read, prints no report: the reason goes to standard error and the status is 2,
 and a bundle is refused before the chain is read.
 -}
 bundleCheck
-    :: Env
+    :: String
+    -- ^ the running program's name: what it says on standard error starts with it
+    -> Env
     -> ProviderSettings
     -> FilePath
     -- ^ the bundle file
     -> Maybe FilePath
     -- ^ where the report is also written
     -> IO ExitCode
-bundleCheck env settings bundlePath receiptPath =
+bundleCheck program env settings bundlePath receiptPath =
     readBundle bundlePath >>= \case
         Left why -> refused why
         Right (bundle, bodies, payers) ->
@@ -124,7 +126,7 @@ bundleCheck env settings bundlePath receiptPath =
                             document = LBS.toStrict (Aeson.encode (reportValue report)) <> "\n"
                         BS.putStr document
                         forM_ receiptPath $ \path ->
-                            saying (writeReceipt path (LBS.fromStrict document))
+                            saying program (writeReceipt path (LBS.fromStrict document))
                         pure (if reportPasses report then ExitSuccess else ExitFailure 1)
   where
     refused why = hPutStrLn stderr why >> pure (ExitFailure 2)
