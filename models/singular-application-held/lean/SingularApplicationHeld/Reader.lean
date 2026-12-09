@@ -15,12 +15,14 @@ inductive ReaderRead (α : Type) where
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
 
 inductive ReaderReadName where
-  | network | activeOutputs | state | trie
+  | network | activeOutputs | locator | configuration | state | trie
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
 
 inductive ReaderUnavailable where
   | missing | failed (reason : String) | incomplete (reason : String)
-  | stateNotFound | stateNotRecognized | trieRootMismatch
+  | locatorNotFound | locatorAmbiguous | locatorNotRecognized
+  | configurationNotFound | configurationAmbiguous | configurationNotRecognized
+  | stateNotFound | stateAmbiguous | stateNotRecognized | trieRootMismatch
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
 
 /-- The read's exact unavailable reason, without manufacturing an answer. -/
@@ -34,7 +36,9 @@ inductive ReaderRefusal where
   | wrongNetwork (requested served : Nat)
   | unknownStatePolicy (policy : Nat)
   | foreignStatePolicy (requested published : Nat)
-  | foreignApplication (named published : Nat)
+  | locatorForeignApplication (named published : Nat)
+  | locatorOpeningMismatch (registry : TokenId)
+  | configurationOtherTransaction (locator configuration : Nat)
   | tokenOutsideApplicationCustody (reference : OutRef) (credential : Nat)
   | conflictingEvidence
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
@@ -51,14 +55,17 @@ structure ReaderRequest where
   key : Key
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
 
-/-- Complete asset answers concern exactly activeAsset h c request.registry request.key.
-State evidence is needed for every answer that rests on a registry: an active holding, a
-live or pending answer, and an absence. The trie is needed only for an absence. -/
+/-- Complete asset answers list every current output holding the asked token: the active
+token of the request, the registry's locator, the application's configuration token and
+the registry's state token. An active answer needs only the holding; an absence needs the
+locator, the configuration, the state and the trie. -/
 structure ReaderObservation where
   network : ReaderRead Nat
   release : Option PublishedRelease
   activeOutputs : ReaderRead (List ObservedOutput)
-  state : ReaderRead (Option ObservedOutput)
+  locator : ReaderRead (List ObservedOutput)
+  configuration : ReaderRead (List ObservedOutput)
+  state : ReaderRead (List ObservedOutput)
   trie : ReaderRead Trie
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
 
@@ -76,21 +83,34 @@ def ReaderAnswer.isAbsence : ReaderAnswer → Bool
   | _ => false
 
 /-- State recognition from the already known complete registry asset identity.
-It requires the same credential, single asset, unit quantity and root datum
-as recognizeState. No inversion of the state token name to a seed is needed. -/
+It requires the same credential, no stake credential, single asset, unit quantity and root
+datum as recognizeState. No inversion of the state token name to a seed is needed. -/
 def recognizeReaderState (release : PublishedRelease) (registry : TokenId)
     (output : ObservedOutput) : Bool :=
   output.credential == release.statePolicy && registry.policy == release.statePolicy &&
   output.assets == [(registry, 1)] &&
-  (match output.datum with | .root _ _ => true | _ => false)
+  (match output.datum with | .root _ => true | _ => false) &&
+  output.stakingCredential == none
 
-/-- The state evidence every active answer needs: the observed state output is recognised
-for the requested registry and names the published application. An active holding
-alone, without this evidence, is never an answer. -/
-def StateNamesPublished (release : PublishedRelease) (registry : TokenId)
-    (observed : ReaderObservation) : Prop :=
-  ∃ state, observed.state = .complete (some state) ∧
-    recognizeReaderState release registry state = true ∧ stateApplication state = release.applicationPolicy
+/-- The locator output of a registry: the state script's address, no stake credential,
+only the locator token, and a locator datum. -/
+def recognizeReaderLocator (h : Hash) (c : Codec) (release : PublishedRelease) (registry : TokenId)
+    (output : ObservedOutput) : Bool :=
+  output.credential == release.statePolicy && output.stakingCredential == none &&
+  output.assets == [(locatorAsset h c registry, 1)] &&
+  (match output.datum with | .locator _ _ => true | _ => false)
+
+/-- The configuration output of a registry under the published application: its address,
+no stake credential, only the configuration token, and a configuration datum. -/
+def recognizeReaderConfiguration (h : Hash) (c : Codec) (release : PublishedRelease) (registry : TokenId)
+    (output : ObservedOutput) : Bool :=
+  output.credential == release.applicationCredential && output.stakingCredential == none &&
+  output.assets == [(configurationToken h c release.applicationPolicy registry, 1)] &&
+  (match output.datum with | .configuration _ => true | _ => false)
+
+/-- The opening a locator records: its seed and application. -/
+def locatorOpening (output : ObservedOutput) : Option (OutRef × Nat) :=
+  match output.datum with | .locator seed application => some (seed, application) | _ => none
 
 /-- Singular's neutral conclusion, before application interpretation. -/
 inductive NeutralReaderAnswer where
@@ -105,9 +125,10 @@ def NeutralReaderAnswer.isAbsence : NeutralReaderAnswer → Bool
   | .terminal _ | .neverRegistered _ => true
   | _ => false
 
-/-- Application-neutral evidence classification. An active answer establishes
-genuine unit-token custody in a registry whose recognised state names the published
-application, without interpreting the application datum. -/
+/-- Application-neutral evidence classification. An active answer establishes genuine
+unit-token custody from the holding alone; an absence needs the registry verified: the
+locator's opening hashes to the state name under the published application, the
+configuration comes from the locator's transaction, and the state holds the root. -/
 def readNeutralKey (h : Hash) (c : Codec) (t : TrieCommit)
     (request : ReaderRequest) (observed : ReaderObservation) : NeutralReaderAnswer := Id.run do
   match observed.network with
@@ -132,40 +153,55 @@ def readNeutralKey (h : Hash) (c : Codec) (t : TrieCommit)
               return .refused .conflictingEvidence
             if output.credential != release.applicationCredential || output.credential == request.registry.policy then
               return .refused (.tokenOutsideApplicationCustody output.reference output.credential)
-            match observed.state with
-            | .missing => return .unavailable .state .missing
-            | .failed why => return .unavailable .state (.failed why)
-            | .incomplete why => return .unavailable .state (.incomplete why)
-            | .complete none => return .unavailable .state .stateNotFound
-            | .complete (some state) =>
-              if !recognizeReaderState release request.registry state then
-                return .unavailable .state .stateNotRecognized
-              if stateApplication state != release.applicationPolicy then
-                return .refused (.foreignApplication (stateApplication state) release.applicationPolicy)
-              return .active output
+            return .active output
           | [] =>
-            match observed.state with
-            | .missing => return .unavailable .state .missing
-            | .failed why => return .unavailable .state (.failed why)
-            | .incomplete why => return .unavailable .state (.incomplete why)
-            | .complete none => return .unavailable .state .stateNotFound
-            | .complete (some output) =>
-              if !recognizeReaderState release request.registry output then
-                return .unavailable .state .stateNotRecognized
-              if stateApplication output != release.applicationPolicy then
-                return .refused (.foreignApplication (stateApplication output) release.applicationPolicy)
-              match observed.trie with
-              | .missing => return .unavailable .trie .missing
-              | .failed why => return .unavailable .trie (.failed why)
-              | .incomplete why => return .unavailable .trie (.incomplete why)
-              | .complete trie =>
-                if output.datum != .root (t trie) (stateApplication output) then
-                  return .unavailable .trie .trieRootMismatch
-                let state : ReaderState := ⟨output, trie⟩
-                match trieGet trie request.key with
-                | .unknown => return .neverRegistered state
-                | .known .terminal => return .terminal state
-                | _ => return .refused .conflictingEvidence
+            match observed.locator with
+            | .missing => return .unavailable .locator .missing
+            | .failed why => return .unavailable .locator (.failed why)
+            | .incomplete why => return .unavailable .locator (.incomplete why)
+            | .complete [] => return .unavailable .locator .locatorNotFound
+            | .complete (_ :: _ :: _) => return .unavailable .locator .locatorAmbiguous
+            | .complete [locator] =>
+              if !recognizeReaderLocator h c release request.registry locator then
+                return .unavailable .locator .locatorNotRecognized
+              let some (seed, application) := locatorOpening locator
+                | return .unavailable .locator .locatorNotRecognized
+              if application != release.applicationPolicy then
+                return .refused (.locatorForeignApplication application release.applicationPolicy)
+              if stateAsset h c release seed application != request.registry then
+                return .refused (.locatorOpeningMismatch request.registry)
+              match observed.configuration with
+              | .missing => return .unavailable .configuration .missing
+              | .failed why => return .unavailable .configuration (.failed why)
+              | .incomplete why => return .unavailable .configuration (.incomplete why)
+              | .complete [] => return .unavailable .configuration .configurationNotFound
+              | .complete (_ :: _ :: _) => return .unavailable .configuration .configurationAmbiguous
+              | .complete [configuration] =>
+                if !recognizeReaderConfiguration h c release request.registry configuration then
+                  return .unavailable .configuration .configurationNotRecognized
+                if configuration.reference.tx != locator.reference.tx then
+                  return .refused (.configurationOtherTransaction locator.reference.tx configuration.reference.tx)
+                match observed.state with
+                | .missing => return .unavailable .state .missing
+                | .failed why => return .unavailable .state (.failed why)
+                | .incomplete why => return .unavailable .state (.incomplete why)
+                | .complete [] => return .unavailable .state .stateNotFound
+                | .complete (_ :: _ :: _) => return .unavailable .state .stateAmbiguous
+                | .complete [output] =>
+                  if !recognizeReaderState release request.registry output then
+                    return .unavailable .state .stateNotRecognized
+                  match observed.trie with
+                  | .missing => return .unavailable .trie .missing
+                  | .failed why => return .unavailable .trie (.failed why)
+                  | .incomplete why => return .unavailable .trie (.incomplete why)
+                  | .complete trie =>
+                    if output.datum != .root (t trie) then
+                      return .unavailable .trie .trieRootMismatch
+                    let state : ReaderState := ⟨output, trie⟩
+                    match trieGet trie request.key with
+                    | .unknown => return .neverRegistered state
+                    | .known .terminal => return .terminal state
+                    | _ => return .refused .conflictingEvidence
           | _ => return .refused .conflictingEvidence
 
 /-- The application interprets only an active custody result. Every neutral
@@ -204,7 +240,22 @@ def ReaderEvidenceCorrespondence (h : Hash) (c : Codec) (world : CandidateWorld)
     (registry : PublicRegistry) (key : Key) (observed : ReaderObservation) : Prop :=
   (∀ outputs, observed.activeOutputs = .complete outputs →
     outputs = world.unspent.filter (fun output => quantity output (activeAsset h c registry.identity key) > 0)) ∧
-  (∀ output, observed.state = .complete (some output) → output = registry.state) ∧
+  (∀ output, observed.state = .complete [output] → output = registry.state) ∧
   (∀ trie, observed.trie = .complete trie → trie = registry.trie)
+
+/-- The registry's locator and configuration are verified for the published release: one
+recognised locator whose opening, the seed and the published application, hashes to the
+requested registry's name, and one recognised configuration created in the locator's
+transaction. -/
+def RegistryOpened (h : Hash) (c : Codec) (release : PublishedRelease) (request : ReaderRequest)
+    (observed : ReaderObservation) : Prop :=
+  ∃ locator configuration seed,
+    observed.locator = .complete [locator] ∧
+    recognizeReaderLocator h c release request.registry locator = true ∧
+    locatorOpening locator = some (seed, release.applicationPolicy) ∧
+    stateAsset h c release seed release.applicationPolicy = request.registry ∧
+    observed.configuration = .complete [configuration] ∧
+    recognizeReaderConfiguration h c release request.registry configuration = true ∧
+    configuration.reference.tx = locator.reference.tx
 
 end SingularApplicationHeld

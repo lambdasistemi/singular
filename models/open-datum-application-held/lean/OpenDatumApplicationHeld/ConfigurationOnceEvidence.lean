@@ -18,18 +18,18 @@ def twoRecords : ApplicationObservation :=
     | other => other
   { createObservation with
     outputs := outputs
-    actions := [.configurationCreate registryId seed 1, .configurationCreate registryId seed 2]
+    actions := [.configurationCreate seed 1, .configurationCreate seed 2]
     assets := { createObservation.assets with
       outputs := outputs.map (fun output => ⟨output.assets⟩)
       mint := [(registryId, 1), (configurationAsset hash code release registryId, 2)] } }
 
 theorem configuration_created_once_antecedent :
     RefundApplication.applicationStep .none hash code decode release createObservation = true ∧
-      ApplicationAction.configurationCreate registryId seed 1 ∈ createObservation.actions :=
+      ApplicationAction.configurationCreate seed 1 ∈ createObservation.actions :=
   ⟨by decide, List.Mem.head _⟩
 
 theorem configuration_created_once_positive :
-    configurationCreations registryId createObservation.actions = 1 ∧
+    configurationCreations hash code release registryId createObservation.actions = 1 ∧
       SingularApplicationHeld.Assets.mintQty createObservation.assets
         (configurationAsset hash code release registryId) = 1 := by
   decide
@@ -43,13 +43,15 @@ is accepted with the state token under the parameter and its holder naming this 
 and each of the two binding decision sites refuses when flipped. -/
 theorem creation_binding_antecedent :
     RefundApplication.applicationStep .none hash code decode release createObservation = true ∧
-      stateNamesApplication release registryId createObservation = true ∧
-      registryId.policy = release.statePolicy := by
-  refine ⟨by decide, by decide, rfl⟩
+      openedRegistry hash code release seed = registryId ∧
+      SingularApplicationHeld.Assets.mintQty createObservation.assets registryId = 1 := by
+  refine ⟨by decide, rfl, by decide⟩
 
 theorem creation_binding_sites_refuse_when_flipped :
-    RefundApplication.applicationStep (.flip .configurationStateHash) hash code decode release createObservation = false ∧
-    RefundApplication.applicationStep (.flip .configurationNamesApplication) hash code decode release createObservation = false := by
-  constructor <;> decide
+    RefundApplication.applicationStep (.flip .configurationSeed) hash code decode release createObservation = false ∧
+    RefundApplication.applicationStep (.flip .configurationStateMint) hash code decode release createObservation = false ∧
+    RefundApplication.applicationStep (.flip .configurationMint) hash code decode release createObservation = false ∧
+    RefundApplication.applicationStep (.flip .configurationUnspendable) hash code decode release createObservation = false := by
+  refine ⟨by decide, by decide, by decide, by decide⟩
 
 end OpenDatumApplicationHeld.RefundLifecycle.Evidence

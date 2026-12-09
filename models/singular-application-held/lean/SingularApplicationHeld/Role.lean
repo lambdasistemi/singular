@@ -7,7 +7,7 @@ open Singular Lean
 
 /-- actual state and active role occurrences. -/
 def roleDomain (q : Query) : List Preimage :=
-  [.state q.seed, .active q.observation.before.identity q.action.key]
+  [.state q.seed q.application, .active q.observation.before.identity q.action.key]
 /-- no global cryptographic axiom. -/
 def RolePremises (hash : Hash) (code : Codec) (q : Query) : Prop :=
   FiniteEncoding code (roleDomain q) ∧ FiniteCollisionFree hash code (roleDomain q) ∧

@@ -45,16 +45,20 @@ def HistoryTransaction (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
   match folded with
   | some o => view = o.assets ∧ HistoryFoldPremises h c t release before after o
   | none =>
-    (∃ seed inputs outputs registry fee donation,
+    (∃ seed application inputs outputs registry fee donation,
       LedgerObservationCorrespondence before after view inputs outputs fee donation ∧
-      genesis .none h c t release seed view outputs = true ∧
-      registry.identity = stateAsset h c release seed ∧ registry.seed = seed ∧
-      registry.state ∈ outputs ∧ recognizeState .none h c release seed registry.state = true ∧
+      genesis .none h c t release seed application view outputs = true ∧
+      (∀ input ∈ inputs, input.credential ≠ release.statePolicy) ∧
+      registry.identity = stateAsset h c release seed application ∧ registry.seed = seed ∧
+      registry.application = application ∧
+      registry.state ∈ outputs ∧ recognizeState .none h c release seed application registry.state = true ∧
       registry.trie = [] ∧ registry.identity ∉ before.registries.map (·.identity) ∧
-      after.registries = before.registries ++ [registry] ∧ after.domain = before.domain ++ [.state seed]) ∨
+      after.registries = before.registries ++ [registry] ∧
+      after.domain = before.domain ++ [.state seed application, .locator registry.identity]) ∨
     (∃ inputs outputs fee donation,
       LedgerObservationCorrespondence before after view inputs outputs fee donation ∧
       policyDelta view release.statePolicy [] = true ∧
+      (∀ input ∈ inputs, input.credential ≠ release.statePolicy) ∧
       (∀ registry ∈ before.registries, registry.state.reference ∉ view.spent) ∧
       after.registries = before.registries ∧ after.domain = before.domain)
 
@@ -116,8 +120,8 @@ theorem burn_only_terminating_fold (h : Hash) (c : Codec) (t : TrieCommit)
   cases folded with
   | none =>
     rcases transaction with created | neutral
-    · rcases created with ⟨seed, inputs, outputs, created, fee, donation, ledger, accepted, _⟩
-      have nonnegative := HistoryProofs.genesis_nonnegative h c t release seed view outputs
+    · rcases created with ⟨seed, application, inputs, outputs, created, fee, donation, ledger, accepted, _⟩
+      have nonnegative := HistoryProofs.genesis_nonnegative h c t release seed application view outputs
         (activeAsset h c registry.identity key) own accepted
       omega
     · rcases neutral with ⟨inputs, outputs, fee, donation, ledger, noMint, _⟩
@@ -164,9 +168,7 @@ theorem no_remint_after_terminal (h : Hash) (c : Codec) (t : TrieCommit)
   intro successor successorMember sameIdentity
   rw [premises.registries] at successorMember
   obtain ⟨previous, previousMember, same⟩ := List.mem_map.mp successorMember
-  have conditions := premises.accepted
-  simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.2
+  have afterIdentity := (Proofs.fold_identity h c t release o premises.accepted).2.1
   by_cases hit : previous.identity == o.before.identity
   · simp only [hit, ↓reduceIte] at same
     subst successor

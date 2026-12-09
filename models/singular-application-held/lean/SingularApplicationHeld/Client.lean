@@ -70,7 +70,7 @@ def buildFold (hash : Hash) (code : Codec) (commit : TrieCommit) (published : Pu
   let observation := { provisional with assets := { view with mint := expectedDelta hash code provisional ++ approvals } }
   let afterTrie := match changeBatch .none hash code release observation with
     | .ok trie => trie | .error _ => registry.trie
-  let nextState := { state with datum := .root (commit afterTrie) registry.application }
+  let nextState := { state with datum := .root (commit afterTrie) }
   let finalOutputs := nextState :: outputs.drop 1
   let after : PublicRegistry := { registry with state := nextState, trie := afterTrie }
   let finalView : SingularApplicationHeld.Assets.TxView := { observation.assets with
@@ -86,20 +86,21 @@ def PublicFoldPremises (hash : Hash) (code : Codec) (commit : TrieCommit) (decod
   let release := withApplication published registry.application
   requests ≠ [] ∧ (requests.map (·.output.reference)).Nodup ∧
   (requests.map PendingRequest.key).Nodup ∧
-  recognizeState .none hash code release registry.seed registry.state = true ∧
-  registry.identity = stateAsset hash code release registry.seed ∧
-  registry.state.datum = .root (commit registry.trie) registry.application ∧
+  recognizeState .none hash code release registry.seed registry.application registry.state = true ∧
+  registry.identity = stateAsset hash code release registry.seed registry.application ∧
+  registry.state.datum = .root (commit registry.trie) ∧
   funding.fee ≤ funding.ordinaryInput.lovelace ∧ funding.ordinaryInput.assets = [] ∧
   funding.ordinaryInput.credential ≠ release.applicationCredential ∧
   funding.processorAddress ≠ release.applicationCredential ∧
   (registry.state.reference :: requests.map (·.output.reference) ++ [funding.ordinaryInput.reference]).Nodup ∧
   (∀ output ∈ registry.state :: requests.map PendingRequest.output ++ [funding.ordinaryInput],
     output.reference.tx ≠ funding.transactionId) ∧
-  ∀ request ∈ requests, request.registry = registry.identity ∧
+  (∀ request ∈ requests, request.registry = registry.identity ∧
     pendingAuthentic hash code decode release request = true ∧
     match request with
     | .registration _ data => trieGet registry.trie data.key = .unknown ∧
         classifyPhase data funding.interval = .processing
-    | .termination _ _ key => trieGet registry.trie key = .known .active
+    | .termination _ _ key => trieGet registry.trie key = .known .active) ∧
+  funding.ordinaryInput.credential ≠ release.statePolicy ∧ release.applicationCredential ≠ release.statePolicy
 
 end SingularApplicationHeld

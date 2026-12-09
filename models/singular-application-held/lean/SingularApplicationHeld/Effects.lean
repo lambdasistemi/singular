@@ -14,7 +14,7 @@ def targetTrie (trie : Trie) (action : Change) : Trie :=
 def targetBatch (o : FoldObservation) : Trie := o.changes.foldl targetTrie o.before.trie
 /-- literal successor trie and its commitment. -/
 abbrev batchEffects (commit : TrieCommit) (o : FoldObservation) : Prop :=
-  o.after.trie = targetBatch o ∧ o.after.state.datum = .root (commit (targetBatch o)) o.after.application
+  o.after.trie = targetBatch o ∧ o.after.state.datum = .root (commit (targetBatch o))
 /-- each registration has its own deposit-bearing output. -/
 def holdingDelivery (hash : Hash) (code : Codec) (o : FoldObservation) : Bool :=
   o.changes.all fun action => match action with
@@ -25,7 +25,7 @@ def holdingDelivery (hash : Hash) (code : Codec) (o : FoldObservation) : Bool :=
   | .terminate .. => true
 /-- every active role occurring in this fold. -/
 def foldRoleDomain (o : FoldObservation) : List Preimage :=
-  .state o.before.seed :: o.changes.map (fun action => .active o.before.identity action.key)
+  .state o.before.seed o.before.application :: o.changes.map (fun action => .active o.before.identity action.key)
 /-- encoding, collision freedom and actual fold admission. -/
 def MintedOutputsPremises (m : Mutation) (h : Hash) (c : Codec) (t : TrieCommit) (q : Query) : Prop :=
   FiniteEncoding c (foldRoleDomain q.observation) ∧
@@ -38,7 +38,7 @@ def MintedOutputsConclusion (m : Mutation) (h : Hash) (c : Codec) (t : TrieCommi
     entry.1.policy = q.release.statePolicy → entry.2 > 0 →
     SingularApplicationHeld.Assets.mintQty q.observation.assets entry.1 > 0 →
     recognizeState .none h c (withApplication q.release q.observation.before.application)
-      q.observation.before.seed output = false
+      q.observation.before.seed q.observation.before.application output = false
 
 /-- the untouched-key frame over all keys. -/
 def FoldFrame (o : FoldObservation) : Prop :=

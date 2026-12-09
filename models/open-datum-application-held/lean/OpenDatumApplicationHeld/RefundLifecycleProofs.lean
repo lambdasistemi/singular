@@ -83,7 +83,12 @@ theorem approval_open (h : Hash) (c : Codec) (decode : DecodeApplication)
     intro input member
     have hi := List.all_eq_true.mp outside input member
     simpa using hi
-  simpa [applicationStep, RefundApplication.applicationStep, actions, empty,
+  have noRecord : ∀ x ∈ o.inputs, ¬x.credential = release.applicationCredential ∨ configurationRecord x = false := by
+    intro input member
+    left
+    have hi := List.all_eq_true.mp outside input member
+    simpa using hi
+  simpa [applicationStep, RefundApplication.applicationStep, actions, empty, noRecord,
     appGuard_none, applicationAction, RefundApplication.applicationAction,
     OpenDatumApplicationHeld.applicationAction, requestValueSplit, requiredPayments,
     requiredTreasury, birth, donation, ApplicationAction.inputReference,
@@ -115,7 +120,7 @@ theorem burn_only (h : Hash) (c : Codec) (decode : DecodeApplication)
     simp only [applicationStep, RefundApplication.applicationStep, appGuard_none, refs,
       births, Bool.and_eq_true] at accepted
     have empty : (o.inputs.filter fun input => input.credential == release.applicationCredential) = [] := by
-      have size := accepted.1.1.1.1.1.2
+      have size := accepted.1.1.1.1.2.1.2
       have zero : (o.inputs.filter fun input => input.credential == release.applicationCredential).length = 0 := by
         have reverse : 0 = (o.inputs.filter fun input => input.credential == release.applicationCredential).length := by
           simpa only [beq_iff_eq] using size
@@ -334,43 +339,18 @@ theorem action_source (h : Hash) (c : Codec) (decode : DecodeApplication)
     grind
 
 
-theorem configuration_refused (h : Hash) (c : Codec) (decode : DecodeApplication)
-    (release : PublishedRelease) (o : ApplicationObservation) (a : ApplicationAction)
-    (ref : OutRef) (input : ObservedOutput) (parameters : ApplicationParameters)
-    (href : a.inputReference = some ref)
-    (found : o.inputs.find? (fun input => input.reference == ref) = some input)
-    (datum : input.datum = .configuration parameters) :
-    applicationAction .none h c decode release o a = false := by
-  cases a <;> simp_all [ApplicationAction.inputReference, applicationAction,
-    RefundApplication.applicationAction, OpenDatumApplicationHeld.applicationAction,
-    terminationSpend, terminationShape, decoded, datum]
-  all_goals
-    dsimp only [Id.run, pure, bind]
-    repeat' first | split | (solve | simp_all [BEq.beq, instBEqOutputDatum.beq])
-
-
 theorem configuration_protected (h : Hash) (c : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (o : ApplicationObservation)
     (accepted : applicationStep .none h c decode release o = true) :
     configurationProtected release o = true := by
-  have coverage : (o.inputs.filter fun output => output.credential == release.applicationCredential).all
-      (fun input => (o.actions.filterMap ApplicationAction.inputReference).contains input.reference) = true := by
+  have unspendable : (o.inputs.all fun input =>
+      !(input.credential == release.applicationCredential && configurationRecord input)) = true := by
     simp only [applicationStep, RefundApplication.applicationStep, appGuard_none, Bool.and_eq_true] at accepted
-    exact accepted.1.1.1.1.2
+    exact accepted.1.1.1.1.1
   apply List.all_eq_true.mpr
   intro input member
-  by_cases credential : input.credential = release.applicationCredential
-  · cases datum : input.datum <;> simp [datum, credential]
-    rename_i parameters
-    have covered := List.all_eq_true.mp coverage input (List.mem_filter.mpr ⟨member, by simp [credential]⟩)
-    have inRefs : input.reference ∈ o.actions.filterMap ApplicationAction.inputReference := by simpa using covered
-    obtain ⟨a, am, href⟩ := List.mem_filterMap.mp inRefs
-    have ha := accepted_actions h c decode release o accepted a am
-    obtain ⟨selected, found, one⟩ := action_source h c decode release o a input.reference href ha
-    have actual := unique_find o.inputs (fun output => output.reference == input.reference) input member (by simp) one
-    have refused := configuration_refused h c decode release o a input.reference input parameters href actual datum
-    simp [refused] at ha
-  · simp [credential]
+  have notRecord := List.all_eq_true.mp unspendable input member
+  cases datum : input.datum <;> simp_all [configurationRecord]
 
 
 theorem countP_le_count_filterMap {α β : Type} [BEq β] [LawfulBEq β] (xs : List α)
@@ -394,10 +374,11 @@ theorem countP_le_count_filterMap {α β : Type} [BEq β] [LawfulBEq β] (xs : L
 theorem configuration_minted_once (h : Hash) (c : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (o : ApplicationObservation)
     (accepted : applicationStep .none h c decode release o = true)
-    (registry : TokenId) (seed : OutRef) (index : Nat)
-    (member : ApplicationAction.configurationCreate registry seed index ∈ o.actions) :
-    configurationCreations registry o.actions = 1 ∧
-      SingularApplicationHeld.Assets.mintQty o.assets (configurationAsset h c release registry) = 1 := by
+    (seed : OutRef) (index : Nat)
+    (member : ApplicationAction.configurationCreate seed index ∈ o.actions) :
+    configurationCreations h c release (openedRegistry h c release seed) o.actions = 1 ∧
+      SingularApplicationHeld.Assets.mintQty o.assets
+        (configurationAsset h c release (openedRegistry h c release seed)) = 1 := by
   have created := accepted_actions h c decode release o accepted _ member
   rw [action_eq] at created
   unfold applicationActionConditions at created
@@ -405,26 +386,26 @@ theorem configuration_minted_once (h : Hash) (c : Codec) (decode : DecodeApplica
   split at created
   · unfold configurationCreateConditions at created
     simp only [Bool.and_eq_true, beq_iff_eq] at created
-    have mint : SingularApplicationHeld.Assets.mintQty o.assets (configurationAsset h c release registry) = 1 := by
-      omega
+    have mint : SingularApplicationHeld.Assets.mintQty o.assets
+        (configurationAsset h c release (openedRegistry h c release seed)) = 1 := created.1.2
     have fresh := created.2
     unfold freshAssetConditions at fresh
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Int.ofNat_eq_natCast] at fresh
     have births : (o.actions.filterMap (birthConditions h c decode release o)).count
-        (configurationAsset h c release registry) = 1 := by omega
-    have bound : configurationCreations registry o.actions ≤
+        (configurationAsset h c release (openedRegistry h c release seed)) = 1 := by omega
+    have bound : configurationCreations h c release (openedRegistry h c release seed) o.actions ≤
         (o.actions.filterMap (birthConditions h c decode release o)).count
-          (configurationAsset h c release registry) :=
+          (configurationAsset h c release (openedRegistry h c release seed)) :=
       countP_le_count_filterMap o.actions _ (birthConditions h c decode release o) _
         (by
           intro action chosen
           cases action <;> simp at chosen
-          rename_i created _ _
-          have same : created = registry := chosen
-          subst same
+          rename_i created _
+          have same : openedRegistry h c release created = openedRegistry h c release seed := chosen
+          simp only [birthConditions, same]
           rfl)
-    have lower : 0 < configurationCreations registry o.actions :=
-      List.countP_pos_iff.mpr ⟨_, member, by simp⟩
+    have lower : 0 < configurationCreations h c release (openedRegistry h c release seed) o.actions :=
+      List.countP_pos_iff.mpr ⟨_, member, by simp [configurationCreations]⟩
     exact ⟨by omega, mint⟩
   · simp at created
 
@@ -517,7 +498,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
   let v := applicationFoldView built q.query.requests
   change applicationStep .none h c (queryDecode q.query) q.query.release v = true
   have member : PendingRequest.termination output registry key ∈ q.query.requests := by simp [requests]
-  have source := pub.2.2.2.2.2.2.2.2.2.2.2.2 _ member
+  have source := pub.2.2.2.2.2.2.2.2.2.2.2.2.1 _ member
   rw [bound] at source
   have registryEq : registry = q.query.observation.before.identity := source.1
   have auth : terminationShape .none h c q.query.release output registry key = true := source.2.1
@@ -529,10 +510,10 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
   have recognized := pub.2.2.2.1
   rw [bound] at recognized
   have stateAssets := SingularApplicationHeld.Proofs.recognized_assets h c q.query.release
-    q.query.observation.before.seed q.query.observation.before.state recognized
+    q.query.observation.before.seed q.query.observation.before.application q.query.observation.before.state recognized
   have stateCred : q.query.observation.before.state.credential = q.query.release.statePolicy := by
     simp only [recognizeState, SingularApplicationHeld.Proofs.applyGuard_none, Bool.and_eq_true] at recognized
-    exact beq_iff_eq.mp recognized.1.1.1.1.1
+    exact beq_iff_eq.mp recognized.1.1.1.1.1.1
   have ordinaryAssets := pub.2.2.2.2.2.2.2.1
   have ordinaryCred := pub.2.2.2.2.2.2.2.2.1
   rw [bound] at ordinaryCred
@@ -557,7 +538,8 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
     have eq := congrArg TokenId.policy same
     simp only [activeAsset, terminationApproval, registryEq, pub.2.2.2.2.1, stateAsset] at eq
     exact policies eq.symm
-  have noStateApproval : stateAsset h c q.query.release q.query.observation.before.seed ≠
+  have noStateApproval : stateAsset h c q.query.release q.query.observation.before.seed
+      q.query.observation.before.application ≠
       terminationApproval h c q.query.release registry key := by
     intro same
     exact policies (congrArg TokenId.policy same).symm
@@ -600,7 +582,21 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
     simp [mintActive, mintApproval]
   have donation : v.donation = 0 := rfl
   have emptyDecode : decoded (queryDecode q.query) output = none := by simp [decoded, outputEmpty]
-  simpa [applicationStep, RefundApplication.applicationStep, appInputs, actions,
+  have noRecord : ∀ x ∈ v.inputs, ¬x.credential = q.query.release.applicationCredential ∨
+      configurationRecord x = false := by
+    intro input member
+    by_cases credential : input.credential = q.query.release.applicationCredential
+    · have inFilter : input ∈ v.inputs.filter
+          (fun input => input.credential == q.query.release.applicationCredential) :=
+        List.mem_filter.mpr ⟨member, by simp [credential]⟩
+      rw [appInputs] at inFilter
+      have same : input = output := by simpa using inFilter
+      subst same
+      right
+      simp [configurationRecord, outputEmpty]
+    · left
+      exact credential
+  simpa [applicationStep, RefundApplication.applicationStep, appInputs, actions, noRecord,
     ApplicationAction.inputReference, ApplicationAction.birthIndex, action, birth,
     requestValueSplit, requiredPayments, unique.1, emptyDecode, requiredTreasury, donation] using mintOnly
 

@@ -26,7 +26,7 @@ theorem approval_binds_address (h : Hash) (c : Codec) (r : PublishedRelease)
 namespace Fixtures
 
 def code : Codec
-  | .state seed => [0, seed.tx, seed.index]
+  | .state seed application => [0, seed.tx, seed.index, application]
   | .active registry key => [1, registry.policy, registry.name, key]
   | .applicationConfiguration registry => [2, registry.policy, registry.name]
   | .registrationApproval registry key address datum deposit =>
@@ -34,6 +34,7 @@ def code : Codec
         (match address.stakingCredential with | none => [0] | some stake => [1, stake]) ++
         [datum, deposit]
   | .terminationApproval registry key => [4, registry.policy, registry.name, key]
+  | .locator registry => [5, registry.policy, registry.name]
 
 def hash : Hash := fun xs => xs.foldl (fun acc n => acc * 4099 + n + 1) 1
 
@@ -48,7 +49,7 @@ def booked (stake : Option Nat) : FoldObservation :=
   let output := holding stake
   let approval := registrationApproval hash code release registry 7 output.address 11 7
   let input : ObservedOutput := ⟨action.reference, 99, 9, .empty, [(approval, 1)], none⟩
-  let before : PublicRegistry := ⟨registry, ⟨1, 0⟩, input, []⟩
+  let before : PublicRegistry := ⟨registry, ⟨1, 0⟩, 0, input, []⟩
   { before, after := before,
     assets := ⟨[action.reference], [⟨output.assets⟩],
       [(approval, -1), (activeAsset hash code registry 7, 1)], []⟩,

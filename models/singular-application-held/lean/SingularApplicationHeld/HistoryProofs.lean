@@ -62,38 +62,39 @@ theorem terminal_batch (h : Hash) (c : Codec) (r : PublishedRelease) (o : FoldOb
 theorem registry_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t r world) :
     ∀ registry ∈ world.registries,
-      registry.identity = stateAsset h c r registry.seed ∧ Preimage.state registry.seed ∈ world.domain := by
+      registry.identity = stateAsset h c r registry.seed registry.application ∧
+        Preimage.state registry.seed registry.application ∈ world.domain ∧
+        Preimage.locator registry.identity ∈ world.domain := by
   induction reachable with
   | initial => simp
-  | genesis reachable seed view inputs outputs registry fee donation ledger accepted identity seedBinding
-      statePresent recognized emptyTrie newRegistry registries domain ih =>
+  | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
+      identity seedBinding applicationBinding statePresent recognized emptyTrie newRegistry registries domain ih =>
     intro candidate member
     rw [registries] at member
     rcases List.mem_append.mp member with old | added
-    · obtain ⟨identity, origin⟩ := ih candidate old
-      exact ⟨identity, by rw [domain]; simp [origin]⟩
+    · obtain ⟨identity, origin, locator⟩ := ih candidate old
+      exact ⟨identity, by rw [domain]; simp [origin], by rw [domain]; simp [locator]⟩
     · have same : candidate = registry := by simpa using added
       subst candidate
-      exact ⟨by simpa [seedBinding] using identity, by rw [domain]; simp [seedBinding]⟩
+      exact ⟨by simpa [seedBinding, applicationBinding] using identity,
+        by rw [domain]; simp [seedBinding, applicationBinding], by rw [domain]; simp⟩
   | fold reachable o ledger present accepted registries domain ih =>
     intro candidate member
     rw [registries] at member
     obtain ⟨previous, previousMember, same⟩ := List.mem_map.mp member
-    have conditions := accepted
-    simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-    have identity := conditions.1.1.1.1.1.1.1.1.1.1.2
-    have afterIdentity := Proofs.token_eq _ _ identity.1.2
-    have seed := reference_eq _ _ identity.2
+    obtain ⟨_, afterIdentity, seed, application⟩ := Proofs.fold_identity h c t r o accepted
     by_cases hit : previous.identity == o.before.identity
     · simp only [hit, ↓reduceIte] at same
       subst candidate
-      obtain ⟨beforeIdentity, origin⟩ := ih o.before present
-      exact ⟨by rw [afterIdentity, seed, beforeIdentity], by rw [domain, seed]; simp [origin]⟩
+      obtain ⟨beforeIdentity, origin, locator⟩ := ih o.before present
+      refine ⟨by rw [afterIdentity, seed, application, beforeIdentity], ?_, ?_⟩
+      · rw [domain, seed, application]; simp [origin]
+      · rw [domain, afterIdentity]; simp [locator]
     · simp only [hit, Bool.false_eq_true, ↓reduceIte] at same
       subst candidate
-      obtain ⟨identity, origin⟩ := ih previous previousMember
-      exact ⟨identity, by rw [domain]; simp [origin]⟩
-  | neutral reachable view inputs outputs fee donation ledger noOwnMint stateUntouched registries domain ih =>
+      obtain ⟨identity, origin, locator⟩ := ih previous previousMember
+      exact ⟨identity, by rw [domain]; simp [origin], by rw [domain]; simp [locator]⟩
+  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain ih =>
     simpa [registries, domain] using ih
 
 theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
@@ -101,8 +102,8 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
     ∀ a ∈ world.registries, ∀ b ∈ world.registries, a.identity = b.identity → a = b := by
   induction reachable with
   | initial => simp
-  | genesis reachable seed view inputs outputs registry fee donation ledger accepted identity seedBinding
-      statePresent recognized emptyTrie newRegistry registries domain ih =>
+  | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
+      identity seedBinding applicationBinding statePresent recognized emptyTrie newRegistry registries domain ih =>
     intro a ha b hb same
     rw [registries] at ha hb
     simp only [List.mem_append, List.mem_singleton] at ha hb
@@ -116,9 +117,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
     rw [registries] at ha hb
     obtain ⟨a', ha', rfl⟩ := List.mem_map.mp ha
     obtain ⟨b', hb', rfl⟩ := List.mem_map.mp hb
-    have conditions := accepted
-    simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-    have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.2
+    have afterIdentity := (Proofs.fold_identity h c t r o accepted).2.1
     have each : ∀ previous, (if previous.identity == o.before.identity then o.after else previous).identity =
         previous.identity := by
       intro previous
@@ -128,7 +127,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
       · rfl
     rw [each, each] at same
     rw [ih a' ha' b' hb' same]
-  | neutral reachable view inputs outputs fee donation ledger noOwnMint stateUntouched registries domain ih =>
+  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain ih =>
     simpa [registries] using ih
 
 theorem active_in_change_domain (o : FoldObservation) (action : Change) :
@@ -176,7 +175,7 @@ theorem fold_burn_action (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedR
     registry.identity = o.before.identity ∧ ∃ reference, Change.terminate reference key ∈ o.changes := by
   have conditions := accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.1
+  have beforeIdentity := (Proofs.fold_identity h c t r o accepted).1
   have policy : o.before.identity.policy = r.statePolicy := by rw [beforeIdentity]; rfl
   have delta := Proofs.delta_at o.assets o.before.identity.policy (expectedDelta h c o)
     conditions.1.2 (activeAsset h c registry.identity key) (by simpa [activeAsset, policy] using own)
@@ -205,7 +204,7 @@ theorem delta_zero_outside (h : Hash) (c : Codec) (t : TrieCommit) (r : Publishe
     SingularApplicationHeld.Assets.mintQty o.assets (activeAsset h c registry.identity key) = 0 := by
   have conditions := accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.1
+  have beforeIdentity := (Proofs.fold_identity h c t r o accepted).1
   have policy : o.before.identity.policy = r.statePolicy := by rw [beforeIdentity]; rfl
   have absent : activeAsset h c registry.identity key ∉ (expectedDelta h c o).map (·.1) := by
     intro member
@@ -241,15 +240,16 @@ theorem terminal_after_burn (h : Hash) (c : Codec) (r : PublishedRelease) (o : F
       · exact ih middle later accepted
 
 theorem genesis_nonnegative (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
-    (seed : OutRef) (view : SingularApplicationHeld.Assets.TxView) (outputs : List ObservedOutput)
+    (seed : OutRef) (application : Nat) (view : SingularApplicationHeld.Assets.TxView) (outputs : List ObservedOutput)
     (asset : TokenId) (own : asset.policy = r.statePolicy)
-    (accepted : genesis .none h c t r seed view outputs = true) :
+    (accepted : genesis .none h c t r seed application view outputs = true) :
     0 ≤ SingularApplicationHeld.Assets.mintQty view asset := by
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
-  have delta := Proofs.delta_at view r.statePolicy [(stateAsset h c r seed, 1)]
-    accepted.1.1.1.1.2 asset own
+  have delta := Proofs.delta_at view r.statePolicy
+    [(stateAsset h c r seed application, 1), (locatorAsset h c (stateAsset h c r seed application), 1)]
+    accepted.1.1.1.1.1.2 asset own
   rw [delta]
   simp only [List.filter_cons, List.filter_nil]
-  split <;> simp
+  split <;> split <;> simp
 
 end SingularApplicationHeld.HistoryProofs

@@ -1,4 +1,4 @@
-import SingularApplicationHeld.Reader
+import SingularApplicationHeld.ReaderProofs
 import SingularApplicationHeld.HistoryClaims
 
 /-! Reader guarantees over observed evidence. -/
@@ -16,15 +16,19 @@ local instance : LawfulBEq ApplicationParameters where
   eq_of_beq := by intro a b same; cases a; cases b; simp_all [reduceBEq]
   rfl := by intro a; cases a; simp [reduceBEq]
 
+local instance : LawfulBEq OutRef where
+  eq_of_beq := by intro a b same; cases a; cases b; simp_all [BEq.beq, instBEqOutRef.beq]
+  rfl := by intro a; cases a; simp [BEq.beq, instBEqOutRef.beq]
+
 local instance : LawfulBEq OutputDatum where
   eq_of_beq := by intro a b same; cases a <;> cases b <;> simp_all [reduceBEq]
   rfl := by intro a; cases a <;> simp [reduceBEq]
 
 /-- Recognition by a known registry identity is the existing state recognition. -/
 theorem state_recognition (h : Hash) (c : Codec) (release : PublishedRelease)
-    (seed : OutRef) (output : ObservedOutput) :
-    recognizeReaderState release (stateAsset h c release seed) output =
-      recognizeState .none h c release seed output := by
+    (seed : OutRef) (application : Nat) (output : ObservedOutput) :
+    recognizeReaderState release (stateAsset h c release seed application) output =
+      recognizeState .none h c release seed application output := by
   apply Bool.eq_iff_iff.mpr
   rcases output with ⟨reference, credential, value, datum, assets, stakingCredential⟩
   cases assets with
@@ -35,8 +39,7 @@ theorem state_recognition (h : Hash) (c : Codec) (release : PublishedRelease)
       stateAsset, Bool.and_eq_true, and_assoc]
     all_goals intros <;> rfl
 
-/-- Exact evidence permitting the live branch. The registry's recognised state, naming the
-published application, is part of that evidence; the trie is not. -/
+/-- Exact evidence permitting the live branch; no registry read is an input to it. -/
 theorem live_inversion (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)
     (request : ReaderRequest) (observed : ReaderObservation) (output : ObservedOutput) :
     readKey h c t decode request observed = .live output ↔
@@ -49,21 +52,23 @@ theorem live_inversion (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeA
       decoded decode output = some (.live control payload) ∧
       control.registry = request.registry ∧ control.key = request.key ∧
       control.activeAsset = activeAsset h c request.registry request.key ∧
-      control.deposit ≤ output.lovelace ∧
-      StateNamesPublished release request.registry observed := by
+      control.deposit ≤ output.lovelace := by
+  rw [readKey, Proofs.refine_live]
   constructor
-  · intro answer
-    simp only [readKey, readNeutralKey, bind, pure, Id.run] at answer
-    all_goals repeat' (split at * <;> try simp_all [refineReaderAnswer, and_assoc, StateNamesPublished])
-    all_goals grind
-  · rintro ⟨release, control, payload, network, published, policy, outputs, one,
-      custody, notState, pending, decoding, registry, key, asset, deposit, state, stateSeen, recognised, named⟩
-    have distinct : release.applicationCredential ≠ release.statePolicy := by simpa [custody, policy] using notState
-    simp [readKey, readNeutralKey, refineReaderAnswer, network, published, policy, outputs, one, custody, distinct,
-      pending, decoding, registry, key, asset, deposit, stateSeen, recognised, named]
+  · rintro ⟨active, release, control, payload, published, pending, decoding, registry, key, asset, deposit⟩
+    obtain ⟨other, network, otherPublished, policy, outputs, one, custody, notState⟩ :=
+      (Proofs.neutral_active h c t request observed output).mp active
+    have same : other = release := Option.some.inj (otherPublished.symm.trans published)
+    subst same
+    exact ⟨other, control, payload, network, published, policy, outputs, one, custody, notState, pending,
+      decoding, registry, key, asset, deposit⟩
+  · rintro ⟨release, control, payload, network, published, policy, outputs, one, custody, notState, pending,
+      decoding, registry, key, asset, deposit⟩
+    exact ⟨(Proofs.neutral_active h c t request observed output).mpr
+      ⟨release, network, published, policy, outputs, one, custody, notState⟩,
+      release, control, payload, published, pending, decoding, registry, key, asset, deposit⟩
 
-/-- Pending is the application's exact termination request, including its active token,
-read with the registry's recognised state naming the published application. -/
+/-- Pending is the application's exact termination request, including its active token. -/
 theorem pending_termination_inversion (h : Hash) (c : Codec) (t : TrieCommit)
     (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
     (output : ObservedOutput) :
@@ -73,40 +78,35 @@ theorem pending_termination_inversion (h : Hash) (c : Codec) (t : TrieCommit)
       request.registry.policy = release.statePolicy ∧ observed.activeOutputs = .complete [output] ∧
       quantity output (activeAsset h c request.registry request.key) = 1 ∧
       output.credential = release.applicationCredential ∧ output.credential ≠ request.registry.policy ∧
-      terminationShape .none h c release output request.registry request.key = true ∧
-      StateNamesPublished release request.registry observed := by
+      terminationShape .none h c release output request.registry request.key = true := by
+  rw [readKey, Proofs.refine_pending]
   constructor
-  · intro answer
-    simp only [readKey, readNeutralKey, bind, pure, Id.run] at answer
-    all_goals repeat' (split at * <;> try simp_all [refineReaderAnswer, and_assoc, StateNamesPublished])
-    all_goals grind
-  · rintro ⟨release, network, published, policy, outputs, one, custody, notState, pending, state, stateSeen,
-      recognised, named⟩
-    have distinct : release.applicationCredential ≠ release.statePolicy := by simpa [custody, policy] using notState
-    simp [readKey, readNeutralKey, refineReaderAnswer, network, published, policy, outputs, one, custody, distinct, pending,
-      stateSeen, recognised, named]
+  · rintro ⟨active, release, published, pending⟩
+    obtain ⟨other, network, otherPublished, policy, outputs, one, custody, notState⟩ :=
+      (Proofs.neutral_active h c t request observed output).mp active
+    have same : other = release := Option.some.inj (otherPublished.symm.trans published)
+    subst same
+    exact ⟨other, network, published, policy, outputs, one, custody, notState, pending⟩
+  · rintro ⟨release, network, published, policy, outputs, one, custody, notState, pending⟩
+    exact ⟨(Proofs.neutral_active h c t request observed output).mpr
+      ⟨release, network, published, policy, outputs, one, custody, notState⟩, release, published, pending⟩
 
-/-- Terminal needs both a recognised state and the key's terminal trie lookup. -/
+/-- Terminal needs the verified registry, its recognised state and the key's terminal trie lookup. -/
 theorem terminal_inversion (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)
     (request : ReaderRequest) (observed : ReaderObservation) (state : ReaderState) :
     readKey h c t decode request observed = .terminal state ↔
     ∃ release,
       observed.network = .complete request.network ∧ observed.release = some release ∧
       request.registry.policy = release.statePolicy ∧ observed.activeOutputs = .complete [] ∧
-      observed.state = .complete (some state.output) ∧ observed.trie = .complete state.trie ∧
+      RegistryOpened h c release request observed ∧
+      observed.state = .complete [state.output] ∧ observed.trie = .complete state.trie ∧
       recognizeReaderState release request.registry state.output = true ∧
-      stateApplication state.output = release.applicationPolicy ∧
-      state.output.datum = .root (t state.trie) (stateApplication state.output) ∧
+      state.output.datum = .root (t state.trie) ∧
       trieGet state.trie request.key = .known .terminal := by
-  constructor
-  · intro answer
-    simp only [readKey, readNeutralKey, bind, pure, Id.run] at answer
-    all_goals repeat' (split at answer <;> try simp_all [refineReaderAnswer, and_assoc])
-    all_goals grind
-  · rintro ⟨release, network, published, policy, outputs, seen, trie, recognised, named, root, leaf⟩
-    simp [readKey, readNeutralKey, refineReaderAnswer, network, published, policy, outputs, seen, trie, recognised, named, root, leaf]
+  rw [readKey, Proofs.refine_terminal]
+  exact Proofs.neutral_terminal h c t request observed state
 
-/-- Unknown is a lookup in the recognised state's trie, never an empty asset answer. -/
+/-- Unknown is a lookup in the verified registry's recognised state, never an empty asset answer. -/
 theorem never_registered_inversion (h : Hash) (c : Codec) (t : TrieCommit)
     (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
     (state : ReaderState) :
@@ -114,18 +114,13 @@ theorem never_registered_inversion (h : Hash) (c : Codec) (t : TrieCommit)
     ∃ release,
       observed.network = .complete request.network ∧ observed.release = some release ∧
       request.registry.policy = release.statePolicy ∧ observed.activeOutputs = .complete [] ∧
-      observed.state = .complete (some state.output) ∧ observed.trie = .complete state.trie ∧
+      RegistryOpened h c release request observed ∧
+      observed.state = .complete [state.output] ∧ observed.trie = .complete state.trie ∧
       recognizeReaderState release request.registry state.output = true ∧
-      stateApplication state.output = release.applicationPolicy ∧
-      state.output.datum = .root (t state.trie) (stateApplication state.output) ∧
+      state.output.datum = .root (t state.trie) ∧
       trieGet state.trie request.key = .unknown := by
-  constructor
-  · intro answer
-    simp only [readKey, readNeutralKey, bind, pure, Id.run] at answer
-    all_goals repeat' (split at answer <;> try simp_all [refineReaderAnswer, and_assoc])
-    all_goals grind
-  · rintro ⟨release, network, published, policy, outputs, seen, trie, recognised, named, root, leaf⟩
-    simp [readKey, readNeutralKey, refineReaderAnswer, network, published, policy, outputs, seen, trie, recognised, named, root, leaf]
+  rw [readKey, Proofs.refine_never_registered]
+  exact Proofs.neutral_never_registered h c t request observed state
 
 private theorem token_implies_active (h : Hash) (c : Codec) (t : TrieCommit)
     (release : PublishedRelease) (world : CandidateWorld) (registry : PublicRegistry)
@@ -160,24 +155,21 @@ theorem live_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeAppli
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_release : observed.release = some release)
     (_answer : readKey h c t decode ⟨network, registry.identity, key⟩ observed = .live output) :
-    (trieGet registry.trie key = .known .active ∧ output ∈ world.unspent ∧
+    trieGet registry.trie key = .known .active ∧ output ∈ world.unspent ∧
     output.credential = release.applicationCredential ∧
     quantity output (activeAsset h c registry.identity key) = 1 ∧
     ∃ control payload, decoded decode output = some (.live control payload) ∧
       control.registry = registry.identity ∧ control.key = key ∧
       control.activeAsset = activeAsset h c registry.identity key ∧
-      control.deposit ≤ output.lovelace) ∧
-    registry.application = release.applicationPolicy := by
+      control.deposit ≤ output.lovelace := by
   obtain ⟨actual, control, payload, networkSeen, published, policy, outputs, one,
-    custody, notState, pending, decoding, registryBinding, keyBinding, assetBinding, deposit,
-    state, stateSeen, recognised, named⟩ :=
+    custody, notState, pending, decoding, registryBinding, keyBinding, assetBinding, deposit⟩ :=
       (live_inversion h c t decode ⟨network, registry.identity, key⟩ observed output).mp _answer
   have same : actual = release := Option.some.inj (published.symm.trans _release)
   subst actual
   have result := token_implies_active h c t release world registry key observed output _history _evidence outputs one
-  have stateEqual := _evidence.2.1 state stateSeen
-  exact ⟨⟨result.1, result.2, custody, one, control, payload, decoding,
-    registryBinding, keyBinding, assetBinding, deposit⟩, by simpa [PublicRegistry.application, ← stateEqual] using named⟩
+  exact ⟨result.1, result.2, custody, one, control, payload, decoding,
+    registryBinding, keyBinding, assetBinding, deposit⟩
 
 /-- Booking does not turn the leaf terminal; its token stays in this key's request. -/
 theorem pending_termination_sound (h : Hash) (c : Codec) (t : TrieCommit)
@@ -188,17 +180,14 @@ theorem pending_termination_sound (h : Hash) (c : Codec) (t : TrieCommit)
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_release : observed.release = some release)
     (_answer : readKey h c t decode ⟨network, registry.identity, key⟩ observed = .pendingTermination output) :
-    (trieGet registry.trie key = .known .active ∧ output ∈ world.unspent ∧
-    terminationShape .none h c release output registry.identity key = true) ∧
-    registry.application = release.applicationPolicy := by
-  obtain ⟨actual, networkSeen, published, policy, outputs, one, custody, notState, pending, state, stateSeen,
-    recognised, named⟩ :=
+    trieGet registry.trie key = .known .active ∧ output ∈ world.unspent ∧
+    terminationShape .none h c release output registry.identity key = true := by
+  obtain ⟨actual, networkSeen, published, policy, outputs, one, custody, notState, pending⟩ :=
     (pending_termination_inversion h c t decode ⟨network, registry.identity, key⟩ observed output).mp _answer
   have same : actual = release := Option.some.inj (published.symm.trans _release)
   subst actual
   have result := token_implies_active h c t release world registry key observed output _history _evidence outputs one
-  have stateEqual := _evidence.2.1 state stateSeen
-  exact ⟨⟨result.1, result.2, pending⟩, by simpa [PublicRegistry.application, ← stateEqual] using named⟩
+  exact ⟨result.1, result.2, pending⟩
 
 /-- State and lookup correspondence bind the returned terminal leaf to the reachable world. -/
 theorem terminal_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)
@@ -209,7 +198,7 @@ theorem terminal_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeA
     (_answer : readKey h c t decode ⟨network, registry.identity, key⟩ observed = .terminal state) :
     state.output = registry.state ∧ state.trie = registry.trie ∧
     trieGet registry.trie key = .known .terminal := by
-  obtain ⟨actual, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, named, root, leaf⟩ :=
+  obtain ⟨actual, networkSeen, published, policy, outputs, _, stateSeen, trieSeen, recognised, root, leaf⟩ :=
     (terminal_inversion h c t decode ⟨network, registry.identity, key⟩ observed state).mp _answer
   have stateEqual := _evidence.2.1 state.output stateSeen
   have trieEqual := _evidence.2.2 state.trie trieSeen
@@ -223,19 +212,22 @@ theorem never_registered_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode :
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_answer : readKey h c t decode ⟨network, registry.identity, key⟩ observed = .neverRegistered state) :
     state.output = registry.state ∧ state.trie = registry.trie ∧ trieGet registry.trie key = .unknown := by
-  obtain ⟨actual, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, named, root, leaf⟩ :=
+  obtain ⟨actual, networkSeen, published, policy, outputs, _, stateSeen, trieSeen, recognised, root, leaf⟩ :=
     (never_registered_inversion h c t decode ⟨network, registry.identity, key⟩ observed state).mp _answer
   have stateEqual := _evidence.2.1 state.output stateSeen
   have trieEqual := _evidence.2.2 state.trie trieSeen
   exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf⟩
 
-/-- Missing or failed observations never supply either negative conclusion. -/
+/-- Missing, failed or incomplete observations never supply either negative conclusion;
+an absence needs the locator, the configuration, the state and the trie, each complete. -/
 theorem no_absence_from_missing_evidence (h : Hash) (c : Codec) (t : TrieCommit)
     (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
     (_missing : observed.network = .missing ∨
       (∀ magic, observed.network ≠ .complete magic) ∨
       (∀ outputs, observed.activeOutputs ≠ .complete outputs) ∨
-      (((∀ output, observed.state ≠ .complete (some output)) ∨
+      (((∀ output, observed.locator ≠ .complete [output]) ∨
+        (∀ output, observed.configuration ≠ .complete [output]) ∨
+        (∀ output, observed.state ≠ .complete [output]) ∨
         (∀ trie, observed.trie ≠ .complete trie)) ∧ observed.activeOutputs = .complete [])) :
     (readKey h c t decode request observed).isAbsence = false := by
   cases answer : readKey h c t decode request observed with
@@ -244,21 +236,27 @@ theorem no_absence_from_missing_evidence (h : Hash) (c : Codec) (t : TrieCommit)
   | unavailable read reason => rfl
   | refused reason => rfl
   | terminal state =>
-    obtain ⟨release, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, named, root, leaf⟩ :=
+    obtain ⟨release, networkSeen, published, policy, outputs, ⟨locator, configuration, seed, locatorSeen, _, _, _,
+      configurationSeen, _, _⟩, stateSeen, trieSeen, recognised, root, leaf⟩ :=
       (terminal_inversion h c t decode request observed state).mp answer
-    rcases _missing with missing | noNetwork | noOutputs | ⟨noState | noTrie, empty⟩
+    rcases _missing with missing | noNetwork | noOutputs | ⟨noLocator | noConfiguration | noState | noTrie, empty⟩
     · simp_all
     · exact False.elim (noNetwork request.network networkSeen)
     · exact False.elim (noOutputs [] outputs)
+    · exact False.elim (noLocator locator locatorSeen)
+    · exact False.elim (noConfiguration configuration configurationSeen)
     · exact False.elim (noState state.output stateSeen)
     · exact False.elim (noTrie state.trie trieSeen)
   | neverRegistered state =>
-    obtain ⟨release, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, named, root, leaf⟩ :=
+    obtain ⟨release, networkSeen, published, policy, outputs, ⟨locator, configuration, seed, locatorSeen, _, _, _,
+      configurationSeen, _, _⟩, stateSeen, trieSeen, recognised, root, leaf⟩ :=
       (never_registered_inversion h c t decode request observed state).mp answer
-    rcases _missing with missing | noNetwork | noOutputs | ⟨noState | noTrie, empty⟩
+    rcases _missing with missing | noNetwork | noOutputs | ⟨noLocator | noConfiguration | noState | noTrie, empty⟩
     · simp_all
     · exact False.elim (noNetwork request.network networkSeen)
     · exact False.elim (noOutputs [] outputs)
+    · exact False.elim (noLocator locator locatorSeen)
+    · exact False.elim (noConfiguration configuration configurationSeen)
     · exact False.elim (noState state.output stateSeen)
     · exact False.elim (noTrie state.trie trieSeen)
 
@@ -279,15 +277,206 @@ theorem active_outputs_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
     readKey h c t decode request observed = .unavailable .activeOutputs reason := by
   cases answer : observed.activeOutputs <;> simp_all [readKey, readNeutralKey, refineReaderAnswer, ReaderRead.unavailableReason]
 
-/-- The state read's failure remains named after an empty complete asset answer. -/
+/-- A failed locator lookup is unavailable, named after an empty active answer. -/
+theorem locator_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (reason : ReaderUnavailable)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_failure : observed.locator.unavailableReason = some reason) :
+    readKey h c t decode request observed = .unavailable .locator reason := by
+  cases answer : observed.locator <;> simp_all [readKey, readNeutralKey, refineReaderAnswer, ReaderRead.unavailableReason]
+
+/-- A complete answer with no locator output is unavailable, never an absence. -/
+theorem locator_not_found (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete []) :
+    readKey h c t decode request observed = .unavailable .locator .locatorNotFound := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- More than one locator output is unavailable: the registry cannot be verified. -/
+theorem locator_ambiguous (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (first second : ObservedOutput) (rest : List ObservedOutput)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete (first :: second :: rest)) :
+    readKey h c t decode request observed = .unavailable .locator .locatorAmbiguous := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- A locator output at the wrong address, with a stake credential, extra assets or another
+datum category is unavailable. -/
+theorem locator_not_recognized (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator : ObservedOutput)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_unrecognised : recognizeReaderLocator h c release request.registry locator = false) :
+    readKey h c t decode request observed = .unavailable .locator .locatorNotRecognized := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- A locator naming another application than the published one is refused, whatever the
+rest of the evidence says. -/
+theorem locator_foreign_application (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator : ObservedOutput) (seed : OutRef) (application : Nat)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, application))
+    (_foreign : application ≠ release.applicationPolicy) :
+    readKey h c t decode request observed =
+      .refused (.locatorForeignApplication application release.applicationPolicy) := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- A locator whose recorded seed and application do not hash to the requested registry's
+state name is refused. -/
+theorem locator_opening_mismatch (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator : ObservedOutput) (seed : OutRef)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, release.applicationPolicy))
+    (_mismatch : stateAsset h c release seed release.applicationPolicy ≠ request.registry) :
+    readKey h c t decode request observed = .refused (.locatorOpeningMismatch request.registry) := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- A failed configuration lookup is unavailable, named after a verified locator. -/
+theorem configuration_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator : ObservedOutput) (seed : OutRef) (reason : ReaderUnavailable)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, release.applicationPolicy))
+    (_opened : stateAsset h c release seed release.applicationPolicy = request.registry)
+    (_failure : observed.configuration.unavailableReason = some reason) :
+    readKey h c t decode request observed = .unavailable .configuration reason := by
+  cases answer : observed.configuration <;> simp_all [readKey, readNeutralKey, refineReaderAnswer, ReaderRead.unavailableReason]
+
+/-- A complete answer with no configuration output is unavailable, never an absence. -/
+theorem configuration_not_found (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator : ObservedOutput) (seed : OutRef)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, release.applicationPolicy))
+    (_opened : stateAsset h c release seed release.applicationPolicy = request.registry)
+    (_configuration : observed.configuration = .complete []) :
+    readKey h c t decode request observed = .unavailable .configuration .configurationNotFound := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- More than one configuration output is unavailable: the registry cannot be verified. -/
+theorem configuration_ambiguous (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator : ObservedOutput) (seed : OutRef)
+    (first second : ObservedOutput) (rest : List ObservedOutput)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, release.applicationPolicy))
+    (_opened : stateAsset h c release seed release.applicationPolicy = request.registry)
+    (_configuration : observed.configuration = .complete (first :: second :: rest)) :
+    readKey h c t decode request observed = .unavailable .configuration .configurationAmbiguous := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- A configuration output at the wrong address, with a stake credential, extra assets or
+another datum category is unavailable. -/
+theorem configuration_not_recognized (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator configuration : ObservedOutput) (seed : OutRef)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, release.applicationPolicy))
+    (_opened : stateAsset h c release seed release.applicationPolicy = request.registry)
+    (_configuration : observed.configuration = .complete [configuration])
+    (_unrecognised : recognizeReaderConfiguration h c release request.registry configuration = false) :
+    readKey h c t decode request observed = .unavailable .configuration .configurationNotRecognized := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- A configuration created in another transaction than the locator is refused. -/
+theorem configuration_other_transaction (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (locator configuration : ObservedOutput) (seed : OutRef)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_locator : observed.locator = .complete [locator])
+    (_recognised : recognizeReaderLocator h c release request.registry locator = true)
+    (_opening : locatorOpening locator = some (seed, release.applicationPolicy))
+    (_opened : stateAsset h c release seed release.applicationPolicy = request.registry)
+    (_configuration : observed.configuration = .complete [configuration])
+    (_configurationShape : recognizeReaderConfiguration h c release request.registry configuration = true)
+    (_other : configuration.reference.tx ≠ locator.reference.tx) :
+    readKey h c t decode request observed =
+      .refused (.configurationOtherTransaction locator.reference.tx configuration.reference.tx) := by
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- The state read's failure remains named after a verified registry. -/
 theorem state_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
     (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
     (release : PublishedRelease) (reason : ReaderUnavailable)
     (_network : observed.network = .complete request.network) (_release : observed.release = some release)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_opened : RegistryOpened h c release request observed)
     (_failure : observed.state.unavailableReason = some reason) :
     readKey h c t decode request observed = .unavailable .state reason := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
   cases answer : observed.state <;> simp_all [readKey, readNeutralKey, refineReaderAnswer, ReaderRead.unavailableReason]
+
+/-- A complete empty state answer is unavailable, not an unknown key. -/
+theorem state_not_found (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_opened : RegistryOpened h c release request observed)
+    (_state : observed.state = .complete []) :
+    readKey h c t decode request observed = .unavailable .state .stateNotFound := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- More than one state output is unavailable: the registry's root cannot be read. -/
+theorem state_ambiguous (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (first second : ObservedOutput) (rest : List ObservedOutput)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_opened : RegistryOpened h c release request observed)
+    (_state : observed.state = .complete (first :: second :: rest)) :
+    readKey h c t decode request observed = .unavailable .state .stateAmbiguous := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- Extra assets, a stake credential, a non-root datum or any other failed state recognition
+cannot supply a conclusion; the exact answer is a named unavailable state read. -/
+theorem state_not_recognized (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (output : ObservedOutput)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_opened : RegistryOpened h c release request observed)
+    (_state : observed.state = .complete [output])
+    (_unrecognised : recognizeReaderState release request.registry output = false) :
+    readKey h c t decode request observed = .unavailable .state .stateNotRecognized := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
 
 /-- A recognised state cannot turn a failed trie read into an absence. -/
 theorem trie_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
@@ -295,58 +484,47 @@ theorem trie_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
     (release : PublishedRelease) (output : ObservedOutput) (reason : ReaderUnavailable)
     (_network : observed.network = .complete request.network) (_release : observed.release = some release)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
-    (_state : observed.state = .complete (some output))
+    (_opened : RegistryOpened h c release request observed)
+    (_state : observed.state = .complete [output])
     (_recognised : recognizeReaderState release request.registry output = true)
-    (_named : stateApplication output = release.applicationPolicy)
     (_failure : observed.trie.unavailableReason = some reason) :
     readKey h c t decode request observed = .unavailable .trie reason := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
   cases answer : observed.trie <;> simp_all [readKey, readNeutralKey, refineReaderAnswer, ReaderRead.unavailableReason]
 
-/-- Live and pending answers need no state or trie read. -/
-theorem holding_answer_ignores_trie (h : Hash) (c : Codec) (t : TrieCommit)
+/-- The recognised state does not authenticate trie content with another root. -/
+theorem trie_root_mismatch (h : Hash) (c : Codec) (t : TrieCommit)
     (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
-    (trie : ReaderRead Trie)
+    (release : PublishedRelease) (output : ObservedOutput) (trie : Trie)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_opened : RegistryOpened h c release request observed)
+    (_state : observed.state = .complete [output])
+    (_recognised : recognizeReaderState release request.registry output = true)
+    (_trie : observed.trie = .complete trie)
+    (_mismatch : output.datum ≠ .root (t trie)) :
+    readKey h c t decode request observed = .unavailable .trie .trieRootMismatch := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
+  simp_all [readKey, readNeutralKey, refineReaderAnswer]
+
+/-- Live and pending answers need no registry read: neither the locator, the configuration,
+the state nor the trie is an input to them. -/
+theorem holding_answer_ignores_registry_reads (h : Hash) (c : Codec) (t : TrieCommit)
+    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
+    (locator configuration state : ReaderRead (List ObservedOutput)) (trie : ReaderRead Trie)
     (_holding : ∃ output, readKey h c t decode request observed = .live output ∨
       readKey h c t decode request observed = .pendingTermination output) :
-    readKey h c t decode request {observed with trie} =
+    readKey h c t decode request {observed with locator, configuration, state, trie} =
       readKey h c t decode request observed := by
   obtain ⟨output, live | pending⟩ := _holding
   · rw [live]
-    apply (live_inversion h c t decode request {observed with trie} output).mpr
+    apply (live_inversion h c t decode request {observed with locator, configuration, state, trie} output).mpr
     exact (live_inversion h c t decode request observed output).mp live
   · rw [pending]
-    apply (pending_termination_inversion h c t decode request {observed with trie} output).mpr
+    apply (pending_termination_inversion h c t decode request {observed with locator, configuration, state, trie} output).mpr
     exact (pending_termination_inversion h c t decode request observed output).mp pending
-
-/-- An active holding is refused when the registry's recognised state names another
-application than the published one: the refusal is reachable on the active branch too. -/
-theorem foreign_application_on_active (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)
-    (request : ReaderRequest) (observed : ReaderObservation)
-    (release : PublishedRelease) (output state : ObservedOutput)
-    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
-    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [output])
-    (_quantity : quantity output (activeAsset h c request.registry request.key) = 1)
-    (_custody : output.credential = release.applicationCredential ∧ output.credential ≠ request.registry.policy)
-    (_state : observed.state = .complete (some state))
-    (_recognised : recognizeReaderState release request.registry state = true)
-    (_foreign : stateApplication state ≠ release.applicationPolicy) :
-    readKey h c t decode request observed =
-      .refused (.foreignApplication (stateApplication state) release.applicationPolicy) := by
-  rcases _custody with ⟨atApp, notState⟩
-  simp_all [readKey, readNeutralKey, refineReaderAnswer]
-
-/-- An active holding without its state evidence is unavailable, never an answer. -/
-theorem active_state_unavailable (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)
-    (request : ReaderRequest) (observed : ReaderObservation)
-    (release : PublishedRelease) (output : ObservedOutput) (reason : ReaderUnavailable)
-    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
-    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [output])
-    (_quantity : quantity output (activeAsset h c request.registry request.key) = 1)
-    (_custody : output.credential = release.applicationCredential ∧ output.credential ≠ request.registry.policy)
-    (_failure : observed.state.unavailableReason = some reason) :
-    readKey h c t decode request observed = .unavailable .state reason := by
-  rcases _custody with ⟨atApp, notState⟩
-  cases answer : observed.state <;> simp_all [readKey, readNeutralKey, refineReaderAnswer, ReaderRead.unavailableReason]
 
 /-- The network answer has precedence over every later observation. -/
 theorem wrong_network_first (h : Hash) (c : Codec) (t : TrieCommit)
@@ -411,56 +589,6 @@ theorem conflicting_quantity (h : Hash) (c : Codec) (t : TrieCommit)
     readKey h c t decode request observed = .refused .conflictingEvidence := by
   simp_all [readKey, readNeutralKey, refineReaderAnswer]
 
-/-- A complete empty state answer is unavailable, not an unknown key. -/
-theorem state_not_found (h : Hash) (c : Codec) (t : TrieCommit)
-    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
-    (release : PublishedRelease)
-    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
-    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
-    (_state : observed.state = .complete none) :
-    readKey h c t decode request observed = .unavailable .state .stateNotFound := by
-  simp_all [readKey, readNeutralKey, refineReaderAnswer]
-
-/-- Extra assets, a non-root datum or any other failed state recognition cannot
-supply a conclusion; the exact answer is a named unavailable state read. -/
-theorem state_not_recognized (h : Hash) (c : Codec) (t : TrieCommit)
-    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
-    (release : PublishedRelease) (output : ObservedOutput)
-    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
-    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
-    (_state : observed.state = .complete (some output))
-    (_unrecognised : recognizeReaderState release request.registry output = false) :
-    readKey h c t decode request observed = .unavailable .state .stateNotRecognized := by
-  simp_all [readKey, readNeutralKey, refineReaderAnswer]
-
-/-- A recognised state that names another application than the published one is refused,
-whatever the trie read says. -/
-theorem foreign_application (h : Hash) (c : Codec) (t : TrieCommit)
-    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
-    (release : PublishedRelease) (output : ObservedOutput)
-    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
-    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
-    (_state : observed.state = .complete (some output))
-    (_recognised : recognizeReaderState release request.registry output = true)
-    (_foreign : stateApplication output ≠ release.applicationPolicy) :
-    readKey h c t decode request observed =
-      .refused (.foreignApplication (stateApplication output) release.applicationPolicy) := by
-  simp_all [readKey, readNeutralKey, refineReaderAnswer]
-
-/-- The recognised state does not authenticate trie content with another root. -/
-theorem trie_root_mismatch (h : Hash) (c : Codec) (t : TrieCommit)
-    (decode : DecodeApplication) (request : ReaderRequest) (observed : ReaderObservation)
-    (release : PublishedRelease) (output : ObservedOutput) (trie : Trie)
-    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
-    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
-    (_state : observed.state = .complete (some output))
-    (_recognised : recognizeReaderState release request.registry output = true)
-    (_named : stateApplication output = release.applicationPolicy)
-    (_trie : observed.trie = .complete trie)
-    (_mismatch : output.datum ≠ .root (t trie) (stateApplication output)) :
-    readKey h c t decode request observed = .unavailable .trie .trieRootMismatch := by
-  simp_all [readKey, readNeutralKey, refineReaderAnswer]
-
 /-- A unit token in custody with a datum that decodes as neither holding nor
 termination request is conflicting evidence. -/
 theorem undecodable_holding (h : Hash) (c : Codec) (t : TrieCommit)
@@ -470,12 +598,10 @@ theorem undecodable_holding (h : Hash) (c : Codec) (t : TrieCommit)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [output])
     (_quantity : quantity output (activeAsset h c request.registry request.key) = 1)
     (_custody : output.credential = release.applicationCredential ∧ output.credential ≠ request.registry.policy)
-    (_state : StateNamesPublished release request.registry observed)
     (_notPending : terminationShape .none h c release output request.registry request.key = false)
     (_decode : decoded decode output = none) :
     readKey h c t decode request observed = .refused .conflictingEvidence := by
   rcases _custody with ⟨atApp, notState⟩
-  obtain ⟨state, stateSeen, recognised, named⟩ := _state
   simp_all [readKey, readNeutralKey, refineReaderAnswer]
 
 /-- A pending registration datum is not a live holding of an existing token. -/
@@ -486,12 +612,10 @@ theorem registration_is_not_a_holding (h : Hash) (c : Codec) (t : TrieCommit)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [output])
     (_quantity : quantity output (activeAsset h c request.registry request.key) = 1)
     (_custody : output.credential = release.applicationCredential ∧ output.credential ≠ request.registry.policy)
-    (_state : StateNamesPublished release request.registry observed)
     (_notPending : terminationShape .none h c release output request.registry request.key = false)
     (_decode : decoded decode output = some (.registration data)) :
     readKey h c t decode request observed = .refused .conflictingEvidence := by
   rcases _custody with ⟨atApp, notState⟩
-  obtain ⟨state, stateSeen, recognised, named⟩ := _state
   simp_all [readKey, readNeutralKey, refineReaderAnswer]
 
 /-- Any wrong registry, key, active asset or uncovered deposit in a decoded live
@@ -503,14 +627,12 @@ theorem invalid_live_control (h : Hash) (c : Codec) (t : TrieCommit)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [output])
     (_quantity : quantity output (activeAsset h c request.registry request.key) = 1)
     (_custody : output.credential = release.applicationCredential ∧ output.credential ≠ request.registry.policy)
-    (_state : StateNamesPublished release request.registry observed)
     (_notPending : terminationShape .none h c release output request.registry request.key = false)
     (_decode : decoded decode output = some (.live control payload))
     (_invalid : control.registry ≠ request.registry ∨ control.key ≠ request.key ∨
       control.activeAsset ≠ activeAsset h c request.registry request.key ∨ output.lovelace < control.deposit) :
     readKey h c t decode request observed = .refused .conflictingEvidence := by
   rcases _custody with ⟨atApp, notState⟩
-  obtain ⟨state, stateSeen, recognised, named⟩ := _state
   rcases _invalid with registry | key | asset | deposit
   · simp_all [readKey, readNeutralKey, refineReaderAnswer]
   · simp_all [readKey, readNeutralKey, refineReaderAnswer]
@@ -518,7 +640,7 @@ theorem invalid_live_control (h : Hash) (c : Codec) (t : TrieCommit)
   · have uncovered : ¬control.deposit ≤ output.lovelace := by omega
     have distinct : release.applicationCredential ≠ release.statePolicy := by simpa [atApp, _policy] using notState
     simp [readKey, readNeutralKey, refineReaderAnswer, _network, _release, _policy, _outputs, _quantity, atApp, distinct,
-      _notPending, _decode, uncovered, stateSeen, recognised, named]
+      _notPending, _decode, uncovered]
 
 /-- With no token, an active leaf is a conflict, not an absence. The same exact
 answer covers the legacy known-absent leaf; only unknown and terminal conclude. -/
@@ -527,12 +649,14 @@ theorem known_nonterminal_leaf_without_token (h : Hash) (c : Codec) (t : TrieCom
     (release : PublishedRelease) (output : ObservedOutput) (trie : Trie) (leaf : State)
     (_network : observed.network = .complete request.network) (_release : observed.release = some release)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
-    (_state : observed.state = .complete (some output))
+    (_opened : RegistryOpened h c release request observed)
+    (_state : observed.state = .complete [output])
     (_recognised : recognizeReaderState release request.registry output = true)
-    (_named : stateApplication output = release.applicationPolicy)
-    (_trie : observed.trie = .complete trie) (_root : output.datum = .root (t trie) (stateApplication output))
+    (_trie : observed.trie = .complete trie) (_root : output.datum = .root (t trie))
     (_leaf : trieGet trie request.key = .known leaf) (_notTerminal : leaf ≠ .terminal) :
     readKey h c t decode request observed = .refused .conflictingEvidence := by
+  obtain ⟨locator, configuration, seed, locatorSeen, recognised, opening, opened, configurationSeen,
+    configurationShape, sameTransaction⟩ := _opened
   cases leaf <;> simp_all [readKey, readNeutralKey, refineReaderAnswer]
 
 end SingularApplicationHeld.ReaderStatements

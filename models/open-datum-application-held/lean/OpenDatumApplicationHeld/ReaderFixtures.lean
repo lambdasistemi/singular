@@ -15,19 +15,23 @@ def registrationFunding := ordinary ⟨14, 0⟩ 1
 def bookingFunding := ordinary ⟨15, 0⟩ 1
 def terminationFunding := ordinary ⟨16, 0⟩ 1
 def genesisState : ObservedOutput :=
-  ⟨⟨21, 0⟩, release.statePolicy, 2, .root (commit []) release.applicationPolicy, [(registryId, 1)], none⟩
-def genesisChange := ordinary ⟨21, 1⟩ 96
-/-- The application's own record, minted in the genesis transaction: the state script
-requires the application its datum names to mint there. -/
-def genesisRecord : ObservedOutput :=
-  ⟨⟨21, 2⟩, release.applicationCredential, 2, .empty,
+  ⟨⟨21, 0⟩, release.statePolicy, 2, .root (commit []), [(registryId, 1)], none⟩
+/-- The locator the creation transaction leaves at the state script, with the opening. -/
+def genesisLocator : ObservedOutput :=
+  ⟨⟨21, 1⟩, release.statePolicy, 2, .locator seed release.applicationPolicy,
+    [(locatorAsset hash code registryId, 1)], none⟩
+/-- The application's configuration record, created in the same transaction. -/
+def genesisConfiguration : ObservedOutput :=
+  ⟨⟨21, 2⟩, release.applicationCredential, 2, .configuration ⟨13, 1, 20, 30, 1⟩,
     [(OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)], none⟩
-def genesisRegistry : PublicRegistry := ⟨registryId, seed, genesisState, []⟩
+def genesisChange := ordinary ⟨21, 3⟩ 94
+def genesisRegistry : PublicRegistry := ⟨registryId, seed, release.applicationPolicy, genesisState, []⟩
 def initialWorld : CandidateWorld :=
   ⟨[], [seedInput, registration.output, registrationFunding, bookingFunding, terminationFunding], [], []⟩
 def genesisAssets : SingularApplicationHeld.Assets.TxView :=
-  ⟨[seed], [⟨genesisState.assets⟩, ⟨genesisChange.assets⟩, ⟨genesisRecord.assets⟩],
-    [(registryId, 1), (OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)],
+  ⟨[seed], [⟨genesisState.assets⟩, ⟨genesisLocator.assets⟩, ⟨genesisConfiguration.assets⟩, ⟨genesisChange.assets⟩],
+    [(registryId, 1), (locatorAsset hash code registryId, 1),
+      (OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)],
     [release.statePolicy, release.applicationPolicy]⟩
 
 def nextWorld (before : CandidateWorld) (view : SingularApplicationHeld.Assets.TxView)
@@ -35,8 +39,9 @@ def nextWorld (before : CandidateWorld) (view : SingularApplicationHeld.Assets.T
   ⟨registries, before.unspent.filter (fun output => !view.spent.contains output.reference) ++ outputs,
     before.spentReferences ++ view.spent, domain⟩
 
-def genesisWorld := nextWorld initialWorld genesisAssets [genesisState, genesisChange, genesisRecord]
-  [genesisRegistry] [.state seed]
+def genesisWorld := nextWorld initialWorld genesisAssets
+  [genesisState, genesisLocator, genesisConfiguration, genesisChange]
+  [genesisRegistry] [.state seed release.applicationPolicy, .locator registryId]
 def liveFold := buildFold hash code commit release genesisRegistry [registration]
   ⟨registrationFunding, 77, 30, ⟨5, 6⟩, 1⟩
 def liveOutput : ObservedOutput := liveFold.outputs[1]?.getD registration.output
@@ -62,7 +67,10 @@ def request : ReaderRequest := ⟨42, registryId, 7⟩
 def observedAt (world : CandidateWorld) (registry : PublicRegistry) (key : Key) : ReaderObservation :=
   ⟨.complete 42, some release,
     .complete (world.unspent.filter fun output => quantity output (activeAsset hash code registryId key) > 0),
-    .complete (some registry.state), .complete registry.trie⟩
+    .complete (world.unspent.filter fun output => quantity output (locatorAsset hash code registryId) > 0),
+    .complete (world.unspent.filter fun output =>
+      quantity output (OpenDatumApplicationHeld.configurationAsset hash code release registryId) > 0),
+    .complete [registry.state], .complete registry.trie⟩
 def live := observedAt liveWorld liveFold.after 7
 def pending := observedAt pendingWorld liveFold.after 7
 def terminal := observedAt terminalWorld terminalFold.after 7
@@ -102,8 +110,9 @@ private theorem initial_reachable : CandidateReachable hash code commit release 
   · decide
 
 private theorem genesis_reachable : CandidateReachable hash code commit release genesisWorld := by
-  refine CandidateReachable.genesis initial_reachable seed genesisAssets [seedInput]
-    [genesisState, genesisChange, genesisRecord] genesisRegistry 0 0 ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine CandidateReachable.genesis initial_reachable seed release.applicationPolicy genesisAssets [seedInput]
+    [genesisState, genesisLocator, genesisConfiguration, genesisChange] genesisRegistry 0 0
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
@@ -114,7 +123,7 @@ private theorem live_reachable : CandidateReachable hash code commit release liv
 
 private theorem pending_reachable : CandidateReachable hash code commit release pendingWorld := by
   refine CandidateReachable.neutral live_reachable bookingAssets [liveOutput, bookingFunding]
-    [pendingOutput] 0 7 ?_ ?_ ?_ ?_ ?_
+    [pendingOutput] 0 7 ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
@@ -132,7 +141,7 @@ private theorem observed_correspondence (world : CandidateWorld) (registry : Pub
       ReaderRead.complete.inj answer
     simpa [identity] using same.symm
   · intro output answer
-    exact (Option.some.inj (ReaderRead.complete.inj answer)).symm
+    simpa using (ReaderRead.complete.inj answer).symm
   · intro trie answer
     exact (ReaderRead.complete.inj answer).symm
 
@@ -181,7 +190,8 @@ theorem story_answers :
 /-- Encode the very same observations for the generic reader executable. -/
 def queryFor (request : ReaderRequest) (observed : ReaderObservation) : ReaderQuery :=
   let preimages := [Preimage.active request.registry request.key,
-    .terminationApproval request.registry request.key]
+    .terminationApproval request.registry request.key, .state seed release.applicationPolicy,
+    .locator request.registry, .applicationConfiguration request.registry]
   let codes := preimages.map fun p => CodeEntry.mk p (code p)
   let roots := match observed.trie with
     | .complete trie => [RootEntry.mk trie (commit trie)]
@@ -196,18 +206,29 @@ def queryFor (request : ReaderRequest) (observed : ReaderObservation) : ReaderQu
 /-- Positive observations and single-atom evidence defects. Results are computed
 by runReaderQuery, not entered into this corpus. -/
 def corpus : List (String × ReaderQuery) :=
-  [("live", queryFor request {live with trie := .missing}),
-   ("active holding without state evidence", queryFor request {live with state := .missing, trie := .missing}),
-   ("active holding, state names another application", queryFor request {live with state := .complete (some {liveFold.after.state with datum := .root (commit liveFold.after.trie) (release.applicationPolicy + 1)})}),
+  [("live", queryFor request {live with locator := .missing, configuration := .missing, state := .missing, trie := .missing}),
    ("pending termination", queryFor request pending),
    ("terminal", queryFor request terminal),
    ("never registered", queryFor {request with key := 9} neverRegistered),
-   ("empty asset answer without state", queryFor request {live with activeOutputs := .complete [], state := .missing, trie := .missing}),
+   ("empty asset answer without registry reads", queryFor request {live with activeOutputs := .complete [], locator := .missing, configuration := .missing, state := .missing, trie := .missing}),
    ("failed network read", queryFor request {live with network := .failed "provider unavailable"}),
    ("incomplete asset answer", queryFor request {live with activeOutputs := .incomplete "truncated page"}),
    ("failed asset read", queryFor request {live with activeOutputs := .failed "provider unavailable"}),
+   ("failed locator read", queryFor request {terminal with locator := .failed "provider unavailable"}),
+   ("locator not found", queryFor request {terminal with locator := .complete []}),
+   ("two locators", queryFor request {terminal with locator := .complete [genesisLocator, {genesisLocator with reference := ⟨40, 0⟩}]}),
+   ("locator at another credential", queryFor request {terminal with locator := .complete [{genesisLocator with credential := 60}]}),
+   ("locator with a stake credential", queryFor request {terminal with locator := .complete [{genesisLocator with stakingCredential := some 8}]}),
+   ("locator names another application", queryFor request {terminal with locator := .complete [{genesisLocator with datum := .locator seed (release.applicationPolicy + 1)}]}),
+   ("locator opening does not hash to the registry", queryFor request {terminal with locator := .complete [{genesisLocator with datum := .locator ⟨seed.tx + 1, seed.index⟩ release.applicationPolicy}]}),
+   ("failed configuration read", queryFor request {terminal with configuration := .failed "provider unavailable"}),
+   ("configuration not found", queryFor request {terminal with configuration := .complete []}),
+   ("two configurations", queryFor request {terminal with configuration := .complete [genesisConfiguration, {genesisConfiguration with reference := ⟨40, 1⟩}]}),
+   ("configuration with a stake credential", queryFor request {terminal with configuration := .complete [{genesisConfiguration with stakingCredential := some 8}]}),
+   ("configuration from another transaction", queryFor request {terminal with configuration := .complete [{genesisConfiguration with reference := ⟨22, 2⟩}]}),
    ("failed state read", queryFor request {terminal with state := .failed "provider unavailable"}),
-   ("state not found", queryFor request {terminal with state := .complete none}),
+   ("state not found", queryFor request {terminal with state := .complete []}),
+   ("two state outputs", queryFor request {terminal with state := .complete [terminalFold.after.state, {terminalFold.after.state with reference := ⟨40, 2⟩}]}),
    ("failed trie read", queryFor request {terminal with trie := .failed "provider unavailable"}),
    ("wrong network", queryFor request {live with network := .complete 43}),
    ("unknown state policy", queryFor request {live with release := none}),
@@ -218,25 +239,25 @@ def corpus : List (String × ReaderQuery) :=
    ("token at the application policy credential", queryFor request {live with activeOutputs := .complete [{liveOutput with credential := release.applicationPolicy}]}),
    ("two outputs", queryFor request {live with activeOutputs := .complete [liveOutput, {liveOutput with reference := ⟨40, 0⟩}]}),
    ("non-unit quantity", queryFor request {live with activeOutputs := .complete [{liveOutput with assets := [(activeAsset hash code registryId 7, 2)]}]}),
-   ("unrecognised state", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .empty})}),
-   ("state names another application", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .root (commit terminalFold.after.trie) (release.applicationPolicy + 1)})}),
-   ("state with extra assets", queryFor request {terminal with state := .complete (some {terminalFold.after.state with assets := terminalFold.after.state.assets ++ [(⟨90, 91⟩, 1)]})}),
-   ("trie root mismatch", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .root 0 release.applicationPolicy})}),
+   ("unrecognised state", queryFor request {terminal with state := .complete [{terminalFold.after.state with datum := .empty}]}),
+   ("state with extra assets", queryFor request {terminal with state := .complete [{terminalFold.after.state with assets := terminalFold.after.state.assets ++ [(⟨90, 91⟩, 1)]}]}),
+   ("state with a stake credential", queryFor request {terminal with state := .complete [{terminalFold.after.state with stakingCredential := some 8}]}),
+   ("trie root mismatch", queryFor request {terminal with state := .complete [{terminalFold.after.state with datum := .root 0}]}),
    ("unknown holding datum", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 9999}]}),
    ("registration datum with active token", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 2007}]}),
    ("uncovered live deposit", queryFor request {live with activeOutputs := .complete [{liveOutput with lovelace := 6}]}),
    ("live control for another registry", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 3007}]}),
    ("live control for another key", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 3008}]}),
    ("live control names another asset", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 3009}]}),
-   ("state at another credential", queryFor request {terminal with state := .complete (some {terminalFold.after.state with credential := 60})}),
-   ("state asset under another policy", queryFor request {terminal with state := .complete (some {terminalFold.after.state with assets := [(⟨registryId.policy + 1, registryId.name⟩, 1)]})}),
-   ("state asset with another name", queryFor request {terminal with state := .complete (some {terminalFold.after.state with assets := [(⟨registryId.policy, registryId.name + 1⟩, 1)]})}),
-   ("non-unit state asset", queryFor request {terminal with state := .complete (some {terminalFold.after.state with assets := [(registryId, 2)]})}),
+   ("state at another credential", queryFor request {terminal with state := .complete [{terminalFold.after.state with credential := 60}]}),
+   ("state asset under another policy", queryFor request {terminal with state := .complete [{terminalFold.after.state with assets := [(⟨registryId.policy + 1, registryId.name⟩, 1)]}]}),
+   ("state asset with another name", queryFor request {terminal with state := .complete [{terminalFold.after.state with assets := [(⟨registryId.policy, registryId.name + 1⟩, 1)]}]}),
+   ("non-unit state asset", queryFor request {terminal with state := .complete [{terminalFold.after.state with assets := [(registryId, 2)]}]}),
    ("termination without approval", queryFor request {pending with activeOutputs := .complete [{pendingOutput with assets := [(activeAsset hash code registryId 7, 1)]}]}),
    ("live datum beside a termination approval", queryFor request {pending with activeOutputs := .complete [{pendingOutput with lovelace := 7, datum := .application 1007}]}),
    ("active leaf without token", queryFor request {live with activeOutputs := .complete []}),
    ("known absent leaf without token", queryFor request {terminal with
-     state := .complete (some {terminalFold.after.state with datum := .root (commit [(7, .known .absent)]) release.applicationPolicy}),
+     state := .complete [{terminalFold.after.state with datum := .root (commit [(7, .known .absent)])}],
      trie := .complete [(7, .known .absent)]})]
 
 /-- The neutral reader classifies both application stories as active custody. -/

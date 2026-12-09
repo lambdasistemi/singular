@@ -44,8 +44,8 @@ def decoded (decode : DecodeApplication) (output : ObservedOutput) : Option Appl
 
 /-- atomic application guard sites. -/
 inductive AppGuard where
-  | configurationShape | configurationStateHash | configurationGenesis | configurationNamesApplication
-  | configurationReference
+  | configurationShape | configurationSeed | configurationStateMint | configurationMint
+  | configurationReference | configurationUnspendable
   | registrationShape | registrationControl | registrationClock | registrationFunding
   | bookingSignature | terminationShape | liveShape | liveControl | liveDeposit
   | requestInput | approvalBurn | freshApproval | processingPhase | reclaimPhase | cleanupPhase

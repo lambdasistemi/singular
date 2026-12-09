@@ -1,7 +1,7 @@
 import SingularApplicationHeld.HistoryClaims
 import SingularApplicationHeld.Statements
 
-/-! Proof helpers for the statements about the state datum's application. -/
+/-! Proof helpers for the statements about the state token's name and the locator. -/
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
 namespace SingularApplicationHeld.Proofs
@@ -10,6 +10,24 @@ open Singular Lean SingularApplicationHeld
 local instance : LawfulBEq TokenId where
   eq_of_beq := token_eq _ _
   rfl := by intro a; cases a; simp
+
+local instance : LawfulBEq OutRef where
+  eq_of_beq := by intro a b same; cases a; cases b; simp_all [BEq.beq, instBEqOutRef.beq]
+  rfl := by intro a; cases a; simp [BEq.beq, instBEqOutRef.beq]
+
+local instance : LawfulBEq ApplicationParameters where
+  eq_of_beq := by intro a b same; cases a; cases b; simp_all [reduceBEq]
+  rfl := by intro a; cases a; simp [reduceBEq]
+
+local instance : LawfulBEq OutputDatum where
+  eq_of_beq := by intro a b same; cases a <;> cases b <;> simp_all [reduceBEq]
+  rfl := by intro a; cases a <;> simp [reduceBEq]
+
+/-- Proof helper: the derived comparison of physical outputs is sound. -/
+theorem output_eq (a b : ObservedOutput) (same : (a == b) = true) : a = b := by
+  cases a
+  cases b
+  simp_all [reduceBEq]
 
 /-- Proof helper: an accepted operation exposes the approval it consumes and burns. -/
 theorem change_approval (h : Hash) (c : Codec) (r : PublishedRelease)
@@ -83,5 +101,35 @@ theorem batch_each (h : Hash) (c : Codec) (r : PublishedRelease) (o : FoldObserv
       rcases List.mem_cons.mp member with rfl | later
       · exact ⟨trie, middle, step⟩
       · exact ih middle accepted action later
+
+/-- Proof helper: an accepted fold exposes the genuine spent state, its root datum and its
+single spend. -/
+theorem fold_before (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
+    (o : FoldObservation) (accepted : fold .none h c t r o = true) :
+    recognizeState .none h c (withApplication r o.before.application) o.before.seed o.before.application
+      o.before.state = true ∧
+    o.before.state.datum = .root (t o.before.trie) ∧
+    o.spentOutputs.contains o.before.state = true := by
+  have full := accepted
+  simp only [fold, applyGuard_none, Bool.and_eq_true] at full
+  have guard := full.1.1.1.1.1.1.1.1.1.1.2
+  refine ⟨guard.1.1.1, ?_, guard.2⟩
+  have datum := guard.1.1.2
+  revert datum
+  cases o.before.state.datum <;> simp [BEq.beq, instBEqOutputDatum.beq]
+
+/-- Proof helper: an accepted fold spends no input at the state script but the one it opened. -/
+theorem fold_spends_only (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
+    (o : FoldObservation) (accepted : fold .none h c t r o = true) :
+    ∀ input ∈ o.spentOutputs, input.credential = r.statePolicy → input = o.before.state := by
+  have full := accepted
+  simp only [fold, applyGuard_none, Bool.and_eq_true] at full
+  have guard := full.1.1.1.1.1.1.1.1.1.2
+  intro input member credential
+  have each := List.all_eq_true.mp guard input member
+  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at each
+  rcases each with different | same
+  · exact absurd credential different
+  · exact output_eq _ _ same
 
 end SingularApplicationHeld.Proofs

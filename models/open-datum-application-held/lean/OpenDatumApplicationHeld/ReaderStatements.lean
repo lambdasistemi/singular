@@ -24,8 +24,8 @@ theorem live_custody (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApp
     ∃ control payload, decoded decode output = some (.live control payload) ∧
       control.registry = registry.identity ∧ control.key = key ∧
       liveShape .none h c release output control = true := by
-  obtain ⟨⟨active, member, custody, one, control, payload, decoding,
-    registryBinding, keyBinding, assetBinding, deposit⟩, _named⟩ :=
+  obtain ⟨active, member, custody, one, control, payload, decoding,
+    registryBinding, keyBinding, assetBinding, deposit⟩ :=
       SingularApplicationHeld.ReaderStatements.live_sound h c t decode release world registry network key observed output
         _history _evidence _release _answer
   refine ⟨active, member, control, payload, decoding, registryBinding, keyBinding, ?_⟩
@@ -43,7 +43,7 @@ theorem pending_custody (h : Hash) (c : Codec) (t : TrieCommit) (decode : Decode
     output.credential = release.applicationCredential ∧ output.datum = .empty ∧
     exactAssets output [(activeAsset h c registry.identity key, 1),
       (terminationApproval h c release registry.identity key, 1)] = true := by
-  obtain ⟨⟨active, member, shape⟩, _named⟩ :=
+  obtain ⟨active, member, shape⟩ :=
     SingularApplicationHeld.ReaderStatements.pending_termination_sound h c t decode release world registry network key observed output
       _history _evidence _release _answer
   simp only [terminationShape, app_guard_none, Bool.and_eq_true] at shape

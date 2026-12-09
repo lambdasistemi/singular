@@ -32,11 +32,6 @@ local instance : ReflBEq Leaf where
     | unknown => rfl
     | known state => cases state <;> rfl
 
-/-- Proof helper: a state datum with a root names exactly its stored application. -/
-theorem public_state_application (output : ObservedOutput) (root application : Nat)
-    (datum : output.datum = .root root application) : stateApplication output = application := by
-  simp [stateApplication, datum]
-
 /-- Proof helper: a physical output compares equal to itself. -/
 theorem public_output_refl (output : ObservedOutput) : (output == output) = true := by
   cases output with
@@ -47,8 +42,11 @@ theorem public_output_refl (output : ObservedOutput) : (output == output) = true
     have aa : assets.beq assets = true := by
       change (assets == assets) = true
       simp
+    have refl : ∀ r : OutRef, instBEqOutRef.beq r r = true := fun r => by
+      change (r == r) = true
+      simp
     cases stakingCredential <;> cases datum <;> simp [BEq.beq, Option.instBEq.beq, instBEqObservedOutput.beq, instBEqOutputDatum.beq,
-      instBEqApplicationParameters.beq, rr, aa]
+      instBEqApplicationParameters.beq, rr, aa, refl]
 
 local instance : ReflBEq ObservedOutput where
   rfl := public_output_refl _
@@ -168,6 +166,21 @@ theorem public_build_value (h : Hash) (c : Codec) (t : TrieCommit) (r : Publishe
   rw [public_numbering_value]
   simp [public_prepare, List.map_append, List.sum_append_nat, Nat.add_assoc]
 
+/-- Proof helper: an authentic pending request sits in application custody. -/
+theorem public_request_credential (h : Hash) (c : Codec) (decode : DecodeApplication)
+    (r : PublishedRelease) (request : PendingRequest)
+    (authentic : pendingAuthentic h c decode r request = true) :
+    request.output.credential = r.applicationCredential := by
+  cases request with
+  | registration output data =>
+    simp only [pendingAuthentic, registrationShape, appGuard_none, Bool.and_eq_true, beq_iff_eq] at authentic
+    simp only [PendingRequest.output]
+    exact authentic.2.1.1
+  | termination output registry key =>
+    simp only [pendingAuthentic, terminationShape, appGuard_none, Bool.and_eq_true, beq_iff_eq] at authentic
+    simp only [PendingRequest.output]
+    simpa using authentic.1.1
+
 /-- Proof helper: the bid and protected deposit partition each authentic request value. -/
 theorem public_request_value (h : Hash) (c : Codec) (decode : DecodeApplication)
     (r : PublishedRelease) (requests : List PendingRequest)
@@ -202,7 +215,7 @@ theorem public_build_balance (h : Hash) (c : Codec) (t : TrieCommit) (r : Publis
   have fee := p.2.2.2.2.2.2.1
   have authentic : ∀ request ∈ requests, pendingAuthentic h c decode (withApplication r registry.application) request = true := by
     intro request member
-    exact (p.2.2.2.2.2.2.2.2.2.2.2.2 request member).2.1
+    exact (p.2.2.2.2.2.2.2.2.2.2.2.2.1 request member).2.1
   have split := public_request_value h c decode (withApplication r registry.application) requests authentic
   change observedBalance (registry.state :: requests.map PendingRequest.output ++ [funding.ordinaryInput])
     (buildFold h c t r registry requests funding).outputs funding.fee 0 = true
@@ -348,11 +361,11 @@ theorem public_build_state (h : Hash) (c : Codec) (t : TrieCommit) (r : Publishe
     (registry : PublicRegistry) (requests : List PendingRequest) (funding : FoldFunding) :
     let o := buildFold h c t r registry requests funding
     o.before = registry ∧ o.after.identity = registry.identity ∧ o.after.seed = registry.seed ∧
-    o.after.state.credential = registry.state.credential ∧
+    o.after.state.address = registry.state.address ∧ o.after.application = registry.application ∧
     o.after.state.lovelace = registry.state.lovelace ∧
     o.after.state.assets = registry.state.assets ∧
     o.after.state.reference = ⟨funding.transactionId, 0⟩ ∧
-    o.after.state.datum = .root (t o.after.trie) registry.application := by
+    o.after.state.datum = .root (t o.after.trie) := by
   simp [buildFold, numbered, List.zipIdx_cons]
 
 /-- Proof helper: every constructed output belongs to the requested new transaction. -/
@@ -412,8 +425,8 @@ theorem public_build_before_guard (h : Hash) (c : Codec) (t : TrieCommit) (r : P
     (registry : PublicRegistry) (requests : List PendingRequest) (funding : FoldFunding)
     (p : PublicFoldPremises h c t decode r registry requests funding) :
     let o := buildFold h c t r registry requests funding
-    (recognizeState .none h c (withApplication r registry.application) registry.seed registry.state &&
-      registry.state.datum == .root (t registry.trie) registry.application &&
+    (recognizeState .none h c (withApplication r registry.application) registry.seed registry.application registry.state &&
+      registry.state.datum == .root (t registry.trie) &&
       o.assets.spent.count registry.state.reference == 1 && o.spentOutputs.contains registry.state) = true := by
   rcases p with ⟨_, _, _, recognized, _, root, _, _, _, _, distinct, _, _⟩
   dsimp only
@@ -429,6 +442,32 @@ theorem public_build_before_guard (h : Hash) (c : Codec) (t : TrieCommit) (r : P
   rw [actualCount]
   simp only [recognized, root, List.cons_append, List.contains_cons, public_output_refl]
   simp [BEq.beq, instBEqOutputDatum.beq]
+
+/-- Proof helper: the construction spends only the genuine state at the state script's credential. -/
+theorem public_build_spends_only_state (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
+    (registry : PublicRegistry) (requests : List PendingRequest) (funding : FoldFunding)
+    (p : PublicFoldPremises h c t decode r registry requests funding) :
+    let o := buildFold h c t r registry requests funding
+    (o.spentOutputs.all fun input => input.credential != r.statePolicy || input == registry.state) = true := by
+  dsimp only
+  rw [public_build_inputs]
+  apply List.all_eq_true.mpr
+  intro input member
+  simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map, List.mem_singleton] at member
+  rcases member with same | ⟨request, requestMember, same⟩ | same
+  · subst input; simp [public_output_refl]
+  · subst input
+    have credential : request.output.credential = (withApplication r registry.application).applicationCredential :=
+      public_request_credential h c decode (withApplication r registry.application) request
+        ((p.2.2.2.2.2.2.2.2.2.2.2.2.1 request requestMember).2.1)
+    have different : request.output.credential ≠ r.statePolicy := by
+      rw [credential]; exact p.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    simp [different]
+  · rcases same with same | nope
+    · subst input
+      have different : funding.ordinaryInput.credential ≠ r.statePolicy := p.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+      simp [different]
+    · simp at nope
 
 /-- Proof helper: construction adds only the request approvals to its exact active delta. -/
 theorem public_build_mint (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
@@ -453,7 +492,7 @@ theorem public_other_policy_filter (entries : List (TokenId × Int)) (asset : To
 /-- Proof helper: the constructed transaction has the exact whole state-policy delta. -/
 theorem public_build_whole_policy (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
     (registry : PublicRegistry) (requests : List PendingRequest) (funding : FoldFunding)
-    (identity : registry.identity = stateAsset h c r registry.seed)
+    (identity : registry.identity = stateAsset h c r registry.seed registry.application)
     (policies : registry.application ≠ r.statePolicy) :
     wholePolicyDelta h c (buildFold h c t r registry requests funding) = true := by
   let o := buildFold h c t r registry requests funding
@@ -531,11 +570,13 @@ theorem public_conclusion_of_remaining (h : Hash) (c : Codec) (t : TrieCommit) (
     PublicConclusion .none h c t q := by
   let registry := q.observation.before
   let o := buildFold h c t q.release registry q.requests q.funding
-  obtain ⟨_, afterIdentity, afterSeed, afterAddress, afterValue, afterAssets, _, afterDatum⟩ :=
+  obtain ⟨_, afterIdentity, afterSeed, afterAddress, afterApplication, afterValue, afterAssets, _, afterDatum⟩ :=
     public_build_state h c t q.release registry q.requests q.funding
-  have regId : registry.identity = stateAsset h c (withApplication q.release q.observation.before.application) registry.seed := p.1.2.2.2.2.1
-  have beforeGuard : (recognizeState .none h c (withApplication q.release q.observation.before.application) o.before.seed o.before.state &&
-      o.before.state.datum == .root (t o.before.trie) o.before.application &&
+  have regId : registry.identity = stateAsset h c (withApplication q.release q.observation.before.application) registry.seed registry.application := p.1.2.2.2.2.1
+  have spendsOnly : (o.spentOutputs.all fun input => input.credential != q.release.statePolicy || input == o.before.state) = true :=
+    public_build_spends_only_state h c t q.release registry q.requests q.funding p.1
+  have beforeGuard : (recognizeState .none h c (withApplication q.release q.observation.before.application) o.before.seed o.before.application o.before.state &&
+      o.before.state.datum == .root (t o.before.trie) &&
       o.assets.spent.count o.before.state.reference == 1 && o.spentOutputs.contains o.before.state) = true :=
     public_build_before_guard h c t q.release registry q.requests q.funding p.1
   have nonempty : o.changes.isEmpty = false := public_build_nonempty h c t q.release registry q.requests q.funding p.1.1
@@ -550,31 +591,32 @@ theorem public_conclusion_of_remaining (h : Hash) (c : Codec) (t : TrieCommit) (
   have paired : exactPairing (withApplication q.release q.observation.before.application) o = true := pairing
   have batched : changeBatch .none h c (withApplication q.release o.before.application) o = .ok o.after.trie := changes
   have continued : (o.outputs.filter fun output => quantity output o.before.identity > 0) = [o.after.state] := continuation
-  have recognized := recognized_assets h c (withApplication q.release q.observation.before.application) registry.seed registry.state p.1.2.2.2.1
+  have recognized := recognized_assets h c (withApplication q.release q.observation.before.application) registry.seed registry.application registry.state p.1.2.2.2.1
   have bare : bareState o.after.state registry.identity = true := by
     rw [bareState, quantity, afterAssets, recognized, regId]
     dsimp only [registry]
     simp
-  have identity : (o.before.identity == stateAsset h c (withApplication q.release q.observation.before.application) o.before.seed &&
-      o.after.identity == o.before.identity && o.after.seed == o.before.seed) = true := by
-    change (registry.identity == stateAsset h c (withApplication q.release q.observation.before.application) registry.seed &&
-      o.after.identity == registry.identity && o.after.seed == registry.seed) = true
-    rw [afterIdentity, afterSeed, regId]
+  have identity : (o.before.identity == stateAsset h c (withApplication q.release q.observation.before.application) o.before.seed o.before.application &&
+      o.after.identity == o.before.identity && o.after.seed == o.before.seed &&
+      o.after.application == o.before.application) = true := by
+    change (registry.identity == stateAsset h c (withApplication q.release q.observation.before.application) registry.seed registry.application &&
+      o.after.identity == registry.identity && o.after.seed == registry.seed &&
+      o.after.application == registry.application) = true
+    rw [afterIdentity, afterSeed, afterApplication, regId]
     simp
-  have afterApplication : o.after.application = registry.application :=
-    public_state_application o.after.state _ _ afterDatum
-  have kept : (o.after.application == o.before.application) = true := by
-    rw [afterApplication]
-    exact beq_iff_eq.mpr rfl
-  have root : (o.after.state.datum == .root (t o.after.trie) o.after.application) = true := by
-    rw [afterApplication, afterDatum]
+  have root : (o.after.state.datum == .root (t o.after.trie)) = true := by
+    rw [afterDatum]
     dsimp only [o, registry]
     simp [BEq.beq, instBEqOutputDatum.beq]
+  have addressCredential : o.after.state.credential = registry.state.credential :=
+    congrArg Address.paymentCredential afterAddress
+  have addressStaking : o.after.state.stakingCredential = registry.state.stakingCredential :=
+    congrArg Address.stakingCredential afterAddress
   apply public_conclusion_of_fold h c t q p
   change fold .none h c t q.release o = true
   simp only [fold, applyGuard_none]
   repeat' first
-    | exact kept
+    | exact spendsOnly
     | exact root
     | exact identity
     | exact beforeGuard
@@ -590,7 +632,10 @@ theorem public_conclusion_of_remaining (h : Hash) (c : Codec) (t : TrieCommit) (
     | exact root
     | (simpa only [continued] using (show ([o.after.state] == [o.after.state]) = true from by simp))
     | exact bare
-    | (change (o.after.state.credential == registry.state.credential) = true; rw [afterAddress]; simp)
+    | (change (o.after.state.credential == registry.state.credential) = true
+       rw [addressCredential]; simp)
+    | (change (o.after.state.stakingCredential == registry.state.stakingCredential) = true
+       rw [addressStaking]; simp)
     | (change decide (registry.state.lovelace ≤ o.after.state.lovelace) = true; rw [afterValue]; simp)
 
 /-- Proof helper: quantity agrees at each expected or observed asset. -/
@@ -625,13 +670,13 @@ theorem public_entry_bound (entries : List (TokenId × Nat)) (entry : TokenId ×
 /-- Proof helper: the public finite domain separates state and every active role. -/
 theorem public_active_state_ne (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
     (p : PublicPremises h c t q) (request : PendingRequest) (member : request ∈ q.requests) :
-    activeAsset h c request.registry request.key ≠ stateAsset h c (withApplication q.release q.observation.before.application) q.observation.before.seed := by
+    activeAsset h c request.registry request.key ≠ stateAsset h c (withApplication q.release q.observation.before.application) q.observation.before.seed q.observation.before.application := by
   intro same
   have am : Preimage.active request.registry request.key ∈ publicDomain q := by
     simp only [publicDomain, List.mem_append, List.mem_cons, List.not_mem_nil, or_false]
     right
     exact List.mem_flatMap.mpr ⟨request, member, by simp⟩
-  have sm : Preimage.state q.observation.before.seed ∈ publicDomain q := by simp [publicDomain]
+  have sm : Preimage.state q.observation.before.seed q.observation.before.application ∈ publicDomain q := by simp [publicDomain]
   have impossible := p.2.2.1 _ am _ sm (p.2.2.2 _ am _ sm (congrArg TokenId.name same))
   cases impossible
 
@@ -663,7 +708,7 @@ theorem public_build_continuation (h : Hash) (c : Codec) (t : TrieCommit) (q : Q
     (o.outputs.filter fun output => quantity output o.before.identity > 0) = [o.after.state] := by
   let o := buildFold h c t q.release q.observation.before q.requests q.funding
   have regId := p.1.2.2.2.2.1
-  have stateAssets := recognized_assets h c (withApplication q.release q.observation.before.application) q.observation.before.seed
+  have stateAssets := recognized_assets h c (withApplication q.release q.observation.before.application) q.observation.before.seed q.observation.before.application
     q.observation.before.state p.1.2.2.2.1
   have fields := public_build_state h c t q.release q.observation.before q.requests q.funding
   have tail := public_build_tail_assets h c t q.release q.observation.before q.requests q.funding
@@ -682,7 +727,7 @@ theorem public_build_continuation (h : Hash) (c : Codec) (t : TrieCommit) (q : Q
         subst holding
         have different := public_active_state_ne h c t q p (.registration input data) rm
         change activeAsset h c data.registry data.key ≠
-          stateAsset h c (withApplication q.release q.observation.before.application) q.observation.before.seed at different
+          stateAsset h c (withApplication q.release q.observation.before.application) q.observation.before.seed q.observation.before.application at different
         change quantity output q.observation.before.identity = 0
         simp [quantity, ← assets, publicHolding, regId, different]
     · have emptyAssets : output.assets = [] := by simpa using empty
@@ -693,7 +738,7 @@ theorem public_build_continuation (h : Hash) (c : Codec) (t : TrieCommit) (q : Q
     simp [noTail output member]
   have positive : (decide (quantity o.after.state o.before.identity > 0)) = true := by
     change decide (quantity o.after.state q.observation.before.identity > 0) = true
-    have afterAssets : o.after.state.assets = q.observation.before.state.assets := fields.2.2.2.2.2.1
+    have afterAssets : o.after.state.assets = q.observation.before.state.assets := fields.2.2.2.2.2.2.1
     rw [quantity, afterAssets, stateAssets, regId]
     simp
   have shape : o.outputs = o.after.state :: o.outputs.drop 1 := by
@@ -729,7 +774,7 @@ theorem public_positive_detect (entries : List (TokenId × Nat)) (asset : TokenI
 theorem public_request_approval (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
     (p : PublicPremises h c t q) (request : PendingRequest) (member : request ∈ q.requests) :
     request.output.assets.any (fun entry => entry.1.policy == q.observation.before.application && entry.2 > 0) = true := by
-  have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2 request member
+  have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 request member
   have regId := p.1.2.2.2.2.1
   have policies := p.2.1
   cases request with
@@ -768,7 +813,7 @@ theorem public_build_pairing (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
   let o := buildFold h c t q.release registry q.requests q.funding
   let predicate := fun output : ObservedOutput =>
     output.assets.any (fun entry => entry.1.policy == q.observation.before.application && entry.2 > 0)
-  have recognized := recognized_assets h c (withApplication q.release q.observation.before.application) registry.seed registry.state p.1.2.2.2.1
+  have recognized := recognized_assets h c (withApplication q.release q.observation.before.application) registry.seed registry.application registry.state p.1.2.2.2.1
   have notState : predicate registry.state = false := by
     simp [predicate, recognized, stateAsset, withApplication, Ne.symm p.2.1]
   have notFunding : predicate q.funding.ordinaryInput = false := by
@@ -1013,7 +1058,7 @@ theorem public_build_mint_maps (h : Hash) (c : Codec) (t : TrieCommit) (q : Quer
     rw [public_plan_delta]
     apply List.map_congr_left
     intro request member
-    have same := (p.1.2.2.2.2.2.2.2.2.2.2.2.2 request member).1
+    have same := (p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 request member).1
     rw [same]
   · apply List.map_congr_left
     intro request _
@@ -1046,7 +1091,7 @@ theorem public_build_mint_at (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
   have policies := p.2.1
   have activePolicy : ∀ request ∈ q.requests, (activeAsset h c request.registry request.key).policy = q.release.statePolicy := by
     intro request member
-    have same := (p.1.2.2.2.2.2.2.2.2.2.2.2.2 request member).1
+    have same := (p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 request member).1
     rw [activeAsset, same, p.1.2.2.2.2.1]
     rfl
   have noActive : (q.requests.map (fun other => (activeAsset h c other.registry other.key, publicSign other))).filter
@@ -1135,15 +1180,15 @@ theorem public_build_placement (h : Hash) (c : Codec) (t : TrieCommit) (q : Quer
     rw [isolated] at sum
     simpa [publicPlan, publicHolding, quantity, asset] using sum
   have diff := public_active_state_ne h c t q p (.registration input data) member
-  change asset ≠ stateAsset h c (withApplication q.release q.observation.before.application) q.observation.before.seed at diff
-  have stateAssets := recognized_assets h c (withApplication q.release q.observation.before.application) q.observation.before.seed q.observation.before.state p.1.2.2.2.1
+  change asset ≠ stateAsset h c (withApplication q.release q.observation.before.application) q.observation.before.seed q.observation.before.application at diff
+  have stateAssets := recognized_assets h c (withApplication q.release q.observation.before.application) q.observation.before.seed q.observation.before.application q.observation.before.state p.1.2.2.2.1
   have fields := public_build_state h c t q.release q.observation.before q.requests q.funding
   let o := buildFold h c t q.release q.observation.before q.requests q.funding
-  have afterAssets : o.after.state.assets = q.observation.before.state.assets := fields.2.2.2.2.2.1
+  have afterAssets : o.after.state.assets = q.observation.before.state.assets := fields.2.2.2.2.2.2.1
   change (o.outputs.map fun output => quantity output asset).sum = 1
   rw [public_build_outputs, List.map_cons, List.sum_cons, public_numbering_quantity]
   have stateZero : quantity (buildFold h c t q.release q.observation.before q.requests q.funding).after.state asset = 0 := by
-    rw [quantity, fields.2.2.2.2.2.1, stateAssets]
+    rw [quantity, fields.2.2.2.2.2.2.1, stateAssets]
     simp [Ne.symm diff]
   simp only [List.map_append, List.sum_append_nat, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
   rw [stateZero, one]
@@ -1210,7 +1255,7 @@ theorem public_build_one_new (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
       | .registration _ data => some (activeAsset h c data.registry data.key) | .termination .. => none) := by
     apply public_filterMap_congr
     intro request rm
-    have same := (p.1.2.2.2.2.2.2.2.2.2.2.2.2 request rm).1
+    have same := (p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 request rm).1
     cases request with
     | termination => rfl
     | registration output data =>
@@ -1231,7 +1276,7 @@ theorem public_request_approval_shape (h : Hash) (c : Codec) (t : TrieCommit) (q
     (p : PublicPremises h c t q) (request : PendingRequest) (member : request ∈ q.requests) :
     request.output.assets.filter (fun entry => entry.1.policy == q.observation.before.application && entry.2 > 0) =
       [(publicApproval h c (withApplication q.release q.observation.before.application) request, 1)] := by
-  have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2 request member
+  have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 request member
   cases request with
   | registration output data =>
     have auth := source.2.1
@@ -1278,7 +1323,7 @@ theorem public_build_change (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
   | register reference key index deposit =>
     obtain ⟨input, data, rm, rfl, rfl, rfl, carrier⟩ := public_plan_registration h c 0 q.requests reference key index deposit allocated
     have bounds := public_plan_index_bounds h c 0 q.requests input.reference data.key index data.deposit allocated
-    have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2 (.registration input data) rm
+    have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 (.registration input data) rm
     have regEq : data.registry = q.observation.before.identity := source.1
     have leaf : trieGet trie data.key = .unknown := retained.trans source.2.2.1
     let holding := { publicHolding h c data with reference := OutRef.mk q.funding.transactionId index }
@@ -1315,7 +1360,7 @@ theorem public_build_change (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
     simp [approvalBurn, holding, publicHolding]
   | terminate reference key =>
     obtain ⟨input, registry, rm, rfl⟩ := public_plan_termination h c 0 q.requests reference key allocated
-    have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2 (.termination input registry key) rm
+    have source := p.1.2.2.2.2.2.2.2.2.2.2.2.2.1 (.termination input registry key) rm
     have regEq : registry = q.observation.before.identity := source.1
     have leaf : trieGet trie key = .known .active := retained.trans source.2.2
     have observed := public_build_request_input h c t q p (.termination input registry key) rm

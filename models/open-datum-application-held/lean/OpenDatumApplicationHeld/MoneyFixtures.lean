@@ -54,12 +54,12 @@ def oldSuccessor : OpenDatumApplication.Successor := {
   envelope := { oldLive.envelope with payload := .int 125 } }
 
 def createObservation : ApplicationObservation :=
-  let state := { OpenDatumApplicationHeld.Fixtures.registry.state with datum := .root (commit []) release.applicationPolicy }
+  let state := { OpenDatumApplicationHeld.Fixtures.registry.state with datum := .root (commit []) }
   let metadata := { RefundLifecycle.Fixtures.configuration with datum := .configuration (parametersOf baseline) }
   let ordinary : ObservedOutput := ⟨seed, 60, state.lovelace + metadata.lovelace, .empty, [], none⟩
   RefundLifecycle.Fixtures.observation [ordinary] [state, metadata]
     [(registryId, 1), (configurationAsset hash code release registryId, 1)]
-    [.configurationCreate registryId seed 1]
+    [.configurationCreate seed 1]
 
 def input (journey : Journey) : Input :=
   let name := match journey with

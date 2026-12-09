@@ -12,20 +12,36 @@ theorem token_eq (a b : TokenId) (same : (a == b) = true) : a = b := by
   simp_all [BEq.beq, instBEqTokenId.beq]
 
 /-- Proof helper: recognition exposes the one actual state asset. -/
-theorem recognized_assets (h : Hash) (c : Codec) (r : PublishedRelease) (seed : OutRef)
-    (output : ObservedOutput) (recognized : recognizeState .none h c r seed output = true) :
-    output.assets = [(stateAsset h c r seed, 1)] := by
+theorem recognized_assets (h : Hash) (c : Codec) (r : PublishedRelease) (seed : OutRef) (application : Nat)
+    (output : ObservedOutput) (recognized : recognizeState .none h c r seed application output = true) :
+    output.assets = [(stateAsset h c r seed application, 1)] := by
   simp only [recognizeState, applyGuard_none, Bool.and_eq_true] at recognized
-  have length : output.assets.length = 1 := by simpa using recognized.2
+  have length : output.assets.length = 1 := by simpa using recognized.1.2
   obtain ⟨entry, entries⟩ := List.length_eq_one_iff.mp length
   simp only [entries, List.head?_cons, Option.getD_some] at recognized
-  have policy : entry.1.policy = (stateAsset h c r seed).policy := by
+  have policy : entry.1.policy = (stateAsset h c r seed application).policy := by
+    simpa using recognized.1.1.1.1.1.2
+  have name : entry.1.name = (stateAsset h c r seed application).name := by
     simpa using recognized.1.1.1.1.2
-  have name : entry.1.name = (stateAsset h c r seed).name := by
-    simpa using recognized.1.1.1.2
-  have quantity : entry.2 = 1 := by simpa using recognized.1.1.2
+  have quantity : entry.2 = 1 := by simpa using recognized.1.1.1.2
   rcases entry with ⟨⟨policyValue, nameValue⟩, amount⟩
   simp_all [stateAsset]
+
+/-- Proof helper: an accepted fold exposes its identity guard. -/
+theorem fold_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
+    (o : FoldObservation) (accepted : fold .none h c t r o = true) :
+    o.before.identity = stateAsset h c r o.before.seed o.before.application ∧
+    o.after.identity = o.before.identity ∧ o.after.seed = o.before.seed ∧
+    o.after.application = o.before.application := by
+  have full := accepted
+  simp only [fold, applyGuard_none, Bool.and_eq_true] at full
+  have guard := full.1.1.1.1.1.1.1.1.1.1.1
+  refine ⟨token_eq _ _ guard.1.1.1, token_eq _ _ guard.1.1.2, ?_, by simpa using guard.2⟩
+  have seed := guard.1.2
+  revert seed
+  cases o.after.seed
+  cases o.before.seed
+  simp [BEq.beq, instBEqOutRef.beq]
 
 /-- Proof helper: each actual active role is distinct from the state role. -/
 theorem fold_active_not_state (h : Hash) (c : Codec) (o : FoldObservation)
@@ -33,12 +49,12 @@ theorem fold_active_not_state (h : Hash) (c : Codec) (o : FoldObservation)
     (collision : FiniteCollisionFree h c (foldRoleDomain o))
     (action : Change) (member : action ∈ o.changes) :
     activeAsset h c o.before.identity action.key ≠
-      ⟨o.before.identity.policy, h (c (.state o.before.seed))⟩ := by
+      ⟨o.before.identity.policy, h (c (.state o.before.seed o.before.application))⟩ := by
   intro same
   have activeMember : Preimage.active o.before.identity action.key ∈ foldRoleDomain o := by
     simp only [foldRoleDomain, List.mem_cons]
     exact Or.inr (List.mem_map.mpr ⟨action, member, rfl⟩)
-  have stateMember : Preimage.state o.before.seed ∈ foldRoleDomain o := by simp [foldRoleDomain]
+  have stateMember : Preimage.state o.before.seed o.before.application ∈ foldRoleDomain o := by simp [foldRoleDomain]
   have names := congrArg TokenId.name same
   have encoded := collision _ activeMember _ stateMember names
   have impossible := encoding _ activeMember _ stateMember encoded
@@ -73,13 +89,11 @@ theorem fold_state_mint_zero (h : Hash) (c : Codec) (t : TrieCommit) (r : Publis
     (o : FoldObservation) (encoding : FiniteEncoding c (foldRoleDomain o))
     (collision : FiniteCollisionFree h c (foldRoleDomain o))
     (accepted : fold .none h c t r o = true) :
-    SingularApplicationHeld.Assets.mintQty o.assets (stateAsset h c r o.before.seed) = 0 := by
+    SingularApplicationHeld.Assets.mintQty o.assets (stateAsset h c r o.before.seed o.before.application) = 0 := by
   have full := accepted
   simp only [fold, applyGuard_none, Bool.and_eq_true] at full
-  have identityBool : (o.before.identity == stateAsset h c r o.before.seed) = true :=
-    full.1.1.1.1.1.1.1.1.1.1.2.1.1
-  have identity := token_eq _ _ identityBool
-  have absent : stateAsset h c r o.before.seed ∉ (expectedDelta h c o).map (·.1) := by
+  have identity := (fold_identity h c t r o accepted).1
+  have absent : stateAsset h c r o.before.seed o.before.application ∉ (expectedDelta h c o).map (·.1) := by
     intro member
     obtain ⟨entry, entryMember, same⟩ := List.mem_map.mp member
     obtain ⟨action, actionMember, actionEntry⟩ := List.mem_map.mp entryMember
@@ -88,10 +102,10 @@ theorem fold_state_mint_zero (h : Hash) (c : Codec) (t : TrieCommit) (r : Publis
     apply different
     have policy : o.before.identity.policy = r.statePolicy := by rw [identity]; rfl
     simpa [stateAsset, policy] using same
-  have own : (stateAsset h c r o.before.seed).policy = o.before.identity.policy := by
+  have own : (stateAsset h c r o.before.seed o.before.application).policy = o.before.identity.policy := by
     rw [identity]
   have law := delta_at o.assets o.before.identity.policy (expectedDelta h c o)
-    full.1.2 (stateAsset h c r o.before.seed) own
+    full.1.2 (stateAsset h c r o.before.seed o.before.application) own
   simpa [filter_absent _ _ absent] using law
 
 /-- Proof helper: actual positively minted assets cannot occupy a recognized state. -/
@@ -102,17 +116,17 @@ theorem minted_outputs (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
   refine ⟨accepted, ?_⟩
   intro output _ entry member _ _ minted
   cases recognized : recognizeState .none h c (withApplication q.release q.observation.before.application)
-      q.observation.before.seed output with
+      q.observation.before.seed q.observation.before.application output with
   | false => rfl
   | true =>
     have assets := recognized_assets h c (withApplication q.release q.observation.before.application)
-      q.observation.before.seed output recognized
+      q.observation.before.seed q.observation.before.application output recognized
     have same : entry = (stateAsset h c (withApplication q.release q.observation.before.application)
-        q.observation.before.seed, 1) := by
+        q.observation.before.seed q.observation.before.application, 1) := by
       simpa [assets] using member
     have zero : SingularApplicationHeld.Assets.mintQty q.observation.assets
         (stateAsset h c (withApplication q.release q.observation.before.application)
-          q.observation.before.seed) = 0 :=
+          q.observation.before.seed q.observation.before.application) = 0 :=
       fold_state_mint_zero h c t q.release q.observation encoding collision accepted
     rw [same] at minted
     simp only [zero] at minted

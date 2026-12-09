@@ -121,7 +121,7 @@ theorem fold_mint_indicator (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
         activeIndicator o.after.trie key - activeIndicator o.before.trie key else 0 := by
   have conditions := accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.1
+  have beforeIdentity := (Proofs.fold_identity h c t r o accepted).1
   have policy : o.before.identity.policy = r.statePolicy := by rw [beforeIdentity]; rfl
   have delta := Proofs.delta_at o.assets o.before.identity.policy (expectedDelta h c o)
     conditions.1.2 (activeAsset h c registry key) (by simpa [activeAsset, policy] using own)
@@ -228,26 +228,38 @@ theorem world_indicator_genesis (before after : CandidateWorld) (registry : Publ
   simp only [worldIndicator, equivalence]
 
 theorem genesis_active_zero (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
-    (seed : OutRef) (view : SingularApplicationHeld.Assets.TxView) (outputs : List ObservedOutput)
+    (seed : OutRef) (application : Nat) (view : SingularApplicationHeld.Assets.TxView) (outputs : List ObservedOutput)
     (domain : List Preimage) (registry : TokenId) (key : Key)
-    (stateMember : Preimage.state seed ∈ domain) (activeMember : Preimage.active registry key ∈ domain)
+    (stateMember : Preimage.state seed application ∈ domain)
+    (locatorMember : Preimage.locator (stateAsset h c r seed application) ∈ domain)
+    (activeMember : Preimage.active registry key ∈ domain)
     (encoding : FiniteEncoding c domain) (collision : FiniteCollisionFree h c domain)
     (own : registry.policy = r.statePolicy)
-    (accepted : genesis .none h c t r seed view outputs = true) :
+    (accepted : genesis .none h c t r seed application view outputs = true) :
     SingularApplicationHeld.Assets.mintQty view (activeAsset h c registry key) = 0 := by
-  have different : stateAsset h c r seed ≠ activeAsset h c registry key := by
+  have different : stateAsset h c r seed application ≠ activeAsset h c registry key := by
     intro same
     have names := congrArg TokenId.name same
     have impossible := encoding _ stateMember _ activeMember (collision _ stateMember _ activeMember names)
     cases impossible
-  have noHit : (stateAsset h c r seed == activeAsset h c registry key) = false := by
+  have differentLocator : locatorAsset h c (stateAsset h c r seed application) ≠ activeAsset h c registry key := by
+    intro same
+    have names := congrArg TokenId.name same
+    have impossible := encoding _ locatorMember _ activeMember (collision _ locatorMember _ activeMember names)
+    cases impossible
+  have noHit : (stateAsset h c r seed application == activeAsset h c registry key) = false := by
     apply Bool.eq_false_iff.mpr
     intro hit
     exact different (Proofs.token_eq _ _ hit)
+  have noHitLocator : (locatorAsset h c (stateAsset h c r seed application) == activeAsset h c registry key) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro hit
+    exact differentLocator (Proofs.token_eq _ _ hit)
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
-  have delta := Proofs.delta_at view r.statePolicy [(stateAsset h c r seed, 1)]
-    accepted.1.1.1.1.2 (activeAsset h c registry key) own
-  simpa [noHit] using delta
+  have delta := Proofs.delta_at view r.statePolicy
+    [(stateAsset h c r seed application, 1), (locatorAsset h c (stateAsset h c r seed application), 1)]
+    accepted.1.1.1.1.1.2 (activeAsset h c registry key) own
+  simpa [noHit, noHitLocator] using delta
 
 theorem encoding_mono (c : Codec) (small large : List Preimage)
     (subset : ∀ x ∈ small, x ∈ large) (encoding : FiniteEncoding c large) :
@@ -277,8 +289,9 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
       exact noOwnAssets output outputMember (activeAsset h c registry key)
         (by simpa [assetSupport] using assetMember) own
     simp [total_absent _ _ absent, worldIndicator]
-  | @genesis before after reachable seed view inputs outputs created fee donation ledger accepted identity seedBinding
-      statePresent recognized emptyTrie newRegistry registries domain ih =>
+  | @genesis before after reachable seed application view inputs outputs created fee donation ledger accepted
+      noStateInput identity seedBinding applicationBinding statePresent recognized emptyTrie newRegistry registries
+      domain ih =>
     intro registry key own encoding collision
     have subset : ∀ x ∈ before.domain ++ [.active registry key], x ∈ after.domain ++ [.active registry key] := by
       intro x member
@@ -288,8 +301,9 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
     have previous := ih registry key own (encoding_mono c _ _ subset encoding)
       (collision_mono h c _ _ subset collision)
     have law := conserved_at before.unspent after.unspent view ledger.assetsConserved (activeAsset h c registry key)
-    have zero := genesis_active_zero h c t r seed view outputs (after.domain ++ [.active registry key])
-      registry key (by rw [domain]; simp) (by simp) encoding collision own accepted
+    have zero := genesis_active_zero h c t r seed application view outputs (after.domain ++ [.active registry key])
+      registry key (by rw [domain]; simp)
+      (by rw [domain, identity]; simp [seedBinding, applicationBinding]) (by simp) encoding collision own accepted
     have frame := world_indicator_genesis before after created registries emptyTrie registry key
     omega
   | @fold before after reachable o ledger present accepted registries domain ih =>
@@ -303,9 +317,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
       (collision_mono h c _ _ subset collision)
     have law := conserved_at before.unspent after.unspent o.assets ledger.assetsConserved (activeAsset h c registry key)
     have delta := fold_mint_indicator h c t r before after o domain registry key encoding collision own accepted
-    have conditions := accepted
-    simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-    have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.2
+    have afterIdentity := (Proofs.fold_identity h c t r o accepted).2.1
     by_cases same : registry = o.before.identity
     · have afterReachable := CandidateReachable.fold reachable o ledger present accepted registries domain
       have afterMember : o.after ∈ after.registries := by
@@ -319,7 +331,8 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
     · have frame := world_indicator_fold_other before after o registries afterIdentity registry key same
       simp only [same, ↓reduceIte] at delta
       omega
-  | @neutral before after reachable view inputs outputs fee donation ledger noOwnMint stateUntouched registries domain ih =>
+  | @neutral before after reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched
+      registries domain ih =>
     intro registry key own encoding collision
     have previous := ih registry key own (by simpa [domain] using encoding) (by simpa [domain] using collision)
     have law := conserved_at before.unspent after.unspent view ledger.assetsConserved (activeAsset h c registry key)

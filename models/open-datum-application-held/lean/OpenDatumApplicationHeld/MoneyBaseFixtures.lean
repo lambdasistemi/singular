@@ -19,7 +19,7 @@ open Singular Lean SingularApplicationHeld
 
 
 def code : Codec
-  | .state seed => [0, seed.tx, seed.index]
+  | .state seed application => [0, seed.tx, seed.index, application]
   | .active registry key => [1, registry.policy, registry.name, key]
   | .applicationConfiguration registry => [2, registry.policy, registry.name]
   | .registrationApproval registry key address datum deposit =>
@@ -27,6 +27,7 @@ def code : Codec
         (match address.stakingCredential with | none => [0] | some stake => [1, stake]) ++
         [datum, deposit]
   | .terminationApproval registry key => [4, registry.policy, registry.name, key]
+  | .locator registry => [5, registry.policy, registry.name]
 
 def hash : Hash := fun xs => xs.foldl (fun accumulator value => accumulator * 4099 + value + 1) 1
 
@@ -34,7 +35,7 @@ def release : PublishedRelease := ⟨5, 99, 70, 10⟩
 
 def seed : OutRef := ⟨11, 2⟩
 
-def registryId : TokenId := stateAsset hash code release seed
+def registryId : TokenId := stateAsset hash code release seed release.applicationPolicy
 
 def commit : TrieCommit := fun trie => trie.foldl (fun accumulator entry =>
   accumulator * 17 + entry.1 + match entry.2 with
@@ -61,7 +62,7 @@ def termination : PendingRequest := .termination
 
 def registry : PublicRegistry :=
   let trie := trieSet [] 8 (.known .active)
-  ⟨registryId, seed, ⟨⟨11, 0⟩, release.statePolicy, 2, .root (commit trie) release.applicationPolicy, [(registryId, 1)], none⟩, trie⟩
+  ⟨registryId, seed, release.applicationPolicy, ⟨⟨11, 0⟩, release.statePolicy, 2, .root (commit trie), [(registryId, 1)], none⟩, trie⟩
 
 def funding : FoldFunding := ⟨⟨⟨14, 0⟩, 60, 1, .empty, [], none⟩, 77, 15, ⟨5, 6⟩, 1⟩
 
@@ -69,10 +70,22 @@ def mixed : FoldObservation := buildFold hash code commit release registry [regi
 
 def mixedApplication : ApplicationObservation := applicationFoldView mixed [registration, termination]
 
+def genesisLocator : ObservedOutput :=
+  ⟨⟨11, 1⟩, release.statePolicy, 2, .locator seed release.applicationPolicy,
+    [(locatorAsset hash code registryId, 1)], none⟩
+
+def genesisConfiguration : ObservedOutput :=
+  ⟨⟨11, 2⟩, release.applicationCredential, 2, .configuration ⟨13, 1, 20, 30, 1⟩,
+    [(OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)], none⟩
+
+/-- The creation transaction's outputs: the state, its locator and the configuration record. -/
+def genesisOutputs : List ObservedOutput :=
+  [{ registry.state with datum := .root (commit []) }, genesisLocator, genesisConfiguration]
+
 def genesisView : SingularApplicationHeld.Assets.TxView :=
-  let state := { registry.state with datum := .root (commit []) release.applicationPolicy }
-  ⟨[seed], [⟨state.assets⟩],
-    [(registryId, 1), (OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)],
+  ⟨[seed], genesisOutputs.map (fun output => ⟨output.assets⟩),
+    [(registryId, 1), (locatorAsset hash code registryId, 1),
+      (OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)],
     [release.statePolicy, release.applicationPolicy]⟩
 
 end OpenDatumApplicationHeld.Fixtures
