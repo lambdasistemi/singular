@@ -3,7 +3,7 @@
 
 {- |
 Module      : Singular.Provider.Koios.ClientSpec
-Description : Koios client: paging refusals, failure names, unknown facts
+Description : Koios client: paging refusals, unpaged answers, failure names
 License     : Apache-2.0
 
 The client over a scripted transport that hands it raw answers, as a
@@ -14,35 +14,49 @@ refusal and never in a shorter answer.
 -}
 module Singular.Provider.Koios.ClientSpec (spec) where
 
-import Control.Monad (void)
-import Data.Aeson (Value, encode, object, (.=))
+import Control.Monad (forM, forM_, void)
+import Data.Aeson (Value (..), encode, object, (.=))
+import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Word (Word8)
 import Test.Hspec
 import Test.QuickCheck
 
 import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
-import Cardano.Ledger.BaseTypes (EpochNo (..), Network (..))
+import Cardano.Ledger.BaseTypes
+    ( EpochNo (..)
+    , Network (..)
+    , TxIx (..)
+    )
 import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
-import Cardano.Ledger.TxIn (TxId)
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 
 import Singular.Provider.Koios.Client
 import Singular.Provider.Koios.Scripted
 import Singular.Provider.Koios.Wire
     ( AssetTx (..)
+    , Body (..)
     , Call (..)
     , DecodeFailure (..)
     , TxStatus (..)
+    , UtxoInfo (..)
     , renderRewardAccount
+    , txIdHex
     )
 
 spec :: Spec
 spec = describe "Koios client" $ do
     pagingSpec
+    unpagedSpec
+    batchSpec
     failureSpec
     unknownSpec
     submitSpec
@@ -277,6 +291,387 @@ pagingSpec = describe "paging" $ do
         runAssetTxs (koiosWith 5 3 transport) `shouldReturn` Right []
   where
     lowerHeaders raw = [(T.toLower h, v) | (h, v) <- rawHeaders raw]
+
+-- ---------------------------------------------------------------------------
+-- Unpaged answers
+-- ---------------------------------------------------------------------------
+
+{- | An unpaged call, run for a number of references, and the rows an
+honest service answers it with.
+-}
+data Unpaged = Unpaged
+    { unpagedCall :: Call
+    , unpagedCounts :: Gen Int
+    -- ^ The numbers of references a case asks for
+    , unpagedRows :: Int -> [Value]
+    -- ^ The rows an honest answer to that many references holds
+    , unpagedRun :: Int -> Koios IO -> IO (Either ClientFailure ())
+    }
+
+instance Show Unpaged where
+    show = show . unpagedCall
+
+-- | Calls that read several rows ask for more than one; the others read one.
+unpagedCalls :: [Unpaged]
+unpagedCalls =
+    [ Unpaged
+        CallTxStatus
+        (chooseInt (2, 6))
+        (map (statusRow . txIdHex) . idsOf)
+        (\n k -> void <$> txStatus k (idsOf n))
+    , Unpaged
+        CallUtxoInfo
+        (chooseInt (2, 6))
+        (map (infoRow . txIdHex) . idsOf)
+        (\n k -> void <$> utxoInfo k (referencesOf n))
+    , Unpaged
+        CallTip
+        (pure 1)
+        (const [tipRow])
+        (\_ k -> void <$> tip k)
+    , Unpaged
+        CallGenesis
+        (pure 1)
+        (const [object ["networkmagic" .= (764824073 :: Int)]])
+        (\_ k -> void <$> networkMagic k)
+    ]
+
+bytesOf :: Int -> [Word8]
+bytesOf n = map fromIntegral [1 .. n]
+
+idsOf :: Int -> [TxId]
+idsOf = map txIdOfByte . bytesOf
+
+referencesOf :: Int -> NonEmpty TxIn
+referencesOf n = NE.fromList [TxIn i (TxIx 0) | i <- idsOf n]
+
+statusRow :: Text -> Value
+statusRow hash =
+    object ["tx_hash" .= hash, "num_confirmations" .= (3 :: Int)]
+
+infoRow :: Text -> Value
+infoRow hash =
+    object
+        ["tx_hash" .= hash, "tx_index" .= (0 :: Int), "is_spent" .= False]
+
+tipRow :: Value
+tipRow =
+    object
+        [ "hash" .= T.replicate 64 "a"
+        , "epoch_no" .= (317 :: Int)
+        , "abs_slot" .= (135445500 :: Int)
+        , "block_height" .= (5253272 :: Int)
+        , "block_time" .= (1791128700 :: Int)
+        ]
+
+shown :: (Show a) => a -> Text
+shown = T.pack . show
+
+-- | The range an honest service states for rows from the first on.
+rangeOfRows :: Int -> Text
+rangeOfRows 0 = "*/*"
+rangeOfRows n = "0-" <> shown (n - 1) <> "/*"
+
+-- | The honest answer holding these rows, with the range Koios sends unpaged.
+honestAnswer :: [Value] -> Exchange
+honestAnswer rows =
+    okJson
+        [("content-range", rangeOfRows (length rows))]
+        (BSL.toStrict (encode rows))
+
+withStatus :: Int -> Exchange -> Exchange
+withStatus status ex =
+    ex
+        { exchangeResult =
+            fmap (\a -> a{answerStatus = status}) (exchangeResult ex)
+        }
+
+withoutRange :: Exchange -> Exchange
+withoutRange ex =
+    ex
+        { exchangeResult =
+            fmap
+                ( \a ->
+                    a
+                        { answerHeaders =
+                            filter ((/= "content-range") . fst) (answerHeaders a)
+                        }
+                )
+                (exchangeResult ex)
+        }
+
+-- | One call, asked for this many references, over a transport giving this answer.
+runOver
+    :: Int -> Unpaged -> Int -> Exchange -> IO (Either ClientFailure ())
+runOver size c n ex = do
+    (transport, _) <- scriptedTransport (\_ _ -> pure ex)
+    unpagedRun c n (koiosWith size 10 transport)
+
+-- | The refusal of an unpaged answer: the call, one attempt, an incomplete page.
+refusedAs :: Unpaged -> Either ClientFailure () -> Bool
+refusedAs c = \case
+    Left
+        ClientFailure
+            { failureCall = call
+            , failureAttempts = 1
+            , failureReason = IncompletePage _
+            } -> call == unpagedCall c
+    _ -> False
+
+{- | Every unpaged call, at generated sizes, over its honest answer altered
+in each of the ways listed: every altered answer ends in the verdict.
+-}
+alteredAnswers
+    :: (Unpaged -> Either ClientFailure () -> Bool)
+    -> (Int -> [(String, Exchange -> Exchange)])
+    -> Property
+alteredAnswers verdict alterations =
+    forAll (traverse (\c -> (,) c <$> unpagedCounts c) unpagedCalls) $
+        \askedFor ->
+            ioProperty . fmap conjoin . sequence $
+                [ do
+                    result <- runOver 1000 c n (alter (honestAnswer (unpagedRows c n)))
+                    pure
+                        . counterexample
+                            ( show (unpagedCall c)
+                                <> " asked for "
+                                <> show n
+                                <> ", "
+                                <> what
+                                <> ": "
+                                <> show result
+                            )
+                        $ verdict c result
+                | (c, n) <- askedFor
+                , (what, alter) <- alterations n
+                ]
+
+unpagedSpec :: Spec
+unpagedSpec = describe "an unpaged answer is whole or refused" $ do
+    it "is refused when the service answers 206, partial content" $
+        alteredAnswers
+            refusedAs
+            (const [("status 206", withStatus 206)])
+    it "is refused when its range starts after the first row" $
+        alteredAnswers
+            refusedAs
+            ( \n ->
+                [ ("from row 1", withRange ("1-" <> shown n <> "/*"))
+                ,
+                    ( "from row 1 with its total"
+                    , withRange ("1-" <> shown n <> "/" <> shown (n + 1))
+                    )
+                ]
+            )
+    it "is refused when its range ends before the rows it holds" $
+        alteredAnswers
+            refusedAs
+            ( \n ->
+                ("naming no row", withRange "*/*")
+                    : [ ("ending one row early", withRange ("0-" <> shown (n - 2) <> "/*"))
+                      | n >= 2
+                      ]
+            )
+    it "is refused when its range ends after the rows it holds" $
+        alteredAnswers
+            refusedAs
+            (\n -> [("ending one row late", withRange ("0-" <> shown n <> "/*"))])
+    it "is refused when it states a total it does not hold" $
+        alteredAnswers
+            refusedAs
+            ( \n ->
+                let span' = "0-" <> shown (n - 1)
+                in  [ ("a total above its rows", withRange (span' <> "/" <> shown (n + 1)))
+                    , ("a total below its rows", withRange (span' <> "/" <> shown (n - 1)))
+                    ]
+            )
+    it "is refused when its range cannot be read" $
+        alteredAnswers
+            refusedAs
+            ( const
+                [ ("an unreadable span", withRange "0-x/*")
+                , ("no range at all in the header", withRange "rows")
+                ]
+            )
+    it "is whole when it states no range" $
+        alteredAnswers
+            (const (== Right ()))
+            (const [("no range", withoutRange)])
+    it "is whole when its range states no total" $
+        alteredAnswers (const (== Right ())) (const [("as sent", id)])
+    it "is whole when its range and total match its rows" $
+        alteredAnswers
+            (const (== Right ()))
+            ( \n ->
+                [
+                    ( "a matching total"
+                    , withRange ("0-" <> shown (n - 1) <> "/" <> shown n)
+                    )
+                ]
+            )
+    it "is whole when it is empty, whether its range is unknown or zero" $
+        forM_ ["*/*", "*/0"] $ \range -> do
+            (transport, _) <-
+                scriptedTransport
+                    (\_ _ -> pure (okJson [("content-range", range)] "[]"))
+            txStatus (koiosWith 10 10 transport) [] `shouldReturn` Right []
+    it "is refused with every attempt the transport made" $ do
+        let partial =
+                answered
+                    4
+                    206
+                    [("content-range", "0-0/*")]
+                    (BSL.toStrict (encode [tipRow]))
+        tipWith partial
+            >>= \case
+                Left
+                    ClientFailure
+                        { failureCall = CallTip
+                        , failureAttempts = 4
+                        , failureReason = IncompletePage _
+                        } ->
+                        pure ()
+                other -> expectationFailure (show other)
+    it "is refused when it holds more rows than the page size" $
+        forAll (traverse (\c -> (,) c <$> unpagedCounts c) unpagedCalls) $
+            \askedFor -> ioProperty . fmap conjoin . forM askedFor $ \(c, n) -> do
+                let rows = take (n + 1) (cycle (unpagedRows c n))
+                result <- runOver n c n (honestAnswer rows)
+                pure . counterexample (show (unpagedCall c, n, result)) $
+                    result
+                        === Left
+                            ( ClientFailure
+                                (unpagedCall c)
+                                1
+                                (IncompletePage (PageOverLimit 0 (n + 1) n))
+                            )
+    it "is whole when it holds exactly the page size" $
+        forAll (traverse (\c -> (,) c <$> unpagedCounts c) unpagedCalls) $
+            \askedFor -> ioProperty . fmap conjoin . forM askedFor $ \(c, n) -> do
+                result <- runOver n c n (honestAnswer (unpagedRows c n))
+                pure . counterexample (show (unpagedCall c, n, result)) $
+                    result === Right ()
+
+-- ---------------------------------------------------------------------------
+-- Batches
+-- ---------------------------------------------------------------------------
+
+{- | A call over a list of references, how many it asks for, and how to read
+the references it answered back, when its answer can be.
+-}
+data Batched = Batched
+    { batchedCall :: Call
+    , batchedAsked :: Int -> [Text]
+    , batchedRun
+        :: Int -> Koios IO -> IO (Either ClientFailure (Maybe [Text]))
+    -- ^ 'Nothing' when the rows of its answer are not read back here
+    }
+
+batchedCalls :: [Batched]
+batchedCalls =
+    [ Batched
+        CallTxInfo
+        (map txIdHex . idsOf)
+        (\n k -> fmap (const Nothing) <$> txInfo k (idsOf n))
+    , Batched
+        CallTxCbor
+        (map txIdHex . idsOf)
+        (\n k -> fmap (const Nothing) <$> txCbor k (idsOf n))
+    , Batched
+        CallTxStatus
+        (map txIdHex . idsOf)
+        ( \n k -> fmap (Just . map (txIdHex . txStatusId)) <$> txStatus k (idsOf n)
+        )
+    , Batched
+        CallUtxoInfo
+        (map ((<> "#0") . txIdHex) . idsOf)
+        ( \n k ->
+            fmap (Just . map (reference . utxoInfoReference))
+                <$> utxoInfo k (referencesOf n)
+        )
+    ]
+  where
+    reference (TxIn i (TxIx ix)) = txIdHex i <> "#" <> shown ix
+
+-- | The references a request carries.
+carried :: RawRequest -> [Text]
+carried raw = case rawBody raw of
+    JsonBody (Object fields) ->
+        [ reference
+        | key <- ["_tx_hashes", "_utxo_refs"]
+        , Just (Array found) <- [KM.lookup key fields]
+        , String reference <- toList found
+        ]
+    _ -> []
+
+-- | The honest answer to a request: a row for each reference it carries.
+answerRequest :: RawRequest -> Exchange
+answerRequest raw = honestAnswer (concatMap row (carried raw))
+  where
+    row reference = case (rawCall raw, T.breakOn "#" reference) of
+        (CallTxStatus, (hash, _)) -> [statusRow hash]
+        (CallUtxoInfo, (hash, _)) -> [infoRow hash]
+        _ -> []
+
+-- | A page size, and a batch that does not fit in one page of it.
+genBatch :: Gen (Int, Int)
+genBatch = do
+    size <- chooseInt (1, 4)
+    n <- chooseInt (size + 1, 4 * size + 1)
+    pure (size, n)
+
+batchSpec :: Spec
+batchSpec = describe "a batch of references" $ do
+    it "is sent in requests of at most the page size, and answered whole" $
+        forAll genBatch $ \(size, n) -> ioProperty . fmap conjoin . forM batchedCalls $ \b -> do
+            (transport, seen) <-
+                scriptedTransport (\raw _ -> pure (answerRequest raw))
+            result <- batchedRun b n (koiosWith size 10 transport)
+            sizes <- map (length . carried) <$> seen
+            requests <- seen
+            pure
+                . counterexample
+                    ( show (batchedCall b, size, n)
+                        <> ": requests of "
+                        <> show sizes
+                        <> ", "
+                        <> show result
+                    )
+                $ conjoin
+                    [ property (all (<= size) sizes)
+                    , concatMap carried requests === batchedAsked b n
+                    , case result of
+                        Right (Just answered') -> answered' === batchedAsked b n
+                        _ -> property True
+                    ]
+    it "within the page size is one request" $
+        forAll (chooseInt (1, 4)) $ \size ->
+            forAll (chooseInt (1, size)) $ \n ->
+                ioProperty . fmap conjoin . forM batchedCalls $ \b -> do
+                    (transport, seen) <-
+                        scriptedTransport (\raw _ -> pure (answerRequest raw))
+                    _ <- batchedRun b n (koiosWith size 10 transport)
+                    requests <- seen
+                    pure . counterexample (show (batchedCall b, size, n)) $
+                        length requests === 1
+    it "is refused whole when one of its requests is answered partially" $
+        forAll genBatch $ \(size, n) -> ioProperty . fmap conjoin . forM batchedCalls $ \b -> do
+            (transport, _) <-
+                scriptedTransport
+                    ( \raw i ->
+                        pure
+                            ( if i == 1
+                                then withStatus 206 (answerRequest raw)
+                                else answerRequest raw
+                            )
+                    )
+            result <- batchedRun b n (koiosWith size 10 transport)
+            pure . counterexample (show (batchedCall b, size, n, result)) $
+                case result of
+                    Left
+                        ClientFailure{failureCall = call, failureReason = IncompletePage _} ->
+                            call === batchedCall b
+                    _ -> property False
 
 -- ---------------------------------------------------------------------------
 -- Failure names

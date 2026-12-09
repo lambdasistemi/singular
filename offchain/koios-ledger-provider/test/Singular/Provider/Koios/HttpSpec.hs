@@ -67,7 +67,7 @@ import Singular.Provider.Koios.Scripted
     , signedTransaction
     , txIdOfByte
     )
-import Singular.Provider.Koios.Wire (tipRequest)
+import Singular.Provider.Koios.Wire (Call (CallTip), tipRequest)
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.Trace (QueryWork (..))
 
@@ -130,6 +130,7 @@ spec = describe "Koios HTTP transport" $ do
             calls `shouldBe` 2
     retrySpec
     pageSpec
+    partialSpec
     tokenSpec
     echoSpec
     tokenDomainSpec
@@ -305,6 +306,43 @@ pageSpec = describe "pages over HTTP" $ do
         withFakeKoios (\_ _ -> respond 200 [("content-range", "*/0")] "[]") $ \base _ -> do
             k <- clientFor (fast base)
             assetTxs k policy (AssetName "") `shouldReturn` Right []
+
+partialSpec :: Spec
+partialSpec = describe "unpaged answers over HTTP" $ do
+    it "refuses a tip the service says is partial content"
+        $ withFakeKoios
+            (\_ _ -> respond 206 [("content-range", "0-0/*")] tipBody)
+        $ \base logOf -> do
+            k <- clientFor (fast base)
+            result <- tip k
+            case result of
+                Left
+                    ClientFailure
+                        { failureCall = CallTip
+                        , failureAttempts = 1
+                        , failureReason = IncompletePage _
+                        } ->
+                        pure ()
+                other -> expectationFailure (show other)
+            length <$> logOf `shouldReturn` 1
+
+    it "refuses a tip whose range states a total it does not hold"
+        $ withFakeKoios
+            (\_ _ -> respond 200 [("content-range", "0-0/3")] tipBody)
+        $ \base _ -> do
+            k <- clientFor (fast base)
+            result <- tip k
+            case result of
+                Left
+                    ClientFailure{failureCall = CallTip, failureReason = IncompletePage _} -> pure ()
+                other -> expectationFailure (show other)
+
+    it "answers a tip whose range states no total"
+        $ withFakeKoios
+            (\_ _ -> respond 200 [("content-range", "0-0/*")] tipBody)
+        $ \base _ -> do
+            k <- clientFor (fast base)
+            reasonOf <$> tip k `shouldReturn` Nothing
 
 tokenSpec :: Spec
 tokenSpec = describe "bearer token" $ do

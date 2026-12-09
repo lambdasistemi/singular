@@ -38,8 +38,9 @@ import Data.ByteString.Base16 qualified as Base16
 import Data.ByteString.Lazy qualified as BSL
 import Data.Foldable (toList)
 import Data.List (isSuffixOf, nub, sort)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isNothing, mapMaybe)
 import Data.Scientific (toBoundedInteger)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -68,7 +69,7 @@ import Cardano.Ledger.Api.Tx.Out
     , referenceScriptTxOutL
     , valueTxOutL
     )
-import Cardano.Ledger.BaseTypes (TxIx (..))
+import Cardano.Ledger.BaseTypes (EpochNo (..), TxIx (..))
 import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Core (eraProtVerHigh)
@@ -177,6 +178,7 @@ spec = describe "recorded preprod Koios answers" $ do
     rawBlockFactsSpec
     validitySpec
     seamSpec
+    partialSpec
 
 -- These controls alter decoded JSON in memory; no recorded file is changed.
 -- Source: Koios API 1.4.2, cardano-community/koios-artifacts revision
@@ -797,3 +799,130 @@ txIdFromHex t =
         (error "tx id")
         (TxId . unsafeMakeSafeHash)
         (hashFromBytes (hexBytes t))
+
+-- ---------------------------------------------------------------------------
+-- Partial unpaged answers
+-- ---------------------------------------------------------------------------
+
+{- | Each client call that reads an unpaged answer. Their arguments name
+nothing in the recorded answers; a refusal of an answer precedes any use
+of them.
+-}
+unpagedReads :: [(Call, Koios IO -> IO (Either ClientFailure ()))]
+unpagedReads =
+    [ (CallTip, fmap Control.Monad.void . tip)
+    , (CallGenesis, fmap Control.Monad.void . networkMagic)
+    ,
+        ( CallEpochParams
+        , \k -> Control.Monad.void <$> epochParams k (EpochNo 0)
+        )
+    , (CallCliProtocolParams, fmap Control.Monad.void . cliProtocolParams)
+    , (CallTxInfo, \k -> Control.Monad.void <$> txInfo k [absentTx])
+    , (CallTxCbor, \k -> Control.Monad.void <$> txCbor k [absentTx])
+    , (CallTxStatus, \k -> Control.Monad.void <$> txStatus k [absentTx])
+    ,
+        ( CallUtxoInfo
+        , \k -> Control.Monad.void <$> utxoInfo k (TxIn absentTx (TxIx 0) :| [])
+        )
+    ,
+        ( CallAccountInfo
+        , \k ->
+            Control.Monad.void
+                <$> accountRegistered
+                    k
+                    (either (error . T.unpack) id (parseRewardAccount absentAccount))
+        )
+    , (CallAssetInfo, \k -> Control.Monad.void <$> assetInfo k cageAsset)
+    ]
+
+-- | The recorded answers to requests that do not page: no offset, no submission.
+unpagedFixtures :: FixtureSet -> [Fixture]
+unpagedFixtures set =
+    [ f
+    | f <- setFixtures set
+    , fixtureCall (fixtureRequest f) /= CallSubmitTx
+    , isNothing (lookup "offset" (fixtureQuery (fixtureRequest f)))
+    ]
+
+-- | A recorded answer, replayed to its call whatever is asked, after the alteration.
+replayed
+    :: Fixture -> (Answer -> Answer) -> IO (Either ClientFailure ())
+replayed f alter = case lookup (fixtureCall (fixtureRequest f)) unpagedReads of
+    Nothing ->
+        fail ("no client call for " <> show (fixtureCall (fixtureRequest f)))
+    Just run ->
+        run
+            ( koiosWith
+                20
+                10
+                ( Transport $
+                    \_ -> pure (singleExchange (Right (alter (fixtureAnswer f))))
+                )
+            )
+
+-- | Rows an answer holds: the entries of an array, or one.
+rowsHeld :: Answer -> Int
+rowsHeld a = case decodeStrict' (answerBody a) of
+    Just (Array rows) -> length rows
+    _ -> 1
+
+withRangeHeader :: Text -> Answer -> Answer
+withRangeHeader range a =
+    a
+        { answerHeaders =
+            ("content-range", range)
+                : filter ((/= "content-range") . fst) (answerHeaders a)
+        }
+
+partialSpec :: Spec
+partialSpec = describe "a partial unpaged answer" $ do
+    it "is asked of every call the recorded set answers without paging" $ do
+        set <- loadSet
+        let calls =
+                sort (nub (map (fixtureCall . fixtureRequest) (unpagedFixtures set)))
+        calls `shouldBe` sort (map fst unpagedReads)
+    forM_
+        [
+            ( "says it is partial content"
+            , \a -> a{answerStatus = 206}
+            )
+        ,
+            ( "starts its range after the first row"
+            , \a -> withRangeHeader ("1-" <> T.pack (show (rowsHeld a)) <> "/*") a
+            )
+        ,
+            ( "states a total above the rows it holds"
+            , \a ->
+                withRangeHeader
+                    ( "0-"
+                        <> T.pack (show (rowsHeld a - 1))
+                        <> "/"
+                        <> T.pack (show (rowsHeld a + 1))
+                    )
+                    a
+            )
+        ]
+        $ \(name, alter) ->
+            it ("is refused by every recorded call when it " <> name) $ do
+                set <- loadSet
+                forM_ (unpagedFixtures set) $ \f -> do
+                    result <- replayed f alter
+                    case result of
+                        Left
+                            ClientFailure{failureCall = call, failureReason = IncompletePage _}
+                                | call == fixtureCall (fixtureRequest f) -> pure ()
+                        other ->
+                            expectationFailure
+                                ( show (fixtureCall (fixtureRequest f))
+                                    <> " answered "
+                                    <> show other
+                                )
+    it "is not what any recorded unpaged answer is" $ do
+        set <- loadSet
+        forM_ (unpagedFixtures set) $ \f -> do
+            result <- replayed f id
+            case result of
+                Left ClientFailure{failureReason = IncompletePage why} ->
+                    expectationFailure
+                        (show (fixtureCall (fixtureRequest f)) <> " refused " <> show why)
+                _ -> pure ()
