@@ -22,9 +22,9 @@ state recognition and token names are defined once in the registry library.
 | Responsibility | Source owner |
 | --- | --- |
 | Validator handlers | `onchain/validators/singular_state.ak` |
-| Creation guards | <a href="../onchain/lib/singular_state/genesis.ak" data-api="module">singular_state/genesis</a> |
+| Creation guards (state, locator and configuration token) | <a href="../onchain/lib/singular_state/genesis.ak" data-api="module">singular_state/genesis</a> |
 | Request fold guards | <a href="../onchain/lib/singular_state/fold.ak" data-api="module">singular_state/fold</a> |
-| State recognition and policy mint comparison | <a href="../onchain/lib/singular_state/state.ak" data-api="module">singular_state/state</a> |
+| State and locator recognition, datum kinds and policy mint comparison | <a href="../onchain/lib/singular_state/state.ak" data-api="module">singular_state/state</a> |
 | Token and approval preimages | <a href="../onchain/lib/singular_state/preimage.ak" data-api="module">singular_state/preimage</a> |
 
 ## Check a change
