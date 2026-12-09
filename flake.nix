@@ -550,6 +550,8 @@
           cp ${./tools/managed_state.sh} $out/managed_state.sh
           cp ${./tools/shared_publication_checks.sh} $out/shared_publication_checks.sh
           cp ${./tools/no_pin_chain_view.py} $out/no_pin_chain_view.py
+          cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
+          cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/cli_recovery_receipt_cap.test.sh} $out/cli_recovery_receipt_cap.test.sh
         '';
       commandControls =
@@ -780,6 +782,8 @@
           cp ${./tools/no_pin_termination_refusals.sh} $out/no_pin_termination_refusals.sh
           cp ${./tools/no_pin_hand_built_refusals.sh} $out/no_pin_hand_built_refusals.sh
           cp ${./tools/no_pin_chain_view.py} $out/no_pin_chain_view.py
+          cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
+          cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/shared_publication_checks.sh} $out/shared_publication_checks.sh
           cp ${./tools/no_pin_termination_observations.py} $out/no_pin_termination_observations.py
           cp ${./tools/shared_registration_observations.py} $out/shared_registration_observations.py

@@ -102,12 +102,13 @@ evidence="$evidence_directory/independent-facade-sources.jsonl"
 say "one development network at $provider_url; the chain's own record is read from it"
 
 # The release: the validators every wallet runs against, copied to each one's
-# directory, and the hash of the request validator, which is the application's
-# policy and the payment credential of the committed address.
+# directory, and the hash of the application, which is the application's
+# policy and the payment credential of the committed address: the request
+# validator with the state validator's hash applied.
 cp "$blueprint_source" "$work/release/plutus.json"
 release_hash="$(sha256sum "$work/release/plutus.json" | cut -d' ' -f1)"
-application_hash="$(jq -er '.validators[] | select(.title == "open_datum_requests.open_datum_requests.spend") | .hash' "$work/release/plutus.json")"
-[[ "$application_hash" =~ ^[0-9a-f]{56}$ ]] || setup_fail "the release carries no request validator hash"
+application_hash="$(python3 -I "$(dirname "$chain_view")/applied_application_hash.py" "$work/release/plutus.json")"
+[[ "$application_hash" =~ ^[0-9a-f]{56}$ ]] || setup_fail "the release carries no application policy"
 for actor in "${actors[@]}"; do cp "$work/release/plutus.json" "$work/actors/$actor/cwd/plutus.json"; done
 
 node=(--koios-url "$provider_url" --network-time "$time_directory" --network-magic "$network_magic")

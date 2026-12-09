@@ -29,7 +29,10 @@ def preflight():
         "approved state application type map changed",
     )
     for row in rows:
-        require(row["name"].startswith(NAMESPACE), "state application name outside its namespace")
+        require(
+            row["name"].startswith(NAMESPACE),
+            "state application name outside its namespace",
+        )
         require(row["proofStatus"] == "PROVED", "state application proof debt")
         require(
             set(row["observedAxioms"]) <= STANDARD,

@@ -223,7 +223,9 @@ def main():
         ]
         assert len(states) == 1
         states[0]["compiledCode"] += "00"
-        states[0]["hash"] = tool.script_hash_v3(bytes.fromhex(states[0]["compiledCode"]))
+        states[0]["hash"] = tool.script_hash_v3(
+            bytes.fromhex(states[0]["compiledCode"])
+        )
         blueprint.write_text(json.dumps(document))
         refuses("differs from what the table gives")
         restore()

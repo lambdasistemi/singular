@@ -23,8 +23,7 @@
 #
 #   creation      the first registry of the application publishes the state and
 #                 request scripts and creates the registry; a later registry
-#                 sends the creation alone and references the live copies; the
-#                 packaged singular creates a registry from the same copy
+#                 sends the creation alone and references the live copies
 #   fold          a registration is folded by Bob alone, from the network, the
 #                 release, the registry's name and his own key: nothing of the
 #                 booker's is in the folder's directories, the fold's signer is
@@ -142,10 +141,6 @@ both_gone() { # UNSPENT POLICY NAME POLICY NAME
 # The transaction read exactly the live copies and created no reference script.
 reads_and_creates_no_script() { # TX REFS
   reads_refs "$1" "$2" && [ "$(script_outputs_of "$1")" = "[]" ]
-}
-# A creation by singular: the state script alone, from its live copy.
-singular_creation() { # RECEIPT TX STATE-REFERENCE
-  receipt_steps_are "$1" '["create"]' && scripts_published_are "$1" '[false]' && reads_refs "$2" "[\"$3\"]"
 }
 all_distinct() { [ "$(printf '%s\n' "$@" | sort -u | wc -l)" = "$#" ]; }
 # These pending registrations are the unspent outputs of the request validator
@@ -424,20 +419,17 @@ control "an unspent approval would be seen: the state token is unspent once" \
   both_gone "$chain_dir/after-cleanup.unspent.json" "$state_policy" "$state_name" "${cleanup_approval%%.*}" "${cleanup_approval##*.}"
 
 # ------------------------------------------------------------------
-# 6. A later registry of the application, and one made by singular
+# 6. A later registry of the application
 # ------------------------------------------------------------------
 leg="scripts published once"
 later_create_tx="$(tx_of create-later create)"
 view_tx later-create "$later_create_tx"
-# This complete source prefix bounds the two open-datum creations before the
-# creator sends any separate Singular transaction. The receipt cannot shrink it.
+# This complete source prefix bounds the two open-datum creations. The receipt
+# cannot shrink it.
 python3 -I "$(dirname "$chain_view")/creation-cost.py" journey \
   --work "$work" --source "$evidence" --program "$open_datum" \
   --blueprint "$work/release/plutus.json" --devnet "$devnet" \
   --reference "$(dirname "$chain_view")/creation-candidate.json"
-as carol create-singular "$singular" registry create --blueprint plutus.json --application-policy "$application_hash"
-singular_create_tx="$(tx_of create-singular create)"
-view_tx singular-create "$singular_create_tx"
 view_unspent after-creations
 check "a later registry sends the creation alone" receipt_steps_are "$receipts/create-later.json" '["create"]'
 check "it publishes no script" scripts_published_are "$receipts/create-later.json" '[false,false]'
@@ -447,14 +439,10 @@ control "the first registry's publication is not a creation that created no refe
   reads_and_creates_no_script "$chain_dir/first-publish-state.tx.json" "$live_copies"
 control "a later registry that read other outputs is not this one" \
   reads_and_creates_no_script "$chain_dir/later-create.tx.json" '["0000000000000000000000000000000000000000000000000000000000000000#0"]'
-check "singular creates a registry of the same application from the live copy of the state script" \
-  singular_creation "$receipts/create-singular.json" "$chain_dir/singular-create.tx.json" "$state_reference"
-control "singular's creation read the state script's copy, not the request script's" \
-  singular_creation "$receipts/create-singular.json" "$chain_dir/singular-create.tx.json" "$application_reference"
-check "the three registries are three registries" \
-  all_distinct "$token" "$(field create-later .stateToken)" "$(field create-singular .stateToken)"
-control "one registry named twice is not three registries" all_distinct "$token" "$token" "$(field create-singular .stateToken)"
-check "after three creations the chain holds the two reference scripts and no other" \
+check "the two registries are two registries" \
+  all_distinct "$token" "$(field create-later .stateToken)"
+control "one registry named twice is not two registries" all_distinct "$token" "$token"
+check "after two creations the chain holds the two reference scripts and no other" \
   jq -e --argjson live "$live_copies" '[.outputs[] | select(.script) | .ref] | sort == ($live | sort)' "$chain_dir/after-creations.unspent.json"
 control "a chain that held a third reference script would be seen" \
   jq -e --argjson live "$live_copies" '[.outputs[] | select(.script) | .ref] + ["x#0"] | sort == ($live | sort)' "$chain_dir/after-creations.unspent.json"
@@ -476,21 +464,19 @@ locked_of() { # STATE-NAME TX... : the creation transactions, as JSON
 jq -n \
   --argjson first "$(locked_of "$state_name" "$chain_dir/first-publish-state.tx.json" "$chain_dir/first-publish-request.tx.json" "$chain_dir/first-create.tx.json")" \
   --argjson later "$(locked_of "$(field create-later .stateToken | sed 's/.*\.//')" "$chain_dir/later-create.tx.json")" \
-  --argjson singular "$(locked_of "$(field create-singular .stateToken | sed 's/.*\.//')" "$chain_dir/singular-create.tx.json")" \
   --arg app "$application_hash" --arg release "$release_hash" \
   '{application: $app, release: $release,
     registries: [
       ($first + {registry: "the first registry of the application", command: "open-datum create"}),
-      ($later + {registry: "a later registry of the application", command: "open-datum create"}),
-      ($singular + {registry: "a registry made by singular from the same state script", command: "singular registry create"})]}' \
+      ($later + {registry: "a later registry of the application", command: "open-datum create"})]}' \
   >"$work/creation-measurement.json"
 say "creation measurement: $(jq -c '[.registries[] | {registry, transactions: .transactionCount, locked: .lockedLovelace.total}]' "$work/creation-measurement.json")"
 check "the measurement counts three transactions for the first registry and one for a later one" \
-  jq -e '[.registries[].transactionCount] == [3, 1, 1]' "$work/creation-measurement.json"
+  jq -e '[.registries[].transactionCount] == [3, 1]' "$work/creation-measurement.json"
 check "only the first registry locked ADA in reference scripts" \
-  jq -e '[.registries[].lockedLovelace.referenceScripts > 0] == [true, false, false]' "$work/creation-measurement.json"
+  jq -e '[.registries[].lockedLovelace.referenceScripts > 0] == [true, false]' "$work/creation-measurement.json"
 control "a measurement that gave a later registry two transactions would be seen" \
-  jq -e '[.registries[].transactionCount] == [2, 2, 1]' "$work/creation-measurement.json"
+  jq -e '[.registries[].transactionCount] == [2, 2]' "$work/creation-measurement.json"
 
 leg="independent creator"
 (

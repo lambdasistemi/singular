@@ -429,7 +429,9 @@ def controls():
                 f"control {label} failed for another reason or survived:\n{result.stdout}",
             )
             if label == "dropped-genesis-mint":
-                proofs = project / "lean/OpenDatumApplicationHeld/RefundLifecycleProofs.lean"
+                proofs = (
+                    project / "lean/OpenDatumApplicationHeld/RefundLifecycleProofs.lean"
+                )
                 source = proofs.read_text().splitlines()
                 broken = set()
                 for number in re.findall(
@@ -445,9 +447,7 @@ def controls():
                     "genesis mint control failed outside the proof of "
                     f"configuration_minted_once: {sorted(broken)}\n"
                     + "\n".join(
-                        line
-                        for line in result.stdout.splitlines()
-                        if "error" in line
+                        line for line in result.stdout.splitlines() if "error" in line
                     )[:3000],
                 )
             if label in {"dropped-premise", "money-definition"}:

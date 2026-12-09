@@ -118,18 +118,6 @@ def unwrap(wrapped):
     return wrapped[1 + width : 1 + width + n]
 
 
-def unwrap(wrapped):
-    first = wrapped[0]
-    if first >> 5 != 2:
-        raise ValueError("compiled code is not a CBOR byte string")
-    info = first & 0x1F
-    if info < 24:
-        return wrapped[1 : 1 + info]
-    width = {24: 1, 25: 2, 26: 4}[info]
-    n = int.from_bytes(wrapped[1 : 1 + width], "big")
-    return wrapped[1 + width : 1 + width + n]
-
-
 # ---- Plutus Data CBOR: decode any definite/indefinite form, encode as the ledger libraries do -----------------
 def cbor_read(data, pos):
     first = data[pos]
@@ -224,7 +212,7 @@ def encode_data(d):
             return head(0, n)
         if -(2**64) <= n < 0:
             return head(1, -1 - n)
-        raw = (n if n >= 0 else -1 - n)
+        raw = n if n >= 0 else -1 - n
         raw = raw.to_bytes(max(1, (raw.bit_length() + 7) // 8), "big")
         return head(6, 2 if n >= 0 else 3) + encode_bytes(raw)
     if kind == "bytes":
@@ -232,7 +220,9 @@ def encode_data(d):
     if kind == "list":
         return encode_list(d[1])
     if kind == "map":
-        return head(5, len(d[1])) + b"".join(encode_data(k) + encode_data(v) for k, v in d[1])
+        return head(5, len(d[1])) + b"".join(
+            encode_data(k) + encode_data(v) for k, v in d[1]
+        )
     if kind == "constr":
         index, fields = d[1], d[2]
         if index < 7:
@@ -380,7 +370,8 @@ def apply_bytes(compiled_hex, parameter):
     out.bytestring(canonical_data(encode_bytes(parameter)))
     out.filler()
     packed = bytes(
-        int("".join(str(b) for b in out.bits[i : i + 8]), 2) for i in range(0, len(out.bits), 8)
+        int("".join(str(b) for b in out.bits[i : i + 8]), 2)
+        for i in range(0, len(out.bits), 8)
     )
     return cbor_bytes(packed)
 
@@ -477,7 +468,9 @@ def read_packaged_policy(blueprint):
         script_hash_v3(state_code) == state["hash"],
         "the compiled code of the state validator does not hash to its stated hash",
     )
-    return script_hash_v3(apply_bytes(request["compiledCode"], bytes.fromhex(state["hash"])))
+    return script_hash_v3(
+        apply_bytes(request["compiledCode"], bytes.fromhex(state["hash"]))
+    )
 
 
 def this_release_contract(table, packaged_policy):

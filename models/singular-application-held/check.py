@@ -246,7 +246,10 @@ def controls():
             ("state-application-type", "approved state application type map changed"),
             ("restated-current-drift", "restated type digest differs"),
             ("restated-previous-drift", "recorded type digest differs"),
-            ("reader-inventory-stale-row", "reader inventory names a statement that does not exist"),
+            (
+                "reader-inventory-stale-row",
+                "reader inventory names a statement that does not exist",
+            ),
             ("reader-inventory-missing-branch", "reader inventory omits a statement"),
         ):
             scratch = Path(temporary) / label
@@ -296,12 +299,17 @@ def controls():
                 record = json.loads(path.read_text())
                 record["statements"][0]["typeSha256"] = "0" * 64
                 path.write_text(json.dumps(record, indent=2) + "\n")
-                require("0" * 64 in path.read_text(), "state application control was not applied")
+                require(
+                    "0" * 64 in path.read_text(),
+                    "state application control was not applied",
+                )
             elif label in {"restated-current-drift", "restated-previous-drift"}:
                 path = project / "correspondence.json"
                 record = json.loads(path.read_text())
                 restated = [row for row in record["statements"] if "restated" in row]
-                require(len(restated) == 2, "restatement control found no restated rows")
+                require(
+                    len(restated) == 2, "restatement control found no restated rows"
+                )
                 if label == "restated-current-drift":
                     restated[0]["restated"]["currentType"] += " altered"
                 else:
@@ -328,7 +336,9 @@ def controls():
                     for row in rows
                     if not row["theorem"].endswith(".locator_opening_mismatch")
                 ]
-                require(len(kept) + 1 == len(rows), "inventory control found no branch row")
+                require(
+                    len(kept) + 1 == len(rows), "inventory control found no branch row"
+                )
                 record["branches"] = kept
                 path.write_text(json.dumps(record, indent=2) + "\n")
             elif label == "history-row-dropped":
@@ -376,7 +386,15 @@ def codec_check():
 
     def run(path):
         return subprocess.run(
-            ["lake", "--keep-toolchain", "env", "lean", "--run", str(source), str(path)],
+            [
+                "lake",
+                "--keep-toolchain",
+                "env",
+                "lean",
+                "--run",
+                str(source),
+                str(path),
+            ],
             cwd=PROJECT,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -384,9 +402,19 @@ def codec_check():
         )
 
     result = run(table)
-    require(result.returncode == 0, "the model codec disagrees with the vector table:\n" + result.stdout)
+    require(
+        result.returncode == 0,
+        "the model codec disagrees with the vector table:\n" + result.stdout,
+    )
     for role in ("state", "locator", "configuration"):
-        require(any(f" {role}-" in f" {line.split(None, 1)[1]}" for line in result.stdout.splitlines() if line.startswith("ok   ")), f"no {role} vector was checked")
+        require(
+            any(
+                f" {role}-" in f" {line.split(None, 1)[1]}"
+                for line in result.stdout.splitlines()
+                if line.startswith("ok   ")
+            ),
+            f"no {role} vector was checked",
+        )
     print("PASS " + result.stdout.strip().splitlines()[-1])
     data = json.loads(table.read_text())
     changed = False
@@ -405,7 +433,9 @@ def codec_check():
         refused.returncode != 0 and "BAD  state-" in refused.stdout,
         "a state vector with one byte changed was not refused:\n" + refused.stdout,
     )
-    print("PASS control: a state vector with one byte changed is refused by the model codec")
+    print(
+        "PASS control: a state vector with one byte changed is refused by the model codec"
+    )
 
 
 def main():

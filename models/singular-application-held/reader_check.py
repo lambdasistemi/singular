@@ -40,10 +40,30 @@ def manifests(scope):
 
 
 INVENTORIES = (
-    ("reader-atoms.json", "atoms", "SingularApplicationHeld.ReaderStatements.", ".ReaderStatements."),
-    ("reader-branches.json", "branches", "SingularApplicationHeld.ReaderStatements.", None),
-    ("reader-neutral-atoms.json", "atoms", "SingularApplicationHeld.NeutralReaderStatements.", ".ReaderFixtures."),
-    ("reader-neutral-branches.json", "branches", "SingularApplicationHeld.NeutralReaderStatements.", None),
+    (
+        "reader-atoms.json",
+        "atoms",
+        "SingularApplicationHeld.ReaderStatements.",
+        ".ReaderStatements.",
+    ),
+    (
+        "reader-branches.json",
+        "branches",
+        "SingularApplicationHeld.ReaderStatements.",
+        None,
+    ),
+    (
+        "reader-neutral-atoms.json",
+        "atoms",
+        "SingularApplicationHeld.NeutralReaderStatements.",
+        ".ReaderFixtures.",
+    ),
+    (
+        "reader-neutral-branches.json",
+        "branches",
+        "SingularApplicationHeld.NeutralReaderStatements.",
+        None,
+    ),
 )
 
 
@@ -99,8 +119,14 @@ def inventories():
             name = row["theorem"]
             if not present and name.startswith("OpenDatumApplicationHeld."):
                 continue
-            require(name in universe, f"reader inventory exempts an unknown statement: {name}")
-            require(row["reason"].strip(), f"reader inventory exemption without a reason: {name}")
+            require(
+                name in universe,
+                f"reader inventory exempts an unknown statement: {name}",
+            )
+            require(
+                row["reason"].strip(),
+                f"reader inventory exemption without a reason: {name}",
+            )
             require(name not in exempt, f"reader inventory exempts twice: {name}")
             exempt[name] = row["reason"]
         require(
