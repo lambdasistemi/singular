@@ -540,6 +540,11 @@ renderRefusal = \case
         "the registry has "
             <> show n
             <> " configuration records, so the one a booking reads is not decided"
+    NegativeConfigurationTerm name ->
+        "the registry's configuration record carries a negative "
+            <> T.unpack name
+            <> ", which is no configuration: its terms are natural numbers, so the \
+               \registry cannot be read"
     PayerHasNoFunding ->
         "the wallet holds no ada-only output to pay the fee and secure the transaction"
     PayerIsNotAKey -> "the wallet's address is not a key's: a script cannot sign"

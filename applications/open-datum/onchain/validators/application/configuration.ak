@@ -52,8 +52,13 @@ pub fn configuration_asset(
 /// domain and a negative term is refused, which keeps a negative deadline or tip
 /// out of the arithmetic of the bookings that read the record.
 pub fn configuration_terms_natural(parameters: ApplicationParameters) -> Bool {
-  let _ = parameters
-  True
+  and {
+    parameters.registration_cost >= 0,
+    parameters.minimum_tip >= 0,
+    parameters.process_time >= 0,
+    parameters.retract_time >= 0,
+    parameters.booking_width >= 0,
+  }
 }
 
 /// Model guard `configurationShape`: `output` sits at the application

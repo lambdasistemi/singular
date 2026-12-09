@@ -1,10 +1,10 @@
 {
   "table": {
     "file": "offchain/data/contracts/state-contracts.json",
-    "sha256": "b4366960ab20784cb9d11d2a0da5f8b710727457cee0766f39fdb9e9026fa8ce"
+    "sha256": "e451ee737500fb25ab92a2eafd05db68c619ea48ffd8ac8459c8e1e8473e8ac9"
   },
   "last-release-without-the-table": "v0.15.0",
-  "packaged-application-policy": "0cf31f82af8cfb73faaa33d6d26e918c72b2dfa40c807d0590b4596c",
+  "packaged-application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
   "this-release-contract": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
   "releases": [
     {
@@ -234,7 +234,7 @@
     },
     {
       "state-policy": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
-      "application-policy": "0cf31f82af8cfb73faaa33d6d26e918c72b2dfa40c807d0590b4596c",
+      "application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
       "singular-releases": [],
       "application-releases": [],
       "served-by": {

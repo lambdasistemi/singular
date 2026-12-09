@@ -21,8 +21,8 @@ Every row is computed from the release table, which the releases after v0.15.0 c
 
 | Where the rows come from | Value |
 |---|---|
-| The release table, `offchain/data/contracts/state-contracts.json`, SHA-256 | `b4366960ab20784cb9d11d2a0da5f8b710727457cee0766f39fdb9e9026fa8ce` |
-| Application policy of the request validator with the state validator's hash applied, in the blueprint this release carries | `0cf31f82af8cfb73faaa33d6d26e918c72b2dfa40c807d0590b4596c` |
+| The release table, `offchain/data/contracts/state-contracts.json`, SHA-256 | `e451ee737500fb25ab92a2eafd05db68c619ea48ffd8ac8459c8e1e8473e8ac9` |
+| Application policy of the request validator with the state validator's hash applied, in the blueprint this release carries | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` |
 | State contract these commands derive | `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` |
 
 The commands of this release print the same answer. The off-chain test suite compares each row that has a contract with the answer of the library function these commands call, and the documentation check refuses a page that differs from the table.
@@ -75,7 +75,7 @@ A registry is made by a state script and an application. A state script that tak
 | Applied state policy | Application policy | Singular releases | Application releases | Registries made by it are served by |
 |---|---|---|---|---|
 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | `67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7` | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
-| `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` | `0cf31f82af8cfb73faaa33d6d26e918c72b2dfa40c807d0590b4596c` | none | none | this release |
+| `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` | none | none | this release |
 
 ## Regenerate this page
 

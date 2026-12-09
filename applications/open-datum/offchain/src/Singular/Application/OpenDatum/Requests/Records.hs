@@ -23,6 +23,7 @@ module Singular.Application.OpenDatum.Requests.Records
     , RegistrationData (..)
     , configurationDatum
     , decodeConfiguration
+    , decodeConfigurationTerms
     , registrationDatum
     , decodeRegistration
     , liveDatum
@@ -46,6 +47,7 @@ import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
+import Data.Text (Text)
 import PlutusCore.Data qualified as PLC
 import PlutusLedgerApi.V1 qualified as PV1
 import PlutusLedgerApi.V3 qualified as PV3
@@ -142,9 +144,21 @@ configurationDatum p =
             )
         ]
 
--- | The parameters a configuration datum carries.
+{- | The parameters a configuration datum carries, when its five terms are natural
+numbers: the model types them so, and the wire is a signed integer, so a
+negative term is no configuration.
+-}
 decodeConfiguration :: PLC.Data -> Maybe RequestParameters
-decodeConfiguration = \case
+decodeConfiguration datum = case decodeConfigurationTerms datum of
+    Just (Right parameters) -> Just parameters
+    _ -> Nothing
+
+{- | The five terms a configuration datum carries, or the name of the first
+term that is negative; nothing when the datum is not a configuration.
+-}
+decodeConfigurationTerms
+    :: PLC.Data -> Maybe (Either Text RequestParameters)
+decodeConfigurationTerms = \case
     PLC.Constr
         0
         [ PLC.Constr
@@ -155,7 +169,21 @@ decodeConfiguration = \case
                     , PLC.I retract
                     , PLC.I width
                     ]
-            ] -> Just (RequestParameters cost tipped process retract width)
+            ] ->
+            Just
+                ( case [ name
+                       | (name, term) <-
+                            [ ("registration cost", cost)
+                            , ("minimum tip", tipped)
+                            , ("process time", process)
+                            , ("retract time", retract)
+                            , ("booking width", width)
+                            ]
+                       , term < 0
+                       ] of
+                    name : _ -> Left name
+                    [] -> Right (RequestParameters cost tipped process retract width)
+                )
     _ -> Nothing
 
 {- | The datum of a pending registration; nothing when an address has no

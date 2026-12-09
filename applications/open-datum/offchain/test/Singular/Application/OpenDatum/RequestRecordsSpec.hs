@@ -15,8 +15,9 @@ module Singular.Application.OpenDatum.RequestRecordsSpec
     ( spec
     ) where
 
+import Control.Monad (forM_)
 import Data.ByteString qualified as BS
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import PlutusCore.Data qualified as PLC
 import PlutusLedgerApi.V1 qualified as PV1
 import PlutusLedgerApi.V3 (DatumHash (..), Lovelace (..))
@@ -51,6 +52,7 @@ import Singular.Application.OpenDatum.Requests.Records
     , approvalNameOf
     , configurationDatum
     , decodeConfiguration
+    , decodeConfigurationTerms
     , decodeRegistration
     , initialDatumHash
     , liveDatum
@@ -163,6 +165,21 @@ spec = do
                     decodeConfiguration (configurationDatum p) `shouldBe` Just p
                 )
                 [parametersA, parametersB]
+        it
+            "refuses a negative term in each field, and reads zero and the largest term"
+            $ do
+                let terms = [2_000_000, 1_000_000, 600_000, 600_000, 60_000]
+                    datum ts = PLC.Constr 0 [PLC.Constr 0 (map PLC.I ts)]
+                    at i v = take i terms <> [v] <> drop (i + 1) terms
+                forM_ [0 .. 4] $ \i -> do
+                    forM_ [-1, -2_000_000, -(2 ^ (63 :: Int))] $ \v ->
+                        decodeConfiguration (datum (at i v)) `shouldBe` Nothing
+                    decodeConfiguration (datum (at i 0)) `shouldSatisfy` isJust
+                    decodeConfiguration (datum (at i (2 ^ (63 :: Int) - 1)))
+                        `shouldSatisfy` isJust
+                decodeConfiguration (datum (replicate 5 0)) `shouldSatisfy` isJust
+                decodeConfigurationTerms (datum (at 2 (-1)))
+                    `shouldBe` Just (Left "process time")
         it "is not read from a registration or a garbled record" $ do
             let registration = fromMaybe (error "no datum") (registrationDatum registrationA)
             decodeConfiguration registration `shouldBe` Nothing
