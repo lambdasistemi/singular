@@ -136,6 +136,7 @@ probeConfirmation output magic snapshot (SystemStart start) history horizon pp =
                                     , mintRecord = const unused
                                     , history = \_ _ -> unused
                                     , inclusion = const unused
+                                    , transaction = const unused
                                     }
                         (Right <$> action session) `finally` writeIORef open False
                     Latest network -> pure (Left (WrongNetwork (Network magic) network))

@@ -70,6 +70,8 @@ stubSession =
                 )
         , inclusion = \_ ->
             fail "not implemented: the fixture's inclusion read"
+        , transaction = \_ ->
+            fail "not implemented: the fixture's transaction read"
         }
 
 withParameters
@@ -188,6 +190,7 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 , networkTime = guarded (networkTime supplied)
                                 , scriptRegistered = guarded . scriptRegistered supplied
                                 , mintRecord = guarded . mintRecord supplied
+                                , transaction = guarded . transaction supplied
                                 , history = \asset range ->
                                     guardedHistory $
                                         fmap (fmap guardedStream) (history supplied asset range)
