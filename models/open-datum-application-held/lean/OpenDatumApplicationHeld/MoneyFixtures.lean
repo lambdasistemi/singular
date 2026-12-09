@@ -54,7 +54,7 @@ def oldSuccessor : OpenDatumApplication.Successor := {
   envelope := { oldLive.envelope with payload := .int 125 } }
 
 def createObservation : ApplicationObservation :=
-  let state := { OpenDatumApplicationHeld.Fixtures.registry.state with datum := .root (commit []) }
+  let state := { OpenDatumApplicationHeld.Fixtures.registry.state with datum := .root (commit []) release.applicationPolicy }
   let metadata := { RefundLifecycle.Fixtures.configuration with datum := .configuration (parametersOf baseline) }
   let ordinary : ObservedOutput := ⟨seed, 60, state.lovelace + metadata.lovelace, .empty, [], none⟩
   RefundLifecycle.Fixtures.observation [ordinary] [state, metadata]

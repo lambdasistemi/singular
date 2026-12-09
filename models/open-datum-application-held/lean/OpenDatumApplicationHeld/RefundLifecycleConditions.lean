@@ -108,9 +108,11 @@ def configurationCreateConditions (hash : Hash) (code : Codec)
     (decode : DecodeApplication) (release : PublishedRelease) (registry : TokenId) (seed : OutRef)
     (output : ObservedOutput) (observation : ApplicationObservation) : Bool :=
   configurationShapeConditions  hash code release registry output &&
+  (registry.policy == release.statePolicy) &&
   (registry.name == hash (code (.state seed)) && observation.assets.spent.count seed == 1 &&
-      observation.assets.invoked.contains registry.policy && SingularApplicationHeld.Assets.mintQty observation.assets registry == 1 &&
+      observation.assets.invoked.contains release.statePolicy && SingularApplicationHeld.Assets.mintQty observation.assets registry == 1 &&
       SingularApplicationHeld.Assets.mintQty observation.assets (configurationAsset hash code release registry) == 1) &&
+  (stateNamesApplication release registry observation) &&
   freshAssetConditions  hash code decode release observation (configurationAsset hash code release registry)
 
 def registrationBookConditions (hash : Hash) (code : Codec)

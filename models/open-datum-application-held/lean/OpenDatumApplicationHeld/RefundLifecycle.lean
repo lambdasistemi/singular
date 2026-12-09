@@ -128,6 +128,7 @@ def folderProtection (h : Hash) (c : Codec) (decode : DecodeApplication)
 def TerminationPremises (h : Hash) (c : Codec) (t : TrieCommit) (q : Input) : Prop :=
   PublicFoldPremises h c t (queryDecode q.query) q.query.release q.query.observation.before
     q.query.requests q.query.funding ∧
+  q.query.observation.before.application = q.query.release.applicationPolicy ∧
   q.query.release.applicationPolicy ≠ q.query.release.statePolicy ∧
   q.query.release.applicationCredential ≠ q.query.release.statePolicy ∧
   FiniteEncoding c (publicDomain q.query) ∧ FiniteCollisionFree h c (publicDomain q.query) ∧

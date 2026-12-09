@@ -507,8 +507,10 @@ theorem folder_protected (h : Hash) (c : Codec) (decode : DecodeApplication)
 
 theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input)
     (premises : TerminationPremises h c t q) : terminationAvailable .none h c t q := by
-  rcases premises with ⟨pub, policies, credentials, encoding, collision, output, registry, key, requests⟩
-  have p : PublicPremises h c t q.query := ⟨pub, policies, encoding, collision⟩
+  rcases premises with ⟨pub, named, policies, credentials, encoding, collision, output, registry, key, requests⟩
+  have bound : withApplication q.query.release q.query.observation.before.application = q.query.release := by
+    rw [named]; rfl
+  have p : PublicPremises h c t q.query := ⟨pub, by rw [named]; exact policies, encoding, collision⟩
   have conclusion := SingularApplicationHeld.Statements.public_fold_constructed h c t q.query p
   refine ⟨conclusion.1, ?_, conclusion.2.1, conclusion.2.2.2⟩
   let built := buildFold h c t q.query.release q.query.observation.before q.query.requests q.query.funding
@@ -516,6 +518,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
   change applicationStep .none h c (queryDecode q.query) q.query.release v = true
   have member : PendingRequest.termination output registry key ∈ q.query.requests := by simp [requests]
   have source := pub.2.2.2.2.2.2.2.2.2.2.2.2 _ member
+  rw [bound] at source
   have registryEq : registry = q.query.observation.before.identity := source.1
   have auth : terminationShape .none h c q.query.release output registry key = true := source.2.1
   have shape := auth
@@ -524,6 +527,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
   have outputEmpty : output.datum = .empty := by
     cases datum : output.datum <;> simp_all [BEq.beq, instBEqOutputDatum.beq]
   have recognized := pub.2.2.2.1
+  rw [bound] at recognized
   have stateAssets := SingularApplicationHeld.Proofs.recognized_assets h c q.query.release
     q.query.observation.before.seed q.query.observation.before.state recognized
   have stateCred : q.query.observation.before.state.credential = q.query.release.statePolicy := by
@@ -531,6 +535,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
     exact beq_iff_eq.mp recognized.1.1.1.1.1
   have ordinaryAssets := pub.2.2.2.2.2.2.2.1
   have ordinaryCred := pub.2.2.2.2.2.2.2.2.1
+  rw [bound] at ordinaryCred
   have inputs : v.inputs = [q.query.observation.before.state, output, q.query.funding.ordinaryInput] := by
     simp [v, applicationFoldView, built, requests, PendingRequest.output, SingularApplicationHeld.Proofs.public_build_inputs]
   have actions : v.actions = [.terminationFold output.reference registry key] := by
@@ -569,6 +574,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
       simp [quantity, ordinaryAssets]
     simp [approvalsConsumed, inputs, stateZero, fundingZero, approvalQty]
   have mint := SingularApplicationHeld.Proofs.public_build_mint_at h c t q.query p _ member
+  rw [bound] at mint
   have mintApproval : SingularApplicationHeld.Assets.mintQty v.assets (terminationApproval h c q.query.release registry key) = -1 := mint.1
   have mintActive : SingularApplicationHeld.Assets.mintQty v.assets (activeAsset h c registry key) = -1 := mint.2
   have burned : approvalBurned .none v (terminationApproval h c q.query.release registry key) = true := by
@@ -577,7 +583,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
     have reg : registry.policy = q.query.release.statePolicy := by
       rw [registryEq, pub.2.2.2.2.1]
       rfl
-    simp [v, applicationFoldView, built, SingularApplicationHeld.buildFold, reg]
+    simp [v, applicationFoldView, built, SingularApplicationHeld.buildFold, reg, bound]
   have action : applicationAction .none h c (queryDecode q.query) q.query.release v
       (.terminationFold output.reference registry key) = true := by
     simp [applicationAction, RefundApplication.applicationAction, OpenDatumApplicationHeld.applicationAction,
@@ -587,7 +593,7 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
       (terminationApproval h c q.query.release registry key, -1)] := by
     simpa [v, applicationFoldView, built, requests, SingularApplicationHeld.Proofs.publicApproval,
       SingularApplicationHeld.Proofs.publicApprovalPreimage, SingularApplicationHeld.Proofs.publicSign,
-      terminationApproval] using SingularApplicationHeld.Proofs.public_build_mint_maps h c t q.query p
+      terminationApproval, bound] using SingularApplicationHeld.Proofs.public_build_mint_maps h c t q.query p
   have mintOnly : v.assets.mint.all (fun entry => entry.1.policy != q.query.release.applicationPolicy ||
       SingularApplicationHeld.Assets.mintQty v.assets entry.1 ≤ 0) = true := by
     rw [mintList]

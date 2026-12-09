@@ -15,7 +15,7 @@ def registrationFunding := ordinary ⟨14, 0⟩ 1
 def bookingFunding := ordinary ⟨15, 0⟩ 1
 def terminationFunding := ordinary ⟨16, 0⟩ 1
 def genesisState : ObservedOutput :=
-  ⟨⟨21, 0⟩, release.statePolicy, 2, .root (commit []), [(registryId, 1)], none⟩
+  ⟨⟨21, 0⟩, release.statePolicy, 2, .root (commit []) release.applicationPolicy, [(registryId, 1)], none⟩
 def genesisChange := ordinary ⟨21, 1⟩ 98
 def genesisRegistry : PublicRegistry := ⟨registryId, seed, genesisState, []⟩
 def initialWorld : CandidateWorld :=
@@ -211,7 +211,7 @@ def corpus : List (String × ReaderQuery) :=
    ("non-unit quantity", queryFor request {live with activeOutputs := .complete [{liveOutput with assets := [(activeAsset hash code registryId 7, 2)]}]}),
    ("unrecognised state", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .empty})}),
    ("state with extra assets", queryFor request {terminal with state := .complete (some {terminalFold.after.state with assets := terminalFold.after.state.assets ++ [(⟨90, 91⟩, 1)]})}),
-   ("trie root mismatch", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .root 0})}),
+   ("trie root mismatch", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .root 0 release.applicationPolicy})}),
    ("unknown holding datum", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 9999}]}),
    ("registration datum with active token", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 2007}]}),
    ("uncovered live deposit", queryFor request {live with activeOutputs := .complete [{liveOutput with lovelace := 6}]}),
@@ -226,7 +226,7 @@ def corpus : List (String × ReaderQuery) :=
    ("live datum beside a termination approval", queryFor request {pending with activeOutputs := .complete [{pendingOutput with lovelace := 7, datum := .application 1007}]}),
    ("active leaf without token", queryFor request {live with activeOutputs := .complete []}),
    ("known absent leaf without token", queryFor request {terminal with
-     state := .complete (some {terminalFold.after.state with datum := .root (commit [(7, .known .absent)])}),
+     state := .complete (some {terminalFold.after.state with datum := .root (commit [(7, .known .absent)]) release.applicationPolicy}),
      trie := .complete [(7, .known .absent)]})]
 
 /-- The neutral reader classifies both application stories as active custody. -/

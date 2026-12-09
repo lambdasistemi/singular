@@ -13,7 +13,7 @@ def roots : List RootEntry := [[], mixed.before.trie, mixed.after.trie].map fun 
 def goodQuery (surface : Case) : Query :=
   { surface, codes, hashes, roots, release, seed,
     output := Fixtures.registry.state, transaction := genesisView,
-    outputs := [{ Fixtures.registry.state with datum := .root (commit []) }],
+    outputs := [{ Fixtures.registry.state with datum := .root (commit []) release.applicationPolicy }],
     observation := mixed, trie := Fixtures.registry.trie,
     action := if surface == .termination then mixed.changes[1] else mixed.changes[0],
     requests := [registration, termination], funding,

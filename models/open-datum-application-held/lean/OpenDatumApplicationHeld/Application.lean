@@ -114,14 +114,23 @@ def freshAsset (mutation : AppMutation) (hash : Hash) (code : Codec) (decode : D
   appGuard mutation .freshApproval (SingularApplicationHeld.Assets.mintQty observation.assets asset == Int.ofNat (births.count asset) &&
     births.count asset > 0)
 
+/-- The one output holding the state token names this application's own policy in its datum. -/
+def stateNamesApplication (release : PublishedRelease) (registry : TokenId)
+    (observation : ApplicationObservation) : Bool :=
+  let holders := observation.outputs.filter fun output => quantity output registry > 0
+  holders.length == 1 && holders.all fun output =>
+    match output.datum with | .root _ application => application == release.applicationPolicy | _ => false
+
 def configurationCreate (mutation : AppMutation) (hash : Hash) (code : Codec)
     (decode : DecodeApplication) (release : PublishedRelease) (registry : TokenId) (seed : OutRef)
     (output : ObservedOutput) (observation : ApplicationObservation) : Bool :=
   configurationShape mutation hash code release registry output &&
+  appGuard mutation .configurationStateHash (registry.policy == release.statePolicy) &&
   appGuard mutation .configurationGenesis
     (registry.name == hash (code (.state seed)) && observation.assets.spent.count seed == 1 &&
-      observation.assets.invoked.contains registry.policy && SingularApplicationHeld.Assets.mintQty observation.assets registry == 1 &&
+      observation.assets.invoked.contains release.statePolicy && SingularApplicationHeld.Assets.mintQty observation.assets registry == 1 &&
       SingularApplicationHeld.Assets.mintQty observation.assets (configurationAsset hash code release registry) == 1) &&
+  appGuard mutation .configurationNamesApplication (stateNamesApplication release registry observation) &&
   freshAsset mutation hash code decode release observation (configurationAsset hash code release registry)
 
 def registrationBook (mutation : AppMutation) (hash : Hash) (code : Codec)

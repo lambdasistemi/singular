@@ -38,4 +38,18 @@ theorem configuration_created_once_mutant :
     RefundApplication.applicationStep .none hash code decode release twoRecords = false := by
   decide
 
+/-- Certificates that the creation's state binding is not vacuous: the model's creation
+is accepted with the state token under the parameter and its holder naming this application,
+and each of the two binding decision sites refuses when flipped. -/
+theorem creation_binding_antecedent :
+    RefundApplication.applicationStep .none hash code decode release createObservation = true ∧
+      stateNamesApplication release registryId createObservation = true ∧
+      registryId.policy = release.statePolicy := by
+  refine ⟨by decide, by decide, rfl⟩
+
+theorem creation_binding_sites_refuse_when_flipped :
+    RefundApplication.applicationStep (.flip .configurationStateHash) hash code decode release createObservation = false ∧
+    RefundApplication.applicationStep (.flip .configurationNamesApplication) hash code decode release createObservation = false := by
+  constructor <;> decide
+
 end OpenDatumApplicationHeld.RefundLifecycle.Evidence

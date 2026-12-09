@@ -61,7 +61,7 @@ def termination : PendingRequest := .termination
 
 def registry : PublicRegistry :=
   let trie := trieSet [] 8 (.known .active)
-  ⟨registryId, seed, ⟨⟨11, 0⟩, release.statePolicy, 2, .root (commit trie), [(registryId, 1)], none⟩, trie⟩
+  ⟨registryId, seed, ⟨⟨11, 0⟩, release.statePolicy, 2, .root (commit trie) release.applicationPolicy, [(registryId, 1)], none⟩, trie⟩
 
 def funding : FoldFunding := ⟨⟨⟨14, 0⟩, 60, 1, .empty, [], none⟩, 77, 15, ⟨5, 6⟩, 1⟩
 
@@ -70,7 +70,7 @@ def mixed : FoldObservation := buildFold hash code commit release registry [regi
 def mixedApplication : ApplicationObservation := applicationFoldView mixed [registration, termination]
 
 def genesisView : SingularApplicationHeld.Assets.TxView :=
-  let state := { registry.state with datum := .root (commit []) }
+  let state := { registry.state with datum := .root (commit []) release.applicationPolicy }
   ⟨[seed], [⟨state.assets⟩], [(registryId, 1)], [release.statePolicy]⟩
 
 end OpenDatumApplicationHeld.Fixtures
