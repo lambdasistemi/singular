@@ -35,3 +35,16 @@ Dependencies: T001 → T002 → T003 → T004 → T005 → T006 → T007.
 No parallel worker execution. A missing public holding blocks successful
 update/terminate smoke, not the independent receipt repair; do not create one
 by submitting a transaction under this ticket's read-only authority.
+
+## Provider reads for cardano-keri, 9 December 2026
+
+Base: main `1475d69c1`. cardano-keri replaces its Koios-specific reads with
+the provider interface; its confinement list attributes the refusal of a
+partial unpaged answer to this issue. The Lean model names no provider read:
+every Koios read below is uncovered by Lean and evidenced by fake-server and
+recorded-answer tests only.
+
+- [ ] T008 [US2] Refuse an unpaged Koios answer that says it is partial (status 206, a range not from the first row, a range not matching the rows, a stated total not held), in the client's shared unpaged path.
+- [ ] T009 [US2] Never send an unpaged batch whose answer could exceed one page and come back cut at the service's row cap.
+- [ ] T010 [US1] Read-only public preprod smoke of the client calls and the registry commands, after T008-T009.
+- [ ] T011 Implement the Koios side of the provider reads of #851, #852 and #853 once their interface lands on main.
