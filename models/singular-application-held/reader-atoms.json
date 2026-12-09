@@ -206,6 +206,13 @@
       "proposedWitness": "active leaf without token; known absent leaf without token",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
+    },
+    {
+      "requirement": "a recognised state names the published application",
+      "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application",
+      "proposedWitness": "state names another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
     }
   ]
 }

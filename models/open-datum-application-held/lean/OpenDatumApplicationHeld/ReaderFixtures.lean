@@ -16,19 +16,26 @@ def bookingFunding := ordinary ⟨15, 0⟩ 1
 def terminationFunding := ordinary ⟨16, 0⟩ 1
 def genesisState : ObservedOutput :=
   ⟨⟨21, 0⟩, release.statePolicy, 2, .root (commit []) release.applicationPolicy, [(registryId, 1)], none⟩
-def genesisChange := ordinary ⟨21, 1⟩ 98
+def genesisChange := ordinary ⟨21, 1⟩ 96
+/-- The application's own record, minted in the genesis transaction: the state script
+requires the application its datum names to mint there. -/
+def genesisRecord : ObservedOutput :=
+  ⟨⟨21, 2⟩, release.applicationCredential, 2, .empty,
+    [(OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)], none⟩
 def genesisRegistry : PublicRegistry := ⟨registryId, seed, genesisState, []⟩
 def initialWorld : CandidateWorld :=
   ⟨[], [seedInput, registration.output, registrationFunding, bookingFunding, terminationFunding], [], []⟩
 def genesisAssets : SingularApplicationHeld.Assets.TxView :=
-  ⟨[seed], [⟨genesisState.assets⟩, ⟨genesisChange.assets⟩], [(registryId, 1)], [release.statePolicy]⟩
+  ⟨[seed], [⟨genesisState.assets⟩, ⟨genesisChange.assets⟩, ⟨genesisRecord.assets⟩],
+    [(registryId, 1), (OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)],
+    [release.statePolicy, release.applicationPolicy]⟩
 
 def nextWorld (before : CandidateWorld) (view : SingularApplicationHeld.Assets.TxView)
     (outputs : List ObservedOutput) (registries : List PublicRegistry) (domain : List Preimage) : CandidateWorld :=
   ⟨registries, before.unspent.filter (fun output => !view.spent.contains output.reference) ++ outputs,
     before.spentReferences ++ view.spent, domain⟩
 
-def genesisWorld := nextWorld initialWorld genesisAssets [genesisState, genesisChange]
+def genesisWorld := nextWorld initialWorld genesisAssets [genesisState, genesisChange, genesisRecord]
   [genesisRegistry] [.state seed]
 def liveFold := buildFold hash code commit release genesisRegistry [registration]
   ⟨registrationFunding, 77, 30, ⟨5, 6⟩, 1⟩
@@ -96,7 +103,7 @@ private theorem initial_reachable : CandidateReachable hash code commit release 
 
 private theorem genesis_reachable : CandidateReachable hash code commit release genesisWorld := by
   refine CandidateReachable.genesis initial_reachable seed genesisAssets [seedInput]
-    [genesisState, genesisChange] genesisRegistry 0 0 ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    [genesisState, genesisChange, genesisRecord] genesisRegistry 0 0 ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
@@ -210,6 +217,7 @@ def corpus : List (String × ReaderQuery) :=
    ("two outputs", queryFor request {live with activeOutputs := .complete [liveOutput, {liveOutput with reference := ⟨40, 0⟩}]}),
    ("non-unit quantity", queryFor request {live with activeOutputs := .complete [{liveOutput with assets := [(activeAsset hash code registryId 7, 2)]}]}),
    ("unrecognised state", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .empty})}),
+   ("state names another application", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .root (commit terminalFold.after.trie) (release.applicationPolicy + 1)})}),
    ("state with extra assets", queryFor request {terminal with state := .complete (some {terminalFold.after.state with assets := terminalFold.after.state.assets ++ [(⟨90, 91⟩, 1)]})}),
    ("trie root mismatch", queryFor request {terminal with state := .complete (some {terminalFold.after.state with datum := .root 0 release.applicationPolicy})}),
    ("unknown holding datum", queryFor request {live with activeOutputs := .complete [{liveOutput with datum := .application 9999}]}),

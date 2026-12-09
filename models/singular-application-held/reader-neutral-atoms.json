@@ -199,6 +199,13 @@
       "proposedWitness": "wrong network",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.foreign_application",
+      "proposedFault": "ignore the application the state names",
+      "proposedWitness": "state names another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
     }
   ]
 }

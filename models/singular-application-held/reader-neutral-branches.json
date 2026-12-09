@@ -106,6 +106,12 @@
       "theorem": "SingularApplicationHeld.NeutralReaderStatements.known_nonterminal_leaf_without_token",
       "answer": "refused conflicting evidence",
       "proofStatus": "PROVED"
+    },
+    {
+      "branch": "no token; recognised state names another application than the published one",
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.foreign_application",
+      "answer": "refused foreign application",
+      "proofStatus": "PROVED"
     }
   ]
 }

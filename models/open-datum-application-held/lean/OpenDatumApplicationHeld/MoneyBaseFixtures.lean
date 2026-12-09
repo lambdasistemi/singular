@@ -71,6 +71,8 @@ def mixedApplication : ApplicationObservation := applicationFoldView mixed [regi
 
 def genesisView : SingularApplicationHeld.Assets.TxView :=
   let state := { registry.state with datum := .root (commit []) release.applicationPolicy }
-  ⟨[seed], [⟨state.assets⟩], [(registryId, 1)], [release.statePolicy]⟩
+  ⟨[seed], [⟨state.assets⟩],
+    [(registryId, 1), (OpenDatumApplicationHeld.configurationAsset hash code release registryId, 1)],
+    [release.statePolicy, release.applicationPolicy]⟩
 
 end OpenDatumApplicationHeld.Fixtures

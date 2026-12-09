@@ -260,6 +260,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -434,6 +435,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -501,6 +503,7 @@
             "credential": 10,
             "datum": {
               "root": {
+                "application": 5,
                 "commitment": 9
               }
             },
@@ -617,6 +620,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -684,6 +688,7 @@
             "credential": 10,
             "datum": {
               "root": {
+                "application": 5,
                 "commitment": 9
               }
             },
@@ -921,6 +926,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -1075,6 +1081,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -1229,6 +1236,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -1643,6 +1651,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -1798,6 +1807,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -1971,6 +1981,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -2148,6 +2159,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -2326,6 +2338,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -2507,6 +2520,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -2688,6 +2702,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -2869,6 +2884,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -3073,6 +3089,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -3246,6 +3263,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -3450,6 +3468,161 @@
     }
   },
   {
+    "name": "state names another application",
+    "query": {
+      "codes": [
+        {
+          "encoded": [
+            1,
+            10,
+            68887433291,
+            7
+          ],
+          "preimage": {
+            "active": {
+              "key": 7,
+              "registry": {
+                "name": 68887433291,
+                "policy": 10
+              }
+            }
+          }
+        },
+        {
+          "encoded": [
+            4,
+            10,
+            68887433291,
+            7
+          ],
+          "preimage": {
+            "terminationApproval": {
+              "key": 7,
+              "registry": {
+                "name": 68887433291,
+                "policy": 10
+              }
+            }
+          }
+        }
+      ],
+      "decoding": [],
+      "hashes": [
+        {
+          "input": [
+            1,
+            10,
+            68887433291,
+            7
+          ],
+          "output": 564808031891926
+        },
+        {
+          "input": [
+            4,
+            10,
+            68887433291,
+            7
+          ],
+          "output": 565014643638823
+        }
+      ],
+      "observation": {
+        "activeOutputs": {
+          "complete": {
+            "value": []
+          }
+        },
+        "network": {
+          "complete": {
+            "value": 42
+          }
+        },
+        "release": {
+          "applicationCredential": 99,
+          "applicationPolicy": 5,
+          "statePolicy": 10,
+          "stateProgram": 70
+        },
+        "state": {
+          "complete": {
+            "value": {
+              "assets": [
+                [
+                  {
+                    "name": 68887433291,
+                    "policy": 10
+                  },
+                  1
+                ]
+              ],
+              "credential": 10,
+              "datum": {
+                "root": {
+                  "application": 6,
+                  "commitment": 9
+                }
+              },
+              "lovelace": 2,
+              "reference": {
+                "index": 0,
+                "tx": 32
+              },
+              "stakingCredential": null
+            }
+          }
+        },
+        "trie": {
+          "complete": {
+            "value": [
+              [
+                7,
+                {
+                  "known": {
+                    "s": "terminal"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "request": {
+        "key": 7,
+        "network": 42,
+        "registry": {
+          "name": 68887433291,
+          "policy": 10
+        }
+      },
+      "roots": [
+        {
+          "commitment": 9,
+          "trie": [
+            [
+              7,
+              {
+                "known": {
+                  "s": "terminal"
+                }
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    "neutralAnswer": {
+      "refused": {
+        "reason": {
+          "foreignApplication": {
+            "named": 6,
+            "published": 5
+          }
+        }
+      }
+    }
+  },
+  {
     "name": "state with extra assets",
     "query": {
       "codes": [
@@ -3548,6 +3721,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -3698,6 +3872,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 0
                 }
               },
@@ -3872,6 +4047,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -4067,6 +4243,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -4262,6 +4439,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -4457,6 +4635,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -4652,6 +4831,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -4847,6 +5027,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -5018,6 +5199,7 @@
               "credential": 60,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -5168,6 +5350,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -5318,6 +5501,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -5468,6 +5652,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 9
                 }
               },
@@ -5638,6 +5823,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -5836,6 +6022,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -6014,6 +6201,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 8
                 }
               },
@@ -6163,6 +6351,7 @@
               "credential": 10,
               "datum": {
                 "root": {
+                  "application": 5,
                   "commitment": 10
                 }
               },
