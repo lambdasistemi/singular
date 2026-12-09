@@ -27,7 +27,7 @@ journey.
 module Singular.CLI.StateCommandSpec (spec) where
 
 import Cardano.Crypto.Hash (hashFromBytes)
-import Cardano.Ledger.Api.Tx (bodyTxL, witsTxL)
+import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( inputsTxBodyL
     , referenceInputsTxBodyL
@@ -122,7 +122,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.LedgerProvider qualified as Cage
     ( LedgerProvider (acquire)
     , Session (outputs)
-    , SubmitResult (SubmitFailed)
+    , SubmitResult (SubmitAccepted, SubmitFailed)
     )
 import Singular.Registry.RawChainFixture
     ( jumpChainTo
@@ -388,6 +388,30 @@ answeringWith rig rule = do
                         Just applies -> do
                             when applies (void (capSubmit caps signed))
                             pure (Cage.SubmitFailed "the node did not answer")
+                }
+    pure
+        ( (envOf rig){envWrites = \_ k -> k watching}
+        , readIORef sent
+        )
+
+{- | An environment whose second submission is applied by the node but
+answered with the identity of the first submission, which is another
+transaction.
+-}
+namingAnotherTransaction :: Rig -> IO (Env, IO [ConwayTx])
+namingAnotherTransaction rig = do
+    sent <- newIORef []
+    let caps = capabilities rig
+        watching =
+            caps
+                { capSubmit = \signed -> do
+                    before <- readIORef sent
+                    modifyIORef' sent (<> [signedTx signed])
+                    answer <- capSubmit caps signed
+                    pure $ case (before, answer) of
+                        (earlier : _, Cage.SubmitAccepted _) ->
+                            Cage.SubmitAccepted (txIdTx earlier)
+                        _ -> answer
                 }
     pure
         ( (envOf rig){envWrites = \_ k -> k watching}
@@ -977,6 +1001,37 @@ interruptionRows = describe "an interrupted creation" $ do
                 `shouldBe` [lostTx]
             states <- outputsFor rig (HoldingAsset (tokenOfSeed script first))
             states `shouldSatisfy` null
+
+    it
+        "reports an accepted answer that names another transaction as not known, with the node's answer unconfirmed"
+        $ withStateRig
+        $ \rig -> do
+            script <- stateScriptOf rig
+            first : _ <- spareSeeds rig
+            (env, sent) <- namingAnotherTransaction rig
+            r <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "another identity"
+                    ["--seed", T.unpack (renderOutRef first)]
+            runExit r `shouldBe` ExitFailure 15
+            outcomeOf (runReceipt r) `shouldBe` Just "partial"
+            publication : created : _ <- sent
+            let createdTx = txIdHex created
+                otherTx = txIdHex publication
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` ( \reason ->
+                                    all (`T.isInfixOf` reason) [createdTx, otherTx, "may or may not"]
+                                )
+            entries <- creationJournal rig "alice" script
+            [ journalEvent e
+              | e <- entries
+              , journalStep e == "create"
+              , journalTxId e == createdTx
+              ]
+                `shouldBe` ["prepared", "submit-unknown"]
 
     it
         "ends the transaction an hour past the tip, and declares it excluded once the tip reaches that bound, so the next command goes on"

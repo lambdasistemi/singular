@@ -83,6 +83,7 @@ import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((&), (.~), (^.))
 import Singular.Provider.Koios.Client qualified as Client
+import Singular.Provider.Koios.Evidence (providerEventJson)
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
     , countAt
@@ -1787,6 +1788,26 @@ spec = describe "Koios ledger provider constructor" $ do
                                    ]
                     nextSessionNumber state `shouldBe` 0
 
+    it "reports a refusal that answered the first attempt as a refusal" $ do
+        (answer, _) <- submitAnsweredAfter 1
+        answer `shouldBe` SubmitRefused "BadInputsUTxO"
+
+    it
+        "does not report a refusal that answered a later attempt as a refusal"
+        $ do
+            (answer, _) <- submitAnsweredAfter 2
+            case answer of
+                SubmitRefused _ ->
+                    expectationFailure
+                        "a refusal after an unanswered attempt was reported as a ledger refusal"
+                _ -> pure ()
+
+    it "names the attempts a submission took in the provider trace" $ do
+        (_, once) <- submitAnsweredAfter 1
+        (_, twice) <- submitAnsweredAfter 2
+        attemptsNamed once `shouldBe` [1]
+        attemptsNamed twice `shouldBe` [2]
+
     it
         "cancels a stalled constructor window read under the public IO confirmation bound"
         $ do
@@ -2135,6 +2156,39 @@ txIdOfHex spelling =
                 id
                 (B16.decode (TE.encodeUtf8 spelling))
             )
+
+{- | The provider's answer to a submission the node refused, after the
+given number of attempts, and the events it recorded.
+-}
+submitAnsweredAfter :: Int -> IO (SubmitResult, ProviderState)
+submitAnsweredAfter attempts = do
+    source <- timeSource
+    let exchanged =
+            (Client.singleExchange (Right (Client.Answer 400 [] "BadInputsUTxO")))
+                { Client.exchangeAttempts = attempts
+                }
+        client =
+            Client.Koios recordedConfig $ Client.Transport $ \_ -> pure exchanged
+        provider =
+            koiosProvider
+                (stateRuntimeIn fst (\recorded (_, requests) -> (recorded, requests)))
+                (Network 1)
+                (pure (Right source))
+                client
+        (answer, (state, _)) =
+            runState
+                (submitTx provider (Network 1) signedTransaction)
+                (initialProviderState, [] :: [Client.RawRequest])
+    pure (answer, state)
+
+-- | The attempt counts the recorded events name.
+attemptsNamed :: ProviderState -> [Int]
+attemptsNamed state =
+    [ round n
+    | event <- providerEvents state
+    , Object fields <- [providerEventJson event]
+    , Just (Number n) <- [KM.lookup "attempts" fields]
+    ]
 
 timeSource :: IO TimeSource
 timeSource = do
