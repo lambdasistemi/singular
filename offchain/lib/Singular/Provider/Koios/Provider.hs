@@ -28,6 +28,7 @@ import Data.Bifunctor qualified
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
+import Data.List (partition, unfoldr)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
@@ -78,6 +79,11 @@ retry policy. Every exchange uses the session's normal measurement path;
 duplicate output references are merged only when their full outputs agree.
 Any incomplete read fails the whole query. Separate reads do not establish
 an atomic chain point.
+
+A 'referencedOutputs' read makes at most 2 * ceiling(n/b) exchanges for n
+distinct references and batch width b (the policy read's width): one
+@utxo_info@ and one @tx_info@ per batch, and no address listing, so the
+count does not depend on what else the addresses hold.
 -}
 koiosProvider
     :: (Monad m)
@@ -200,8 +206,11 @@ koiosProvider runtime configured loadSource client =
                     guarded identity
                         . fmap (fmap (`Evidenced` Nothing))
                         . inclusionOf scopedClient
-                , referencedOutputs = \_ ->
-                    pure (Left (BackendReadFailure "referencedOutputs: not implemented"))
+                , referencedOutputs =
+                    guarded identity
+                        . fmap (fmap (`Evidenced` Nothing))
+                        . runExceptT
+                        . referencedOutputsOf scopedClient
                 }
     guarded identity action = do
         open <- sessionOpen runtime identity
@@ -264,9 +273,7 @@ queryOutputs client = \case
         -- At most pageSize * pageCeiling names are listed. Each batch has
         -- at most min(pageSize, 1000) names and at most pageCeiling pages.
         -- The common scoped transport measures every page's actual work.
-        width = max 1 (min 1000 (Client.pageSize (Client.koiosConfig client)))
-        batches [] = []
-        batches remaining = let (batch, rest) = splitAt width remaining in batch : batches rest
+        batches = map NE.toList . inBatchesOf (batchWidth client)
     AtTxIn reference@(TxIn key _) -> do
         -- tx_info includes spent outputs: current visibility requires the
         -- shared UTxO endpoint at the resolved output's address as well.
@@ -348,6 +355,79 @@ mergeOutputs = fmap Map.toAscList . foldl step (pure Map.empty)
         case Map.lookup reference known of
             Just other | other /= output -> throwError (ConflictingOutput reference)
             _ -> pure (Map.insert reference output known)
+
+-- | Names or references asked of the service in one request: the page size, at most 1000.
+batchWidth :: Client.Koios m -> Int
+batchWidth client =
+    max 1 (min 1000 (Client.pageSize (Client.koiosConfig client)))
+
+-- | Consecutive batches of at most this many items, none empty.
+inBatchesOf :: Int -> [a] -> [NonEmpty a]
+inBatchesOf width = unfoldr step
+  where
+    step items = case NE.nonEmpty items of
+        Nothing -> Nothing
+        Just (item :| others) ->
+            let (more, rest) = splitAt (width - 1) others
+            in  Just (item :| more, rest)
+
+{- | Several output references answered together, in batches of at most
+'batchWidth' distinct references. Per batch, one @utxo_info@ call names
+which references the service reports unspent, and one @tx_info@ call
+carries the outputs of the transactions that produced them, decoded as the
+exact read decodes them. A reference the service reports spent, or does not
+know, is missing. A reference reported unspent whose transaction or output
+the same service then does not give is the service contradicting itself: a
+backend failure, not a missing reference. Outputs of one batch that name
+one reference twice with different content refuse as 'ConflictingOutput',
+as the exact read refuses them.
+-}
+referencedOutputsOf
+    :: (Monad m)
+    => Client.Koios m
+    -> NonEmpty TxIn
+    -> ExceptT ReadFailure m ReferencedOutputs
+referencedOutputsOf client references = do
+    answered <-
+        traverse answerBatch (inBatchesOf (batchWidth client) distinct)
+    pure
+        ReferencedOutputs
+            { liveOutputs = concatMap fst answered
+            , missingReferences = concatMap snd answered
+            }
+  where
+    distinct = Set.toAscList (Set.fromList (NE.toList references))
+    fetch = ExceptT . fmap (first backendFailure)
+    answerBatch asked = do
+        rows <- fetch (Client.utxoInfo client asked)
+        let unspent =
+                Set.fromList
+                    [ Wire.utxoInfoReference row
+                    | row <- rows
+                    , not (Wire.utxoInfoSpent row)
+                    ]
+            (candidates, missing) =
+                partition (`Set.member` unspent) (NE.toList asked)
+        case NE.nonEmpty (nubOrd [key | TxIn key _ <- candidates]) of
+            Nothing -> pure ([], missing)
+            Just producers -> do
+                transactions <-
+                    fetch (Client.txInfo client (NE.toList producers))
+                produced <-
+                    Map.fromList
+                        <$> mergeOutputs (concatMap Wire.txInfoOutputs transactions)
+                live <- traverse (outputOf produced) candidates
+                pure (live, missing)
+    outputOf produced candidate = case Map.lookup candidate produced of
+        Just output -> pure (candidate, output)
+        Nothing ->
+            throwError
+                ( BackendReadFailure
+                    ( "utxo_info reports "
+                        <> Text.pack (show candidate)
+                        <> " unspent and tx_info gives no such output"
+                    )
+                )
 
 {- | The asset's mint record: its latest minting transaction and supply from
 @asset_info@, and the inputs that transaction spent from @tx_info@. No row
