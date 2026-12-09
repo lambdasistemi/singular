@@ -288,7 +288,7 @@ def parse_package_db(config_files: Path) -> list[dict]:
                 field = None
                 continue
             m = re.match(
-                r"^(package-name|lib-name|exposed-modules|hidden-modules):\s*(.*)$", raw
+                r"^(package-name|lib-name|name|exposed-modules|hidden-modules):\s*(.*)$", raw
             )
             if m:
                 field, value = m.group(1), m.group(2).strip()
@@ -297,7 +297,11 @@ def parse_package_db(config_files: Path) -> list[dict]:
             else:
                 field = None
                 continue
-            if field == "package-name" and value:
+            if field == "name" and value and record["package"] is None:
+                # The main library of a package carries no package-name: its
+                # conf names the package.
+                record["package"] = value
+            elif field == "package-name" and value:
                 record["package"] = value
             elif field == "lib-name" and value:
                 record["lib"] = value
