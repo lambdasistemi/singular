@@ -79,7 +79,7 @@ let
     # The backend's own suite, run by its own app and check.
     tests = [ "koios-tests" ];
     # The loopback server and scripted transport the registry's command specs
-    # and open-datum link.
+    # and the application link.
     sublibs = [ "test-support" ];
   };
   packages = [

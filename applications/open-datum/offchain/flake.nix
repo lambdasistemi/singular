@@ -76,7 +76,7 @@
           if [ -d ${appSrc}/test-tags ]; then cp -r ${appSrc}/test-tags $out/open-datum/test-tags; fi
           cp ${appSrc}/open-datum.cabal $out/open-datum/open-datum.cabal
           cp ${appSrc}/LICENSE $out/open-datum/LICENSE
-          sed -e 's|^  \.$|  registry\n  open-datum|' -e 's|^  \(singular-ledger-provider\|koios-ledger-provider\)$|  registry/\1|' ${registrySrc}/cabal.project > $out/cabal.project
+          sed -e 's|^  \.$|  registry\n  open-datum|' -e 's#^  \(singular-ledger-provider\|koios-ledger-provider\)$#  registry/\1#' ${registrySrc}/cabal.project > $out/cabal.project
         '';
 
         project = import ./nix/project.nix {
