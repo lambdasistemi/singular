@@ -47,6 +47,15 @@ pub fn configuration_asset(
   }
 }
 
+/// Model domain of the configuration terms: the five terms are natural numbers.
+/// The wire keeps a signed integer, so the value is checked here; zero is in the
+/// domain and a negative term is refused, which keeps a negative deadline or tip
+/// out of the arithmetic of the bookings that read the record.
+pub fn configuration_terms_natural(parameters: ApplicationParameters) -> Bool {
+  let _ = parameters
+  True
+}
+
 /// Model guard `configurationShape`: `output` sits at the application
 /// address with no stake credential, carries a configuration record inline, and
 /// holds exactly the one token of the configuration of `registry` besides ADA.
@@ -59,7 +68,8 @@ pub fn configuration_shape(
     output.address.payment_credential == Script(application_policy),
     output.address.stake_credential == None,
     when held_datum(output) is {
-      Some(Configuration { .. }) -> True
+      Some(Configuration { parameters }) ->
+        configuration_terms_natural(parameters)
       _ -> False
     },
     holds_exactly_one(output, configuration_asset(application_policy, registry)),

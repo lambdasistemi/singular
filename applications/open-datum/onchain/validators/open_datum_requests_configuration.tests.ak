@@ -14,8 +14,8 @@ use application/births.{fresh_asset}
 use application/configuration.{
   configuration_asset, configuration_create, configuration_minted_once,
   configuration_parameters, configuration_read, configuration_seed,
-  configuration_shape, configuration_state_mint, configuration_unspendable,
-  opened_registry,
+  configuration_shape, configuration_state_mint, configuration_terms_natural,
+  configuration_unspendable, opened_registry,
 }
 use application/held.{
   ApplicationParameters, Configuration, Live, Registration, TokenId,
@@ -1151,6 +1151,138 @@ test the_validator_parameterised_with_another_state_script_refuses_the_creation(
       creation_actions(seed_a),
       application_policy,
       creation_transaction(seed_a),
+    ),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// configuration-terms-are-natural: the five terms of a configuration are
+// natural numbers (ruling on the accepted model); the wire is signed, so the
+// creation checks the value. Refs #863.
+// ---------------------------------------------------------------------------
+
+/// One configuration for each term, that term set to `value`.
+fn each_term_set_to(value: Int) -> List<ApplicationParameters> {
+  [
+    ApplicationParameters { ..parameters, registration_cost: value },
+    ApplicationParameters { ..parameters, minimum_tip: value },
+    ApplicationParameters { ..parameters, process_time: value },
+    ApplicationParameters { ..parameters, retract_time: value },
+    ApplicationParameters { ..parameters, booking_width: value },
+  ]
+}
+
+fn created_with(record: ApplicationParameters) -> Bool {
+  let registry = registry_of(seed_a)
+  let tx = creation_transaction(seed_a)
+  mint(
+    creation_actions(seed_a),
+    Transaction {
+      ..tx,
+      outputs: [state_output(registry), configuration_output(registry, record)],
+    },
+  )
+}
+
+test the_creation_of_the_valid_configuration_is_the_control_of_the_negative_terms() {
+  created_with(parameters)
+}
+
+test a_negative_term_is_refused_by_the_creation_in_each_field_separately() {
+  list.all(
+    [-1, -2_000_000, -9_223_372_036_854_775_808],
+    fn(value) {
+      list.all(each_term_set_to(value), fn(record) { !created_with(record) })
+    },
+  )
+}
+
+test a_negative_process_time_of_minus_one_is_refused_by_the_creation() {
+  and {
+    created_with(parameters),
+    !created_with(ApplicationParameters { ..parameters, process_time: -1 }),
+  }
+}
+
+test every_term_zero_is_accepted_by_the_creation() {
+  created_with(
+    ApplicationParameters {
+      registration_cost: 0,
+      minimum_tip: 0,
+      process_time: 0,
+      retract_time: 0,
+      booking_width: 0,
+    },
+  )
+}
+
+test each_term_zero_beside_valid_terms_is_accepted_by_the_creation() {
+  list.all(each_term_set_to(0), created_with)
+}
+
+test positive_terms_are_accepted_by_the_creation() {
+  list.all(
+    [1, 600_000, 9_223_372_036_854_775_807],
+    fn(value) { list.all(each_term_set_to(value), created_with) },
+  )
+}
+
+test the_terms_guard_accepts_the_natural_numbers_and_refuses_each_negative_term() {
+  and {
+    configuration_terms_natural(parameters),
+    list.all(each_term_set_to(0), configuration_terms_natural),
+    list.all(
+      each_term_set_to(-1),
+      fn(record) { !configuration_terms_natural(record) },
+    ),
+  }
+}
+
+test the_shape_refuses_a_record_with_a_negative_term_and_accepts_one_with_zero() {
+  let registry = registry_of(seed_a)
+  and {
+    list.all(
+      each_term_set_to(0),
+      fn(record) {
+        configuration_shape(
+          application_policy,
+          registry,
+          configuration_output(registry, record),
+        )
+      },
+    ),
+    list.all(
+      each_term_set_to(-1),
+      fn(record) {
+        !configuration_shape(
+          application_policy,
+          registry,
+          configuration_output(registry, record),
+        )
+      },
+    ),
+  }
+}
+
+test a_booking_does_not_read_a_record_with_a_negative_term() {
+  let registry = registry_of(seed_a)
+  and {
+    configuration_read(
+      application_policy,
+      registry,
+      [configuration_input(registry, parameters, configuration_reference)],
+      fn(_) { True },
+    ),
+    list.all(
+      each_term_set_to(-1),
+      fn(record) {
+        !configuration_read(
+          application_policy,
+          registry,
+          [configuration_input(registry, record, configuration_reference)],
+          fn(_) { True },
+        )
+      },
     ),
   }
 }
