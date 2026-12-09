@@ -564,7 +564,7 @@ NONCODE_CLASSES: list[dict] = [
     },
     {
         "id": "local-services-cbor-recordings",
-        "pattern": "offchain/data/network/**/*.cbor",
+        "pattern": "offchain/singular-ledger-provider/data/network/**/*.cbor",
         "note": "immutable network, transaction and input recordings; "
         "source hashes and actual comparisons are checked by cage-tests",
     },

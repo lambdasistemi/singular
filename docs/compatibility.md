@@ -21,7 +21,7 @@ Every row is computed from the release table, which the releases after v0.15.0 c
 
 | Where the rows come from | Value |
 |---|---|
-| The release table, `offchain/data/contracts/state-contracts.json`, SHA-256 | `ba04a484ce9b40171cd7dd4d9eeb7742e810884b78941ff67e088918ff3af1d1` |
+| The release table, `offchain/singular-ledger-provider/data/contracts/state-contracts.json`, SHA-256 | `ba04a484ce9b40171cd7dd4d9eeb7742e810884b78941ff67e088918ff3af1d1` |
 | Application policy of the request validator in the blueprint this release carries | `67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7` |
 | State contract these commands derive | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` |
 

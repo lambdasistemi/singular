@@ -27,7 +27,7 @@ set -euo pipefail
 # library, the devnet tool, the end-to-end suite and the conformance
 # harness.
 scanned=(
-  offchain/cli offchain/lib
+  offchain/cli offchain/lib offchain/koios-ledger-provider/src
   offchain/devnet offchain/e2e-test
   conformance/app conformance/lib
 )

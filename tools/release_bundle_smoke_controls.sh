@@ -120,7 +120,7 @@ if [ -n "${RELEASE_BUNDLES_WORKFLOW:-}" ]; then
     echo "release-bundle-controls: SETUP the scope pattern does not match a path it must match"
     exit 2
   }
-  printf '%s\n' offchain/data/contracts/state-contracts.json | grep -Eq "$pattern" || {
+  printf '%s\n' offchain/singular-ledger-provider/data/contracts/state-contracts.json | grep -Eq "$pattern" || {
     echo "release-bundle-controls: FAIL the scope job does not build the bundle for a change to the table of releases"
     exit 1
   }

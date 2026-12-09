@@ -183,7 +183,7 @@ printf '%s\n' "$out" | grep -q "$app_hash" \
 echo "application-separation-controls: planted script hash caught" >&2
 
 copy_tree plant-release-table-field
-table="$work/plant-release-table-field/offchain/data/contracts/state-contracts.json"
+table="$work/plant-release-table-field/offchain/singular-ledger-provider/data/contracts/state-contracts.json"
 jq --arg hash "$app_hash" '.applications[0].unapproved = $hash' "$table" >"$work/table.json"
 mv "$work/table.json" "$table"
 jq -e --arg hash "$app_hash" '.applications[0].unapproved == $hash' "$table" >/dev/null
@@ -198,7 +198,7 @@ printf '%s\n' "$out" | grep -q 'unapproved release-table field' || {
 echo "application-separation-controls: hash in unapproved release-table field caught" >&2
 
 copy_tree plant-release-table-substring
-table="$work/plant-release-table-substring/offchain/data/contracts/state-contracts.json"
+table="$work/plant-release-table-substring/offchain/singular-ledger-provider/data/contracts/state-contracts.json"
 jq --arg hash "$app_hash" '.applications[0]["application-script"] = ("prefix-" + $hash)' "$table" >"$work/table.json"
 mv "$work/table.json" "$table"
 jq -e --arg hash "$app_hash" '.applications[0]["application-script"] == ("prefix-" + $hash)' "$table" >/dev/null

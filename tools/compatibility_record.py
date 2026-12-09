@@ -20,7 +20,7 @@ import re
 import sys
 from pathlib import Path
 
-TABLE = "offchain/data/contracts/state-contracts.json"
+TABLE = "offchain/singular-ledger-provider/data/contracts/state-contracts.json"
 ROWS = "docs/compatibility.rows.json"
 PAGE = "docs/compatibility.md"
 REQUEST_VALIDATOR = "open_datum_requests.open_datum_requests.spend"
