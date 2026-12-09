@@ -83,6 +83,16 @@ jobs:
       # whole package — build only, nothing executes.
       - run: nix build --quiet .#component-build
         working-directory: offchain
+      # The ledger-provider interface package builds alone, from a tree that
+      # holds only it; the primary registry library builds without the Koios
+      # backend, and a planted backend import breaks that build; the shipped
+      # network data is found through the built package, not the source tree.
+      - run: nix build --quiet --no-link .#singular-ledger-provider-standalone
+        working-directory: offchain
+      - run: nix build --quiet --no-link .#registry-core-without-backend
+        working-directory: offchain
+      - run: nix build --quiet --no-link .#network-data-packaged-lookup
+        working-directory: offchain
       # #528 slice 4: the registry/application separation pair replaces the
       # retired application-boundary pair. These steps run at the repository
       # root: the check scans the registry trees named in its own data list
