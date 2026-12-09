@@ -37,23 +37,31 @@ module Singular.CLI.Command
     , parseInvocation
     , parseInvocationFrom
     , InvocationBinary (..)
+    , singularBinary
+    , commandOver
     , readInvocationFrom
     , loadInvocationSourcesFor
     , loadInvocationSources
     , parseWithGroup
     , renderCLIError
+    , renderCLIErrorFor
     , usage
     , singularVersion
     , singularHint
+    , binaryHint
     , refusalHint
+    , refusalHintFor
     , maxKeyBytes
     , keyFlags
 
       -- * The wallet verbs
     , walletCreateCommand
+    , walletCreateCommandFor
     , walletAddressCommand
+    , walletAddressCommandFor
     , SignArgs (..)
     , walletSignCommand
+    , walletSignCommandFor
 
       -- * Submitting a signed bundle
     , SubmitArgs (..)
@@ -101,6 +109,7 @@ import Singular.CLI.Options
     , Flag (flagName)
     , Program (programName)
     , Raw (..)
+    , helpText
     , hintLines
     , identityLine
     , readLine
@@ -114,7 +123,7 @@ import Singular.CLI.Passphrase
     , renderPassphraseRefusal
     , sourceFor
     )
-import Singular.CLI.Sign (signBundle)
+import Singular.CLI.Sign (signBundleFor)
 import Singular.CLI.Sources
     ( Sources (sourceConfig, sourceEnvironment)
     , applySources
@@ -358,7 +367,14 @@ readFlags group = readLineFor (singularBinaryOver group)
 first, as the commands read them.
 -}
 commandFrom :: [(String, String)] -> Raw -> Either CLIError Command
-commandFrom environment (Raw ws allFlags) = do
+commandFrom = commandOver (singularProgram singularVersion)
+
+{- | The same over a composed program: the help pages, the version line and the
+command a word names are the program's own declarations.
+-}
+commandOver
+    :: Program -> [(String, String)] -> Raw -> Either CLIError Command
+commandOver program environment (Raw ws allFlags) = do
     let witnesses = [v | ("--witnesses", Just v) <- allFlags]
         flags =
             [ flag
@@ -368,10 +384,10 @@ commandFrom environment (Raw ws allFlags) = do
         helpAsked = "--help" `elem` map fst flags
         askedFor =
             Help
-                ( singularHelp
-                    singularVersion
+                ( helpText
+                    program
                     environment
-                    (fst (resolvePath (singularProgram singularVersion) ws))
+                    (fst (resolvePath program ws))
                 )
     if helpAsked
         then Right askedFor
@@ -380,7 +396,7 @@ commandFrom environment (Raw ws allFlags) = do
                 then
                     Right
                         ( Help
-                            (identityLine (singularProgram singularVersion) environment <> "\n")
+                            (identityLine program environment <> "\n")
                         )
                 else
                     refuseReadSwitches ws flags
@@ -710,12 +726,18 @@ extraValuedFlags :: [String]
 extraValuedFlags = ["--application-policy", "--out"]
 
 renderCLIError :: CLIError -> String
-renderCLIError = \case
+renderCLIError = renderCLIErrorFor "singular"
+
+{- | A refusal said in a program's own name: the one sentence that names the
+program says it, every other is the same as Singular's.
+-}
+renderCLIErrorFor :: String -> CLIError -> String
+renderCLIErrorFor program = \case
     RemovedSetting name ->
         name
             <> " was removed: singular uses Koios through --koios-url and optional --koios-token-file"
     UnknownCommand ws ->
-        "not a command singular supports: " <> unwords ws
+        "not a command " <> program <> " supports: " <> unwords ws
     MissingFlag name -> "missing " <> name
     BadValue name why -> name <> " " <> why
     KeyRefused KeyEmpty ->
@@ -754,17 +776,27 @@ when a word was mistyped, the usage of the command it was heading for and
 where its help is.
 -}
 singularHint :: [String] -> [String]
-singularHint line =
+singularHint = binaryHint singularBinary
+
+{- | The same for a binary: the nearest command of its program, the usage of
+the command the line was heading for and where its help is.
+-}
+binaryHint :: InvocationBinary -> [String] -> [String]
+binaryHint binary line =
     hintLines
-        (singularProgram singularVersion)
-        (either (const line) rawWords (readFlags invocationFlags line))
+        (binaryProgram binary)
+        (either (const line) rawWords (readLineFor binary line))
 
 {- | What a refusal says below its line: for a missing standing setting, the
 three ways to give it.
 -}
 refusalHint :: CLIError -> [String]
-refusalHint = \case
-    MissingFlag name -> missingHint (singularProgram singularVersion) name
+refusalHint = refusalHintFor (singularProgram singularVersion)
+
+-- | The same over a composed program.
+refusalHintFor :: Program -> CLIError -> [String]
+refusalHintFor program = \case
+    MissingFlag name -> missingHint program name
     _ -> []
 
 -- * The wallet verbs
@@ -782,24 +814,30 @@ refusal names its cause on standard error, prints nothing on standard
 output, and removes any file this run made.
 -}
 walletCreateCommand :: WalletArgs -> IO ExitCode
-walletCreateCommand WalletArgs{..} =
+walletCreateCommand = walletCreateCommandFor "singular"
+
+-- | 'walletCreateCommand' in a program of this name: a refusal's line starts with it.
+walletCreateCommandFor :: String -> WalletArgs -> IO ExitCode
+walletCreateCommandFor program WalletArgs{..} =
     vaultPathTaken walletVaultPath >>= \case
         True ->
-            walletRefused (renderVaultRefusal (VaultPathExists walletVaultPath))
+            walletRefused
+                program
+                (renderVaultRefusal (VaultPathExists walletVaultPath))
         False ->
             sourceFor walletNetworkMagic walletPassphraseFd >>= \case
-                Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+                Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
                 Right source ->
                     readPassphrase AskTwice source >>= \case
-                        Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+                        Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
                         Right passphrase -> do
                             key <- freshSignKey
                             sealed <- sealVault vaultWorkFactor passphrase key
                             case sealed of
-                                Left refusal -> walletRefused (renderVaultRefusal refusal)
+                                Left refusal -> walletRefused program (renderVaultRefusal refusal)
                                 Right bytes ->
                                     createVaultFile walletVaultPath bytes >>= \case
-                                        Left refusal -> walletRefused (renderVaultRefusal refusal)
+                                        Left refusal -> walletRefused program (renderVaultRefusal refusal)
                                         Right () -> do
                                             putStrLn (addressOf walletNetworkMagic key)
                                             pure ExitSuccess
@@ -809,18 +847,23 @@ and print exactly the address @wallet create@ printed for the same
 network.
 -}
 walletAddressCommand :: WalletArgs -> IO ExitCode
-walletAddressCommand WalletArgs{..} =
+walletAddressCommand = walletAddressCommandFor "singular"
+
+-- | 'walletAddressCommand' in a program of this name.
+walletAddressCommandFor :: String -> WalletArgs -> IO ExitCode
+walletAddressCommandFor program WalletArgs{..} =
     sourceFor walletNetworkMagic walletPassphraseFd >>= \case
-        Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+        Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
         Right source ->
             readVaultFile walletVaultPath >>= \case
-                Left refusal -> walletRefused (renderVaultRefusal refusal)
+                Left refusal -> walletRefused program (renderVaultRefusal refusal)
                 Right bytes ->
                     readPassphrase AskOnce source >>= \case
-                        Left refusal -> walletRefused (renderPassphraseRefusal refusal)
+                        Left refusal -> walletRefused program (renderPassphraseRefusal refusal)
                         Right passphrase -> case openVault passphrase bytes of
                             Left _ ->
                                 walletRefused
+                                    program
                                     ( "cannot open vault "
                                         <> walletVaultPath
                                         <> ": wrong passphrase, corrupt file, or not a singular vault"
@@ -834,16 +877,25 @@ vault, offline — one witness file per transaction, named by its
 identity and created exclusively. See "Singular.CLI.Sign".
 -}
 walletSignCommand :: SignArgs -> IO ExitCode
-walletSignCommand SignArgs{..} = do
+walletSignCommand = walletSignCommandFor "singular"
+
+-- | 'walletSignCommand' in a program of this name.
+walletSignCommandFor :: String -> SignArgs -> IO ExitCode
+walletSignCommandFor program SignArgs{..} = do
     source <- namedSource signPassphraseFd
-    signBundle signBundlePath signVaultPath source signOutputDir
+    signBundleFor
+        program
+        signBundlePath
+        signVaultPath
+        source
+        signOutputDir
 
 {- | One line on standard error naming the cause, nothing on standard
 output, exit 1. No refusal names the passphrase or the key.
 -}
-walletRefused :: String -> IO ExitCode
-walletRefused line = do
-    hPutStrLn stderr ("singular: " <> line)
+walletRefused :: String -> String -> IO ExitCode
+walletRefused program line = do
+    hPutStrLn stderr (program <> ": " <> line)
     pure (ExitFailure 1)
 
 {- | What a registry binary tells the shared invocation reader about itself: its program (the standing settings its commands declare, which the

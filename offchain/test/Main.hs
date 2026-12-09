@@ -11,6 +11,7 @@ import Singular.CLI.InvocationSpec qualified (spec)
 import Singular.CLI.JournalTransitionsSpec qualified (spec)
 import Singular.CLI.NothingToFoldSpec qualified (spec)
 import Singular.CLI.OneOutputCreateSpec qualified (spec)
+import Singular.CLI.PackagedSpec qualified (spec)
 import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
@@ -190,6 +191,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.ParserCorpus" [Cli])
         Singular.CLI.ParserCorpusSpec.spec
+    describe
+        (tagged "Singular.CLI.Packaged" [Cli])
+        Singular.CLI.PackagedSpec.spec
     describe
         (tagged "Singular.CLI.Payload" [Cli])
         Singular.CLI.PayloadSpec.spec

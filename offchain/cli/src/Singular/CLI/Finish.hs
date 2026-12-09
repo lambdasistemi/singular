@@ -28,7 +28,9 @@ verdict and must not become client or ledger refusals here.
 -}
 module Singular.CLI.Finish
     ( finish
+    , finishFor
     , finishNaming
+    , finishNamingFor
     , defaultResultKeys
     ) where
 
@@ -101,7 +103,17 @@ every refusal receipt has exactly one refusal event.
 -}
 finish
     :: Tracer IO Trace -> T.Text -> Maybe FilePath -> IO Value -> IO ExitCode
-finish = finishNaming defaultResultKeys
+finish = finishFor "singular"
+
+-- | 'finish' in a program of this name: the one line it says on standard error starts with it.
+finishFor
+    :: String
+    -> Tracer IO Trace
+    -> T.Text
+    -> Maybe FilePath
+    -> IO Value
+    -> IO ExitCode
+finishFor program = finishNamingFor program defaultResultKeys
 
 {- | The values a person keeps from a receipt, in the order they are shown: the registry's state token and address, the reference of a booking and its transaction, the instant
 its request is due, the hash of a bundle and the two files a deployment writes. A receipt that has none of them shows the command, its outcome and the file.
@@ -126,7 +138,18 @@ finishNaming
     -> Maybe FilePath
     -> IO Value
     -> IO ExitCode
-finishNaming keys tracer command target action = do
+finishNaming = finishNamingFor "singular"
+
+-- | 'finishNaming' in a program of this name.
+finishNamingFor
+    :: String
+    -> [T.Text]
+    -> Tracer IO Trace
+    -> T.Text
+    -> Maybe FilePath
+    -> IO Value
+    -> IO ExitCode
+finishNamingFor program keys tracer command target action = do
     traceWith tracer (Trace [] (What (CommandStarted command)))
     elapsed <- startTimer
     result <- tryJust receiptFailure action
@@ -164,10 +187,18 @@ finishNaming keys tracer command target action = do
             <$> try @IOException (hIsTerminalDevice stdout)
     if terminal
         then
-            atATerminal keys command outcome value ms (rendered <> "\n") target
+            atATerminal
+                program
+                keys
+                command
+                outcome
+                value
+                ms
+                (rendered <> "\n")
+                target
         else do
             BLC.putStrLn rendered
-            forM_ target $ \p -> saying (writeReceipt p (rendered <> "\n"))
+            forM_ target $ \p -> saying program (writeReceipt p (rendered <> "\n"))
     pure (exitCodeOf outcome)
   where
     receiptFailure failure
@@ -244,7 +275,8 @@ refusalOf = \case
 was refused or failed, the values the command names that its receipt has when it succeeded (a command that did not succeed made none of them, whatever its receipt carries), and the file. When the file cannot be written no file is named and the failure is said on standard error.
 -}
 atATerminal
-    :: [T.Text]
+    :: String
+    -> [T.Text]
     -> T.Text
     -> OutcomeClass
     -> Value
@@ -252,10 +284,11 @@ atATerminal
     -> BLC.ByteString
     -> Maybe FilePath
     -> IO ()
-atATerminal keys command outcome value ms whole target = do
+atATerminal program keys command outcome value ms whole target = do
     path <- maybe (defaultReceiptPath command) pure target
     written <-
         saying
+            program
             ( case target of
                 Nothing -> writePrivateReceipt path whole
                 Just _ -> writeReceipt path whole
@@ -269,8 +302,8 @@ atATerminal keys command outcome value ms whole target = do
     when written $ putStrLn ("receipt: " <> path)
 
 -- | A receipt file written, and whether it was: a failure is one line on standard error and never an exception.
-saying :: IO () -> IO Bool
-saying act =
+saying :: String -> IO () -> IO Bool
+saying program act =
     try @IOException act >>= \case
         Right () -> pure True
         Left failure -> do
@@ -279,7 +312,8 @@ saying act =
                 try @IOException
                     ( hPutStrLn
                         stderr
-                        ( "singular: the receipt could not be written: "
+                        ( program
+                            <> ": the receipt could not be written: "
                             <> takeWhile (/= '\n') (show failure)
                         )
                     )

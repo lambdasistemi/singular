@@ -45,6 +45,7 @@ module Singular.CLI.Session
     , WriteContext (..)
     , StagedRun (..)
     , StagedEnd (..)
+    , openSigner
     , openWriteSigner
     , reportSeen
     , ConfirmedSubmission
@@ -231,7 +232,7 @@ import Singular.CLI.Trace
     , what
     , within
     )
-import Singular.CLI.Vault (openVault)
+import Singular.CLI.Vault (ioReason, openVault)
 import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Bundle
     ( Bundle (..)
@@ -583,35 +584,60 @@ unopenedVault vault =
             <> ": name a key file, or an address with a bundle file"
         )
 
-{- | Open the vault a write names, once and before anything else of the
-run is read or written: the passphrase is read from its descriptor, or from
-@SINGULAR_PASSPHRASE@ on a development network, or asked once at the
-terminal, and the vault decrypted into the wallet its key derives, held in
-memory for this run only. The variable on a public network is refused before
-the vault is read. A refused passphrase, an unreadable vault and a wrong
-passphrase are client refusals, the last two naming the vault alike. Every
+{- | The signer a write names, ready to sign, with its payment address; or the
+sentence that refuses it. A vault is opened once: the passphrase is read from
+its descriptor, or from @SINGULAR_PASSPHRASE@ on a development network, or
+asked once at the terminal, and the vault decrypted into the wallet its key
+derives, held in memory for this run only. The variable on a public network is
+refused before the vault is read. A refused passphrase, an unreadable vault and
+a wrong passphrase are refused, the last two naming the vault alike. A vault
+already open, an external address and a key file are taken as they are, with
+their address.
+-}
+openSigner :: Word32 -> Signer -> IO (Either String (Signer, Addr))
+openSigner magic = \case
+    SignerVault vault descriptor -> do
+        chosen <- sourceFor magic descriptor
+        asked <- either (pure . Left) (readPassphrase AskOnce) chosen
+        case asked of
+            Left refusal -> pure (Left (renderPassphraseRefusal refusal))
+            Right passphrase -> do
+                sealed <- try @IOException (BS.readFile vault)
+                pure $ case sealed of
+                    Left _ -> Left (notOpened vault)
+                    Right bytes -> case openVault passphrase bytes of
+                        Left _ -> Left (notOpened vault)
+                        Right key ->
+                            let wallet = walletFromSignKey magic key
+                            in  Right
+                                    ( SignerVaultOpened (OpenedVault wallet)
+                                    , walletAddr wallet
+                                    )
+    opened@(SignerVaultOpened (OpenedVault wallet)) ->
+        pure (Right (opened, walletAddr wallet))
+    external@(SignerExternal given _) ->
+        pure ((,) external <$> signerAddress given)
+    keyFile@(SignerKeyFile path) -> do
+        loaded <- try @IOException (try @ErrorCall (loadWallet magic path))
+        pure $ case loaded of
+            Left io -> Left (path <> ": " <> ioReason io)
+            Right (Left (ErrorCall said)) -> Left (takeWhile (/= '\n') said)
+            Right (Right wallet) -> Right (keyFile, walletAddr wallet)
+  where
+    notOpened = renderSignRefusal . SignVaultNotOpened
+
+{- | Open the vault a write names, once and before anything else of the run
+is read or written, by 'openSigner'; a refusal is a client refusal. Every
 other signer is left as it is.
 -}
 openWriteSigner :: WriteSettings -> IO WriteSettings
 openWriteSigner ws = case writeSigner ws of
-    SignerVault vault descriptor -> do
-        chosen <- sourceFor (providerMagic (writeProvider ws)) descriptor
-        asked <- either (pure . Left) (readPassphrase AskOnce) chosen
-        passphrase <-
-            either (failWith ClientRefusal . renderPassphraseRefusal) pure asked
-        sealed <- try @IOException (BS.readFile vault)
-        key <- case sealed of
-            Left _ -> notOpened vault
-            Right bytes -> either (const (notOpened vault)) pure (openVault passphrase bytes)
-        pure
-            ws
-                { writeSigner =
-                    SignerVaultOpened
-                        (OpenedVault (walletFromSignKey (providerMagic (writeProvider ws)) key))
-                }
+    vault@(SignerVault _ _) ->
+        openSigner (providerMagic (writeProvider ws)) vault
+            >>= either
+                (failWith ClientRefusal)
+                (\(opened, _) -> pure ws{writeSigner = opened})
     _ -> pure ws
-  where
-    notOpened = failWith ClientRefusal . renderSignRefusal . SignVaultNotOpened
 
 {- | Narrate what a command's readback saw on chain after its write: at
 once in the key-file path; in a staged run the readback read the chained
