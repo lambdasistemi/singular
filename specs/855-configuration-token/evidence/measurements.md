@@ -31,3 +31,17 @@ Both transactions carry the state script in the witness set (the builders' defau
 Reading: the genesis state mint costs about 2.4 times the memory and 2.7 times the steps of main's, which is the second token, the locator output and the configuration mint it checks, and the larger genesis transaction carries two more outputs. A fold costs 3.5% more memory and 6% more steps in the state spend: the opening of the state name against the spent token and the check that no other input sits at the state script. All of these are far below the per-transaction limits (14,000,000 memory, 10,000,000,000 steps).
 
 Numbers are for the revision named in the branch's history at the time of the run (state script hash `f2eda709…`); the nonnegative-terms change that follows moves the application hash and none of these.
+
+## Re-confirmed after the natural-terms guard and the batch limits under the recorded preprod parameters
+
+The state script and the stand-in application of the figures above are unchanged by the natural-terms guard, so the genesis and fold figures stand; the guard adds five comparisons to the creation of the open-datum application only, and the application hash moves (`e699bc8e…`).
+
+The batch limits were measured again with these scripts (`nix run .#no-pin-batch-measurement -- --refresh test/fixtures/batch-measurement`, and `--check` re-evaluates the kept figures), under the preprod parameters recorded on 2026-10-30:
+
+| workload | largest accepted batch before | after |
+|---|---|---|
+| registrations | 4 | 4 |
+| terminations | 7 | 7 |
+| mixed | 6 | 5 |
+
+The mixed workload folds one fewer request per transaction: the fold of the state script now opens the state name against the spent token and checks that no other input sits at the state script.
