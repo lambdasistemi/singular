@@ -69,6 +69,7 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/TraceSpec.h
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WalletAdmissionSpec.hs spec newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WalletAdmissionSpec.hs spec readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WalletAdmissionSpec.hs spec writeIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/WorldAgreementSpec.hs spec newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WriteSpec.hs <decl> IORef 6
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WriteSpec.hs narrationRows readIORef 4
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WriteSpec.hs phaseLogRows readIORef 1
