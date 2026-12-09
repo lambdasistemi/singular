@@ -1,12 +1,13 @@
 {
   "description": "Byte vectors of the hashed-name preimages of the Singular state: for each role its inputs, the preimage (the Plutus Data serialisation of the role's constructor) and the name (the blake2b-256 hash of the preimage). The on-chain functions and the off-chain codec both reproduce every vector; the generated Aiken tests are made from this file.",
-  "provenance": "Made by an independent reference encoder written from the definition of the Plutus Data serialisation (integers as plain or tagged big numbers, byte strings chunked above 64 bytes, the empty list definite and any other list indefinite, constructors as tag 121 plus the index) with blake2b-256 from Python hashlib. Neither the on-chain nor the off-chain encoder produced a byte of this file. The configuration vectors were added later with the same definition, written again and run apart from both encoders. The termination vectors were added later with the same definition, written again and run apart from both encoders; the new encoder first re-derived every active vector of this table byte for byte.",
+  "provenance": "Made by an independent reference encoder written from the definition of the Plutus Data serialisation (integers as plain or tagged big numbers, byte strings chunked above 64 bytes, the empty list definite and any other list indefinite, constructors as tag 121 plus the index) with blake2b-256 from Python hashlib. Neither the on-chain nor the off-chain encoder produced a byte of this file. The configuration vectors were added later with the same definition, written again and run apart from both encoders. The termination vectors were added later with the same definition, written again and run apart from both encoders; the new encoder first re-derived every active vector of this table byte for byte. The state vectors were remade when the state name began to commit to the application, and the locator vectors were added, with the same definition, written again and run apart from both encoders; the new encoder first re-derived every other vector of this table byte for byte.",
   "inputs": {
-    "state": "seed: transactionId (hex), outputIndex",
+    "state": "seed: transactionId (hex), outputIndex; application: the 28-byte script hash the registry is opened with (hex)",
     "active": "registry: policy (hex), name (hex); key (hex)",
     "registration-approval": "registry; key; holdingAddress: payment [key|script, hash], stake null or [key|script, hash]; datumHash (hex); deposit (decimal string)",
     "configuration": "registry: policy (hex), name (hex)",
-    "termination-approval": "registry: policy (hex), name (hex); key (hex)"
+    "termination-approval": "registry: policy (hex), name (hex); key (hex)",
+    "locator": "registry: policy (hex), name (hex)"
   },
   "edges": {
     "definite-length-list": "a list written with its length first: the empty list, here the fields of a constructor without fields",
@@ -18,7 +19,7 @@
     {
       "id": "state-output-index-zero",
       "role": "state",
-      "note": "the output index 0 is the one-byte integer 00",
+      "note": "the output index 0 is the one-byte integer 00; the application is a 28-byte string after the seed",
       "edges": [
         "indefinite-length-list"
       ],
@@ -26,10 +27,11 @@
         "seed": {
           "transactionId": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
           "outputIndex": 0
-        }
+        },
+        "application": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babb"
       },
-      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ffff",
-      "name": "f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139daf"
+      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+      "name": "5a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9"
     },
     {
       "id": "state-output-index-24",
@@ -42,10 +44,11 @@
         "seed": {
           "transactionId": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
           "outputIndex": 24
-        }
+        },
+        "application": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babb"
       },
-      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1818ffff",
-      "name": "9d417daf68fb27a72855350afe1b3720d6f1fe33a72f470a3c6d422e84d2230d"
+      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1818ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+      "name": "2eefeae31e5982524149497851a0f5084f37eaa84a7458b3004a6da5ee0d29a6"
     },
     {
       "id": "state-output-index-256",
@@ -58,10 +61,45 @@
         "seed": {
           "transactionId": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
           "outputIndex": 256
-        }
+        },
+        "application": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babb"
       },
-      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f190100ffff",
-      "name": "dc4d6b04df49082c68c31bee1f1c79f1d50bd845678b3db5c311da83a45a38f0"
+      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f190100ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+      "name": "da9256f8569977e8965f345cfa50408509b5bedb9d81efda96e3a01300a5085f"
+    },
+    {
+      "id": "state-application-of-ff-bytes",
+      "role": "state",
+      "note": "the seed of the first vector with an application of nothing but ff bytes: another application is another name",
+      "edges": [
+        "indefinite-length-list"
+      ],
+      "input": {
+        "seed": {
+          "transactionId": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "outputIndex": 0
+        },
+        "application": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581cffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "name": "0d06ac3b8cc5cbc4c1f218a2a07780dabdc896ddccd45cdb14eb3131d8d989d5"
+    },
+    {
+      "id": "state-application-of-zero-bytes",
+      "role": "state",
+      "note": "the seed of the first vector with an application of nothing but zero bytes",
+      "edges": [
+        "indefinite-length-list"
+      ],
+      "input": {
+        "seed": {
+          "transactionId": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "outputIndex": 0
+        },
+        "application": "00000000000000000000000000000000000000000000000000000000"
+      },
+      "preimage": "d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581c00000000000000000000000000000000000000000000000000000000ff",
+      "name": "a7f7962d26be882d93a8cc21c30b20c8db4b1a0cb9354e5c9673ed99a31f58f0"
     },
     {
       "id": "active-key-32-bytes",
@@ -560,6 +598,54 @@
       },
       "preimage": "d87d9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f75820f99522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff58200104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5eff",
       "name": "d4d93933baa26f8e29f8f53ab62777345a2b7cd22651d8fd407608c6c1f91d02"
+    },
+    {
+      "id": "locator-registry-of-the-other-roles",
+      "role": "locator",
+      "note": "the registry the active vectors use, as the first state vector now names it: the registry is a nested constructor inside the role constructor",
+      "edges": [
+        "indefinite-length-list"
+      ],
+      "input": {
+        "registry": {
+          "policy": "70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f7",
+          "name": "5a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9"
+        }
+      },
+      "preimage": "d87e9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f758205a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9ffff",
+      "name": "a468235d358f5a9b588645bb3dcdef3be39b9005e0c023b776bca269a16c17a9"
+    },
+    {
+      "id": "locator-registry-of-ff-bytes",
+      "role": "locator",
+      "note": "a policy and a name of nothing but ff bytes: the longest name a token can have",
+      "edges": [
+        "indefinite-length-list"
+      ],
+      "input": {
+        "registry": {
+          "policy": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "name": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      },
+      "preimage": "d87e9fd8799f581cffffffffffffffffffffffffffffffffffffffffffffffffffffffff5820ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "name": "f2924085aec57a845ba8ff559ec39f833d0364301355253de42460c237f01af7"
+    },
+    {
+      "id": "locator-registry-with-an-empty-name",
+      "role": "locator",
+      "note": "the empty name is the empty byte string",
+      "edges": [
+        "indefinite-length-list"
+      ],
+      "input": {
+        "registry": {
+          "policy": "00000000000000000000000000000000000000000000000000000000",
+          "name": ""
+        }
+      },
+      "preimage": "d87e9fd8799f581c0000000000000000000000000000000000000000000000000000000040ffff",
+      "name": "2c72696babf331c99a76b0e76c78b70e143f6a8bace4052adeafe3e6d10b7097"
     }
   ]
 }
