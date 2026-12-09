@@ -765,6 +765,12 @@ runBatched b size entries alter = do
     requests <- seen
     pure (requests, result)
 
+{- | Page sizes below and above the service's cap, and a number of entries
+whose first request is full: its limit is the smaller of the two.
+-}
+limitGrid :: [(Int, Int)]
+limitGrid = [(3, 7), (rowCap + 500, rowCap + 1)]
+
 -- | A page size and a number of entries that does not fit in one page of it.
 batchGrid :: [(Int, Int)]
 batchGrid = [(size, n) | size <- [1 .. 4], n <- [size + 1 .. 4 * size + 1]]
@@ -833,6 +839,37 @@ batchSpec = describe "a batch of references" $ do
             (requests, _) <- runBatched b size (take n universe) (const id)
             pure . counterexample (show (batchedCall b, size, n)) $
                 length requests === 1
+    it
+        "is refused when a request's answer holds more rows than the request's limit"
+        $ once . ioProperty . fmap conjoin . forM limitGrid
+        $ \(size, n) ->
+            fmap conjoin . forM batchedCalls $ \b -> do
+                let limit = min rowCap size
+                    tooMany =
+                        honestAnswer (map (batchedRow b) (take (limit + 1) universe))
+                (_, result) <-
+                    runBatched
+                        b
+                        size
+                        (take n universe)
+                        (\i -> if i == 0 then const tooMany else id)
+                pure . counterexample (show (batchedCall b, size, n, result)) $
+                    result
+                        === Left
+                            ( ClientFailure
+                                (batchedCall b)
+                                1
+                                (IncompletePage (PageOverLimit 0 (limit + 1) limit))
+                            )
+    it
+        "is whole when a request's answer holds exactly the request's limit"
+        $ once . ioProperty . fmap conjoin . forM limitGrid
+        $ \(size, n) ->
+            fmap conjoin . forM batchedCalls $ \b -> do
+                let entries = take n universe
+                (_, result) <- runBatched b size entries (const id)
+                pure . counterexample (show (batchedCall b, size, n, result)) $
+                    result === Right (map (batchedDigest b) entries)
     it "is refused whole when one of its requests is answered partially" $
         once . ioProperty . fmap conjoin . forM batchGrid $ \(size, n) ->
             fmap conjoin . forM batchedCalls $ \b -> do
