@@ -122,12 +122,13 @@ import Singular.State.Script
 data Host = Host
     { hostScripts
         :: Blueprint
+        -> ScriptHash
         -> Maybe ApplicationPolicy
         -> Either String (PolicyID, [Script ConwayEra])
-    {- ^ The policy of the application, which is the state validator's one
-    parameter, and the validators the application owns, from the release's
-    blueprint and the policy the caller gave, when the program lets the
-    caller give it
+    {- ^ The policy of the application, which a registry is opened with, and
+    the validators the application owns, from the release's blueprint, the hash
+    of the state validator the application is parameterised with and the policy
+    the caller gave, when the program lets the caller give it
     -}
     , hostCreation
         :: [(Script ConwayEra, ScriptSource)]
@@ -154,7 +155,7 @@ creates a registry with no step of its own and folds nothing.
 neutralHost :: Host
 neutralHost =
     Host
-        { hostScripts = \_ given -> case given of
+        { hostScripts = \_ _ given -> case given of
             Nothing -> Left "no application policy is given"
             Just (ApplicationPolicy bytes) -> case hashFromBytes (SBS.fromShort bytes) of
                 Just hash -> Right (PolicyID (ScriptHash hash), [])
@@ -175,12 +176,16 @@ the seed.
 runStateCreate :: Text -> Env -> Host -> StateCreateArgs -> IO Value
 runStateCreate command env host a = do
     blueprint <- loadReleaseBlueprint (stateCreateBlueprint a)
-    (application, own) <-
-        either (failWith ClientRefusal) pure $
-            hostScripts host blueprint (stateCreatePolicy a)
     stateScript <-
         either (failWith ClientRefusal . ("the state validator: " <>)) pure $
-            stateScriptFromBlueprint blueprint application
+            stateScriptFromBlueprint blueprint
+    (application, own) <-
+        either (failWith ClientRefusal) pure $
+            hostScripts
+                host
+                blueprint
+                (hashScript stateScript)
+                (stateCreatePolicy a)
     let ws = stateCreateWrite a
         magic = providerMagic (writeProvider ws)
         scripts = stateScript : own
@@ -219,6 +224,7 @@ runStateCreate command env host a = do
                                 view
                                 (StateScript stateScript stateSource)
                                 seed
+                                application
                                 payer
                                 carriers
                                 (hostCreation host ownSources seed)
@@ -383,12 +389,12 @@ from the chain alone.
 runStateFold :: Env -> Host -> StateFoldArgs -> IO Value
 runStateFold env host a = do
     blueprint <- loadReleaseBlueprint (stateFoldBlueprint a)
-    (application, own) <-
-        either (failWith ClientRefusal) pure $
-            hostScripts host blueprint Nothing
     stateScript <-
         either (failWith ClientRefusal . ("the state validator: " <>)) pure $
-            stateScriptFromBlueprint blueprint application
+            stateScriptFromBlueprint blueprint
+    (_, own) <-
+        either (failWith ClientRefusal) pure $
+            hostScripts host blueprint (hashScript stateScript) Nothing
     let token@(policy, name) = accessToken (stateFoldAccess a)
         ws = stateFoldWrite a
         magic = providerMagic (writeProvider ws)

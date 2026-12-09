@@ -13,9 +13,11 @@ types (@singular_state\/state@, @singular_state\/genesis@,
 so a registry's history can be read with the bytes the builders wrote.
 -}
 module Singular.State.Records
-    ( -- * The state datum
+    ( -- * The datums at the state script
       stateDatum
     , decodeStateDatum
+    , locatorDatum
+    , decodeLocatorDatum
 
       -- * The mint
     , genesisRedeemer
@@ -41,7 +43,7 @@ import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Singular.Registry.Types (ProofStep)
 import Singular.State.Preimage (seedData)
 
--- | The datum of a state output: the root of the registry's trie.
+-- | The datum of a state output: the root of the registry's trie (constructor 0).
 stateDatum :: ByteString -> PLC.Data
 stateDatum root = PLC.Constr 0 [PLC.B root]
 
@@ -51,14 +53,32 @@ decodeStateDatum = \case
     PLC.Constr 0 [PLC.B root] -> Just root
     _ -> Nothing
 
--- | The redeemer of the state policy that creates the registry of a seed.
-genesisRedeemer :: TxIn -> PLC.Data
-genesisRedeemer seed = PLC.Constr 0 [seedData seed]
+{- | The datum of a locator output (constructor 1): the seed the registry was
+created from and the application it was opened with.
+-}
+locatorDatum :: TxIn -> ByteString -> PLC.Data
+locatorDatum seed application =
+    PLC.Constr 1 [seedData seed, PLC.B application]
 
--- | The seed a genesis redeemer names.
-decodeGenesisRedeemer :: PLC.Data -> Maybe TxIn
+-- | The seed and the application a locator datum records.
+decodeLocatorDatum :: PLC.Data -> Maybe (TxIn, ByteString)
+decodeLocatorDatum = \case
+    PLC.Constr 1 [seed, PLC.B application] ->
+        (,) <$> decodeReference seed <*> pure application
+    _ -> Nothing
+
+{- | The redeemer of the state policy that creates the registry of a seed,
+opened with an application.
+-}
+genesisRedeemer :: TxIn -> ByteString -> PLC.Data
+genesisRedeemer seed application =
+    PLC.Constr 0 [seedData seed, PLC.B application]
+
+-- | The seed and the application a genesis redeemer names.
+decodeGenesisRedeemer :: PLC.Data -> Maybe (TxIn, ByteString)
 decodeGenesisRedeemer = \case
-    PLC.Constr 0 [reference] -> decodeReference reference
+    PLC.Constr 0 [reference, PLC.B application] ->
+        (,) <$> decodeReference reference <*> pure application
     _ -> Nothing
 
 {- | The redeemer of a state policy mint that belongs to a fold: the spend of
@@ -86,10 +106,14 @@ data Change
         }
     deriving stock (Eq, Show)
 
--- | The redeemer of a state output: the seed that names the registry and the changes.
-foldRedeemer :: TxIn -> [Change] -> PLC.Data
-foldRedeemer seed changes =
-    PLC.Constr 0 [seedData seed, PLC.List (map change changes)]
+{- | The redeemer of a state output: the seed and the application that open the
+state name of the registry, and the changes.
+-}
+foldRedeemer :: TxIn -> ByteString -> [Change] -> PLC.Data
+foldRedeemer seed application changes =
+    PLC.Constr
+        0
+        [seedData seed, PLC.B application, PLC.List (map change changes)]
   where
     change = \case
         Register request key holding deposit proof ->
@@ -104,11 +128,15 @@ foldRedeemer seed changes =
         Terminate request key proof ->
             PLC.Constr 1 [seedData request, PLC.B key, proofData proof]
 
--- | The seed and the changes a fold redeemer carries.
-decodeFoldRedeemer :: PLC.Data -> Maybe (TxIn, [Change])
+-- | The seed, the application and the changes a fold redeemer carries.
+decodeFoldRedeemer
+    :: PLC.Data -> Maybe (TxIn, ByteString, [Change])
 decodeFoldRedeemer = \case
-    PLC.Constr 0 [seed, PLC.List changes] ->
-        (,) <$> decodeReference seed <*> traverse change changes
+    PLC.Constr 0 [seed, PLC.B application, PLC.List changes] ->
+        (,,)
+            <$> decodeReference seed
+            <*> pure application
+            <*> traverse change changes
     _ -> Nothing
   where
     change = \case
