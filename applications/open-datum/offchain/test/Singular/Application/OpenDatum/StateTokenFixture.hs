@@ -88,7 +88,10 @@ import Singular.Registry.Evidence (Evidenced (..), NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TokenId (..))
 import Singular.Registry.LedgerProvider qualified as LP
 import Singular.Registry.StateToken (Release (..))
-import Singular.Registry.StubSession (stubSession)
+import Singular.Registry.StubSession
+    ( referencedFromExactReads
+    , stubSession
+    )
 import Singular.Registry.TxBuilder.BookingFixture (codes, program)
 import Singular.Registry.TxBuilder.Internal
     ( cageAddrFromCfg
@@ -234,14 +237,16 @@ chainSession :: IORef [Text] -> Chain -> LP.Session NoWitness IO
 chainSession logRef chain =
     stubSession
         { LP.sessionNetwork = chainNetwork chain
-        , LP.outputs = \query -> do
-            modifyIORef' logRef (<> [T.pack (show query)])
-            pure (fmap (`Evidenced` Nothing) (select query))
+        , LP.outputs = exact
+        , LP.referencedOutputs = referencedFromExactReads exact
         , LP.mintRecord = \asset -> do
             modifyIORef' logRef (<> ["mintRecord " <> T.pack (show asset)])
             pure (Right (Evidenced (Map.lookup asset (chainMints chain)) Nothing))
         }
   where
+    exact query = do
+        modifyIORef' logRef (<> [T.pack (show query)])
+        pure (fmap (`Evidenced` Nothing) (select query))
     live = chainOutputs chain
     select = \case
         LP.AtAddress address ->

@@ -45,8 +45,10 @@ data Disposition
       Builds
     | -- | rewrites only answers the batch read does not depend on
       AnswersAlike Text
-    | {- | updates the empty fixture session: the batch read stays its
-      explicit refusal, never another session's answer
+    | {- | updates the empty fixture session with a world whose exact read
+      never answers an output reference, so the batch read can stay its
+      explicit refusal without disagreeing with it; a world that does
+      answer one supplies the batch read over its exact read ('Carries')
       -}
       World
     | {- | a test double over a real session, for a consumer that does not
@@ -129,7 +131,7 @@ classified =
                 , "rawChainProvider"
                 , Update
                 )
-            , (1, World)
+            , (1, Carries)
             )
         ,
             (

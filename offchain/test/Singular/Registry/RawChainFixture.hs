@@ -61,7 +61,8 @@ import Singular.Registry.Ledger (ConwayEra, PParams)
 import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTime)
 import Singular.Registry.StubSession
-    ( servingSessionWithId
+    ( referencedFromExactReads
+    , servingSessionWithId
     , stubSession
     )
 
@@ -179,17 +180,19 @@ rawChainProvider chain =
                                             if connected
                                                 then Right (Evidenced answer Nothing)
                                                 else Left (BackendReadFailure "ViewConnectionLost")
+                                    exact query = do
+                                        connected <- readIORef (chainConnected chain)
+                                        pure $
+                                            if connected
+                                                then
+                                                    fmap (`Evidenced` Nothing) (selectOutputs (csUTxO captured) query)
+                                                else Left (BackendReadFailure "ViewConnectionLost")
                                     session =
                                         stubSession
                                             { sessionNetwork = Network (csNetwork captured)
                                             , servedNetwork = fact (Network (csNetwork captured))
-                                            , outputs = \query -> do
-                                                connected <- readIORef (chainConnected chain)
-                                                pure $
-                                                    if connected
-                                                        then
-                                                            fmap (`Evidenced` Nothing) (selectOutputs (csUTxO captured) query)
-                                                        else Left (BackendReadFailure "ViewConnectionLost")
+                                            , outputs = exact
+                                            , referencedOutputs = referencedFromExactReads exact
                                             , protocolParameters = fact (csPParams captured)
                                             , tipObservation =
                                                 fact (TipObservation slot header (fromIntegral (unSlotNo slot)) 0)

@@ -256,7 +256,8 @@ import Singular.Registry.LedgerProvider
     )
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.StubSession
-    ( stubSession
+    ( referencedFromExactReads
+    , stubSession
     , withParameters
     , withTime
     )
@@ -457,6 +458,7 @@ chainSession chain =
         (withTime (pure syntheticTime) stubSession)
     )
         { outputs = query
+        , referencedOutputs = referencedFromExactReads query
         , tipObservation = do
             SlotNo slot <- readIORef (chainTip chain)
             pure
