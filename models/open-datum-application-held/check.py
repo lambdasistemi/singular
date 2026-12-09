@@ -352,7 +352,7 @@ def controls():
             ("recorded-type", "recorded type digest differs"),
             ("unreferenced-hole", "library escape"),
             ("money-definition", "frozen money closure changed"),
-            ("dropped-genesis-mint", "omega could not prove the goal"),
+            ("dropped-genesis-mint", "mismatch"),
         ):
             scratch = Path(temporary) / label
             shutil.copytree(baseline, scratch)
@@ -390,13 +390,16 @@ def controls():
                 path.write_text(text.replace(before, before + " id"))
                 require(path.read_text() != text, "money control not applied")
             elif label == "dropped-genesis-mint":
-                guard = (
-                    " &&\n      SingularApplicationHeld.Assets.mintQty observation.assets "
-                    "(configurationAsset hash code release registry) == 1"
+                mint = (
+                    "(SingularApplicationHeld.Assets.mintQty observation.assets "
+                    "(configurationAsset hash code release registry) == 1) &&\n"
                 )
                 for name, spelling in (
-                    ("Application.lean", guard),
-                    ("RefundLifecycleConditions.lean", guard),
+                    (
+                        "Application.lean",
+                        "  appGuard mutation .configurationMint\n    " + mint,
+                    ),
+                    ("RefundLifecycleConditions.lean", "  " + mint),
                 ):
                     path = project / "lean/OpenDatumApplicationHeld" / name
                     text = path.read_text()
