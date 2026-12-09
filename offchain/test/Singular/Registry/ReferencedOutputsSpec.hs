@@ -1130,16 +1130,17 @@ batchingSpec = describe "Koios reads in batches" $ do
                         .&&. (all ((== 1) . length . askedIn "_addresses") addressReads === True)
                     )
     it
-        "adds no request for a reference that shares a producer and an address, at width one" $ do
-        counts <-
-            forM [[reference txA 0], [reference txA 0, reference txA 2]] $ \asked -> do
-                (_, seen) <-
-                    withKoiosConfig Healthy (Client.ClientConfig 1 200) $ \session ->
-                        referencedOutputs session (NE.fromList asked)
-                pure (length seen)
-        case counts of
-            [alone, shared] -> shared `shouldBe` alone
-            _ -> expectationFailure "two asks were made"
+        "adds no request for a reference that shares a producer and an address, at width one"
+        $ do
+            counts <-
+                forM [[reference txA 0], [reference txA 0, reference txA 2]] $ \asked -> do
+                    (_, seen) <-
+                        withKoiosConfig Healthy (Client.ClientConfig 1 200) $ \session ->
+                            referencedOutputs session (NE.fromList asked)
+                    pure (length seen)
+            case counts of
+                [alone, shared] -> shared `shouldBe` alone
+                _ -> expectationFailure "two asks were made"
     it "sees growth when each reference is read exactly" $ do
         -- the instrument can observe growth: the same references read one
         -- exact read at a time cost more requests as the ask grows
@@ -1176,14 +1177,45 @@ releaseSpec = describe "a released session refuses" $ do
                 >>= either (fail . show) pure
         answer <- referencedOutputs leaked (reference txA 0 NE.:| [])
         fmap value answer `shouldBe` Left (ReleasedSession (sessionId leaked))
-    it "refuses a chained view over a released session by the same name" $ do
-        let (_, provider) =
-                servingSessionWithId
-                    (pure (SessionId "referenced-outputs"))
-                    carryingSession
-        leaked <-
-            acquire provider (Latest (Network 42)) pure
-                >>= either (fail . show) pure
-        chained <- chainedSession (pure [stagedOne]) leaked
-        answer <- referencedOutputs chained (reference txC 0 NE.:| [])
-        fmap value answer `shouldBe` Left (ReleasedSession (sessionId leaked))
+    it
+        "refuses an ask through a chained view over a released session when a reference needs the provider"
+        $ do
+            let (_, provider) =
+                    servingSessionWithId
+                        (pure (SessionId "referenced-outputs"))
+                        carryingSession
+            leaked <-
+                acquire provider (Latest (Network 42)) pure
+                    >>= either (fail . show) pure
+            chained <- chainedSession (pure [stagedOne]) leaked
+            -- one staged reference, one reference only the chain can answer
+            answer <-
+                referencedOutputs
+                    chained
+                    (stagedReference stagedOne 1 NE.:| [reference txC 0])
+            fmap value answer
+                `shouldBe` Left (ReleasedSession (sessionId leaked))
+    it
+        "answers a staged-only ask through a chained view over a released session as its exact reads do"
+        $ do
+            -- the chained view holds no release guard for what the staged
+            -- transactions settle, for either read: the reads keep agreeing
+            let (_, provider) =
+                    servingSessionWithId
+                        (pure (SessionId "referenced-outputs"))
+                        carryingSession
+                ask = reference txA 0 NE.:| [stagedReference stagedOne 1]
+            leaked <-
+                acquire provider (Latest (Network 42)) pure
+                    >>= either (fail . show) pure
+            chained <- chainedSession (pure [stagedOne]) leaked
+            exact <- referencedFromExactReads (outputs chained) ask
+            batch <- referencedOutputs chained ask
+            fmap value exact
+                `shouldBe` Right
+                    ReferencedOutputs
+                        { liveOutputs =
+                            [(stagedReference stagedOne 1, stagedOutput stagedOne 1)]
+                        , missingReferences = [reference txA 0]
+                        }
+            fmap value batch `shouldBe` fmap value exact
