@@ -35,6 +35,7 @@ structure HistoryFoldPremises (h : Hash) (c : Codec) (t : TrieCommit)
   registries : after.registries = before.registries.map fun registry =>
     if registry.identity == o.before.identity then o.after else registry
   domain : after.domain = before.domain ++ o.changes.flatMap (changePreimages o)
+  log : after.genesisLog = before.genesisLog
 
 /-- every transaction constructor,
 including the two paths that do not fold. The option records the actual fold,
@@ -56,13 +57,15 @@ def HistoryTransaction (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
       recognizeState .none h c release seed application registry.state = true ∧
       registry.trie = [] ∧ registry.identity ∉ before.registries.map (·.identity) ∧
       after.registries = before.registries ++ [registry] ∧
-      after.domain = before.domain ++ [.state seed application, .locator registry.identity]) ∨
+      after.domain = before.domain ++ [.state seed application, .locator registry.identity] ∧
+      after.genesisLog = before.genesisLog ++ [⟨seed, application, view, outputs⟩]) ∨
     (∃ inputs outputs fee donation,
       LedgerObservationCorrespondence before after view inputs outputs fee donation ∧
       policyDelta view release.statePolicy [] = true ∧
       (∀ input ∈ inputs, input.credential ≠ release.statePolicy) ∧
       (∀ registry ∈ before.registries, registry.state.reference ∉ view.spent) ∧
-      after.registries = before.registries ∧ after.domain = before.domain)
+      after.registries = before.registries ∧ after.domain = before.domain ∧
+      after.genesisLog = before.genesisLog)
 
 namespace HistoryStatements
 

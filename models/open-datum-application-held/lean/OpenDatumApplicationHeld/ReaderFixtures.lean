@@ -27,7 +27,7 @@ def genesisConfiguration : ObservedOutput :=
 def genesisChange := ordinary ⟨21, 3⟩ 94
 def genesisRegistry : PublicRegistry := ⟨registryId, seed, release.applicationPolicy, genesisState, []⟩
 def initialWorld : CandidateWorld :=
-  ⟨[], [seedInput, registration.output, registrationFunding, bookingFunding, terminationFunding], [], []⟩
+  ⟨[], [seedInput, registration.output, registrationFunding, bookingFunding, terminationFunding], [], [], []⟩
 def genesisAssets : SingularApplicationHeld.Assets.TxView :=
   ⟨[seed], [⟨genesisState.assets⟩, ⟨genesisLocator.assets⟩, ⟨genesisConfiguration.assets⟩, ⟨genesisChange.assets⟩],
     [(registryId, 1), (locatorAsset hash code registryId, 1),
@@ -35,13 +35,16 @@ def genesisAssets : SingularApplicationHeld.Assets.TxView :=
     [release.statePolicy, release.applicationPolicy]⟩
 
 def nextWorld (before : CandidateWorld) (view : SingularApplicationHeld.Assets.TxView)
-    (outputs : List ObservedOutput) (registries : List PublicRegistry) (domain : List Preimage) : CandidateWorld :=
+    (outputs : List ObservedOutput) (registries : List PublicRegistry) (domain : List Preimage)
+    (log : List GenesisRecord := before.genesisLog) : CandidateWorld :=
   ⟨registries, before.unspent.filter (fun output => !view.spent.contains output.reference) ++ outputs,
-    before.spentReferences ++ view.spent, domain⟩
+    before.spentReferences ++ view.spent, domain, log⟩
 
 def genesisWorld := nextWorld initialWorld genesisAssets
   [genesisState, genesisLocator, genesisConfiguration, genesisChange]
   [genesisRegistry] [.state seed release.applicationPolicy, .locator registryId]
+  [⟨seed, release.applicationPolicy, genesisAssets,
+    [genesisState, genesisLocator, genesisConfiguration, genesisChange]⟩]
 def liveFold := buildFold hash code commit release genesisRegistry [registration]
   ⟨registrationFunding, 77, 30, ⟨5, 6⟩, 1⟩
 def liveOutput : ObservedOutput := liveFold.outputs[1]?.getD registration.output
@@ -112,23 +115,23 @@ private theorem initial_reachable : CandidateReachable hash code commit release 
 private theorem genesis_reachable : CandidateReachable hash code commit release genesisWorld := by
   refine CandidateReachable.genesis initial_reachable seed release.applicationPolicy genesisAssets [seedInput]
     [genesisState, genesisLocator, genesisConfiguration, genesisChange] genesisRegistry 0 0
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
 private theorem live_reachable : CandidateReachable hash code commit release liveWorld := by
-  refine CandidateReachable.fold genesis_reachable liveFold ?_ ?_ ?_ ?_ ?_
+  refine CandidateReachable.fold genesis_reachable liveFold ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
 private theorem pending_reachable : CandidateReachable hash code commit release pendingWorld := by
   refine CandidateReachable.neutral live_reachable bookingAssets [liveOutput, bookingFunding]
-    [pendingOutput] 0 7 ?_ ?_ ?_ ?_ ?_ ?_
+    [pendingOutput] 0 7 ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
 private theorem terminal_reachable : CandidateReachable hash code commit release terminalWorld := by
-  refine CandidateReachable.fold pending_reachable terminalFold ?_ ?_ ?_ ?_ ?_
+  refine CandidateReachable.fold pending_reachable terminalFold ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 

@@ -234,6 +234,7 @@ unspent, and no other output of that transaction identity anywhere in the world.
 theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
     ∀ registry ∈ world.registries, ∃ seed view outputs,
+      (⟨seed, registry.application, view, outputs⟩ : GenesisRecord) ∈ world.genesisLog ∧
       genesis .none h c t release seed registry.application view outputs = true ∧
       registry.identity = stateAsset h c release seed registry.application ∧ registry.seed = seed ∧
       ∃ locator ∈ outputs, ∃ configuration ∈ outputs,
@@ -247,12 +248,12 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
   | initial => simp
   | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
       identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie
-      newRegistry registries domain ih =>
+      newRegistry registries domain log ih =>
     rename_i before after
     intro candidate member
     rw [registries] at member
     rcases List.mem_append.mp member with old | added
-    · obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+    · obtain ⟨oldSeed, oldView, oldOutputs, oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
         configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ := ih candidate old
       have atState : locator.credential = release.statePolicy := by
         simp only [locatorShape, Bool.and_eq_true, beq_iff_eq] at shape
@@ -263,7 +264,7 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
           have credential := noStateInput input inputMember
           rw [same] at credential
           exact credential atState)
-      exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      exact ⟨oldSeed, oldView, oldOutputs, by rw [log]; exact List.mem_append_left _ oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
         configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
     · have same : candidate = registry := by simpa using added
       subst candidate
@@ -271,7 +272,8 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
         genesis_locator_output h c t release seed application view outputs accepted
       obtain ⟨configuration, configurationMember, positive⟩ := configurationPresent
       have named : registry.identity = stateAsset h c release seed application := identity
-      refine ⟨seed, view, outputs, by rw [applicationBinding]; exact accepted,
+      refine ⟨seed, view, outputs, by rw [log, applicationBinding]; exact List.mem_append_right _ (List.mem_singleton.mpr rfl),
+        by rw [applicationBinding]; exact accepted,
         by rw [applicationBinding]; exact identity, seedBinding, locator, locatorMember,
         configuration, configurationMember, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · rw [named]; exact shape
@@ -285,7 +287,7 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
         · exact absurd sameTx.symm (ledger.freshTransaction locator locatorMember o.reference
             (List.mem_append_right _ (List.mem_map.mpr ⟨o, (List.mem_filter.mp old).1, rfl⟩)))
         · exact new
-  | fold reachable o ledger present accepted registries domain ih =>
+  | fold reachable o ledger present accepted registries domain log ih =>
     rename_i before after
     intro candidate member
     rw [registries] at member
@@ -294,7 +296,7 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
     by_cases hit : previous.identity == o.before.identity
     · simp only [hit, ↓reduceIte] at same
       subst candidate
-      obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      obtain ⟨oldSeed, oldView, oldOutputs, oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
         configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ :=
         ih o.before present
       have atState : locator.credential = release.statePolicy := by
@@ -304,11 +306,11 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
         ledger locator oldOutputs alive closed
         (fold_untouches_locator h c t release o accepted locator atState ⟨_, _, datum⟩)
       rw [afterApplication, afterIdentity, afterSeed]
-      exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      exact ⟨oldSeed, oldView, oldOutputs, by rw [log]; exact oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
         configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
     · simp only [hit, Bool.false_eq_true, ↓reduceIte] at same
       subst candidate
-      obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      obtain ⟨oldSeed, oldView, oldOutputs, oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
         configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ :=
         ih previous previousMember
       have atState : locator.credential = release.statePolicy := by
@@ -317,13 +319,13 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
       obtain ⟨persists, closedAfter⟩ := story_step before after o.assets o.spentOutputs o.outputs o.fee o.donation
         ledger locator oldOutputs alive closed
         (fold_untouches_locator h c t release o accepted locator atState ⟨_, _, datum⟩)
-      exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      exact ⟨oldSeed, oldView, oldOutputs, by rw [log]; exact oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
         configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
-  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain ih =>
+  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain log ih =>
     rename_i before after
     intro candidate member
     rw [registries] at member
-    obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+    obtain ⟨oldSeed, oldView, oldOutputs, oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
       configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ :=
       ih candidate member
     have atState : locator.credential = release.statePolicy := by
@@ -335,7 +337,7 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
         have credential := noStateInput input inputMember
         rw [same] at credential
         exact credential atState)
-    exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+    exact ⟨oldSeed, oldView, oldOutputs, by rw [log]; exact oldLogged, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
       configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
 
 end SingularApplicationHeld.Proofs

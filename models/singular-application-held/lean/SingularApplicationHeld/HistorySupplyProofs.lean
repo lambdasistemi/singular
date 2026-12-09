@@ -291,7 +291,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
     simp [total_absent _ _ absent, worldIndicator]
   | @genesis before after reachable seed application view inputs outputs created fee donation ledger accepted
       noStateInput identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries
-      domain ih =>
+      domain log ih =>
     intro registry key own encoding collision
     have subset : ∀ x ∈ before.domain ++ [.active registry key], x ∈ after.domain ++ [.active registry key] := by
       intro x member
@@ -306,7 +306,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
       (by rw [domain, identity]; simp [seedBinding, applicationBinding]) (by simp) encoding collision own accepted
     have frame := world_indicator_genesis before after created registries emptyTrie registry key
     omega
-  | @fold before after reachable o ledger present accepted registries domain ih =>
+  | @fold before after reachable o ledger present accepted registries domain log ih =>
     intro registry key own encoding collision
     have subset : ∀ x ∈ before.domain ++ [.active registry key], x ∈ after.domain ++ [.active registry key] := by
       intro x member
@@ -319,7 +319,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
     have delta := fold_mint_indicator h c t r before after o domain registry key encoding collision own accepted
     have afterIdentity := (Proofs.fold_identity h c t r o accepted).2.1
     by_cases same : registry = o.before.identity
-    · have afterReachable := CandidateReachable.fold reachable o ledger present accepted registries domain
+    · have afterReachable := CandidateReachable.fold reachable o ledger present accepted registries domain log
       have afterMember : o.after ∈ after.registries := by
         rw [registries]
         exact List.mem_map.mpr ⟨o.before, present, by simp⟩
@@ -332,7 +332,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
       simp only [same, ↓reduceIte] at delta
       omega
   | @neutral before after reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched
-      registries domain ih =>
+      registries domain log ih =>
     intro registry key own encoding collision
     have previous := ih registry key own (by simpa [domain] using encoding) (by simpa [domain] using collision)
     have law := conserved_at before.unspent after.unspent view ledger.assetsConserved (activeAsset h c registry key)

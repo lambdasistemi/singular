@@ -336,6 +336,7 @@ its locator and a configuration output in one transaction. -/
 theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
     ∀ registry ∈ world.registries, ∃ seed view outputs,
+      (⟨seed, registry.application, view, outputs⟩ : GenesisRecord) ∈ world.genesisLog ∧
       genesis .none h c t release seed registry.application view outputs = true ∧
       registry.identity = stateAsset h c release seed registry.application ∧ registry.seed = seed ∧
       SingularApplicationHeld.Assets.mintQty view
@@ -345,30 +346,32 @@ theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (rele
         quantity configuration (configurationToken h c registry.application registry.identity) > 0 ∧
         configuration.reference.tx = locator.reference.tx := by
   intro registry member
-  obtain ⟨seed, view, outputs, accepted, identity, seedEq, locator, locatorMember, configuration,
+  obtain ⟨seed, view, outputs, logged, accepted, identity, seedEq, locator, locatorMember, configuration,
     configurationMember, _, datum, positive, sameTransaction, _⟩ :=
     Proofs.registry_story h c t release world reachable registry member
-  refine ⟨seed, view, outputs, accepted, identity, seedEq, ?_, locator, locatorMember, configuration,
+  refine ⟨seed, view, outputs, logged, accepted, identity, seedEq, ?_, locator, locatorMember, configuration,
     configurationMember, datum, positive, sameTransaction⟩
   have mint := Proofs.genesis_configuration_mint h c t release seed registry.application view outputs accepted
   rw [identity]
   exact mint
 
-/-- The locator output a registry's genesis created, at the output reference genesis gave it, is
-unspent in every later world of every reachable history, whatever kind of transaction came between:
-it is the very output the accepted genesis made, still at the state script with its opening. -/
+/-- The locator output the genesis transaction of the history created for a registry, at the
+output reference that transaction gave it, is unspent in every later world of the history,
+whatever kind of transaction came between: the genesis is the record in the world's genesis log,
+not a free witness, and the locator is its own output, still at the state script with its opening. -/
 theorem locator_never_spent (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
     ∀ registry ∈ world.registries, ∃ seed view outputs,
+      (⟨seed, registry.application, view, outputs⟩ : GenesisRecord) ∈ world.genesisLog ∧
       genesis .none h c t release seed registry.application view outputs = true ∧
       ∃ locator ∈ outputs,
         locatorShape release (locatorAsset h c registry.identity) locator = true ∧
         locator.datum = .locator seed registry.application ∧
         locator ∈ world.unspent := by
   intro registry member
-  obtain ⟨seed, view, outputs, accepted, _, _, locator, locatorMember, _, _, shape, datum, _, _, alive, _⟩ :=
+  obtain ⟨seed, view, outputs, logged, accepted, _, _, locator, locatorMember, _, _, shape, datum, _, _, alive, _⟩ :=
     Proofs.registry_story h c t release world reachable registry member
-  exact ⟨seed, view, outputs, accepted, locator, locatorMember, shape, datum, alive⟩
+  exact ⟨seed, view, outputs, logged, accepted, locator, locatorMember, shape, datum, alive⟩
 
 /-- Every output of the transaction identity of a registry's genesis locator that is unspent in a
 reachable world is an output of that genesis: no later transaction creates an output under an
@@ -376,12 +379,13 @@ earlier transaction's identity, so a moved configuration never poses as part of 
 theorem genesis_transaction_closed (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
     ∀ registry ∈ world.registries, ∃ seed view outputs,
+      (⟨seed, registry.application, view, outputs⟩ : GenesisRecord) ∈ world.genesisLog ∧
       genesis .none h c t release seed registry.application view outputs = true ∧
       ∃ locator ∈ outputs, ∀ o ∈ world.unspent, o.reference.tx = locator.reference.tx → o ∈ outputs := by
   intro registry member
-  obtain ⟨seed, view, outputs, accepted, _, _, locator, locatorMember, _, _, _, _, _, _, _, closed⟩ :=
+  obtain ⟨seed, view, outputs, logged, accepted, _, _, locator, locatorMember, _, _, _, _, _, _, _, closed⟩ :=
     Proofs.registry_story h c t release world reachable registry member
-  exact ⟨seed, view, outputs, accepted, locator, locatorMember, closed⟩
+  exact ⟨seed, view, outputs, logged, accepted, locator, locatorMember, closed⟩
 
 /-- A fold of a reachable world uses the application its registry's genesis committed: that
 genesis, which minted the application's configuration token for the registry, wrote exactly the
@@ -391,14 +395,15 @@ theorem fold_under_genesis_application (h : Hash) (c : Codec) (t : TrieCommit) (
     (o : FoldObservation) (present : o.before ∈ before.registries)
     (accepted : fold .none h c t release o = true) :
     (∃ seed view outputs,
+      (⟨seed, o.before.application, view, outputs⟩ : GenesisRecord) ∈ before.genesisLog ∧
       genesis .none h c t release seed o.before.application view outputs = true ∧
       o.before.identity = stateAsset h c release seed o.before.application ∧
       SingularApplicationHeld.Assets.mintQty view
         (configurationToken h c o.before.application o.before.identity) = 1) ∧
     o.after.application = o.before.application := by
-  obtain ⟨seed, view, outputs, accepted', identity, _, mint, _⟩ :=
+  obtain ⟨seed, view, outputs, logged, accepted', identity, _, mint, _⟩ :=
     application_fixed_for_life h c t release before reachable o.before present
-  exact ⟨⟨seed, view, outputs, accepted', identity, mint⟩, (Proofs.fold_identity h c t release o accepted).2.2.2⟩
+  exact ⟨⟨seed, view, outputs, logged, accepted', identity, mint⟩, (Proofs.fold_identity h c t release o accepted).2.2.2⟩
 
 /-- An active token's name determines its registry, and through it the registry's seed and
 application, under the collision-free finite codec and hash of the history's domain. -/

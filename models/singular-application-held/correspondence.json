@@ -413,6 +413,7 @@
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeAfter",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeBefore",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshOutputs",
+        "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshTransaction",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.mk",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.neverRespent",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.nextUnspent",
@@ -468,7 +469,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "50ebc0b169d1a6f9905d6fea2d8d9fab24ee0dc80a9007346302b5b44479a2cf",
-      "walkedClosureSha256": "abc910da7cb4af3266be17cc81992127d97ed0c469272a6a86dca1bf6041165c"
+      "walkedClosureSha256": "89d7036185c9d233d6a1f186466ae8feb9a7d482464f51d9f76b48bd8598148b"
     },
     {
       "investigationName": "NoPin.ApplicationRequests.HistoryStatements.no_remint_after_terminal",
@@ -771,6 +772,7 @@
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeAfter",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeBefore",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshOutputs",
+        "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshTransaction",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.mk",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.neverRespent",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.nextUnspent",
@@ -826,7 +828,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "d564277a3c067ab674741b66d03956bca91077658abe6dee195c0ad934629970",
-      "walkedClosureSha256": "b66e05d2763b30a0012ca036752c75cbe9cf2b264310682c1cf8b51a24ff2e6d"
+      "walkedClosureSha256": "6bb596e2190791f391e596f8b989cbe9201c138b1ef534f2484f18574ce7f643"
     },
     {
       "investigationName": "NoPin.ApplicationRequests.HistoryStatements.one_live_token",
@@ -1122,6 +1124,7 @@
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeAfter",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeBefore",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshOutputs",
+        "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshTransaction",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.mk",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.neverRespent",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.nextUnspent",
@@ -1177,7 +1180,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "0357924e0054c26927ba4bf2de210200042c69603fed65119531f2624eadac89",
-      "walkedClosureSha256": "bf629143bc70af5706881883e8e5019bb118dd19a585826f4e6b7d85e16b44a8"
+      "walkedClosureSha256": "2a9247e149f0eceb91dd90021ab7c7a24d05fe563f7717c36d40cbdc0557fb5c"
     },
     {
       "investigationName": "NoPin.ApplicationRequests.HistoryStatements.supply_in_step",
@@ -1489,6 +1492,7 @@
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeAfter",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.completeBefore",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshOutputs",
+        "NoPin.ApplicationRequests.LedgerObservationCorrespondence.freshTransaction",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.mk",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.neverRespent",
         "NoPin.ApplicationRequests.LedgerObservationCorrespondence.nextUnspent",
@@ -1544,7 +1548,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "7cb01df26f1284b31f47fa98eaf2e740e49dcbf061eefa7bc1824d380f3d7007",
-      "walkedClosureSha256": "56ae58627dee544992ed23a36d9e3e269cf01d6ea44dd6f0757fd52e69885ad2"
+      "walkedClosureSha256": "c4e203fba533ce2369911c4f436980b6589353cf4cc41083fffe7f1fad72b2e6"
     }
   ],
   "comparison": "Rename port Expr.const names to investigation names before reprStr; compare exact text without whitespace or binder normalization.",

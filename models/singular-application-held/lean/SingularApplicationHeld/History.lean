@@ -11,12 +11,21 @@ def liveActiveCount (hash : Hash) (code : Codec) (registry : TokenId) (key : Key
     (unspent : List ObservedOutput) : Nat :=
   (unspent.map fun output => quantity output (activeAsset hash code registry key)).sum
 
-/-- Complete observed unspent world. -/
+/-- One genesis transaction of the history: its seed, application, observed mint and outputs. -/
+structure GenesisRecord where
+  seed : OutRef
+  application : Nat
+  view : SingularApplicationHeld.Assets.TxView
+  outputs : List ObservedOutput
+  deriving BEq, DecidableEq
+
+/-- Complete observed unspent world, with the genesis transactions that happened in it. -/
 structure CandidateWorld where
   registries : List PublicRegistry
   unspent : List ObservedOutput
   spentReferences : List OutRef
   domain : List Preimage
+  genesisLog : List GenesisRecord
   deriving BEq, DecidableEq
 /-- finite actual asset support, not just mentioned keys. -/
 def assetSupport (outputs : List ObservedOutput) : List TokenId :=
@@ -62,7 +71,7 @@ inductive CandidateReachable (hash : Hash) (code : Codec) (commit : TrieCommit)
   | initial (outputs : List ObservedOutput)
       (unique : (outputs.map (·.reference)).Nodup)
       (noOwnAssets : ∀ output ∈ outputs, ∀ asset ∈ assetSupport [output], asset.policy ≠ release.statePolicy) :
-      CandidateReachable hash code commit release ⟨[], outputs, [], []⟩
+      CandidateReachable hash code commit release ⟨[], outputs, [], [], []⟩
   | genesis {before after : CandidateWorld} (reachable : CandidateReachable hash code commit release before)
       (seed : OutRef) (application : Nat) (view : SingularApplicationHeld.Assets.TxView)
       (inputs outputs : List ObservedOutput)
@@ -80,7 +89,8 @@ inductive CandidateReachable (hash : Hash) (code : Codec) (commit : TrieCommit)
       (emptyTrie : registry.trie = [])
       (newRegistry : registry.identity ∉ before.registries.map (·.identity))
       (registries : after.registries = before.registries ++ [registry])
-      (domain : after.domain = before.domain ++ [.state seed application, .locator registry.identity]) :
+      (domain : after.domain = before.domain ++ [.state seed application, .locator registry.identity])
+      (log : after.genesisLog = before.genesisLog ++ [⟨seed, application, view, outputs⟩]) :
       CandidateReachable hash code commit release after
   | fold {before after : CandidateWorld} (reachable : CandidateReachable hash code commit release before)
       (observation : FoldObservation)
@@ -90,7 +100,8 @@ inductive CandidateReachable (hash : Hash) (code : Codec) (commit : TrieCommit)
       (accepted : fold .none hash code commit release observation = true)
       (registries : after.registries = before.registries.map fun registry =>
         if registry.identity == observation.before.identity then observation.after else registry)
-      (domain : after.domain = before.domain ++ observation.changes.flatMap (changePreimages observation)) :
+      (domain : after.domain = before.domain ++ observation.changes.flatMap (changePreimages observation))
+      (log : after.genesisLog = before.genesisLog) :
       CandidateReachable hash code commit release after
   | neutral {before after : CandidateWorld} (reachable : CandidateReachable hash code commit release before)
       (view : SingularApplicationHeld.Assets.TxView) (inputs outputs : List ObservedOutput) (fee donation : Nat)
@@ -99,7 +110,8 @@ inductive CandidateReachable (hash : Hash) (code : Codec) (commit : TrieCommit)
       (noStateInput : ∀ input ∈ inputs, input.credential ≠ release.statePolicy)
       (stateUntouched : ∀ registry ∈ before.registries, registry.state.reference ∉ view.spent)
       (registries : after.registries = before.registries)
-      (domain : after.domain = before.domain) :
+      (domain : after.domain = before.domain)
+      (log : after.genesisLog = before.genesisLog) :
       CandidateReachable hash code commit release after
 
 end SingularApplicationHeld

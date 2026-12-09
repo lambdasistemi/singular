@@ -68,7 +68,7 @@ theorem registry_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : Published
   induction reachable with
   | initial => simp
   | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
-      identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries domain ih =>
+      identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries domain log ih =>
     intro candidate member
     rw [registries] at member
     rcases List.mem_append.mp member with old | added
@@ -78,7 +78,7 @@ theorem registry_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : Published
       subst candidate
       exact ⟨by simpa [seedBinding, applicationBinding] using identity,
         by rw [domain]; simp [seedBinding, applicationBinding], by rw [domain]; simp⟩
-  | fold reachable o ledger present accepted registries domain ih =>
+  | fold reachable o ledger present accepted registries domain log ih =>
     intro candidate member
     rw [registries] at member
     obtain ⟨previous, previousMember, same⟩ := List.mem_map.mp member
@@ -94,7 +94,7 @@ theorem registry_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : Published
       subst candidate
       obtain ⟨identity, origin, locator⟩ := ih previous previousMember
       exact ⟨identity, by rw [domain]; simp [origin], by rw [domain]; simp [locator]⟩
-  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain ih =>
+  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain log ih =>
     simpa [registries, domain] using ih
 
 theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
@@ -103,7 +103,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
   induction reachable with
   | initial => simp
   | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
-      identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries domain ih =>
+      identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries domain log ih =>
     intro a ha b hb same
     rw [registries] at ha hb
     simp only [List.mem_append, List.mem_singleton] at ha hb
@@ -112,7 +112,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
     · subst b; exact False.elim (newRegistry (List.mem_map.mpr ⟨a, ha, same⟩))
     · subst a; exact False.elim (newRegistry (List.mem_map.mpr ⟨b, hb, same.symm⟩))
     · exact ha.trans hb.symm
-  | fold reachable o ledger present accepted registries domain ih =>
+  | fold reachable o ledger present accepted registries domain log ih =>
     intro a ha b hb same
     rw [registries] at ha hb
     obtain ⟨a', ha', rfl⟩ := List.mem_map.mp ha
@@ -127,7 +127,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
       · rfl
     rw [each, each] at same
     rw [ih a' ha' b' hb' same]
-  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain ih =>
+  | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain log ih =>
     simpa [registries] using ih
 
 theorem active_in_change_domain (o : FoldObservation) (action : Change) :
