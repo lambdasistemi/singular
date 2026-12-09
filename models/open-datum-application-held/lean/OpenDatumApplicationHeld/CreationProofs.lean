@@ -21,7 +21,7 @@ theorem creation_binding (h : Hash) (c : Codec) (decode : DecodeApplication)
     observation.assets.invoked.contains release.statePolicy = true ∧
     SingularApplicationHeld.Assets.mintQty observation.assets registry = 1 ∧
     ∃ holder ∈ observation.outputs, quantity holder registry > 0 ∧
-      stateApplication holder = release.applicationPolicy ∧
+      (∃ commitment, holder.datum = .root commitment release.applicationPolicy) ∧
       ∀ other ∈ observation.outputs, quantity other registry > 0 → other = holder := by
   simp only [configurationCreate, SingularApplicationHeld.Proofs.appGuard_none, Bool.and_eq_true] at accepted
   obtain ⟨⟨⟨⟨_, hash⟩, genesis⟩, named⟩, _⟩ := accepted
@@ -36,7 +36,7 @@ theorem creation_binding (h : Hash) (c : Codec) (decode : DecodeApplication)
   have names := every holder member
   refine ⟨hash, name, spent, by simpa using invoked, minted, holder, holderMember,
     by simpa using holderPositive, ?_, ?_⟩
-  · cases datum : holder.datum <;> simp_all [stateApplication]
+  · cases datum : holder.datum <;> simp_all
   · intro other otherMember otherPositive
     have inFilter : other ∈ observation.outputs.filter (fun output => quantity output registry > 0) :=
       List.mem_filter.mpr ⟨otherMember, by simpa using otherPositive⟩

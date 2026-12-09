@@ -169,6 +169,7 @@ structure FoldObservation where
 inductive Guard where
   | stateCredential | statePolicy | stateName | stateQuantity | stateDatum | stateBare
   | genesisSeed | genesisInvocation | genesisMint | genesisOutput | genesisEmpty | genesisApplication
+  | genesisApplicationDistinct
   | changeReference | changeApprovalShape | changeApproval | changeApprovalBurn | changeLeaf
   | registrationPlacement | registrationMint | registrationDeposit
   | terminationHeld | terminationBurn
@@ -223,7 +224,9 @@ def genesis (mutation : Mutation) (hash : Hash) (code : Codec) (commit : TrieCom
   applyGuard mutation .genesisEmpty (candidates.all fun output =>
     output.datum == .root (commit []) (stateApplication output)) &&
   applyGuard mutation .genesisApplication (candidates.all fun output =>
-    mintsPolicy tx (stateApplication output))
+    mintsPolicy tx (stateApplication output)) &&
+  applyGuard mutation .genesisApplicationDistinct (candidates.all fun output =>
+    stateApplication output != release.statePolicy)
 
 /-- read the actual committed holding output. -/
 def holdingAt (observation : FoldObservation) (index : Nat) : Option ObservedOutput :=

@@ -110,21 +110,24 @@ theorem fold_keeps_application (h : Hash) (c : Codec) (t : TrieCommit)
   exact ⟨kept, by rw [root]; exact congrArg _ kept⟩
 
 /-- Genesis accepted: each output holding the new state token carries an empty root,
-and the application it names mints in the same transaction. -/
+and the application it names is another policy than the state script's own and mints
+in the same transaction. -/
 theorem genesis_binds_minting_application (h : Hash) (c : Codec) (t : TrieCommit)
     (release : PublishedRelease) (seed : OutRef) (view : SingularApplicationHeld.Assets.TxView)
     (outputs : List ObservedOutput)
     (accepted : genesis .none h c t release seed view outputs = true) :
     ∀ output ∈ outputs, quantity output (stateAsset h c release seed) > 0 →
       output.datum = .root (t []) (stateApplication output) ∧
-      mintsPolicy view (stateApplication output) = true := by
+      mintsPolicy view (stateApplication output) = true ∧
+      stateApplication output ≠ release.statePolicy := by
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
   intro output member positive
   have candidate : output ∈ outputs.filter (fun output => quantity output (stateAsset h c release seed) > 0) :=
     List.mem_filter.mpr ⟨member, by simpa using positive⟩
-  have empty := List.all_eq_true.mp accepted.1.2 output candidate
-  have minting := List.all_eq_true.mp accepted.2 output candidate
-  exact ⟨by simpa using empty, minting⟩
+  have empty := List.all_eq_true.mp accepted.1.1.2 output candidate
+  have minting := List.all_eq_true.mp accepted.1.2 output candidate
+  have distinct := List.all_eq_true.mp accepted.2 output candidate
+  exact ⟨by simpa using empty, minting, by simpa using distinct⟩
 
 /-- Genesis naming an application that does not mint in the same transaction is refused. -/
 theorem genesis_refuses_unminted_application (h : Hash) (c : Codec) (t : TrieCommit)
@@ -137,7 +140,21 @@ theorem genesis_refuses_unminted_application (h : Hash) (c : Codec) (t : TrieCom
   | false => rfl
   | true =>
     have bound := genesis_binds_minting_application h c t release seed view outputs accepted output member positive
-    simp [bound.2] at unminted
+    simp [bound.2.1] at unminted
+
+/-- Genesis whose datum names the state script's own policy as the application is refused,
+although that policy mints in the transaction: the application must be another script. -/
+theorem genesis_refuses_state_policy_as_application (h : Hash) (c : Codec) (t : TrieCommit)
+    (release : PublishedRelease) (seed : OutRef) (view : SingularApplicationHeld.Assets.TxView)
+    (outputs : List ObservedOutput) (output : ObservedOutput) (member : output ∈ outputs)
+    (positive : quantity output (stateAsset h c release seed) > 0)
+    (own : stateApplication output = release.statePolicy) :
+    genesis .none h c t release seed view outputs = false := by
+  cases accepted : genesis .none h c t release seed view outputs with
+  | false => rfl
+  | true =>
+    exact absurd own (genesis_binds_minting_application h c t release seed view outputs accepted output
+      member positive).2.2
 
 /-- No decision of the state script reads the published application: replacing both
 published application identities leaves the fold, the genesis and the recognition unchanged. -/
@@ -173,7 +190,8 @@ theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (rele
       quantity output (stateAsset h c release seed) > 0 ∧
       registry.identity = stateAsset h c release seed ∧
       stateApplication output = registry.application ∧
-      mintsPolicy view registry.application = true := by
+      mintsPolicy view registry.application = true ∧
+      registry.application ≠ release.statePolicy := by
   induction reachable with
   | initial => simp
   | genesis reachable seed view inputs outputs registry fee donation ledger accepted identity seedBinding
@@ -189,10 +207,8 @@ theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (rele
         simp [quantity, assets]
       have bound := genesis_binds_minting_application h c t release seed view outputs accepted
         registry.state statePresent positive
-      have minting := List.all_eq_true.mp
-        (by simpa only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] using accepted : _ ∧ _).2 registry.state
-        (List.mem_filter.mpr ⟨statePresent, by simpa using positive⟩)
-      exact ⟨seed, view, outputs, registry.state, accepted, statePresent, positive, identity, rfl, minting⟩
+      exact ⟨seed, view, outputs, registry.state, accepted, statePresent, positive, identity, rfl, bound.2.1,
+        bound.2.2⟩
   | fold reachable o ledger present accepted registries domain ih =>
     intro candidate member
     rw [registries] at member
@@ -204,10 +220,12 @@ theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (rele
     by_cases hit : previous.identity == o.before.identity
     · simp only [hit, ↓reduceIte] at same
       subst candidate
-      obtain ⟨seed, view, outputs, output, genesisAccepted, member, positive, identity, named, minting⟩ :=
+      obtain ⟨seed, view, outputs, output, genesisAccepted, member, positive, identity, named, minting, distinct⟩ :=
         ih o.before present
       exact ⟨seed, view, outputs, output, genesisAccepted, member, positive,
-        by rw [afterIdentity, identity], named.trans kept.symm, by simpa [PublicRegistry.application, kept] using minting⟩
+        by rw [afterIdentity, identity], named.trans kept.symm,
+        by simpa [PublicRegistry.application, kept] using minting,
+        by simpa [PublicRegistry.application, kept] using distinct⟩
     · simp only [hit, Bool.false_eq_true, ↓reduceIte] at same
       subst candidate
       exact ih previous previousMember

@@ -20,7 +20,7 @@ theorem creation_binds_genuine_state (h : Hash) (c : Codec) (decode : DecodeAppl
     observation.assets.invoked.contains release.statePolicy = true ∧
     SingularApplicationHeld.Assets.mintQty observation.assets registry = 1 ∧
     ∃ holder ∈ observation.outputs, quantity holder registry > 0 ∧
-      stateApplication holder = release.applicationPolicy ∧
+      (∃ commitment, holder.datum = .root commitment release.applicationPolicy) ∧
       ∀ other ∈ observation.outputs, quantity other registry > 0 → other = holder :=
   Proofs.creation_binding h c decode release registry seed output observation accepted
 
@@ -39,14 +39,15 @@ theorem creation_refuses_foreign_application (h : Hash) (c : Codec) (decode : De
     (release : PublishedRelease) (registry : TokenId) (seed : OutRef) (output : ObservedOutput)
     (observation : ApplicationObservation)
     (foreign : ∀ holder ∈ observation.outputs, quantity holder registry > 0 →
-      stateApplication holder ≠ release.applicationPolicy) :
+      ∀ commitment, holder.datum ≠ .root commitment release.applicationPolicy) :
     configurationCreate .none h c decode release registry seed output observation = false := by
   cases accepted : configurationCreate .none h c decode release registry seed output observation with
   | false => rfl
   | true =>
     obtain ⟨_, _, _, _, _, holder, member, positive, named, _⟩ :=
       creation_binds_genuine_state h c decode release registry seed output observation accepted
-    exact absurd named (foreign holder member positive)
+    obtain ⟨commitment, datum⟩ := named
+    exact absurd datum (foreign holder member positive commitment)
 
 /-- A creation with no state token minted under the parameter is refused. -/
 theorem creation_refuses_unminted_state (h : Hash) (c : Codec) (decode : DecodeApplication)

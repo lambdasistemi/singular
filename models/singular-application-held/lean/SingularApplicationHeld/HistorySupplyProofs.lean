@@ -246,7 +246,7 @@ theorem genesis_active_zero (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
     exact different (Proofs.token_eq _ _ hit)
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
   have delta := Proofs.delta_at view r.statePolicy [(stateAsset h c r seed, 1)]
-    accepted.1.1.1.2 (activeAsset h c registry key) own
+    accepted.1.1.1.1.2 (activeAsset h c registry key) own
   simpa [noHit] using delta
 
 theorem encoding_mono (c : Codec) (small large : List Preimage)

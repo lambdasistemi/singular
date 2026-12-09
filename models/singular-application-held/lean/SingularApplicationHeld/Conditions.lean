@@ -29,7 +29,8 @@ def genesisConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
   (candidates.length == 1 && candidates.all (fun output =>
     recognizeState .none hash code release seed output)) &&
   (candidates.all fun output => output.datum == .root (commit []) (stateApplication output)) &&
-  (candidates.all fun output => mintsPolicy tx (stateApplication output))
+  (candidates.all fun output => mintsPolicy tx (stateApplication output)) &&
+  (candidates.all fun output => stateApplication output != release.statePolicy)
 
 /-- complete change branch conditions. -/
 def changeConditions (hash : Hash) (code : Codec) (release : PublishedRelease)

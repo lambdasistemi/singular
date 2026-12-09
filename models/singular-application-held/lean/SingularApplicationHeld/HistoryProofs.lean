@@ -247,7 +247,7 @@ theorem genesis_nonnegative (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
     0 ≤ SingularApplicationHeld.Assets.mintQty view asset := by
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
   have delta := Proofs.delta_at view r.statePolicy [(stateAsset h c r seed, 1)]
-    accepted.1.1.1.2 asset own
+    accepted.1.1.1.1.2 asset own
   rw [delta]
   simp only [List.filter_cons, List.filter_nil]
   split <;> simp
