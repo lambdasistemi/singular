@@ -465,6 +465,24 @@ unpagedSpec = describe "an unpaged answer is whole or refused" $ do
         alteredAnswers
             refusedAs
             (const [("status 206", withStatus 206)])
+    it "is refused as partial content whatever body the 206 carries" $
+        alteredAnswers
+            refusedAs
+            ( const
+                [
+                    ( "status 206 with a body cut off"
+                    , withStatus 206 . withBody "[{\"tx_hash\":"
+                    )
+                ,
+                    ( "status 206 with an empty body"
+                    , withStatus 206 . withBody ""
+                    )
+                ,
+                    ( "status 206 with a body that is not JSON"
+                    , withStatus 206 . withBody "partial"
+                    )
+                ]
+            )
     it "is refused when its range starts after the first row" $
         alteredAnswers
             refusedAs
