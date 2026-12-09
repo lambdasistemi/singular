@@ -12,21 +12,23 @@
 use aiken/builtin
 use aiken/collection/list
 use cardano/address.{Address, Inline, Script}
-use cardano/assets.{add}
+use cardano/assets.{add, from_lovelace, zero}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction,
 }
 use singular_state
 use singular_state/fold.{Fold, StateSpend, fold_spends_only_state}
 use singular_state/genesis.{Folded, locator_datum}
+use singular_state/preimage.{active_token_name}
 use singular_state/state.{LocatorDatum}
 use singular_state_fixtures.{
   application_policy, locator_name, locator_output, ordinary_output,
   other_policy, other_script, seed_a, seed_b, spent, state_name, state_policy,
 }
 use singular_state_fold_fixtures.{
-  Scenario, changes_of, funding_reference, redeemer_of, state_input,
-  state_reference, three_registrations, transaction_of,
+  Registration, Scenario, approval_of, changes_of, funding_reference,
+  redeemer_of, registry_of, request_input, state_input, state_reference,
+  three_registrations, transaction_of,
 }
 
 // ---------------------------------------------------------------------------
@@ -342,17 +344,52 @@ test the_state_opened_with_its_own_application_is_accepted_whatever_the_seed() {
 // ---------------------------------------------------------------------------
 
 test an_approval_of_another_application_is_not_accepted() {
-  // the requests carry approvals of the fixtures' application; opening the
-  // state with another application refuses the state itself, and a state that
-  // commits to the other application refuses the approvals
-  let tx = valid()
-  let under_other =
-    Fold {
-      seed: seed_a,
-      application: other_policy,
-      changes: changes_of(scenario()),
+  // the state is opened correctly; the requests carry, and the fold burns,
+  // approvals of the same changes under another application
+  let registry = registry_of(seed_a)
+  let registrations = scenario().registrations
+  let foreign_request =
+    fn(registration: Registration) {
+      Input {
+        output_reference: registration.request,
+        output: Output {
+          ..request_input(registry, registration).output,
+          value: from_lovelace(registration.deposit + 1_000_000)
+            |> add(other_policy, approval_of(registry, registration), 1),
+        },
+      }
     }
-  !ledger_accepts(under_other, tx)
+  let foreign_mint =
+    list.foldl(
+      registrations,
+      zero,
+      fn(registration: Registration, mint) {
+        mint
+          |> add(
+              registry.policy,
+              active_token_name(registry, registration.key),
+              1,
+            )
+          |> add(other_policy, approval_of(registry, registration), -1)
+      },
+    )
+  let tx = valid()
+  let foreign =
+    Transaction {
+      ..tx,
+      inputs: [
+        spent(funding_reference),
+        state_input(seed_a, scenario().before),
+        ..list.map(registrations, foreign_request)
+      ],
+      mint: foreign_mint,
+    }
+  and {
+    ledger_accepts(redeemer(), tx),
+    !ledger_accepts(redeemer(), foreign),
+    // the same fold opened under the foreign application is refused too
+    !ledger_accepts(fold_opened_with(seed_a, other_policy), foreign),
+  }
 }
 
 test the_mint_of_the_fold_holds_only_active_tokens_of_the_registry() {
