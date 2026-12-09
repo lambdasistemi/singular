@@ -28,6 +28,7 @@ module Singular.CLI.Sign
     , witnessPlan
     , bundleWitnesses
     , signBundle
+    , signBundleFor
     ) where
 
 import Control.Exception (IOException, bracket, try)
@@ -244,6 +245,16 @@ refused when the bundle's network is a public one, before the vault is read.
 -}
 signBundle
     :: FilePath
+    -> FilePath
+    -> PassphraseSource
+    -> Maybe FilePath
+    -> IO ExitCode
+signBundle = signBundleFor "singular"
+
+-- | 'signBundle' in a program of this name: a refusal's one line starts with it.
+signBundleFor
+    :: String
+    -> FilePath
     -- ^ the bundle file
     -> FilePath
     -- ^ the vault file
@@ -252,29 +263,29 @@ signBundle
     -> Maybe FilePath
     -- ^ the output directory; the bundle's directory when nothing
     -> IO ExitCode
-signBundle bundlePath vaultPath source outputDirectory = do
+signBundleFor program bundlePath vaultPath source outputDirectory = do
     asked <- readPassphrase AskOnce source
     case asked of
-        Left refusal -> refused (SignPassphrase refusal)
+        Left refusal -> refused program (SignPassphrase refusal)
         Right passphrase -> runWith passphrase
   where
     runWith passphrase = do
         bundle <- try (BS.readFile bundlePath)
         case bundle of
             Left (_ :: IOException) ->
-                refused (SignBundleUnreadable bundlePath)
+                refused program (SignBundleUnreadable bundlePath)
             Right bytes -> case variableOnPublicNetwork bytes of
-                Just refusal -> refused (SignPassphrase refusal)
+                Just refusal -> refused program (SignPassphrase refusal)
                 Nothing -> do
                     sealed <- try (BS.readFile vaultPath)
                     case sealed of
                         Left (_ :: IOException) ->
-                            refused (SignVaultNotOpened vaultPath)
+                            refused program (SignVaultNotOpened vaultPath)
                         Right vaultBytes -> case openVault passphrase vaultBytes of
-                            Left _ -> refused (SignVaultNotOpened vaultPath)
+                            Left _ -> refused program (SignVaultNotOpened vaultPath)
                             Right key -> case witnessPlan bytes key of
-                                Left refusal -> refused refusal
-                                Right plan -> writePlan bundlePath outputDirectory plan
+                                Left refusal -> refused program refusal
+                                Right plan -> writePlan program bundlePath outputDirectory plan
     -- The network is the bundle's own, so the variable is judged once the
     -- bundle is read, before the vault is. A bundle that does not decode is
     -- left to the checks that name it.
@@ -289,12 +300,16 @@ signBundle bundlePath vaultPath source outputDirectory = do
 standard output and its summary on standard error, and succeed.
 -}
 writePlan
-    :: FilePath -> Maybe FilePath -> [PlannedWitness] -> IO ExitCode
-writePlan bundlePath outputDirectory plan = do
+    :: String
+    -> FilePath
+    -> Maybe FilePath
+    -> [PlannedWitness]
+    -> IO ExitCode
+writePlan program bundlePath outputDirectory plan = do
     let directory = fromMaybe (takeDirectory bundlePath) outputDirectory
     made <- try (createDirectoryIfMissing True directory)
     case made of
-        Left (_ :: IOException) -> refused (SignNotWritten directory)
+        Left (_ :: IOException) -> refused program (SignNotWritten directory)
         Right () -> do
             outcomes <- forM plan $ \planned -> do
                 let path = directory </> plannedPath planned
@@ -306,7 +321,7 @@ writePlan bundlePath outputDirectory plan = do
                         forM_ (plannedSummary planned) (hPutStrLn stderr)
                         pure (Right ())
             case lefts outcomes of
-                (refusal : _) -> refused refusal
+                (refusal : _) -> refused program refusal
                 [] -> pure ExitSuccess
 
 {- | The mode a witness is born with: readable by all, writable by its
@@ -355,7 +370,7 @@ writeExclusively path bytes = do
 {- | One line on standard error naming the cause, nothing on standard
 output, exit 1. No refusal names the passphrase or the key.
 -}
-refused :: SignRefusal -> IO ExitCode
-refused refusal = do
-    hPutStrLn stderr ("singular: " <> renderSignRefusal refusal)
+refused :: String -> SignRefusal -> IO ExitCode
+refused program refusal = do
+    hPutStrLn stderr (program <> ": " <> renderSignRefusal refusal)
     pure (ExitFailure 1)

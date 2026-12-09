@@ -39,18 +39,18 @@ import System.Posix.IO
     )
 import System.Posix.Types (Fd)
 
+import Singular.CLI.Packaged (Packaged, neutralPackaged)
 import Singular.CLI.Root (runSingular)
-import Singular.Registry.Application (Application, neutralApplication)
 
 -- | What one packaged run returned and wrote: status, standard output, standard error.
 type Ran = (ExitCode, ByteString, ByteString)
 
 -- | The packaged command with this environment and these arguments.
 ran :: [(String, String)] -> [String] -> IO Ran
-ran = ranWith neutralApplication
+ran = ranWith neutralPackaged
 
 -- | The same over an application.
-ranWith :: Application -> [(String, String)] -> [String] -> IO Ran
+ranWith :: Packaged -> [(String, String)] -> [String] -> IO Ran
 ranWith app environment args =
     captured (runSingular app (Just stderr) environment args)
 

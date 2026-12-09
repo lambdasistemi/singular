@@ -39,6 +39,7 @@ landed and sends only the rest.
 -}
 module Singular.CLI.Submit
     ( submitBundle
+    , submitBundleFor
     , submitInMemory
     , earlierBodyInputs
     ) where
@@ -107,7 +108,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Singular.Registry.Ledger (Coin (..), ConwayEra)
 
 import Singular.CLI.Failure (CommandFailure, Env (..), failWithFields)
-import Singular.CLI.Finish (finish)
+import Singular.CLI.Finish (finishFor)
 import Singular.CLI.Live
     ( assetsOf
     , coinOf
@@ -168,8 +169,19 @@ submitBundle
     -> Maybe FilePath
     -- ^ where the receipt is also written
     -> IO ExitCode
-submitBundle env settings bundlePath witnessPaths receiptPath =
-    finish (envTracer env) "submit" receiptPath $ do
+submitBundle = submitBundleFor "singular"
+
+-- | 'submitBundle' in a program of this name: what it says on standard error starts with it.
+submitBundleFor
+    :: String
+    -> Env
+    -> ProviderSettings
+    -> FilePath
+    -> [FilePath]
+    -> Maybe FilePath
+    -> IO ExitCode
+submitBundleFor program env settings bundlePath witnessPaths receiptPath =
+    finishFor program (envTracer env) "submit" receiptPath $ do
         bytes <-
             try @IOException (BS.readFile bundlePath)
                 >>= either

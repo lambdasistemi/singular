@@ -41,21 +41,23 @@ import Control.Exception
 import Control.Monad (void)
 import Control.Tracer (Tracer)
 import Data.Either (fromRight)
-import Singular.CLI (runCommand)
 import Singular.CLI.Command
-    ( loadInvocationSources
-    , parseInvocationFrom
-    , refusalHint
-    , renderCLIError
-    , singularHint
-    , singularVersion
+    ( InvocationBinary (..)
+    , binaryHint
+    , loadInvocationSourcesFor
+    , refusalHintFor
+    , renderCLIErrorFor
     )
-import Singular.CLI.Help (singularProgram)
 import Singular.CLI.Options (builtinCommand)
+import Singular.CLI.Packaged
+    ( Packaged (..)
+    , composePackaged
+    , readPackaged
+    , runInvocation
+    )
 import Singular.CLI.Session (Env, koiosEnv)
 import Singular.CLI.Trace (Trace, withTracing)
 import Singular.CLI.Vault (ioReason)
-import Singular.Registry.Application (Application)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, hIsTerminalDevice, hPutStrLn, stderr)
 import System.IO.Error (ioeGetFileName)
@@ -70,7 +72,7 @@ import System.Posix.Types (Fd (..))
 
 -- | Run one command line, with this environment and standard error.
 runSingular
-    :: Application
+    :: Packaged
     -> Maybe Handle
     -> [(String, String)]
     -> [String]
@@ -80,38 +82,48 @@ runSingular = runSingularVia koiosEnv
 -- | The same, over the chain provider built from the composed tracer.
 runSingularVia
     :: (Tracer IO Trace -> Env)
-    -> Application
+    -> Packaged
     -> Maybe Handle
     -> [(String, String)]
     -> [String]
     -> IO ExitCode
-runSingularVia provider app errors environment args =
-    builtinCommand (singularProgram singularVersion) args >>= \case
-        Just code -> pure code
-        Nothing ->
-            loadInvocationSources environment args >>= \sources -> case parseInvocationFrom sources args of
-                Left err -> do
-                    case errors of
-                        Just h -> do
-                            quietly (hPutStrLn h ("singular: " <> renderCLIError err))
-                            mapM_ (quietly . hPutStrLn h) (refusalHint err <> singularHint args)
-                        Nothing -> pure ()
-                    pure (ExitFailure 2)
-                Right (command, request) -> do
-                    terminal <- case errors of
-                        Nothing -> pure False
-                        Just h -> fromRight False <$> attempt (hIsTerminalDevice h)
-                    withTracing
-                        errors
-                        terminal
-                        (phaseLog environment)
-                        request
-                        (\tracer -> runCommand app (provider tracer) command)
+runSingularVia provider packaged errors environment args =
+    case composePackaged packaged of
+        Left sentence -> do
+            said (name <> ": " <> sentence)
+            pure (ExitFailure 1)
+        Right binary ->
+            builtinCommand (binaryProgram binary) args >>= \case
+                Just code -> pure code
+                Nothing ->
+                    loadInvocationSourcesFor binary environment args >>= \sources ->
+                        case readPackaged packaged binary sources args of
+                            Left err -> do
+                                said (name <> ": " <> renderCLIErrorFor name err)
+                                mapM_
+                                    said
+                                    ( refusalHintFor (binaryProgram binary) err
+                                        <> binaryHint binary args
+                                    )
+                                pure (ExitFailure 2)
+                            Right (invocation, request) -> do
+                                terminal <- case errors of
+                                    Nothing -> pure False
+                                    Just h -> fromRight False <$> attempt (hIsTerminalDevice h)
+                                withTracing
+                                    errors
+                                    terminal
+                                    (phaseLog environment)
+                                    request
+                                    (\tracer -> runInvocation packaged (provider tracer) invocation)
   where
+    name = packagedName packaged
+    said line = case errors of
+        Just h -> void (attempt (hPutStrLn h line))
+        Nothing -> pure ()
     phaseLog env = case lookup "SINGULAR_LOG" env of
         Just path | not (null path) -> Just path
         _ -> Nothing
-    quietly act = void (attempt act)
 
 -- | Run an action, its synchronous failure returned; an asynchronous one propagates.
 attempt :: IO a -> IO (Either SomeException a)
@@ -141,7 +153,7 @@ and its sink dropped, never an aborted command. Asynchronous exceptions
 propagate.
 -}
 runPackagedWith
-    :: Application
+    :: Packaged
     -> IO (Maybe Handle)
     -> [String]
     -> [(String, String)]
@@ -155,19 +167,19 @@ run with that provider. The packaged binary is this with Koios.
 -}
 runPackagedVia
     :: (Tracer IO Trace -> Env)
-    -> Application
+    -> Packaged
     -> IO (Maybe Handle)
     -> [String]
     -> [(String, String)]
     -> IO ExitCode
 runPackagedVia provider app getErrors args environment =
-    containFailure "singular" $ do
+    containFailure (packagedName app) $ do
         errors <- fromRight Nothing <$> attempt getErrors
         runSingularVia provider app errors environment args
 
 -- | The packaged command with the process's own standard error.
 runPackaged
-    :: Application -> [String] -> [(String, String)] -> IO ExitCode
+    :: Packaged -> [String] -> [(String, String)] -> IO ExitCode
 runPackaged app = runPackagedWith app standardError
 
 {- | The last resort for a failure no command reported: one line on standard
