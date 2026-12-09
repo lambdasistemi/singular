@@ -175,7 +175,38 @@ spec = do
                 second <- withFreshSeed world 'f'
                 (control, _) <- createRegistry second >>= either (fail . show) pure
                 judge second control >>= (`shouldSatisfy` everyScriptAccepts)
-                refused second (withSpentOutput recordRef control)
+                -- the spend of the configuration input is itself the purpose
+                -- that is refused, whatever the mints say
+                spent <- judge second (withSpentOutput recordRef control)
+                spent `shouldSatisfy` refusedAt Spend
+
+        it
+            "the request validator refuses the spend of a configuration record in a transaction that mints nothing under the application"
+            $ do
+                world <- newCreation >>= withPublicScripts
+                (first, registry) <-
+                    createRegistry world >>= either (fail . show) pure
+                applyTx world first
+                let policy = requestPolicy (crRequest world)
+                    name = configurationTokenName registry
+                    recordRef =
+                        TxIn
+                            (txIdTx first)
+                            ( TxIx
+                                ( fromIntegral
+                                    (holderIndex policy name first)
+                                )
+                            )
+                second <- withFreshSeed world 'f'
+                (control, _) <- createRegistry second >>= either (fail . show) pure
+                -- the control: the creation itself is accepted by every script
+                judge second control >>= (`shouldSatisfy` everyScriptAccepts)
+                -- the spend alone: no mint, so no application mint can be the
+                -- refusal, and only the spend purpose of the record is judged
+                alone <-
+                    judge second (withSpentOutput recordRef (withoutMint control))
+                purposesRun alone `shouldBe` [(Spend, 1)]
+                alone `shouldSatisfy` refusedAt Spend
 
         it
             "the request validator refuses once its redeemer names another seed"

@@ -21,6 +21,7 @@ module Singular.Application.OpenDatum.CreationWorld
     , newCreationFor
     , newCreationAppliedOn
     , withSpentOutput
+    , withoutMint
     , withPublicScripts
     , withSession
     , applyTx
@@ -30,6 +31,7 @@ module Singular.Application.OpenDatum.CreationWorld
     , judge
     , everyScriptAccepts
     , refusedBy
+    , refusedAt
     , purposesRun
 
       -- * The creation of a registry
@@ -345,6 +347,11 @@ everyScriptAccepts verdicts = not (null verdicts) && all ok verdicts
 refusedBy :: Judgement -> Bool
 refusedBy = any (either (const True) (const False) . snd)
 
+-- | The script of this purpose was refused by its script.
+refusedAt :: Purpose -> Judgement -> Bool
+refusedAt purpose =
+    any (\(p, r) -> p == purpose && either (const True) (const False) r)
+
 -- | How many scripts of each purpose the judgement ran.
 purposesRun :: Judgement -> [(Purpose, Int)]
 purposesRun verdicts =
@@ -562,3 +569,21 @@ withSpentOutput ref tx =
     inputs = Set.insert ref (tx ^. bodyTxL . inputsTxBodyL)
     position = fromIntegral (length (takeWhile (/= ref) (toList inputs)))
     Redeemers declared = tx ^. witsTxL . rdmrsTxWitsL
+
+{- | The transaction without its mint and without the redeemers of its mints:
+only the spends of its inputs remain for the scripts to judge.
+-}
+withoutMint :: ConwayTx -> ConwayTx
+withoutMint tx =
+    tx
+        & bodyTxL . mintTxBodyL .~ mempty
+        & witsTxL . rdmrsTxWitsL
+            %~ \(Redeemers declared) ->
+                Redeemers
+                    ( Map.filterWithKey
+                        ( \purpose _ -> case purpose of
+                            ConwayMinting _ -> False
+                            _ -> True
+                        )
+                        declared
+                    )
