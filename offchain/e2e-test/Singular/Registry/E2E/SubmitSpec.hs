@@ -38,7 +38,10 @@ import Cardano.Ledger.BaseTypes
     , StrictMaybe (..)
     , TxIx (..)
     )
+import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Coin (Coin (..))
+import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Mary.Value (MaryValue)
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
@@ -106,10 +109,13 @@ import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.E2E.Fixture (withDevnetSource)
-import Singular.Registry.Evidence (NoWitness)
+import Singular.Registry.Evidence (NoWitness, value)
 import Singular.Registry.LedgerProvider
-    ( LedgerProvider (..)
+    ( ChainTransaction (..)
+    , LedgerProvider (..)
     , Outputs
+    , ReadFailure (MissingTransaction)
+    , Session (transaction)
     , SubmitResult (..)
     , TipObservation (..)
     )
@@ -303,6 +309,35 @@ spec =
                         readIORef (sendsSeen sends) `shouldReturn` [bodyIdentity second]
                         map (textAt "how") (submissionsOf receipt)
                             `shouldBe` [Just "found", Just "sent"]
+                it
+                    "reads a submitted transaction by its exact id through the \
+                    \facade-backed session, and refuses an id never submitted \
+                    \by name"
+                    $ \devnet -> do
+                        held <- heldBy devnet
+                        bound <- far devnet
+                        -- two chained payments: only the first is submitted
+                        (sent, unsent) <- case chainOf devnet held [bound, bound] of
+                            [first, second] -> pure (first, second)
+                            _ -> fail "two chained payments were expected"
+                        sendRaw devnet sent
+                        let submitted = signedTx (signTx genesisSignKey sent)
+                        Services.withLatest (capReads (contextCapabilities devnet)) $
+                            \session -> do
+                                served <- transaction session (txIdTx sent)
+                                case fmap value served of
+                                    Right found -> do
+                                        chainTransactionId found `shouldBe` txIdTx sent
+                                        chainTransactionCbor found
+                                            `shouldBe` serialize' (eraProtVerHigh @ConwayEra) submitted
+                                        chainTransactionTx found `shouldBe` submitted
+                                        chainTransactionValid found `shouldBe` True
+                                    Left failure ->
+                                        expectationFailure
+                                            ("the submitted transaction was not served: " <> show failure)
+                                refused <- transaction session (txIdTx unsent)
+                                fmap value refused
+                                    `shouldBe` Left (MissingTransaction (txIdTx unsent))
                 it
                     "ignores the witnesses of a landed transaction and holds the \
                     \ones it sends to them: one bundle and one set of witness \

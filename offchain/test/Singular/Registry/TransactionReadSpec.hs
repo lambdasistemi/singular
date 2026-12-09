@@ -14,14 +14,19 @@ import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Api.PParams (emptyPParams)
 import Cardano.Ledger.Api.Tx (isValidTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body (feeTxBodyL, mkBasicTxBody)
-import Cardano.Ledger.Binary (serialize')
+import Cardano.Ledger.Binary
+    ( DecoderError
+    , decCBOR
+    , decodeFullAnnotator
+    , serialize'
+    )
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Hashes (unsafeMakeSafeHash)
 import Cardano.Ledger.TxIn (TxId (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Monad (guard)
+import Control.Monad (forM_, guard)
 import Control.Monad.State.Strict (State, runState)
 import Control.Tracer (Tracer (..))
 import Data.Aeson
@@ -36,8 +41,10 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as LBS
+import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -116,15 +123,25 @@ recordedService :: Spec
 recordedService =
     describe "the Koios provider, from the recorded preprod service" $ do
         it
-            "serves every recorded transaction: its bytes, its decoding, its body hashing to the asked id"
+            "serves every recorded transaction the ledger decodes, and refuses by name each it does not"
             $ do
                 set <- recordedSet
                 source <- timeSource
-                let found = recordings set
+                let (decodable, undecodable) =
+                        partition (ledgerDecodes . recordedBytes) (recordings set)
                 -- n > 1: a count of one cannot tell serving the transaction
                 -- asked from serving the only transaction there is
-                length found `shouldSatisfy` (> 1)
-                mapM_ (servesRecording source set) found
+                putStrLn
+                    ( "recorded single-transaction answers: "
+                        <> show (length (recordings set))
+                        <> "; served: "
+                        <> show (length decodable)
+                        <> "; refused as undecodable: "
+                        <> show (length undecodable)
+                    )
+                length decodable `shouldSatisfy` (> 1)
+                mapM_ (servesRecording source set) decodable
+                mapM_ (refusesRecording source set) undecodable
         it "refuses an id the recorded service does not know, by name" $ do
             set <- recordedSet
             source <- timeSource
@@ -156,6 +173,31 @@ servesRecording source set recorded =
                 )
   where
     asked = recordedId recorded
+
+-- | The ledger's own decoding of the recorded bytes, without the provider.
+ledgerDecodes :: ByteString -> Bool
+ledgerDecodes bytes =
+    isRight
+        ( decodeFullAnnotator
+            (eraProtVerHigh @ConwayEra)
+            "ConwayTx"
+            decCBOR
+            (LBS.fromStrict bytes)
+            :: Either DecoderError ConwayTx
+        )
+
+-- | A recorded transaction the ledger cannot decode is refused by name.
+refusesRecording :: TimeSource -> FixtureSet -> Recording -> IO ()
+refusesRecording source set recorded =
+    case readWith source (recordedClient set) (recordedId recorded) of
+        Left (BackendReadFailure reason) ->
+            reason
+                `shouldSatisfy` Text.isInfixOf (Wire.txIdHex (recordedId recorded))
+        other ->
+            expectationFailure
+                ( "the undecodable recorded transaction was not refused by name: "
+                    <> show other
+                )
 
 -- | Every recorded @tx_cbor@ answer that names exactly one transaction.
 recordings :: FixtureSet -> [Recording]
@@ -215,6 +257,31 @@ syntheticService =
             let asked = txIdTx (transactionWithFee 1)
             readWith source (serving []) asked
                 `shouldBe` Left (MissingTransaction asked)
+        it
+            "reports a failing service as a backend failure, never as an unknown id"
+            $ do
+                source <- timeSource
+                let asked = txIdTx (transactionWithFee 1)
+                    -- the control: the same client over a service that serves
+                    -- the transaction is not failing
+                    healthy = readWith source (serving [honestRow (transactionWithFee 1)]) asked
+                fmap chainTransactionId healthy `shouldBe` Right asked
+                forM_ [500, 502, 503, 429, 401, 404] $ \status ->
+                    case readWith source (answering status) asked of
+                        Left (BackendReadFailure _) -> pure ()
+                        other ->
+                            expectationFailure
+                                ( "an HTTP "
+                                    <> show status
+                                    <> " was not a backend failure: "
+                                    <> show other
+                                )
+                forM_ [Client.NoConnection "refused", Client.NoAnswerInTime] $ \silent ->
+                    case readWith source (silentWith silent) asked of
+                        Left (BackendReadFailure _) -> pure ()
+                        other ->
+                            expectationFailure
+                                ("no answer was not a backend failure: " <> show other)
         it
             "refuses bytes whose body hashes to a different id, naming both ids"
             $ do
@@ -422,6 +489,26 @@ serving rows =
             pure $ case Client.rawCall request of
                 Wire.CallTxCbor -> okJson [] (LBS.toStrict (encode rows))
                 _ -> okJson [] "[]"
+
+-- | A client whose service answers every request with this failing status.
+answering :: Int -> Client.Koios (State ProviderState)
+answering status =
+    Client.Koios (Client.ClientConfig 20 10) $
+        Client.Transport $ \_ ->
+            pure . Client.singleExchange $
+                Right
+                    Client.Answer
+                        { Client.answerStatus = status
+                        , Client.answerHeaders = []
+                        , Client.answerBody = "the service is failing"
+                        }
+
+-- | A client whose service never answers.
+silentWith :: Client.NoAnswer -> Client.Koios (State ProviderState)
+silentWith silence =
+    Client.Koios (Client.ClientConfig 20 10) $
+        Client.Transport $
+            \_ -> pure (Client.singleExchange (Left silence))
 
 recordedClient :: FixtureSet -> Client.Koios (State ProviderState)
 recordedClient set =
