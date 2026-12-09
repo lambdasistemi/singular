@@ -84,6 +84,13 @@ outputsJson pairs =
         | (reference, output) <- pairs
         ]
 
+referencedJson :: ReferencedOutputs -> Value
+referencedJson answer =
+    object
+        [ "live" .= outputsJson (liveOutputs answer)
+        , "missing" .= map show (missingReferences answer)
+        ]
+
 blockJson :: HistoryBlock -> Value
 blockJson block =
     object
@@ -149,6 +156,11 @@ observeSession verifier sink session =
                 ("Mint record: " <> Text.pack (show asset))
                 mintJson
                 (mintRecord session asset)
+        , referencedOutputs = \references ->
+            observed
+                ("Referenced outputs: " <> Text.pack (show (NE.toList references)))
+                referencedJson
+                (referencedOutputs session references)
         , history = \asset range -> do
             result <- history session asset range
             case result of

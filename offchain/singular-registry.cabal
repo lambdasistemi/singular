@@ -562,6 +562,7 @@ test-suite cage-tests
     Singular.Registry.ContractMemory
     Singular.Registry.ContractSuite
     Singular.Registry.DeploymentSpec
+    Singular.Registry.EmbedSources
     Singular.Registry.FailureMatchSpec
     Singular.Registry.FoldAdmissionSpec
     Singular.Registry.LifecycleSpec
@@ -581,6 +582,8 @@ test-suite cage-tests
     Singular.Registry.ReferencedOutputsSpec
     Singular.Registry.RunStreams
     Singular.Registry.SessionServicesSpec
+    Singular.Registry.SessionSites
+    Singular.Registry.SessionSitesSpec
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger
     Singular.Registry.SyntheticTime
@@ -656,6 +659,7 @@ test-suite cage-tests
     , singular-registry:local-services
     , singular-registry:registry-cli
     , temporary
+    , template-haskell
     , text
     , time
     , unix

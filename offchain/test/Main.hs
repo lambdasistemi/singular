@@ -55,6 +55,7 @@ import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
+import Singular.Registry.SessionSitesSpec qualified (spec)
 import Singular.Registry.SubmitSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
 import Singular.Registry.TrieStateSpec qualified (spec)
@@ -149,6 +150,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.ReferencedOutputs" [Provider])
         Singular.Registry.ReferencedOutputsSpec.spec
+    describe
+        (tagged "Singular.Registry.SessionSites" [Provider])
+        Singular.Registry.SessionSitesSpec.spec
     describe
         (tagged "Singular.Registry.Private.Archive" [History, Recovery])
         Singular.Registry.Private.ArchiveSpec.spec

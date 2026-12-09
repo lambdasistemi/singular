@@ -139,7 +139,11 @@ withTip supplied session = session{tipObservation = pure (Right (Evidenced suppl
 
 withAddressOutputs
     :: (Addr -> IO Outputs) -> Session NoWitness IO -> Session NoWitness IO
-withAddressOutputs supplied session = session{outputs = query}
+withAddressOutputs supplied session =
+    session
+        { outputs = query
+        , referencedOutputs = referencedFromExactReads query
+        }
   where
     query (AtAddress address) = fmap (Right . (`Evidenced` Nothing)) (supplied address)
     query (AnyOf queries) = joinQueries False query queries
@@ -150,7 +154,11 @@ withResolvedOutputs
     :: (Set.Set TxIn -> IO Outputs)
     -> Session NoWitness IO
     -> Session NoWitness IO
-withResolvedOutputs supplied session = session{outputs = query}
+withResolvedOutputs supplied session =
+    session
+        { outputs = query
+        , referencedOutputs = referencedFromExactReads query
+        }
   where
     query requested | Just wanted <- references requested = do
         found <- supplied wanted
@@ -232,6 +240,7 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 { sessionId = identity
                                 , servedNetwork = guarded (servedNetwork supplied)
                                 , outputs = guarded . outputs supplied
+                                , referencedOutputs = guarded . referencedOutputs supplied
                                 , protocolParameters = guarded (protocolParameters supplied)
                                 , tipObservation = guarded (tipObservation supplied)
                                 , networkTime = guarded (networkTime supplied)
