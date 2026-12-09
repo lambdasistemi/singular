@@ -255,3 +255,21 @@ test the_controller_updates_generated_payload_histories(
 ) {
   updates_from(holding(control(), f.payload), payloads)
 }
+
+/// Model guard `configurationUnspendable`, at the spend handler of another
+/// input: the update is accepted by the handler of its holding, and the same
+/// update with a configuration record spent beside it is refused by that
+/// handler. Nothing else differs, so only the configuration guard can refuse.
+test an_update_beside_a_spent_configuration_record_is_refused() {
+  let tx = transaction()
+  let record =
+    f.configuration_input(
+      f.registry_a(),
+      f.parameters,
+      f.configuration_reference,
+    )
+  and {
+    run(tx),
+    !run(Transaction { ..tx, inputs: list.concat(tx.inputs, [record]) }),
+  }
+}

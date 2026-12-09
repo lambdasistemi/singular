@@ -998,53 +998,6 @@ test the_validator_refuses_to_spend_a_configuration_record_with_every_redeemer()
   )
 }
 
-/// The record is refused when it is spent beside another input at the
-/// application, which the same transaction spends with a valid action: the
-/// handler of the record refuses it, and so does the handler of the other
-/// input.
-test the_validator_refuses_a_configuration_record_spent_beside_another_application_input() {
-  let record =
-    transaction.Input {
-      output_reference: configuration_reference,
-      output: genuine(seed_a),
-    }
-  let other =
-    transaction.Input {
-      output_reference: OutputReference {
-        transaction_id: #"07",
-        output_index: 0,
-      },
-      output: Output {
-        ..genuine(seed_a),
-        datum: InlineDatum(
-          live_datum(
-            control_of(registry_of(seed_a), key_a, controller, 1),
-            payload,
-          ),
-        ),
-        value: from_lovelace(5_000_000),
-      },
-    }
-  let tx = Transaction { ..transaction.placeholder, inputs: [record, other] }
-  let datum: Data = Configuration { parameters }
-  and {
-    !open_datum_requests.open_datum_requests.spend(
-      state_policy,
-      Some(datum),
-      OwnerReclaim,
-      configuration_reference,
-      tx,
-    ),
-    !open_datum_requests.open_datum_requests.spend(
-      state_policy,
-      None,
-      OwnerReclaim,
-      other.output_reference,
-      tx,
-    ),
-  }
-}
-
 /// The same guard at the mint handler: a transaction that spends a record is
 /// refused by the mint of the application, whatever it mints.
 test the_validator_refuses_a_mint_beside_a_spent_configuration_record() {
