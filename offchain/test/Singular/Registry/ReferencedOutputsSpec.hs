@@ -63,6 +63,7 @@ import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (Pair)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sort, sortOn)
@@ -266,6 +267,10 @@ unknownRefs =
     [TxIn (txIdOfByte 0xE1) (TxIx 0), TxIn (txIdOfByte 0xE2) (TxIx 3)]
 beyondRefs = [reference txA 9, reference txB 7]
 pool = liveRefs <> spentRefs <> unknownRefs <> beyondRefs
+
+-- | References whose producing transaction the service knows.
+knownProducerRefs :: [TxIn]
+knownProducerRefs = liveRefs <> spentRefs <> beyondRefs
 
 -- | What the chain model answers for these references.
 modelAnswer :: Chain -> [TxIn] -> ReferencedOutputs
@@ -1092,6 +1097,49 @@ batchingSpec = describe "Koios reads in batches" $ do
                     referencedOutputs session (NE.fromList asked)
                 pure (length seen)
         counts `shouldSatisfy` (\xs -> and (zipWith (<) xs (drop 1 xs)))
+    it
+        "makes requests by the distinct producers and addresses of the whole ask, at any width"
+        $ runProperty
+            . forAll ((,) <$> genAsk knownProducerRefs <*> elements [1, 2, 3, 5])
+        $ \(ask, width) -> ioProperty $ do
+            let refs = NE.toList ask
+                producers = nubOrd [key | TxIn key _ <- refs]
+                addresses =
+                    nubOrd
+                        [ out ^. addrTxOutL
+                        | r <- refs
+                        , Just out <- [lookup r (concatMap outputsOf (chainTxs chain))]
+                        ]
+            (answer, seen) <-
+                withKoiosConfig Healthy (Client.ClientConfig width 200) $ \session ->
+                    fmap (fmap value) (referencedOutputs session ask)
+            let called call = [r | r <- seen, Client.rawCall r == call]
+                transactionReads = called Wire.CallTxInfo
+                -- a listing starts at offset 0; later pages continue it
+                addressReads =
+                    [ r
+                    | r <- called Wire.CallAddressUtxos
+                    , queryParam "offset" r == Just "0"
+                    ]
+            pure $
+                counterexample
+                    (show (width, length producers, length addresses, length seen))
+                    ( (answer === Right (modelAnswer chain refs))
+                        .&&. (length transactionReads === (length producers + width - 1) `div` width)
+                        .&&. (length addressReads === length addresses)
+                        .&&. (all ((== 1) . length . askedIn "_addresses") addressReads === True)
+                    )
+    it
+        "adds no request for a reference that shares a producer and an address, at width one" $ do
+        counts <-
+            forM [[reference txA 0], [reference txA 0, reference txA 2]] $ \asked -> do
+                (_, seen) <-
+                    withKoiosConfig Healthy (Client.ClientConfig 1 200) $ \session ->
+                        referencedOutputs session (NE.fromList asked)
+                pure (length seen)
+        case counts of
+            [alone, shared] -> shared `shouldBe` alone
+            _ -> expectationFailure "two asks were made"
     it "sees growth when each reference is read exactly" $ do
         -- the instrument can observe growth: the same references read one
         -- exact read at a time cost more requests as the ask grows
