@@ -260,7 +260,7 @@ def corpus(report, driver, neutral_driver):
         json.loads(line) for line in report.read_text().splitlines() if line.strip()
     ]
     require(
-        len(expected) == 40 and len({row["name"] for row in expected}) == 40,
+        len(expected) == 51 and len({row["name"] for row in expected}) == 51,
         "reader corpus extent differs",
     )
     require(observed == expected, "reader corpus is stale")
