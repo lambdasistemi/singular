@@ -18,26 +18,37 @@ import Control.Monad (forM, forM_, void)
 import Data.Aeson (Value (..), encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
+import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as BSL
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Word (Word8)
+import Lens.Micro ((&), (.~))
 import Test.Hspec
 import Test.QuickCheck
 
 import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
+import Cardano.Ledger.Api.Tx (txIdTx)
+import Cardano.Ledger.Api.Tx.Body (feeTxBodyL)
 import Cardano.Ledger.BaseTypes
     ( EpochNo (..)
     , Network (..)
     , TxIx (..)
     )
+import Cardano.Ledger.Binary (serialize')
+import Cardano.Ledger.Coin (Coin (..))
+import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh, mkBasicTx, mkBasicTxBody)
 import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
+import Cardano.Tx.Ledger (ConwayTx)
 
 import Singular.Provider.Koios.Client
 import Singular.Provider.Koios.Scripted
@@ -46,6 +57,8 @@ import Singular.Provider.Koios.Wire
     , Body (..)
     , Call (..)
     , DecodeFailure (..)
+    , TxCbor (..)
+    , TxInfo (..)
     , TxStatus (..)
     , UtxoInfo (..)
     , renderRewardAccount
@@ -556,42 +569,138 @@ unpagedSpec = describe "an unpaged answer is whole or refused" $ do
 -- Batches
 -- ---------------------------------------------------------------------------
 
-{- | A call over a list of references, how many it asks for, and how to read
-the references it answered back, when its answer can be.
+-- | One transaction a batch asks about, numbered from one.
+data Entry = Entry
+    { entryIndex :: Int
+    , entryId :: TxId
+    , entryTx :: ConwayTx
+    }
+
+-- | Distinct transactions, each under its own id.
+entriesOf :: Int -> [Entry]
+entriesOf n =
+    [ Entry i (txIdTx tx) tx
+    | i <- [1 .. n]
+    , let tx = mkBasicTx (mkBasicTxBody & feeTxBodyL .~ Coin (toInteger i))
+    ]
+
+-- | The most rows the service puts in one answer.
+rowCap :: Int
+rowCap = 1000
+
+{- | A call over a list of references: how a request names an entry, the row
+an honest service answers for it, what reading that row back gives, and the
+call itself, which reads back every row it was answered, in the order asked.
+Each row carries what is particular to its entry, so a row dropped,
+repeated or moved to another entry reads back differently.
 -}
 data Batched = Batched
     { batchedCall :: Call
-    , batchedAsked :: Int -> [Text]
+    , batchedReference :: Entry -> Text
+    , batchedRow :: Entry -> Value
+    , batchedDigest :: Entry -> Text
     , batchedRun
-        :: Int -> Koios IO -> IO (Either ClientFailure (Maybe [Text]))
-    -- ^ 'Nothing' when the rows of its answer are not read back here
+        :: [Entry] -> Koios IO -> IO (Either ClientFailure [Text])
     }
+
+idText :: Entry -> Text
+idText = txIdHex . entryId
 
 batchedCalls :: [Batched]
 batchedCalls =
     [ Batched
-        CallTxInfo
-        (map txIdHex . idsOf)
-        (\n k -> fmap (const Nothing) <$> txInfo k (idsOf n))
+        { batchedCall = CallTxInfo
+        , batchedReference = idText
+        , batchedRow = \e ->
+            object
+                [ "tx_hash" .= idText e
+                , "block_height" .= entryIndex e
+                , "inputs" .= ([] :: [Value])
+                , "outputs" .= ([] :: [Value])
+                ]
+        , batchedDigest = \e -> idText e <> ":" <> shown (entryIndex e)
+        , batchedRun = \es k ->
+            fmap
+                ( map
+                    ( \i ->
+                        txIdHex (txInfoId i) <> ":" <> shown (txInfoBlockHeight i)
+                    )
+                )
+                <$> txInfo k (map entryId es)
+        }
     , Batched
-        CallTxCbor
-        (map txIdHex . idsOf)
-        (\n k -> fmap (const Nothing) <$> txCbor k (idsOf n))
+        { batchedCall = CallTxCbor
+        , batchedReference = idText
+        , batchedRow = \e ->
+            object
+                [ "tx_hash" .= idText e
+                , "cbor" .= cborText e
+                , "valid_contract" .= True
+                ]
+        , batchedDigest = \e -> idText e <> ":" <> cborText e
+        , batchedRun = \es k ->
+            fmap
+                ( map
+                    ( \c ->
+                        txIdHex (txCborId c)
+                            <> ":"
+                            <> TE.decodeUtf8 (B16.encode (txCborBytes c))
+                    )
+                )
+                <$> txCbor k (map entryId es)
+        }
     , Batched
-        CallTxStatus
-        (map txIdHex . idsOf)
-        ( \n k -> fmap (Just . map (txIdHex . txStatusId)) <$> txStatus k (idsOf n)
-        )
+        { batchedCall = CallTxStatus
+        , batchedReference = idText
+        , batchedRow = \e ->
+            object
+                [ "tx_hash" .= idText e
+                , "num_confirmations" .= entryIndex e
+                ]
+        , batchedDigest = \e -> idText e <> ":" <> shown (entryIndex e)
+        , batchedRun = \es k ->
+            fmap
+                ( map
+                    ( \s ->
+                        txIdHex (txStatusId s)
+                            <> ":"
+                            <> maybe "none" shown (txStatusConfirmations s)
+                    )
+                )
+                <$> txStatus k (map entryId es)
+        }
     , Batched
-        CallUtxoInfo
-        (map ((<> "#0") . txIdHex) . idsOf)
-        ( \n k ->
-            fmap (Just . map (reference . utxoInfoReference))
-                <$> utxoInfo k (referencesOf n)
-        )
+        { batchedCall = CallUtxoInfo
+        , batchedReference = (<> "#0") . idText
+        , batchedRow = \e ->
+            object
+                [ "tx_hash" .= idText e
+                , "tx_index" .= (0 :: Int)
+                , "is_spent" .= even (entryIndex e)
+                ]
+        , batchedDigest = \e ->
+            idText e <> "#0:" <> shown (even (entryIndex e))
+        , batchedRun = \es k ->
+            fmap
+                ( map
+                    ( \u ->
+                        let TxIn i (TxIx ix) = utxoInfoReference u
+                        in  txIdHex i
+                                <> "#"
+                                <> shown ix
+                                <> ":"
+                                <> shown (utxoInfoSpent u)
+                    )
+                )
+                <$> utxoInfo k (NE.fromList [TxIn (entryId e) (TxIx 0) | e <- es])
+        }
     ]
   where
-    reference (TxIn i (TxIx ix)) = txIdHex i <> "#" <> shown ix
+    cborText =
+        TE.decodeUtf8
+            . B16.encode
+            . serialize' (eraProtVerHigh @ConwayEra)
+            . entryTx
 
 -- | The references a request carries.
 carried :: RawRequest -> [Text]
@@ -604,74 +713,106 @@ carried raw = case rawBody raw of
         ]
     _ -> []
 
--- | The honest answer to a request: a row for each reference it carries.
-answerRequest :: RawRequest -> Exchange
-answerRequest raw = honestAnswer (concatMap row (carried raw))
-  where
-    row reference = case (rawCall raw, T.breakOn "#" reference) of
-        (CallTxStatus, (hash, _)) -> [statusRow hash]
-        (CallUtxoInfo, (hash, _)) -> [infoRow hash]
-        _ -> []
+{- | The call over these entries, at this page size, against a service that
+answers every request with the honest rows of the entries it names, the
+answer to request number @i@ altered by the function. The requests it sent and
+what it read back.
+-}
+runBatched
+    :: Batched
+    -> Int
+    -> [Entry]
+    -> (Int -> Exchange -> Exchange)
+    -> IO ([RawRequest], Either ClientFailure [Text])
+runBatched b size entries alter = do
+    let table = Map.fromList [(batchedReference b e, e) | e <- entries]
+        answerTo raw =
+            honestAnswer
+                [ batchedRow b e
+                | reference <- carried raw
+                , Just e <- [Map.lookup reference table]
+                ]
+    (transport, seen) <-
+        scriptedTransport (\raw i -> pure (alter i (answerTo raw)))
+    result <- batchedRun b entries (koiosWith size 10 transport)
+    requests <- seen
+    pure (requests, result)
 
--- | A page size, and a batch that does not fit in one page of it.
-genBatch :: Gen (Int, Int)
-genBatch = do
-    size <- chooseInt (1, 4)
-    n <- chooseInt (size + 1, 4 * size + 1)
-    pure (size, n)
+-- | A page size and a number of entries that does not fit in one page of it.
+batchGrid :: [(Int, Int)]
+batchGrid = [(size, n) | size <- [1 .. 4], n <- [size + 1 .. 4 * size + 1]]
 
 batchSpec :: Spec
 batchSpec = describe "a batch of references" $ do
-    it "is sent in requests of at most the page size, and answered whole" $
-        forAll genBatch $ \(size, n) -> ioProperty . fmap conjoin . forM batchedCalls $ \b -> do
-            (transport, seen) <-
-                scriptedTransport (\raw _ -> pure (answerRequest raw))
-            result <- batchedRun b n (koiosWith size 10 transport)
-            sizes <- map (length . carried) <$> seen
-            requests <- seen
+    it
+        "is sent in requests of at most the page size, and every row comes back"
+        $ once . ioProperty . fmap conjoin . forM batchGrid
+        $ \(size, n) ->
+            fmap conjoin . forM batchedCalls $ \b -> do
+                let entries = take n universe
+                (requests, result) <- runBatched b size entries (const id)
+                pure
+                    . counterexample
+                        ( show (batchedCall b, size, n)
+                            <> ": requests of "
+                            <> show (map (length . carried) requests)
+                            <> ", "
+                            <> show result
+                        )
+                    $ conjoin
+                        [ property (all ((<= size) . length . carried) requests)
+                        , concatMap carried requests
+                            === map (batchedReference b) entries
+                        , result === Right (map (batchedDigest b) entries)
+                        ]
+    it "is sent in requests of at most the rows the service answers with"
+        $ once
+            . ioProperty
+            . fmap conjoin
+            . forM [(rowCap, rowCap + 1), (rowCap + 500, 2300), (5000, 2300)]
+        $ \(size, n) -> fmap conjoin . forM batchedCalls $ \b -> do
+            let entries = take n universe
+            (requests, result) <- runBatched b size entries (const id)
             pure
                 . counterexample
                     ( show (batchedCall b, size, n)
                         <> ": requests of "
-                        <> show sizes
-                        <> ", "
-                        <> show result
+                        <> show (map (length . carried) requests)
                     )
                 $ conjoin
-                    [ property (all (<= size) sizes)
-                    , concatMap carried requests === batchedAsked b n
-                    , case result of
-                        Right (Just answered') -> answered' === batchedAsked b n
-                        _ -> property True
+                    [ property (all ((<= rowCap) . length . carried) requests)
+                    , concatMap carried requests
+                        === map (batchedReference b) entries
+                    , result === Right (map (batchedDigest b) entries)
                     ]
-    it "within the page size is one request" $
-        forAll (chooseInt (1, 4)) $ \size ->
-            forAll (chooseInt (1, size)) $ \n ->
-                ioProperty . fmap conjoin . forM batchedCalls $ \b -> do
-                    (transport, seen) <-
-                        scriptedTransport (\raw _ -> pure (answerRequest raw))
-                    _ <- batchedRun b n (koiosWith size 10 transport)
-                    requests <- seen
-                    pure . counterexample (show (batchedCall b, size, n)) $
-                        length requests === 1
+    it "within the page size is one request"
+        $ once
+            . ioProperty
+            . fmap conjoin
+            . forM [(size, n) | size <- [1 .. 4], n <- [1 .. size]]
+        $ \(size, n) -> fmap conjoin . forM batchedCalls $ \b -> do
+            (requests, _) <- runBatched b size (take n universe) (const id)
+            pure . counterexample (show (batchedCall b, size, n)) $
+                length requests === 1
     it "is refused whole when one of its requests is answered partially" $
-        forAll genBatch $ \(size, n) -> ioProperty . fmap conjoin . forM batchedCalls $ \b -> do
-            (transport, _) <-
-                scriptedTransport
-                    ( \raw i ->
-                        pure
-                            ( if i == 1
-                                then withStatus 206 (answerRequest raw)
-                                else answerRequest raw
-                            )
-                    )
-            result <- batchedRun b n (koiosWith size 10 transport)
-            pure . counterexample (show (batchedCall b, size, n, result)) $
-                case result of
-                    Left
-                        ClientFailure{failureCall = call, failureReason = IncompletePage _} ->
-                            call === batchedCall b
-                    _ -> property False
+        once . ioProperty . fmap conjoin . forM batchGrid $ \(size, n) ->
+            fmap conjoin . forM batchedCalls $ \b -> do
+                (_, result) <-
+                    runBatched
+                        b
+                        size
+                        (take n universe)
+                        (\i -> if i == 1 then withStatus 206 else id)
+                pure . counterexample (show (batchedCall b, size, n, result)) $
+                    case result of
+                        Left
+                            ClientFailure
+                                { failureCall = call
+                                , failureReason = IncompletePage _
+                                } -> call === batchedCall b
+                        _ -> property False
+  where
+    universe = entriesOf 2300
 
 -- ---------------------------------------------------------------------------
 -- Failure names

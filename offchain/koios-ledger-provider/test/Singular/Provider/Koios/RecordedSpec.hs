@@ -894,8 +894,10 @@ partialSpec = describe "a partial unpaged answer" $ do
             ( "states a total above the rows it holds"
             , \a ->
                 withRangeHeader
-                    ( "0-"
-                        <> T.pack (show (rowsHeld a - 1))
+                    ( ( if rowsHeld a == 0
+                            then "*"
+                            else "0-" <> T.pack (show (rowsHeld a - 1))
+                      )
                         <> "/"
                         <> T.pack (show (rowsHeld a + 1))
                     )
