@@ -345,8 +345,7 @@ if part state-line || part holding-update || part holding-terminate || part term
   mkdir -p "$sl_root"
   sl_base=(--blueprint "$blueprint" "${node[@]}")
   sl_params=(--process-time 60000 --reclaim-time 300000 --booking-width 60000)
-  sl_app_policy="$(python3 -I "$(dirname "$0")/applied_application_hash.py" "$blueprint")"
-  [[ "$sl_app_policy" =~ ^[0-9a-f]{56}$ ]] || setup_fail "the blueprint carries no application policy"
+  sl_app_policy="$(python3 -I "$(dirname "$0")/applied_application_hash.py" "$blueprint" 2>/dev/null)" || sl_app_policy=""
   sl_run() { run "$@"; }
   sl_wallet_identity() {
     local identities

@@ -789,7 +789,7 @@
           cp ${./tools/shared_registration_observations.py} $out/shared_registration_observations.py
           cp ${./tools/no_pin_reading_checks.py} $out/no_pin_reading_checks.py
           cp ${./tools/creation-cost.py} $out/creation-cost.py
-          cp ${./specs/745-shared-publications/evidence/candidate.json} $out/creation-candidate.json
+          cp ${./specs/855-configuration-token/evidence/creation-candidate.json} $out/creation-candidate.json
         '';
       # Release checks remain available independently of the command journeys.
       releaseVerification =

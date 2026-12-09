@@ -503,5 +503,4 @@ creationNeedsAnApplication =
     "registry creation needs an application: this program composes none, and the \
     \state validator refuses a registry whose creation does not mint its \
     \application's configuration token. Create the registry with the \
-    \application's own command (for open datum, open-datum create); nothing was \
-    \published or sent."
+    \application's own command; nothing was published or sent."

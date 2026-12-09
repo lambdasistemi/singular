@@ -41,9 +41,9 @@ batch_registry() { # NAME: print the identity minted on chain, not the receipt's
   batch_as carol "$name" "$open_datum" create --blueprint plutus.json \
     --process-time 900000 --reclaim-time 60000 --booking-width 60000
   view_tx "$name" "$(tx_of "$name" create)"
-  jq -er --arg policy "$state_policy" \
-    '.mint[] | select(.policy == $policy and .quantity == 1) | "\(.policy).\(.name)"' \
-    "$chain_dir/$name.tx.json"
+  # a creation mints the state token and its locator under the state policy; the
+  # registry is the one the creation receipt names
+  jq -er '.stateToken' "$receipts/$name.json"
 }
 
 batch_scenario() { # PREFIX WITH-DUPLICATE

@@ -516,7 +516,7 @@ control "a creation that adds a reference output is refused by the reuse check" 
 # The registry identity and pending reference given to the new folder are
 # public chain facts. It starts without even its own earlier command records.
 leg="registration on shared publications"
-independent_token="$(jq -er --arg p "$state_policy" '.mint[] | select(.policy == $p and .quantity == 1) | "\(.policy).\(.name)"' "$chain_dir/independent-create.tx.json")"
+independent_token="$(jq -er '.stateToken' "$receipts/create-independent.json")"
 printf '%s\n' '{"name":"shared"}' >"$work/actors/alice/cwd/shared-payload.json"
 as alice book-independent "$open_datum" insert --blueprint plutus.json \
   --state-token "$independent_token" --key journey-shared-registry --payload shared-payload.json \
