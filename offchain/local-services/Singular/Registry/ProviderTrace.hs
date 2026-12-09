@@ -78,6 +78,7 @@ tracedLedgerProvider source tracer inner =
             , scriptRegistered = call s "scriptRegistered" none . scriptRegistered s
             , mintRecord = call s "mintRecord" none . mintRecord s
             , inclusion = call s "inclusion" (Just . length . value) . inclusion s
+            , transaction = call s "transaction" none . transaction s
             , history = \asset range -> call s "history" none (history s asset range)
             }
     none = const Nothing

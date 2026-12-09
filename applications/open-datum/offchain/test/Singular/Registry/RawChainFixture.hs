@@ -209,6 +209,11 @@ rawChainProvider chain =
                                                                     Nothing
                                                                 )
                                                         else Left (BackendReadFailure "ViewConnectionLost")
+                                            , transaction =
+                                                fmap
+                                                    (>>= \(Evidenced found witness) -> fmap (`Evidenced` witness) found)
+                                                    . fact
+                                                    . recordedTransaction recorded
                                             }
                                 n <-
                                     atomicModifyIORef' (chainAcquisitions chain) (\k -> (k + 1, k + 1))
@@ -355,6 +360,28 @@ placedAt blocks placed asked = case Map.lookup asked placed of
     Just (height, point) ->
         IncludedAt point (fromIntegral (blocks - fromIntegral height + 1))
     Nothing -> NotOnChain
+
+{- | The recorded transaction with exactly this id, as a session read of it
+answers: its complete bytes, its decoding and its own validity flag; an id
+no recorded transaction has is not known.
+-}
+recordedTransaction
+    :: [HistoryBlock] -> TxId -> Either ReadFailure ChainTransaction
+recordedTransaction recorded asked =
+    case [ record
+         | block <- recorded
+         , record <- NE.toList (blockTransactions block)
+         , historicalId record == asked
+         ] of
+        record : _ ->
+            Right
+                ChainTransaction
+                    { chainTransactionId = historicalId record
+                    , chainTransactionCbor = historicalCbor record
+                    , chainTransactionTx = historicalTx record
+                    , chainTransactionValid = scriptValid record
+                    }
+        [] -> Left (MissingTransaction asked)
 
 blockHash :: SlotNo -> BS.ByteString
 blockHash (SlotNo slot) =

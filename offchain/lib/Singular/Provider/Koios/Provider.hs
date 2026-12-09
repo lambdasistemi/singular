@@ -200,6 +200,10 @@ koiosProvider runtime configured loadSource client =
                     guarded identity
                         . fmap (fmap (`Evidenced` Nothing))
                         . inclusionOf scopedClient
+                , transaction =
+                    guarded identity
+                        . fmap (fmap (`Evidenced` Nothing))
+                        . transactionOf scopedClient
                 }
     guarded identity action = do
         open <- sessionOpen runtime identity
@@ -377,6 +381,42 @@ mintRecordOf client asset = do
                         ( BackendReadFailure
                             "tx_info did not answer the asset's minting transaction once"
                         )
+
+{- | The transaction with exactly this id, from one @tx_cbor@ call. The
+shared decoder has already refused bytes that do not decode and bytes whose
+body hashes to an id other than the row's, and the client returns only the
+row of the id asked: the read returns that row's bytes, its decoding and the
+transaction's own validity flag. An id the service has no row for is
+'MissingTransaction'; a row the decoder refuses is a named read failure
+carrying the asked id, never a transaction.
+-}
+transactionOf
+    :: (Monad m)
+    => Client.Koios m
+    -> TxId
+    -> m (Either ReadFailure ChainTransaction)
+transactionOf client asked = do
+    result <- Client.txCbor client [asked]
+    pure $ case result of
+        Right (row : _) ->
+            Right
+                ChainTransaction
+                    { chainTransactionId = Wire.txCborId row
+                    , chainTransactionCbor = Wire.txCborBytes row
+                    , chainTransactionTx = Wire.txCborTx row
+                    , chainTransactionValid = Wire.txCborValid row
+                    }
+        Right [] -> Left (MissingTransaction asked)
+        Left failure -> Left $ case Client.failureReason failure of
+            Client.UnknownFact (Client.UnknownTransaction _) -> MissingTransaction asked
+            Client.Undecodable refused ->
+                BackendReadFailure
+                    ( "tx_cbor refused the transaction "
+                        <> Wire.txIdHex asked
+                        <> ": "
+                        <> Wire.decodeReason refused
+                    )
+            _ -> backendFailure failure
 
 {- | Where each named transaction sits on the chain, in the order asked:
 one @tx_status@ call answers which are seen and with how many

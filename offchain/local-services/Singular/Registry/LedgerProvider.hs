@@ -29,6 +29,7 @@ module Singular.Registry.LedgerProvider
     , HistoryBlock (..)
     , HistoryStream (..)
     , InclusionStatus (..)
+    , ChainTransaction (..)
     ) where
 
 import Cardano.Ledger.Api.Tx.Out (TxOut)
@@ -82,6 +83,8 @@ data ReadFailure
     | ConflictingOutput TxIn
     | BackendReadFailure Text
     | NetworkTimeRefusal NetworkTimeFailure
+    | -- | An exact transaction id the provider does not know.
+      MissingTransaction TxId
     deriving stock (Eq, Show)
 
 instance Exception ReadFailure
@@ -190,6 +193,19 @@ data InclusionStatus
       NotOnChain
     deriving stock (Eq, Show)
 
+{- | One transaction read by its exact id: the complete bytes as the provider
+served them, those bytes decoded, and the script-validity flag the
+transaction carries. The decoding is of exactly these bytes and its body
+hashes to the id.
+-}
+data ChainTransaction = ChainTransaction
+    { chainTransactionId :: TxId
+    , chainTransactionCbor :: ByteString
+    , chainTransactionTx :: ConwayTx
+    , chainTransactionValid :: Bool
+    }
+    deriving stock (Eq, Show)
+
 -- | Facts consumed within one acquired scope and its named network.
 data Session w m = Session
     { sessionNetwork :: Network
@@ -223,6 +239,13 @@ data Session w m = Session
     {- ^ Where each named transaction sits on this provider's chain, in
     the order asked: found with the chain point of its block and a
     confirmation count, or not found. A failure is a named read failure.
+    -}
+    , transaction
+        :: TxId -> m (Either ReadFailure (Evidenced w ChainTransaction))
+    {- ^ The transaction with exactly this id: its complete bytes, their
+    decoding and its validity flag. An id the provider does not know is
+    'MissingTransaction'; bytes whose body hashes to another id, or that
+    do not decode, are refused by name and never returned.
     -}
     }
 

@@ -102,6 +102,10 @@ rawSession context resolved =
             observed
                 "inclusion"
                 (Left (BackendReadFailure "unused fixture inclusion"))
+        , transaction = \_ ->
+            observed
+                "transaction"
+                (Left (BackendReadFailure "unused fixture transaction"))
         }
   where
     observed name result = modify' (<> [name]) >> pure result

@@ -583,6 +583,7 @@ test-suite cage-tests
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger
     Singular.Registry.SyntheticTime
+    Singular.Registry.TransactionReadSpec
     Singular.Registry.TrieStateContractSpec
     Singular.Registry.TrieStateSpec
     Singular.Registry.TxBuilder.BookingFixture
