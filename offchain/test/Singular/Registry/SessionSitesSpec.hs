@@ -38,7 +38,8 @@ import System.FilePath (takeExtension, (</>))
 import Test.Hspec
 
 import Singular.Registry.SessionSites
-    ( Kind (..)
+    ( Batch (..)
+    , Kind (..)
     , outputSites
     , packageDirectories
     , unscannedPackages
@@ -59,7 +60,7 @@ data Disposition
       explicit refusal without disagreeing with it; a world that does
       answer one supplies the batch read over its exact read ('Carries')
       -}
-      World
+      World Text
     | {- | a test double over a real session, for a consumer that does not
       read several references at once
       -}
@@ -124,13 +125,13 @@ classified =
             "inspectPolicy"
             Update
             1
-            World
+            (World "its exact read answers no output reference")
         , row
             "offchain/test/Singular/CLI/InspectSpec.hs"
             "withReader"
             Update
             1
-            World
+            (World "its exact read answers no output reference")
         , row
             "offchain/test/Singular/CLI/StateCommandSpec.hs"
             "lyingAbout"
@@ -160,13 +161,13 @@ classified =
             "spec"
             Update
             2
-            World
+            (World "its exact read answers no output reference")
         , row
             "offchain/test/Singular/Registry/ReferencedOutputsSpec.hs"
             "failureSpec"
             Update
             1
-            (Double "refuses every read, to show the agreement property can fail")
+            Carries
         , row
             "offchain/test/Singular/Registry/SessionServicesSpec.hs"
             "rawSession"
@@ -238,7 +239,7 @@ classified =
             "inspectPolicy"
             Update
             1
-            World
+            (World "its exact read answers no output reference")
         , row
             "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs"
             "withSyntheticSavedRegistry"
@@ -299,6 +300,31 @@ classified =
             Update
             1
             Carries
+        ]
+
+-- | Whether a disposition has the record that sets the exact read also set the batch read.
+supplies :: Disposition -> Batch
+supplies = \case
+    Carries -> WithBatchRead
+    Builds -> WithBatchRead
+    _ -> WithoutBatchRead
+
+-- | The reason a disposition gives for withholding the batch read.
+reasonOf :: Disposition -> Text
+reasonOf = \case
+    AnswersAlike reason -> reason
+    World reason -> reason
+    Double reason -> reason
+    _ -> ""
+
+{- | The sites the table says exist: each with the batch read the record
+is said to set, which the scan derives from the source and must agree with.
+-}
+expectedSites :: Map (FilePath, Text, Kind, Batch) Int
+expectedSites =
+    Map.fromList
+        [ ((file, binding, kind, supplies disposition), count)
+        | ((file, binding, kind), (count, disposition)) <- Map.toList classified
         ]
 
 {- | What the census reads: every Haskell source of the repository with its
@@ -369,21 +395,25 @@ readRepository = do
 spec :: Spec
 spec = describe "every place that sets a session's exact read" $ do
     describe "the scan" $ do
-        it "finds a record update and a record construction" $ do
-            outputSites
-                [
-                    ( "a.hs"
-                    , T.unlines
-                        [ "import Singular.Registry.LedgerProvider"
-                        , "wrap s = s{outputs = f}"
-                        , "build = Session { outputs = g, other = 1 }"
-                        ]
-                    )
-                ]
-                `shouldBe` Map.fromList
-                    [ (("a.hs", "wrap", Update), 1)
-                    , (("a.hs", "build", Construction), 1)
+        it
+            "finds a record update and a record construction, and whether each sets the batch read"
+            $ do
+                outputSites
+                    [
+                        ( "a.hs"
+                        , T.unlines
+                            [ "import Singular.Registry.LedgerProvider"
+                            , "wrap s = s{outputs = f}"
+                            , "build = Session { outputs = g, other = 1 }"
+                            , "both s = s{outputs = f, referencedOutputs = h}"
+                            ]
+                        )
                     ]
+                    `shouldBe` Map.fromList
+                        [ (("a.hs", "wrap", Update, WithoutBatchRead), 1)
+                        , (("a.hs", "build", Construction, WithoutBatchRead), 1)
+                        , (("a.hs", "both", Update, WithBatchRead), 1)
+                        ]
         it "finds an update written over several lines, under an alias" $ do
             outputSites
                 [
@@ -394,11 +424,19 @@ spec = describe "every place that sets a session's exact read" $ do
                         , "    session"
                         , "        { LP.sessionTracer = t"
                         , "        , LP.outputs = \\query -> g query"
+                        , "        , LP.referencedOutputs = \\asked -> h asked"
+                        , "        }"
+                        , "stale session ="
+                        , "    session"
+                        , "        { LP.outputs = \\query -> g query"
                         , "        }"
                         ]
                     )
                 ]
-                `shouldBe` Map.fromList [(("b.hs", "wrap", Update), 1)]
+                `shouldBe` Map.fromList
+                    [ (("b.hs", "wrap", Update, WithBatchRead), 1)
+                    , (("b.hs", "stale", Update, WithoutBatchRead), 1)
+                    ]
         it "counts every site of one binding" $ do
             outputSites
                 [
@@ -411,7 +449,31 @@ spec = describe "every place that sets a session's exact read" $ do
                         ]
                     )
                 ]
-                `shouldBe` Map.fromList [(("c.hs", "spec", Update), 2)]
+                `shouldBe` Map.fromList
+                    [(("c.hs", "spec", Update, WithoutBatchRead), 2)]
+        it
+            "does not count the batch read of another record, a comment or a string"
+            $ do
+                outputSites
+                    [
+                        ( "f.hs"
+                        , T.unlines
+                            [ "import Singular.Registry.LedgerProvider"
+                            , "nested s = s{outputs = f, other = T{referencedOutputs = h}}"
+                            , "-- s{outputs = f, referencedOutputs = h}"
+                            , "commented s = s{outputs = f} -- referencedOutputs = h"
+                            , "quoted s = s{outputs = f, note = \"referencedOutputs = h\"}"
+                            , "next s = s{outputs = f}"
+                            , "other = T{referencedOutputs = h}"
+                            ]
+                        )
+                    ]
+                    `shouldBe` Map.fromList
+                        [ (("f.hs", "nested", Update, WithoutBatchRead), 1)
+                        , (("f.hs", "commented", Update, WithoutBatchRead), 1)
+                        , (("f.hs", "quoted", Update, WithoutBatchRead), 1)
+                        , (("f.hs", "next", Update, WithoutBatchRead), 1)
+                        ]
         it "ignores comments, strings, local names and another module's alias" $ do
             outputSites
                 [
@@ -462,7 +524,7 @@ spec = describe "every place that sets a session's exact read" $ do
             "classifies every discovered site, and discovers every classified site"
             $ \repository ->
                 outputSites (repositorySources repository)
-                    `shouldBe` Map.map fst classified
+                    `shouldBe` expectedSites
         it "notices a site the table does not classify, in any package" $ \repository -> do
             let extra path =
                     ( path
@@ -478,7 +540,7 @@ spec = describe "every place that sets a session's exact read" $ do
                 ]
                 $ \path ->
                     outputSites (extra path : repositorySources repository)
-                        `shouldNotBe` Map.map fst classified
+                        `shouldNotBe` expectedSites
         it "notices a classified site that is no longer in the sources" $ \repository -> do
             let without file = filter ((/= file) . fst) (repositorySources repository)
             forM_
@@ -486,7 +548,14 @@ spec = describe "every place that sets a session's exact read" $ do
                 , "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
                 ]
                 $ \file ->
-                    outputSites (without file) `shouldNotBe` Map.map fst classified
+                    outputSites (without file) `shouldNotBe` expectedSites
+    it "gives a reason for every site that withholds the batch read" $
+        [ site
+        | (site, (_, disposition)) <- Map.toList classified
+        , supplies disposition == WithoutBatchRead
+        , T.null (reasonOf disposition)
+        ]
+            `shouldBe` []
     describe "the package check" $ do
         it "reports a package none of whose sources were scanned" $
             unscannedPackages

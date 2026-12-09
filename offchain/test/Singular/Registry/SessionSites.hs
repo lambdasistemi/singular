@@ -21,6 +21,7 @@ record update is told from a construction.
 -}
 module Singular.Registry.SessionSites
     ( Kind (..)
+    , Batch (..)
     , outputSites
     , packageDirectories
     , unscannedPackages
@@ -39,21 +40,32 @@ import System.FilePath (takeDirectory, takeExtension)
 data Kind = Construction | Update
     deriving stock (Eq, Ord, Show)
 
-{- | Every site setting the session's @outputs@ field, with the number of
-such sites for each file, enclosing top-level binding and kind.
+{- | Whether the record that sets the exact read also sets the
+several-reference read: derived from the source, never typed.
 -}
-outputSites :: [(FilePath, Text)] -> Map (FilePath, Text, Kind) Int
+data Batch = WithBatchRead | WithoutBatchRead
+    deriving stock (Eq, Ord, Show)
+
+{- | Every site setting the session's @outputs@ field, with the number of
+such sites for each file, enclosing top-level binding, kind and whether the
+same record sets @referencedOutputs@.
+-}
+outputSites
+    :: [(FilePath, Text)] -> Map (FilePath, Text, Kind, Batch) Int
 outputSites sources =
     Map.fromListWith
         (+)
-        [ ((path, binding, kind), 1)
+        [ ((path, binding, kind, batch), 1)
         | (path, source) <- sources
-        , (binding, kind) <- sitesOf source
+        , (binding, kind, batch) <- sitesOf source
         ]
 
-sitesOf :: Text -> [(Text, Kind)]
+sitesOf :: Text -> [(Text, Kind, Batch)]
 sitesOf source =
-    [ (bindingAt scrubbed position, kindAt scrubbed position)
+    [ ( bindingAt scrubbed position
+      , kindAt scrubbed position
+      , batchAt qualifiers scrubbed position
+      )
     | position <- fieldPositions
     ]
   where
@@ -62,7 +74,7 @@ sitesOf source =
     fieldPositions =
         [ position
         | position <- wordPositions "outputs" scrubbed
-        , assignedField scrubbed position
+        , assignedField "outputs" scrubbed position
         , belongsToSession qualifiers scrubbed position
         ]
 
@@ -135,10 +147,10 @@ identChar :: Char -> Bool
 identChar c = isAlphaNum c || c == '_' || c == '\''
 
 -- | A record field being set: @{ outputs =@ or @, outputs =@.
-assignedField :: Text -> Int -> Bool
-assignedField text position =
+assignedField :: Text -> Text -> Int -> Bool
+assignedField field text position =
     startsRecordField (T.dropWhileEnd isSpace (qualifierFree before))
-        && isAssignment (T.drop (position + T.length "outputs") text)
+        && isAssignment (T.drop (position + T.length field) text)
   where
     before = T.take position text
     qualifierFree = T.dropWhileEnd (\c -> identChar c || c == '.')
@@ -214,16 +226,50 @@ kindAt text position = case openingBrace (T.take position text) of
 
 -- | The text before the innermost unmatched opening brace.
 openingBrace :: Text -> Maybe Text
-openingBrace before = go (0 :: Int) (T.length before)
+openingBrace before = (`T.take` before) <$> openingIndex before
+
+-- | The offset of the innermost unmatched opening brace.
+openingIndex :: Text -> Maybe Int
+openingIndex before = go (0 :: Int) (T.length before)
   where
     go depth index
         | index <= 0 = Nothing
         | otherwise = case T.index before (index - 1) of
             '}' -> go (depth + 1) (index - 1)
             '{'
-                | depth == 0 -> Just (T.take (index - 1) before)
+                | depth == 0 -> Just (index - 1)
                 | otherwise -> go (depth - 1) (index - 1)
             _ -> go depth (index - 1)
+
+{- | Whether the record around a field of the exact read also sets the
+several-reference read at its own level: between the record's braces, not
+in a record nested in it, and with the qualifier of the session record.
+-}
+batchAt :: [Text] -> Text -> Int -> Batch
+batchAt qualifiers text position = case openingIndex (T.take position text) of
+    Nothing -> WithoutBatchRead
+    Just open ->
+        let inside = T.drop (open + 1) text
+            body = T.take (closingOffset inside) inside
+        in  if any (sets open) (wordPositions "referencedOutputs" body)
+                then WithBatchRead
+                else WithoutBatchRead
+  where
+    -- a field of the record itself: one level inside its braces
+    sets open at =
+        let absolute = open + 1 + at
+        in  nestingBefore (T.drop (open + 1) (T.take absolute text)) == 0
+                && assignedField "referencedOutputs" text absolute
+                && belongsToSession qualifiers text absolute
+    closingOffset inside = go (0 :: Int) 0 (T.unpack inside)
+      where
+        go depth index = \case
+            [] -> index
+            '}' : _ | depth == 0 -> index
+            '}' : rest -> go (depth - 1) (index + 1) rest
+            '{' : rest -> go (depth + 1) (index + 1) rest
+            _ : rest -> go depth (index + 1) rest
+    nestingBefore t = T.count "{" t - T.count "}" t
 
 {- | The name of the top-level binding that holds an offset: the first word
 of the nearest line above it that starts in the first column with a
