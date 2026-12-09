@@ -126,13 +126,14 @@ test-suite koios-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
-  hs-source-dirs:   test
+  hs-source-dirs:   test ../test-tags
   main-is:          Main.hs
   other-modules:
     Singular.Provider.Koios.ClientSpec
     Singular.Provider.Koios.HttpSpec
     Singular.Provider.Koios.RecordedSpec
     Singular.Provider.Koios.RecorderSpec
+    Test.Tags
 
   build-depends:
     , aeson

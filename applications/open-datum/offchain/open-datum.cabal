@@ -101,7 +101,7 @@ executable open-datum
 -- made wrong and submits it, so that the node judges what the packaged commands
 -- decline before they send. It lives with the application whose request
 -- validator it exercises.
-    executable no-pin-refusals
+executable no-pin-refusals
   import:           warnings
   default-language: GHC2021
   hs-source-dirs:   refusals
