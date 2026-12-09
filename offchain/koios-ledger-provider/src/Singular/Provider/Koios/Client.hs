@@ -41,8 +41,9 @@ incomplete page. A range that states no total, or no range, is an ordinary
 whole answer.
 
 A call over a list of references sends them in requests of at most one page
-of them and puts the rows together in the order asked, so no request is
-large enough for the service to cut its answer at its row cap.
+of them, and never more than the service answers in one request, and puts
+the rows together in the order asked, so no request is large enough for the
+service to cut its answer at its row cap.
 -}
 module Singular.Provider.Koios.Client
     ( -- * Transport
@@ -278,7 +279,11 @@ data ClientConfig = ClientConfig
 
 -- | Pages of 1000 rows, Koios's maximum, and at most 100 pages.
 defaultClientConfig :: ClientConfig
-defaultClientConfig = ClientConfig{pageSize = 1000, pageCeiling = 100}
+defaultClientConfig = ClientConfig{pageSize = rowCap, pageCeiling = 100}
+
+-- | The most rows Koios puts in one answer.
+rowCap :: Int
+rowCap = 1000
 
 -- | A Koios client: a paging configuration and a transport.
 data Koios m = Koios
@@ -456,11 +461,12 @@ rowCount = \case
     _ -> 1
 
 {- | An unpaged request over a list of references, sent in requests of at
-most a page of them, one after another, and their rows put together in the
-order asked. An answer to a request holds at most one row for each reference
-it names, so none can reach the service's cap on rows and come back cut off
-with no stated total. The attempts are those of every request; a failure of
-any request is the failure of the whole call. An empty list is one request.
+most a page of them and never more than the service's cap on the rows of one
+answer, one after another, and their rows put together in the order asked. An
+answer to a request holds at most one row for each reference it names, so none
+can reach that cap and come back cut off with no stated total. The attempts are
+those of every request; a failure of any request is the failure of the whole
+call. An empty list is one request.
 -}
 batched
     :: (Monad m)
@@ -471,7 +477,7 @@ batched
     -> m (Either ClientFailure (Int, [b]))
 batched k request references decode = go 0 [] (chunks references)
   where
-    width = max 1 (pageSize (koiosConfig k))
+    width = max 1 (min rowCap (pageSize (koiosConfig k)))
     chunks xs = case splitAt width xs of
         (chunk, []) -> [chunk]
         (chunk, rest) -> chunk : chunks rest
