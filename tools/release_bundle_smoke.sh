@@ -279,6 +279,7 @@ case "$(uname -s)" in
         printed="$(bwrap --unshare-all --die-with-parent --ro-bind "$bundle" /bundle --proc /proc \
           --dev /dev --tmpfs /tmp --chdir /tmp --clearenv \
           --setenv singular_registry_datadir /bundle/share/singular-registry \
+          --setenv singular_ledger_provider_datadir /bundle/share/singular-registry \
           "/bundle/lib/$loader" --library-path /bundle/lib "/bundle/libexec/$program" --version)" \
           || fail standalone "$program does not run with only the bundle mounted"
         [ "$printed" = "$program $version (commit $commit)" ] \

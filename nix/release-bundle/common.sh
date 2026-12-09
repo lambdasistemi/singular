@@ -61,9 +61,10 @@ copy_data() {
       named="$(grep -a -o -E '/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]*' "$bundle/libexec/$program" | sort -u | head -n 30 | tr '\n' ' ')"
       fail "$program names no packaged data directory: data outputs [$(tr '\n' ' ' <"$work/$program.dataroots")] hold the files in [$(tr '\n' ' ' <"$work/$program.datadir")]; store paths it names: $named"
     fi
-    # the Cabal data-directory variable is what lets the launcher move it
-    [ "$(grep -a -c singular_registry_datadir "$bundle/libexec/$program")" -ge 1 ] \
-      || fail "$program does not read singular_registry_datadir"
+    # the Cabal data-directory variable of the package that owns the data is
+    # what lets the launcher move it
+    [ "$(grep -a -c singular_ledger_provider_datadir "$bundle/libexec/$program")" -ge 1 ] \
+      || fail "$program does not read singular_ledger_provider_datadir"
   done
   # Every data output either executable names must hold the same files, so
   # the one shipped is what whichever of them the program reads would give.
