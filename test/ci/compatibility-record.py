@@ -216,9 +216,33 @@ def main():
             v for v in document["validators"] if v["title"] == tool.REQUEST_VALIDATOR
         ]
         assert len(titled) == 1
-        titled[0]["hash"] = "0" * 56
+        # Another state validator, consistent with its own hash: the request
+        # validator applied with it is another application than the table names.
+        states = [
+            v for v in document["validators"] if v["title"] == tool.STATE_VALIDATOR
+        ]
+        assert len(states) == 1
+        states[0]["compiledCode"] += "00"
+        states[0]["hash"] = tool.script_hash_v3(bytes.fromhex(states[0]["compiledCode"]))
         blueprint.write_text(json.dumps(document))
         refuses("differs from what the table gives")
+        restore()
+        # The stated hash of the request validator is not the hash of its code.
+        document = json.loads(blueprint.read_text())
+        titled = [
+            v for v in document["validators"] if v["title"] == tool.REQUEST_VALIDATOR
+        ]
+        titled[0]["hash"] = "0" * 56
+        blueprint.write_text(json.dumps(document))
+        refuses("does not hash to its stated hash")
+        restore()
+        # No state validator.
+        document = json.loads(blueprint.read_text())
+        document["validators"] = [
+            v for v in document["validators"] if v["title"] != tool.STATE_VALIDATOR
+        ]
+        blueprint.write_text(json.dumps(document))
+        refuses("carries 0 validators titled")
         restore()
         document = json.loads(blueprint.read_text())
         document["validators"] = [
@@ -297,7 +321,14 @@ def main():
         # An applied state policy that names the packaged application twice: the
         # record cannot tell which one the commands derive, and says so.
         value = table()
-        twin = copy.deepcopy(value["applications"][0])
+        packaged = tool.read_packaged_policy(blueprint)
+        twin = copy.deepcopy(
+            next(
+                row
+                for row in value["applications"]
+                if row["application-policy"] == packaged
+            )
+        )
         twin["state-policy"] = "d" * 56
         twin["singular-releases"] = []
         twin["application-releases"] = []
