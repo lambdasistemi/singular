@@ -368,6 +368,46 @@ def controls():
             )
 
 
+def codec_check():
+    """The model's byte codec of the state, locator and configuration preimages gives the
+    bytes of the shared table of vectors, and a table with one byte changed is refused."""
+    table = REPOSITORY / "offchain" / "test" / "fixtures" / "preimage-vectors.json"
+    source = PROJECT / "lean" / "PreimageCodecCheck.lean"
+
+    def run(path):
+        return subprocess.run(
+            ["lake", "--keep-toolchain", "env", "lean", "--run", str(source), str(path)],
+            cwd=PROJECT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    result = run(table)
+    require(result.returncode == 0, "the model codec disagrees with the vector table:\n" + result.stdout)
+    for role in ("state", "locator", "configuration"):
+        require(any(f" {role}-" in f" {line.split(None, 1)[1]}" for line in result.stdout.splitlines() if line.startswith("ok   ")), f"no {role} vector was checked")
+    print("PASS " + result.stdout.strip().splitlines()[-1])
+    data = json.loads(table.read_text())
+    changed = False
+    for vector in data["vectors"]:
+        if vector["role"] == "state":
+            text = vector["preimage"]
+            vector["preimage"] = text[:-1] + ("0" if text[-1] != "0" else "1")
+            changed = True
+            break
+    require(changed, "the table holds no state vector to plant a fault in")
+    with tempfile.TemporaryDirectory() as folder:
+        planted = Path(folder) / "planted.json"
+        planted.write_text(json.dumps(data))
+        refused = run(planted)
+    require(
+        refused.returncode != 0 and "BAD  state-" in refused.stdout,
+        "a state vector with one byte changed was not refused:\n" + refused.stdout,
+    )
+    print("PASS control: a state vector with one byte changed is refused by the model codec")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path)
@@ -378,6 +418,7 @@ def main():
         controls()
     elif args.report:
         compiled(args.report, args.statement_stage)
+        codec_check()
     else:
         preflight(args.statement_stage)
 
