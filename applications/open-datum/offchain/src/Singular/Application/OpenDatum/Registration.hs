@@ -161,8 +161,8 @@ import Singular.State.Script
 openDatumHost :: RequestParameters -> Host
 openDatumHost parameters =
     Host
-        { hostScripts = \blueprint _ -> do
-            script <- requestScriptFromBlueprint blueprint
+        { hostScripts = \blueprint state _ -> do
+            script <- requestScriptFromBlueprint blueprint state
             pure (requestPolicy (RequestScript script Attached), [script])
         , hostCreation = \owned seed registry -> case owned of
             [(script, source)] ->
@@ -185,14 +185,13 @@ opened: the state validator of this release is the one the blueprint has for
 this release's request validator, and the table of releases says which release
 serves the registry otherwise.
 -}
-refuseUnservedRegistry
-    :: Blueprint -> Script ConwayEra -> Asset -> IO ()
-refuseUnservedRegistry blueprint script token = do
+refuseUnservedRegistry :: Blueprint -> Asset -> IO ()
+refuseUnservedRegistry blueprint token = do
     state <-
         either
             (failWith ClientRefusal . ("the state validator: " <>))
             pure
-            (stateScriptFromBlueprint blueprint (PolicyID (hashScript script)))
+            (stateScriptFromBlueprint blueprint)
     refuseUnserved (PolicyID (hashScript state)) token
 
 -- ---------------------------------------------------------
@@ -212,7 +211,7 @@ runBook env a = do
         registry = RegistryIdentity (StatePolicyId (scriptHashBytes statePolicy)) name
         key = unKey (bookArgsKey a)
         policy = PolicyID (hashScript script)
-    refuseUnservedRegistry blueprint script token
+    refuseUnservedRegistry blueprint token
     stateWrite env (bookArgsStateDir a) token "insert" ws $ \wc reconciled -> do
         let payer = wcCaller wc
         refund <-
@@ -357,7 +356,7 @@ runPending command step build env a = do
         magic = providerMagic (writeProvider ws)
         token = accessToken (pendingArgsAccess a)
         pending = pendingArgsPending a
-    refuseUnservedRegistry blueprint script token
+    refuseUnservedRegistry blueprint token
     stateWrite env (pendingArgsStateDir a) token command ws $ \wc reconciled -> do
         let payer = wcCaller wc
         (confirmed, (refund, locked)) <-
@@ -444,7 +443,7 @@ runHolding command step outputField build env a = do
         token@(PolicyID policy, AssetName name) = accessToken (holdingArgsAccess a)
         magic = providerMagic (writeProvider ws)
         reference = holdingArgsHolding a
-    refuseUnservedRegistry blueprint script token
+    refuseUnservedRegistry blueprint token
     stateWrite env (holdingArgsStateDir a) token command ws $ \wc reconciled -> do
         let payer = wcCaller wc
         (confirmed, (expected, donated)) <- sendStep
@@ -489,11 +488,16 @@ runHolding command step outputField build env a = do
 -- ---------------------------------------------------------
 
 requestScriptIn :: Blueprint -> IO (Script ConwayEra)
-requestScriptIn blueprint =
+requestScriptIn blueprint = do
+    state <-
+        either
+            (failWith ClientRefusal . ("the state validator: " <>))
+            pure
+            (stateScriptFromBlueprint blueprint)
     either
         (failWith ClientRefusal . ("the request validator: " <>))
         pure
-        (requestScriptFromBlueprint blueprint)
+        (requestScriptFromBlueprint blueprint (hashScript state))
 
 {- | Where the request validator is taken from: a live reference copy of it
 when the chain holds one, else the transaction carries it.

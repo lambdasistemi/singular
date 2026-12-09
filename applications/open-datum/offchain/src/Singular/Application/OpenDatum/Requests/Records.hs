@@ -55,18 +55,18 @@ import PlutusTx.Builtins.Internal
     )
 import PlutusTx.IsData.Class (FromData (..), ToData (..))
 
-import Cardano.Crypto.Hash (hashFromBytes, hashToBytes)
+import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.BaseTypes (Network, TxIx (..))
+import Cardano.Ledger.BaseTypes (Network)
 import Cardano.Ledger.Credential
     ( Credential (..)
     , StakeReference (..)
     )
-import Cardano.Ledger.Hashes (ScriptHash (..), extractHash)
+import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Keys (KeyHash (..))
 import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
 import Cardano.Ledger.Plutus.TxInfo (transAddr)
-import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
+import Cardano.Ledger.TxIn (TxIn)
 
 import Singular.Registry.TrieState
     ( RegistryIdentity (..)
@@ -304,10 +304,11 @@ approvalNameOf r = do
 
 -- | The actions of the request validator's mint.
 data MintAction
-    = {- | Create the configuration record of a registry: the registry, the
-      seed its genesis spends, and the index of the record's output.
+    = {- | Create the configuration record of a registry: the seed its genesis
+      spends and the index of the record's output. The registry is not in the
+      redeemer: the validator derives it from the seed and its own policy.
       -}
-      ConfigurationCreate RegistryIdentity TxIn Integer
+      ConfigurationCreate TxIn Integer
     | -- | Book the registration held by the output at this index.
       BookRegistration Integer
     | -- | Burn approvals; grants nothing.
@@ -321,19 +322,8 @@ mintRedeemer :: [MintAction] -> PLC.Data
 mintRedeemer = PLC.List . map action
   where
     action = \case
-        ConfigurationCreate registry (TxIn (TxId seed) (TxIx index)) output ->
-            let RegistryIdentity (StatePolicyId policy) (AssetName name) = registry
-            in  PLC.Constr
-                    0
-                    [ PLC.B policy
-                    , PLC.B (SBS.fromShort name)
-                    , PLC.Constr
-                        0
-                        [ PLC.B (hashToBytes (extractHash seed))
-                        , PLC.I (toInteger index)
-                        ]
-                    , PLC.I output
-                    ]
+        ConfigurationCreate seed output ->
+            PLC.Constr 0 [seedData seed, PLC.I output]
         BookRegistration output -> PLC.Constr 1 [PLC.I output]
         ApprovalBurn -> PLC.Constr 2 []
         BookTermination reference output -> PLC.Constr 3 [seedData reference, PLC.I output]
