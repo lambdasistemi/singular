@@ -418,24 +418,24 @@ separationRows vectors = describe "the roles are separated" $ do
             (vectorId v, blake2b withoutConstructor)
                 `shouldNotBe` (vectorId v, name)
 
-    it "names another token for the bare seed of a state" $
-        forM_
+    it "names another token for the bare seed of a state"
+        $ forM_
             [ (seed, application)
             | Vector{vectorInput = State seed application} <- vectors
-            ] $
-            \(seed@(TxIn (TxId hash) (TxIx index)), application) -> do
-                let bareSeed =
-                        BL.toStrict . serialise $
-                            Constr
-                                0
-                                [ B (hashToBytes (extractHash hash))
-                                , I (fromIntegral index)
-                                ]
-                    name = nameBytes (stateTokenName seed application)
-                -- the control: the name is the hash of the state preimage
-                blake2b (encodePreimage (State seed application)) `shouldBe` name
-                blake2b (bareSeed <> application) `shouldNotBe` name
-                blake2b bareSeed `shouldNotBe` name
+            ]
+        $ \(seed@(TxIn (TxId hash) (TxIx index)), application) -> do
+            let bareSeed =
+                    BL.toStrict . serialise $
+                        Constr
+                            0
+                            [ B (hashToBytes (extractHash hash))
+                            , I (fromIntegral index)
+                            ]
+                name = nameBytes (stateTokenName seed application)
+            -- the control: the name is the hash of the state preimage
+            blake2b (encodePreimage (State seed application)) `shouldBe` name
+            blake2b (bareSeed <> application) `shouldNotBe` name
+            blake2b bareSeed `shouldNotBe` name
 
 distinct :: (Ord a) => [a] -> Bool
 distinct xs = Set.size (Set.fromList xs) == length xs

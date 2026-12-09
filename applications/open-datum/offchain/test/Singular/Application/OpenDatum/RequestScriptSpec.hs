@@ -166,21 +166,23 @@ spec = do
             present table `shouldBe` True
             present without `shouldBe` False
         it
-            "is the one the pinned identity records, before the state hash is applied" $ do
-            script <- compiledUnapplied
-            pinned <- pinnedScriptHash
-            hashScript script `shouldBe` pinned
+            "is the one the pinned identity records, before the state hash is applied"
+            $ do
+                script <- compiledUnapplied
+                pinned <- pinnedScriptHash
+                hashScript script `shouldBe` pinned
         it
-            "is the one the library reads from the blueprint and applies the state hash to" $ do
-            blueprint <- blueprintHere
-            state <- compiledState
-            expected <- hashScript <$> compiledScript
-            unapplied <- pinnedScriptHash
-            fmap
-                hashScript
-                (requestScriptFromBlueprint blueprint (hashScript state))
-                `shouldBe` Right expected
-            expected `shouldNotBe` unapplied
+            "is the one the library reads from the blueprint and applies the state hash to"
+            $ do
+                blueprint <- blueprintHere
+                state <- compiledState
+                expected <- hashScript <$> compiledScript
+                unapplied <- pinnedScriptHash
+                fmap
+                    hashScript
+                    (requestScriptFromBlueprint blueprint (hashScript state))
+                    `shouldBe` Right expected
+                expected `shouldNotBe` unapplied
         it
             "gives the policy and the address of the tokens and the pending registrations"
             $ do

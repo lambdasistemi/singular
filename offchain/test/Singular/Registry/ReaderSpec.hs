@@ -161,7 +161,7 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
                                         if readName == R.NetworkRead
                                             then failed
                                             else providerAnswer (R.observedNetwork observed)
-                                , LP.outputs = \query -> case query of
+                                , LP.outputs = \case
                                     LP.HoldingAsset asset
                                         | asset == activeAssetOf request ->
                                             pure
@@ -345,8 +345,8 @@ bridgeOf q = do
         if (role == ("state" :: Text)) /= phase
             then pure Nothing
             else
-                fmap Just $
-                    withObject
+                Just
+                    <$> withObject
                         "preimage fields"
                         ( \p -> case role of
                             "state" -> do
@@ -583,8 +583,8 @@ answerOf bridge request q v = do
                 R.LocatorOpeningMismatch
                     <$> (field "registry" fields >>= registryWith bridge)
             "configurationOtherTransaction" ->
-                R.ConfigurationOtherTransaction
-                    <$> (txIdOf32 <$> field "locator" fields)
+                R.ConfigurationOtherTransaction . txIdOf32
+                    <$> field "locator" fields
                     <*> (txIdOf32 <$> field "configuration" fields)
             "conflictingEvidence" -> pure R.ConflictingEvidence
             _ -> fail "unknown refusal constructor"

@@ -69,8 +69,8 @@ spec = do
 
     describe "the actions of the state policy" $ do
         it
-            "genesis carries the seed as an output reference and the application" $
-            genesisRedeemer (txInOf 'a' 3) application
+            "genesis carries the seed as an output reference and the application"
+            $ genesisRedeemer (txInOf 'a' 3) application
                 `shouldBe` PLC.Constr
                     0
                     [ PLC.Constr 0 [PLC.B (BS.replicate 32 0x61), PLC.I 3]
