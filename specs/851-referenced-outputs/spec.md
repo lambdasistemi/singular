@@ -53,8 +53,11 @@ this read; its contract is the requirements below, bound to tests.
   of distinct producing transactions and addresses, never with references that share them. Because each address read
   is the exact read's own request, a page limit refuses the batch only when it would refuse the exact read of one of
   the asked references (this keeps "agrees with the exact read").
-- **released session refuses**: after its session is released the read refuses with `ReleasedSession`, like every
-  other read.
+- **released session refuses**: after its session is released, the read refuses with `ReleasedSession` whenever it
+  reaches the provider, like every other read. Through the chained view, a reference settled by a staged transaction is
+  answered as the chained view's exact read answers it, so the two reads keep agreeing; the chained view itself holds no
+  release guard for locally settled answers today, for either read (a limit recorded with the pull request, not changed
+  here).
 
 ## Non-goals
 
