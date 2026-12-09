@@ -47,8 +47,12 @@ this read; its contract is the requirements below, bound to tests.
 - **every session wrapper carries the read**: each wrapper that rewrites the exact read of a session (chained view,
   read tracing, session evidence, test stubs) rewrites this read consistently, so no wrapper serves the unwrapped
   answer.
-- **Koios reads in batches**: the Koios provider answers with a number of requests that does not grow with the number of
-  asked references up to its batch width.
+- **Koios reads in batches**: the Koios provider never reads per asked reference. References produced by the same
+  transactions share one transaction read, and references whose outputs sit at the same address share one address
+  read, made exactly as the exact read makes it for that address. The number of requests grows at most with the number
+  of distinct producing transactions and addresses, never with references that share them. Because each address read
+  is the exact read's own request, a page limit refuses the batch only when it would refuse the exact read of one of
+  the asked references (this keeps "agrees with the exact read").
 - **released session refuses**: after its session is released the read refuses with `ReleasedSession`, like every
   other read.
 
