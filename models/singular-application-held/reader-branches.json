@@ -60,7 +60,7 @@
       "proofStatus": "PROVED"
     },
     {
-      "branch": "unit token with valid live control",
+      "branch": "unit token with valid live control and the recognised state naming the published application",
       "theorem": "SingularApplicationHeld.ReaderStatements.live_inversion",
       "answer": "live",
       "proofStatus": "PROVED"
@@ -135,6 +135,18 @@
       "branch": "no token; recognised state names another application than the published one",
       "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application",
       "answer": "refused foreign application",
+      "proofStatus": "PROVED"
+    },
+    {
+      "branch": "unit token in custody; recognised state names another application than the published one",
+      "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application_on_active",
+      "answer": "refused foreign application",
+      "proofStatus": "PROVED"
+    },
+    {
+      "branch": "unit token in custody; state read missing, failed or incomplete",
+      "theorem": "SingularApplicationHeld.ReaderStatements.active_state_unavailable",
+      "answer": "unavailable state with the same reason",
       "proofStatus": "PROVED"
     }
   ]

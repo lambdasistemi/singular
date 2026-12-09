@@ -2078,6 +2078,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -2180,7 +2181,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "59af0609b4440842757278a68e7ef1042049cb88b02a88a7a5559ef8ac67d7ef",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -3349,6 +3350,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -3451,7 +3453,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "0410bdfd2c4398e7bd70e5e4d2b1a9ce6bf47a22337f06b994eb3c1c4e60fb57",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -5167,6 +5169,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -5269,7 +5272,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "e27369b3974d9e1bbadfb92125309f8ba421fe1cb51abd0cb864ffc3bfbc10f6",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -6438,6 +6441,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -6540,7 +6544,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "9e4ec3d09cf32ccd956644f12fca4024e39d11b9e73a4d8b1b8f42fb5f9e7285",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -7646,6 +7650,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.ObservedOutput",
@@ -7732,7 +7737,7 @@
         "Singular.TokenKind.terminal"
       ],
       "compiledTypeSha256": "c6d05299875a85714f5f40615391a47f2191507dfbe1ec3c5a0a35390fd1a4ce",
-      "walkedClosureSha256": "420e68c7aae744cf7d5351bff790cddae5cc36085de56e0c9f0b1a542353a791",
+      "walkedClosureSha256": "1fc349fb89e14a4c47597672f8469e2e502767834f6ed4c6051979031acad8f4",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -8807,6 +8812,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -8909,7 +8915,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "957052139d4ed3fc3ebd51d2130886c806ae30856df0199523cdc41b9f2873f0",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -10078,6 +10084,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -10180,7 +10187,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "04fb659e8d98e4bed3bb3b0fe57f7828a041f8fb73dbacfb277725a1962f37ea",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -11477,6 +11484,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -11579,7 +11587,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "6fdc5c90a07faac1b59fb6df423ea739b7e5620ebed99e88bfeb1cdfc77623ca",
-      "walkedClosureSha256": "68443cdfdb17795ee9efa4499a37e19d80341cbc3c5fb1782ccba782fa5edb3f",
+      "walkedClosureSha256": "3d3c2198c955cd83bc0571158b4832b26780d446fdaaa01370ca810a1b8e9d40",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",
@@ -12748,6 +12756,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.Money.Correspondence",
         "NoPin.ApplicationRequests.Money.oldGenesis",
@@ -12850,7 +12859,7 @@
         "Singular.applyEdge"
       ],
       "compiledTypeSha256": "1c53f16431b727248061322d86a615e2ed01fdaaf2fd93fc9e71b29c3abd3ef3",
-      "walkedClosureSha256": "11a20d54d73aa8c3f8b54c79a69b2b520bb41b4f91aba05ea275cffa55054ee7",
+      "walkedClosureSha256": "405072495c852e3c6b076c728b47870e66c127a50a1d743ec1f2f00fdff894f2",
       "changedConstantDispositions": {
         "NoPin.ApplicationRequests.Address": "The full holding address correction includes staking in the approved registration and its derived observations.",
         "NoPin.ApplicationRequests.Address.casesOn": "The full holding address correction includes staking in the approved registration and its derived observations.",

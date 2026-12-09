@@ -12,7 +12,7 @@ REPOSITORY = PROJECT.parent.parent
 APPLICATION = REPOSITORY / "models/open-datum-application-held"
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 FROZEN_TYPES = {
-    "shared": "d74277960c1461b9c80755b86a5be1da6c7af2a056e74b5e3ff70bd1f207f51e",
+    "shared": "943d1908b5cf51e8966b6d7b18b11a8581d9baa160ac8c77232a9d2925ba0d02",
     "application": "53a6816d6995b73784703cc1641ffe94eacbe3b2e9036ca2c933576ad0c63ca7",
 }
 
@@ -42,7 +42,7 @@ def manifests(scope):
 def preflight(scope="shared"):
     for (kind, project), ledger in zip(projects(scope), manifests(scope), strict=True):
         rows = ledger["statements"]
-        count = 57 if kind == "shared" else 6
+        count = 61 if kind == "shared" else 6
         require(len(rows) == count, f"expected {count} reader statements in {kind}")
         types = {row["name"]: row["typeSha256"] for row in rows}
         require(len(types) == count, "duplicate reader statement")
@@ -258,7 +258,7 @@ def corpus(report, driver, neutral_driver):
         json.loads(line) for line in report.read_text().splitlines() if line.strip()
     ]
     require(
-        len(expected) == 38 and len({row["name"] for row in expected}) == 38,
+        len(expected) == 40 and len({row["name"] for row in expected}) == 40,
         "reader corpus extent differs",
     )
     require(observed == expected, "reader corpus is stale")
@@ -324,7 +324,7 @@ def generate_corpus(report):
         for line in report.read_text().splitlines()
         if line.startswith("{")
     ]
-    require(len(rows) == 38, "reader generated corpus extent differs")
+    require(len(rows) == 40, "reader generated corpus extent differs")
     target = APPLICATION / "reader-corpus.json"
     target.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
     (PROJECT / "reader-corpus.json").write_text(

@@ -19,7 +19,7 @@
     },
     "SingularApplicationHeld.readNeutralKey": {
       "typeSha256": "a747586260cce3f6e3fac5d18a7b2f327764930c3a84d223d435c71e7f08a170",
-      "valueSha256": "eb7c301bfa04698af4c09c4d0cb51bad99fd3cc4b41db9cf285b785834102301"
+      "valueSha256": "6bc85a729bce346a83921063e46c273508fef1916c08e3bbe9a0557b0d61366e"
     },
     "SingularApplicationHeld.recognizeReaderState": {
       "typeSha256": "6b8939e121fd2e48441ecc1c0748b2696a25851c024cd18261591a1ee4125ffb",
@@ -41,7 +41,7 @@
   "statements": [
     {
       "name": "SingularApplicationHeld.NeutralReaderStatements.active_inversion",
-      "typeSha256": "27ff286d67fb0e7c57d38a151e0474551b35b88594be0d9c09adc16f2ef07b50",
+      "typeSha256": "57bebcccc89347e6ea64af539628549f9a5e97e82f650ae168fe25e22271936c",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -60,12 +60,21 @@
     },
     {
       "name": "SingularApplicationHeld.NeutralReaderStatements.active_sound",
-      "typeSha256": "cb4928706ce8f790dbc8fe9adf1c1e313230a18aca94c50e5af23507a9db25c7",
+      "typeSha256": "88908fbfd10c86d717b9dc76a973bdc6eea99da4e4d394393330d3eb0fa91140",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
         "Quot.sound",
         "Classical.choice"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.NeutralReaderStatements.active_state_unavailable",
+      "typeSha256": "5ee79ad52d8bc4064474723dbaff80aa7a64fb54bf4416eabb85e3331280d7d4",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "propext",
+        "Quot.sound"
       ]
     },
     {
@@ -136,6 +145,15 @@
       ]
     },
     {
+      "name": "SingularApplicationHeld.NeutralReaderStatements.foreign_application_on_active",
+      "typeSha256": "1ab27bcb947a57651f4edcaca19d5bf528055be610ca7a6bd95ca0850a699265",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "name": "SingularApplicationHeld.NeutralReaderStatements.foreign_state_policy",
       "typeSha256": "1bfe11f6d12729bbd269e8c39d496863448a11bb53ca0cd6219d5cf09a57110b",
       "proofStatus": "PROVED",
@@ -145,8 +163,8 @@
       ]
     },
     {
-      "name": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_state",
-      "typeSha256": "cd880233b2c8e6029f69f99402c8732f4b3717ae6e8953b38faa54e88bdbf577",
+      "name": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_trie",
+      "typeSha256": "b955325f0a2273e009f2fe22d26f5f5665903a601df2a9a9d30cfe636eda9f3f",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -306,6 +324,15 @@
       ]
     },
     {
+      "name": "SingularApplicationHeld.ReaderStatements.active_state_unavailable",
+      "typeSha256": "5d596ec30fd42290a72725412f6dea7e2d0f9a11cba67a83cd2f1669cb8cd404",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "name": "SingularApplicationHeld.ReaderStatements.conflicting_outputs",
       "typeSha256": "b857250e22f098ec6ab756d9709d9c93f821004b4145daa325b9276126753710",
       "proofStatus": "PROVED",
@@ -333,6 +360,15 @@
       ]
     },
     {
+      "name": "SingularApplicationHeld.ReaderStatements.foreign_application_on_active",
+      "typeSha256": "67128311ebba0861c714667f9140cee5798d224e3ddb995bdc3b5619dfa64c09",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "name": "SingularApplicationHeld.ReaderStatements.foreign_state_policy",
       "typeSha256": "fa6d5e4bb0b5724175a3dfec632ac5e5804cb81efa32590fa584e2a5beb3d4e6",
       "proofStatus": "PROVED",
@@ -342,8 +378,8 @@
       ]
     },
     {
-      "name": "SingularApplicationHeld.ReaderStatements.holding_answer_ignores_state",
-      "typeSha256": "39320feb05a82a3828ce00896db7c0d956774560bc195c662528522585135e8a",
+      "name": "SingularApplicationHeld.ReaderStatements.holding_answer_ignores_trie",
+      "typeSha256": "1978f907134a4d7c351ffb02c693d3605d00ab9cefdc941007fd1a52f1bb007c",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -353,7 +389,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.invalid_live_control",
-      "typeSha256": "cde76f7cd9d6999ee22855cf349c76156804ab33d1df51ad8c52b080ee9fedad",
+      "typeSha256": "44d9c7acbab04a8c046f72f77b8ee4ed4975c8b86d8ba8b32653d37504347021",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -372,7 +408,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.live_inversion",
-      "typeSha256": "c0ebb185d046ab3c380ad9477c8371edd444f4a334884305932cbcc4398306f0",
+      "typeSha256": "da23d0c4402ff202f272c4b233c810caf7f193639eb27c17f51a4456a949dc89",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -382,7 +418,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.live_sound",
-      "typeSha256": "58487f11141631fbcccd19371e810730a3d19eee4c6198245144a28c4902863c",
+      "typeSha256": "c578243feb50402e8226d156f580dbdb0fe198e9248ed595b31dc72e1498c62f",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -430,7 +466,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.pending_termination_inversion",
-      "typeSha256": "071f7f79a8ce75f3e3d48137ef95c201b760fa13e1dce0ea09641bfef60e9313",
+      "typeSha256": "3bd3ed431d5cde241c7040e83bfc0a27c03d1da06915b1c91d13ae7761e3d216",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -440,7 +476,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.pending_termination_sound",
-      "typeSha256": "346d626f380252247e76642e1268f2707bd4e3b637075ddfc0ca9fd5ea1e1e7e",
+      "typeSha256": "b2f7f4115c665053819b9a4daf032b95682a977b201f8b56a300740a43d1636b",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -450,7 +486,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.registration_is_not_a_holding",
-      "typeSha256": "f81b0a25d7e67c54fb3204c3cf6dcc3759f95d1b64b2daca1ddab0b3144a9764",
+      "typeSha256": "97abf97f0fc6cb24eb486fde1961937256cc0661fa9cb687ed1c3f36d3271fec",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -545,7 +581,7 @@
     },
     {
       "name": "SingularApplicationHeld.ReaderStatements.undecodable_holding",
-      "typeSha256": "08cbe665608bdfd0f3eaa62deee2f21385b310a830c16bdfce7ee6d46cdcdb15",
+      "typeSha256": "b1d383f8a902e99b3773af8a194ca11951a8e5f0bfeeefdea6a50dc0a7d231bd",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext",
@@ -573,7 +609,7 @@
   ],
   "generated": {
     "method": "Native Lean environment types, standard axioms and walked definitions",
-    "reportSha256": "c2a2321cd31181d3e02e7dd4fb52d317e2984f1d23d0283cd101eab3df5810dc",
+    "reportSha256": "5a30225a87a0a62df9719c2d5c74f17e3be85590cede59d3e7a7a878f44ae8be",
     "approvedStatementRevision": "a7d4f1b6fbc3e972ef29d0fa695dc1df5131d5d7"
   },
   "doNotEdit": "Regenerate statement types and axioms from ReaderAudit and corpus answers from readerCorpus; witness and mutant plans are author proposals.",
@@ -1311,8 +1347,8 @@
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.Guard.casesOn": {
-      "typeSha256": "6968e4b19b8424525d84fb24044759fa2ef399efa8c4840ed32abea1a07aee2e",
-      "valueSha256": "8cc01fec247adcea8b81fe9e6748c0aae76acb05a56ac7e82232e3849662ac19"
+      "typeSha256": "28435d37493318c4931e3ff9e38f66d7df9a2aaaa07b702ab4cfa940d034e7f7",
+      "valueSha256": "352a827c9e87ce010aaf1f587a7d6493521beba32fc228b04717c7b45bad6cb9"
     },
     "SingularApplicationHeld.Guard.changeApproval": {
       "typeSha256": "8cc5b62825564adcbfccad3bd84908f64eed7880baa14130d65f8e601c148f9d",
@@ -1336,7 +1372,7 @@
     },
     "SingularApplicationHeld.Guard.ctorIdx": {
       "typeSha256": "3e0b612de357b3acf908e8b9a313ee493c9e0ee2992ed15023fd26de989cd916",
-      "valueSha256": "4082e67c943ca6cff5cc14f6202c8be32a358061608c896794e189fb8d8fc894"
+      "valueSha256": "1591faa395185caf8a53ec50e9eecbf38a62289a7551512d35f70a2da66564b2"
     },
     "SingularApplicationHeld.Guard.foldAddress": {
       "typeSha256": "8cc5b62825564adcbfccad3bd84908f64eed7880baa14130d65f8e601c148f9d",
@@ -1390,6 +1426,10 @@
       "typeSha256": "8cc5b62825564adcbfccad3bd84908f64eed7880baa14130d65f8e601c148f9d",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
+    "SingularApplicationHeld.Guard.genesisApplicationDistinct": {
+      "typeSha256": "8cc5b62825564adcbfccad3bd84908f64eed7880baa14130d65f8e601c148f9d",
+      "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
     "SingularApplicationHeld.Guard.genesisEmpty": {
       "typeSha256": "8cc5b62825564adcbfccad3bd84908f64eed7880baa14130d65f8e601c148f9d",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -1411,7 +1451,7 @@
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.Guard.rec": {
-      "typeSha256": "0c7562218fdc7a95351a612f0979d211d5eaa09646f3617921a2a32bbbc38640",
+      "typeSha256": "2b5c8bc6f9ca27f65be3d3f4ba60e0578e743560e89cc06f755c18d28d42e823",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.Guard.registrationDeposit": {
@@ -2110,6 +2150,10 @@
       "typeSha256": "266c7d9d68e2be1e2d5a23b162f73ac5522d3da344c896c73a9a7ed754782af5",
       "valueSha256": "e357d8962491748c95d63fb3d6bbe6e2272c07a285b5028c415edfee12b31465"
     },
+    "SingularApplicationHeld.StateNamesPublished": {
+      "typeSha256": "a4f16e9f90c8fdee67b4117d7b0563eac53a4875982513614c309bb75801b2aa",
+      "valueSha256": "22bed003275ae6a18e47ecb3d688b473076ccd5a02ed731115d8c8231c161e54"
+    },
     "SingularApplicationHeld.TrieCommit": {
       "typeSha256": "b4611575b2b62eb57ff8b514cf96bf01666158b035ac2fcc89065136260d1e05",
       "valueSha256": "4847b484d4297abab21fa69b3e76f1b884b73318f34f4f8127cb545bfc747ac5"
@@ -2220,7 +2264,7 @@
     },
     "SingularApplicationHeld.genesis": {
       "typeSha256": "0f73bf2abff07b51e49b754ff19667744e002a976d4930d93cbe37c2da96531b",
-      "valueSha256": "2d4f2678a335a116d1b4d7de97dbd7d8b8bdae3b721cb1f81b75a01ddf1073b6"
+      "valueSha256": "c798a4542ca45f7a8864d34c9265f64eecc68b64e8fc36c3f7886bfacb02a70a"
     },
     "SingularApplicationHeld.historyDomain": {
       "typeSha256": "660dc9dfa7e6e418263c69175992fb12c98c0ac0edb37a823f3b02d3d1d5808a",
@@ -2420,47 +2464,47 @@
     },
     "SingularApplicationHeld.readNeutralKey": {
       "typeSha256": "a747586260cce3f6e3fac5d18a7b2f327764930c3a84d223d435c71e7f08a170",
-      "valueSha256": "eb7c301bfa04698af4c09c4d0cb51bad99fd3cc4b41db9cf285b785834102301"
-    },
-    "SingularApplicationHeld.readNeutralKey._sparseCasesOn_1": {
-      "typeSha256": "7b5937080f14b0121b209507e65fa95ba3ab1c4617c47acdcb5d1c99752d4dff",
-      "valueSha256": "a1cf500e6e281985891e902a6902d323d0a0a1340255f2df730dd0dbdd02a53e"
+      "valueSha256": "6bc85a729bce346a83921063e46c273508fef1916c08e3bbe9a0557b0d61366e"
     },
     "SingularApplicationHeld.readNeutralKey._sparseCasesOn_13": {
-      "typeSha256": "d0e4b0f7e1bba8b12af7685de4cd6f88b6be47c3f4c86fee6dfd644129bfa46e",
-      "valueSha256": "1459f99fd9a97460f12ac3e6c930a2545cd9c7d064c969b70bf4676a05e7e5df"
+      "typeSha256": "9029e14a5fa7f5dbe5f354acfd3c513843a8066b6cd0219c0b1c5ded4c5e6fd1",
+      "valueSha256": "b17f2026f2d759a71399c8d5b988d96b19e7735e67371502c1b01d46569b0d80"
+    },
+    "SingularApplicationHeld.readNeutralKey._sparseCasesOn_3": {
+      "typeSha256": "622711db37876c579a41df8ba8022663bd1223cfb1e933faf32fd878bfb8a87f",
+      "valueSha256": "35a52688a428ab9f7377452ae50cf4b3cd16d3286bd1051fa9aa9e67c6ca0f57"
     },
     "SingularApplicationHeld.readNeutralKey._sparseCasesOn_8": {
-      "typeSha256": "f07ae693a9a7ecd307670aa1a34e26da1f5a7a2b0d418a3a51a6f75ad40d8628",
-      "valueSha256": "12c587c1e06485963f69c2d30e420adc88bb4c4559fd9f7543aaeac4fb16fb6e"
+      "typeSha256": "dca745e59bff4db019a3e77501db541bdce39ad85444b86df79ac4ec94e1265c",
+      "valueSha256": "56da5c7331439ec058c0ea1fe89f50bc0f6a73090ee360d99a056e7af33022f0"
     },
     "SingularApplicationHeld.readNeutralKey.match_1": {
-      "typeSha256": "dcb45440f40170360e620cba89227a0d2f310a1ff5ebb75cc0947f91d270395a",
-      "valueSha256": "8aed5e097524193d29d6dcdc2ddbc7177616afd2486b15c6692a757f839c52d2"
+      "typeSha256": "bc5c9b237b95f03e353d7401cd89387efbd1314e646ec4d9e34f809da68af227",
+      "valueSha256": "78233b17217d885bfc012741839bbbf2dc34d67724a3b0d52a2d6e3fbd43ee26"
     },
     "SingularApplicationHeld.readNeutralKey.match_11": {
-      "typeSha256": "abff932199a20648c3c57d7994fd29c1d128ec472aeec657f5fbcc8f7f6e484d",
-      "valueSha256": "63f594498cb7c2d17c28f0ad40591c920eea85a4dddfdc68aac9bd55a00234cf"
+      "typeSha256": "837f91b8e0e6ab4d27c8699ce15a9bf1b9bc76d4057168e17e94b0f2200fcc55",
+      "valueSha256": "874c3a656d95b8254da64438602aea50492eb66418b2c32f42ff61d918419ba0"
     },
     "SingularApplicationHeld.readNeutralKey.match_13": {
-      "typeSha256": "1869345fbee1df0fcac7a2ba54708a2a752154b06b91e1ff72a3312a91482982",
-      "valueSha256": "a528c22a202c84482a18f0c24b1685dbcb238bee268ea1f968b5418b9147c563"
+      "typeSha256": "9c3b91d820689ae5e9ea00245ee5d92893456cb896e20daa6ece9493e5f69ec3",
+      "valueSha256": "7534ce7b4b62633dfedd8874c72e5b1b4e5b81fe3b86b77e84d573895c3d32e8"
     },
     "SingularApplicationHeld.readNeutralKey.match_16": {
-      "typeSha256": "d5273a31b34489f1a51c05e987eff990f9b9fee308057a6e994ac0d1a344e4de",
-      "valueSha256": "9891d5ef8ab969027639007758a1fbebf2725f404bd2ab2acf52552312defd4f"
+      "typeSha256": "56590394e982b4e62164fc6e45bf5d939362164509570a7f724151aad2786581",
+      "valueSha256": "4be9ed5f226478a2e5c43905397f6ad9802f98c782a0fc617f6741a3b84ee79f"
     },
-    "SingularApplicationHeld.readNeutralKey.match_4": {
-      "typeSha256": "1f77fb828810ccca895ad2fab0a751a8bc9cb6ce77e17310ac8df0e9cad2b289",
-      "valueSha256": "9dffb83d4bf09ef7097e643a30e9a7058795f171a485553980c09aae31a914d8"
+    "SingularApplicationHeld.readNeutralKey.match_3": {
+      "typeSha256": "66b03d16e6f3ca69ff1bb5c5fbd0dff1297cd1a072cae75914605a70aa62f232",
+      "valueSha256": "bd22934eebae5fa8ec68b8dee4c0b19cb4001273fc108b314e9152e52322dfaa"
     },
     "SingularApplicationHeld.readNeutralKey.match_6": {
-      "typeSha256": "694689edc265d1920c02a074f9729635aca4769948082ec410df3698238ae6d7",
-      "valueSha256": "a8dea557ba282866232e3b48b4d1d7dd693109f709b00fba0808963e77f10fed"
+      "typeSha256": "89ddef8c8561844d8489f5ea299871d7e4d8fa7bd0bc0577d031a68f4c71e14a",
+      "valueSha256": "766dd1fb8b29698fd13bf0e151c4a5eb6dd44b78e31f0990111e62a18f6cc0f5"
     },
     "SingularApplicationHeld.readNeutralKey.match_8": {
-      "typeSha256": "f7ae3f273cd9c726feb7597daf1a012bcb4b2f9a23445cbb569782bbbcb8bd66",
-      "valueSha256": "c975e830f65dc58f67df0e23a09e8e574c49bed0019727a39a3c0464913ce90c"
+      "typeSha256": "948ea4b26ed2a24590bbacd3be05297ea650b7c69f7b32690f1ee28d78934bf0",
+      "valueSha256": "1b1c64ed1f3f38a69ffda67aa86069ba2ce649d51aa91359158d8d8e35165135"
     },
     "SingularApplicationHeld.recognizeReaderState": {
       "typeSha256": "6b8939e121fd2e48441ecc1c0748b2696a25851c024cd18261591a1ee4125ffb",
@@ -2545,11 +2589,11 @@
   },
   "closureMode": "shared",
   "proofSourceHashes": {
-    "models/singular-application-held/lean/SingularApplicationHeld/Reader.lean": "30b641fe0056b3ff1f3e81465293246c6cda5a2a01ceb23eb0d436dcf5014898",
+    "models/singular-application-held/lean/SingularApplicationHeld/Reader.lean": "3f5ed2a03f4cc54650fdd5b9c88399ead17e78862e10dea0951e9cdde1a5b724",
     "models/singular-application-held/lean/SingularApplicationHeld/ReaderQuery.lean": "af038eea4f499a12a39b91ed0ea37df8298e5777afd1470aff802b4d8fc2c7a6",
-    "models/singular-application-held/lean/SingularApplicationHeld/ReaderStatements.lean": "c740310ea2bba24f9409b12e579cd6bbfd5764cf5327b816119387ef47409f94",
+    "models/singular-application-held/lean/SingularApplicationHeld/ReaderStatements.lean": "57a31affb447892c2d113037bda2d7775f167deb9e15d338f66820a3150c3ad9",
     "models/singular-application-held/lean/ReaderMain.lean": "8e4a04874fe5a4e8953d61f54a1ee1df66c5c10fb1eb52eb8805d82bdcfecd69",
-    "models/singular-application-held/lean/SingularApplicationHeld/NeutralReaderStatements.lean": "d35a4c991a85d3b500b8f9eb3e6464fa28a4549bfde95e189ed90ae8c0ebeb7e"
+    "models/singular-application-held/lean/SingularApplicationHeld/NeutralReaderStatements.lean": "5996c0b0e62dd615a09b7a42f427dd8824c3f877392888a9f136c121e92586b2"
   },
   "surfaces": {
     "neutral": "SingularApplicationHeld.readNeutralKey",

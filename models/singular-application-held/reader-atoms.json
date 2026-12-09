@@ -138,8 +138,8 @@
       "proofStatus": "PROVED"
     },
     {
-      "requirement": "holding branches need no state or trie read",
-      "theorem": "SingularApplicationHeld.ReaderStatements.holding_answer_ignores_state",
+      "requirement": "holding branches need no trie read",
+      "theorem": "SingularApplicationHeld.ReaderStatements.holding_answer_ignores_trie",
       "proposedWitness": "live",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
@@ -211,6 +211,20 @@
       "requirement": "a recognised state names the published application",
       "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application",
       "proposedWitness": "state names another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "requirement": "an active holding is refused when the recognised state names another application",
+      "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application_on_active",
+      "proposedWitness": "active holding, state names another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "requirement": "an active holding needs its state evidence",
+      "theorem": "SingularApplicationHeld.ReaderStatements.active_state_unavailable",
+      "proposedWitness": "active holding without state evidence",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
     }

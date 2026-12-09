@@ -89,8 +89,8 @@
       "proofStatus": "PROVED"
     },
     {
-      "theorem": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_state",
-      "proposedFault": "require an available state for active custody",
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_trie",
+      "proposedFault": "require an available trie for active custody",
       "proposedWitness": "live",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
@@ -204,6 +204,20 @@
       "theorem": "SingularApplicationHeld.NeutralReaderStatements.foreign_application",
       "proposedFault": "ignore the application the state names",
       "proposedWitness": "state names another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.foreign_application_on_active",
+      "proposedFault": "skip the state evidence on the active branch",
+      "proposedWitness": "active holding, state names another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.active_state_unavailable",
+      "proposedFault": "answer active without state evidence",
+      "proposedWitness": "active holding without state evidence",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
     }

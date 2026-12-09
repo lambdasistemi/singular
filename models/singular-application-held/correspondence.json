@@ -397,6 +397,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.ObservedOutput",
         "NoPin.ApplicationRequests.ObservedOutput.address",
@@ -432,7 +433,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "50ebc0b169d1a6f9905d6fea2d8d9fab24ee0dc80a9007346302b5b44479a2cf",
-      "walkedClosureSha256": "a849b08347aeeb32cc0260f31219404a10b9f6fdeb189e4b12d008d7349085af"
+      "walkedClosureSha256": "f3bccfcf8d7a1d3bf780193b4df49c2a3683dbac25951a8baf33da74eb69b40e"
     },
     {
       "investigationName": "NoPin.ApplicationRequests.HistoryStatements.no_remint_after_terminal",
@@ -720,6 +721,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.ObservedOutput",
         "NoPin.ApplicationRequests.ObservedOutput.address",
@@ -755,7 +757,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "d564277a3c067ab674741b66d03956bca91077658abe6dee195c0ad934629970",
-      "walkedClosureSha256": "c05527cca878719bf3ce623a968daa55038527f51d932450e095d518b6069355"
+      "walkedClosureSha256": "cc92a4cfb56b97e9d277a64bd16ab0178b1da33f958ee4f541954f6c67a6dbd7"
     },
     {
       "investigationName": "NoPin.ApplicationRequests.HistoryStatements.one_live_token",
@@ -1036,6 +1038,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.ObservedOutput",
         "NoPin.ApplicationRequests.ObservedOutput.address",
@@ -1071,7 +1074,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "0357924e0054c26927ba4bf2de210200042c69603fed65119531f2624eadac89",
-      "walkedClosureSha256": "1d9849a21708a0a84802bfe7d9a2d9aa55792864a1fcc8aeea47d2b480eb287b"
+      "walkedClosureSha256": "ada3973fc1d8f58154ee9fce0b8770f94d001856e7f745c800027a86fc1e2351"
     },
     {
       "investigationName": "NoPin.ApplicationRequests.HistoryStatements.supply_in_step",
@@ -1368,6 +1371,7 @@
         "NoPin.ApplicationRequests.Guard.ctorIdx",
         "NoPin.ApplicationRequests.Guard.foldApplicationKept",
         "NoPin.ApplicationRequests.Guard.genesisApplication",
+        "NoPin.ApplicationRequests.Guard.genesisApplicationDistinct",
         "NoPin.ApplicationRequests.Guard.rec",
         "NoPin.ApplicationRequests.ObservedOutput",
         "NoPin.ApplicationRequests.ObservedOutput.address",
@@ -1403,7 +1407,7 @@
         "NoPin.ApplicationRequests.withApplication"
       ],
       "compiledTypeSha256": "7cb01df26f1284b31f47fa98eaf2e740e49dcbf061eefa7bc1824d380f3d7007",
-      "walkedClosureSha256": "1f14e4f461f2276eb3687eabbe27cfe8ea12b94d53b5bde4efb8602c6cac7e6e"
+      "walkedClosureSha256": "e74c7413a4977b29e9b17526886eff1a9fb5cd784a0b37dd99434d007ed53a17"
     }
   ],
   "comparison": "Rename port Expr.const names to investigation names before reprStr; compare exact text without whitespace or binder normalization.",

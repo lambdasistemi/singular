@@ -100,7 +100,34 @@
           "statePolicy": 10,
           "stateProgram": 70
         },
-        "state": "missing",
+        "state": {
+          "complete": {
+            "value": {
+              "assets": [
+                [
+                  {
+                    "name": 68887433291,
+                    "policy": 10
+                  },
+                  1
+                ]
+              ],
+              "credential": 10,
+              "datum": {
+                "root": {
+                  "application": 5,
+                  "commitment": 8
+                }
+              },
+              "lovelace": 2,
+              "reference": {
+                "index": 0,
+                "tx": 30
+              },
+              "stakingCredential": null
+            }
+          }
+        },
         "trie": "missing"
       },
       "request": {
@@ -137,6 +164,306 @@
             "tx": 30
           },
           "stakingCredential": null
+        }
+      }
+    }
+  },
+  {
+    "name": "active holding without state evidence",
+    "query": {
+      "codes": [
+        {
+          "encoded": [
+            1,
+            10,
+            68887433291,
+            7
+          ],
+          "preimage": {
+            "active": {
+              "key": 7,
+              "registry": {
+                "name": 68887433291,
+                "policy": 10
+              }
+            }
+          }
+        },
+        {
+          "encoded": [
+            4,
+            10,
+            68887433291,
+            7
+          ],
+          "preimage": {
+            "terminationApproval": {
+              "key": 7,
+              "registry": {
+                "name": 68887433291,
+                "policy": 10
+              }
+            }
+          }
+        }
+      ],
+      "decoding": [],
+      "hashes": [
+        {
+          "input": [
+            1,
+            10,
+            68887433291,
+            7
+          ],
+          "output": 564808031891926
+        },
+        {
+          "input": [
+            4,
+            10,
+            68887433291,
+            7
+          ],
+          "output": 565014643638823
+        }
+      ],
+      "observation": {
+        "activeOutputs": {
+          "complete": {
+            "value": [
+              {
+                "assets": [
+                  [
+                    {
+                      "name": 564808031891926,
+                      "policy": 10
+                    },
+                    1
+                  ]
+                ],
+                "credential": 99,
+                "datum": {
+                  "application": {
+                    "data": 1007
+                  }
+                },
+                "lovelace": 7,
+                "reference": {
+                  "index": 1,
+                  "tx": 30
+                },
+                "stakingCredential": null
+              }
+            ]
+          }
+        },
+        "network": {
+          "complete": {
+            "value": 42
+          }
+        },
+        "release": {
+          "applicationCredential": 99,
+          "applicationPolicy": 5,
+          "statePolicy": 10,
+          "stateProgram": 70
+        },
+        "state": "missing",
+        "trie": "missing"
+      },
+      "request": {
+        "key": 7,
+        "network": 42,
+        "registry": {
+          "name": 68887433291,
+          "policy": 10
+        }
+      },
+      "roots": []
+    },
+    "neutralAnswer": {
+      "unavailable": {
+        "read": "state",
+        "reason": "missing"
+      }
+    }
+  },
+  {
+    "name": "active holding, state names another application",
+    "query": {
+      "codes": [
+        {
+          "encoded": [
+            1,
+            10,
+            68887433291,
+            7
+          ],
+          "preimage": {
+            "active": {
+              "key": 7,
+              "registry": {
+                "name": 68887433291,
+                "policy": 10
+              }
+            }
+          }
+        },
+        {
+          "encoded": [
+            4,
+            10,
+            68887433291,
+            7
+          ],
+          "preimage": {
+            "terminationApproval": {
+              "key": 7,
+              "registry": {
+                "name": 68887433291,
+                "policy": 10
+              }
+            }
+          }
+        }
+      ],
+      "decoding": [],
+      "hashes": [
+        {
+          "input": [
+            1,
+            10,
+            68887433291,
+            7
+          ],
+          "output": 564808031891926
+        },
+        {
+          "input": [
+            4,
+            10,
+            68887433291,
+            7
+          ],
+          "output": 565014643638823
+        }
+      ],
+      "observation": {
+        "activeOutputs": {
+          "complete": {
+            "value": [
+              {
+                "assets": [
+                  [
+                    {
+                      "name": 564808031891926,
+                      "policy": 10
+                    },
+                    1
+                  ]
+                ],
+                "credential": 99,
+                "datum": {
+                  "application": {
+                    "data": 1007
+                  }
+                },
+                "lovelace": 7,
+                "reference": {
+                  "index": 1,
+                  "tx": 30
+                },
+                "stakingCredential": null
+              }
+            ]
+          }
+        },
+        "network": {
+          "complete": {
+            "value": 42
+          }
+        },
+        "release": {
+          "applicationCredential": 99,
+          "applicationPolicy": 5,
+          "statePolicy": 10,
+          "stateProgram": 70
+        },
+        "state": {
+          "complete": {
+            "value": {
+              "assets": [
+                [
+                  {
+                    "name": 68887433291,
+                    "policy": 10
+                  },
+                  1
+                ]
+              ],
+              "credential": 10,
+              "datum": {
+                "root": {
+                  "application": 6,
+                  "commitment": 8
+                }
+              },
+              "lovelace": 2,
+              "reference": {
+                "index": 0,
+                "tx": 30
+              },
+              "stakingCredential": null
+            }
+          }
+        },
+        "trie": {
+          "complete": {
+            "value": [
+              [
+                7,
+                {
+                  "known": {
+                    "s": "active"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "request": {
+        "key": 7,
+        "network": 42,
+        "registry": {
+          "name": 68887433291,
+          "policy": 10
+        }
+      },
+      "roots": [
+        {
+          "commitment": 8,
+          "trie": [
+            [
+              7,
+              {
+                "known": {
+                  "s": "active"
+                }
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    "neutralAnswer": {
+      "refused": {
+        "reason": {
+          "foreignApplication": {
+            "named": 6,
+            "published": 5
+          }
         }
       }
     }

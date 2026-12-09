@@ -4,7 +4,7 @@
   "accepted": false,
   "generated": {
     "method": "Native Lean environment types and standard axioms from Audit.lean",
-    "reportSha256": "c2a2321cd31181d3e02e7dd4fb52d317e2984f1d23d0283cd101eab3df5810dc"
+    "reportSha256": "5a30225a87a0a62df9719c2d5c74f17e3be85590cede59d3e7a7a878f44ae8be"
   },
   "doNotEdit": "Regenerate from the compiled audit report; the approved type map digest lives in state_application_check.py.",
   "statements": [
@@ -16,7 +16,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.application_fixed_for_life",
-      "typeSha256": "fb6f74b872eb0f64564da4f44c8ba230dc4e848723ba03fe3a38c9c88c472f3f",
+      "typeSha256": "351eaff2c6c0ac47a81c1bffa97e1bbc1114570e9351f27edc5c52f35245212c",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -71,7 +71,17 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.genesis_binds_minting_application",
-      "typeSha256": "b79191ad45485d599d84dc29c289dcf8b36cb03539b3c07b0789fd61b5ff8db0",
+      "typeSha256": "1bf64ce8e449ebf8b2319a317a7793909ea3b59d64b6b2ede365caf46faa3d1a",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_refuses_state_policy_as_application",
+      "typeSha256": "18b49df9baff476be3b11f629cc1e6dc3d86577a462c0d15c2e9652f5c9ee8e6",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
