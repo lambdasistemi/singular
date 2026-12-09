@@ -95,6 +95,7 @@ import Singular.CLI.CommandRunSpec
     , policyArgs
     , readWallet
     , runVia
+    , runViaHost
     , standInScript
     , submissionsOf
     , textAt
@@ -105,6 +106,7 @@ import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session (Env (..), txIdHex)
+import Singular.CLI.State (neutralHost)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Bundle (Bundle (..), decodeBundle)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -476,6 +478,30 @@ lyingAbout rig hash extra =
 
 creationRows :: Spec
 creationRows = describe "creating a registry" $ do
+    it
+        "refuses in the program that composes no application, before it publishes or sends anything, and says what creates a registry"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, sent) <- recordingEnv rig
+            r <-
+                runViaHost
+                    neutralHost
+                    rig
+                    env
+                    "alice"
+                    "neutral"
+                    ( ["registry", "create"]
+                        <> policyArgs
+                        <> ["--seed", T.unpack (renderOutRef seed)]
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` T.isInfixOf "registry creation needs an application"
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` T.isInfixOf "nothing was published or sent"
+            sent `shouldReturn` []
+
     it
         "publishes the state script and creates the state from a seed of the wallet, in two transactions"
         $ withStateRig

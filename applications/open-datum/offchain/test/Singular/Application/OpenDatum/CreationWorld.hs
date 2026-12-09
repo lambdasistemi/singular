@@ -19,6 +19,8 @@ module Singular.Application.OpenDatum.CreationWorld
       Creation (..)
     , newCreation
     , newCreationFor
+    , newCreationAppliedOn
+    , withSpentOutput
     , withPublicScripts
     , withSession
     , applyTx
@@ -51,12 +53,12 @@ module Singular.Application.OpenDatum.CreationWorld
 
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
-import Lens.Micro ((%~), (&), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 
 import Cardano.Crypto.Hash (hashToBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.Alonzo.Scripts (AsIx)
+import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
 import Cardano.Ledger.Api.Scripts.Data (Data (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx, witsTxL)
@@ -81,6 +83,7 @@ import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
 import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
 import Cardano.Ledger.Core (hashScript)
 import Cardano.Ledger.Credential (Credential (..))
+import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.Keys (KeyHash (..))
 import Cardano.Ledger.Mary.Value (AssetName, MaryValue (..), PolicyID)
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
@@ -98,6 +101,7 @@ import Data.Set qualified as Set
 import Singular.Application.OpenDatum.RequestWorld
     ( ada
     , attachedScript
+    , compiledScriptOn
     , inlineDatum
     , keyAddress
     , network
@@ -115,7 +119,9 @@ import Singular.Application.OpenDatum.Requests.Configuration
     )
 import Singular.Application.OpenDatum.Requests.Records
     ( RequestParameters (..)
+    , SpendAction (..)
     , decodeRegistration
+    , spendRedeemer
     )
 import Singular.Application.OpenDatum.Requests.Refusal (Refusal)
 import Singular.Application.OpenDatum.Requests.Script
@@ -180,8 +186,22 @@ newCreation = newCreationFor (keyAddress 0x41) (keyAddress 0x42)
 
 -- | The same public chain, with the parties' explicit addresses.
 newCreationFor :: Addr -> Addr -> IO Creation
-newCreationFor booker folder = do
-    request <- attachedScript
+newCreationFor = newCreationWith attachedScript
+
+{- | The same world whose request validator is applied to another state
+validator hash than the state validator on the chain: nothing else differs from
+the world of the other rows.
+-}
+newCreationAppliedOn :: ScriptHash -> IO Creation
+newCreationAppliedOn other =
+    newCreationWith
+        ((`RequestScript` Attached) <$> compiledScriptOn other)
+        (keyAddress 0x41)
+        (keyAddress 0x42)
+
+newCreationWith :: IO RequestScript -> Addr -> Addr -> IO Creation
+newCreationWith makeRequest booker folder = do
+    request <- makeRequest
     path <-
         lookupEnv "SINGULAR_STATE_BLUEPRINT" >>= \case
             Just value | not (null value) -> pure value
@@ -522,3 +542,23 @@ paidTo address tx =
         | out <- outputsOf tx
         , outputAddress out == address
         ]
+
+{- | The transaction that also spends one more output at the request validator,
+with the spend redeemer of an owner's reclaim: the rest of the transaction, its
+inputs, its mints and its other outputs, stays as it was.
+-}
+withSpentOutput :: TxIn -> ConwayTx -> ConwayTx
+withSpentOutput ref tx =
+    tx
+        & bodyTxL . inputsTxBodyL .~ inputs
+        & witsTxL . rdmrsTxWitsL
+            .~ Redeemers
+                ( Map.insert
+                    (ConwaySpending (AsIx position))
+                    (Data (spendRedeemer OwnerReclaim), ExUnits 5_000_000 5_000_000_000)
+                    declared
+                )
+  where
+    inputs = Set.insert ref (tx ^. bodyTxL . inputsTxBodyL)
+    position = fromIntegral (length (takeWhile (/= ref) (toList inputs)))
+    Redeemers declared = tx ^. witsTxL . rdmrsTxWitsL

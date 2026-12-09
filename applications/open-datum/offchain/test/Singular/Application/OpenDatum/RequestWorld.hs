@@ -21,6 +21,7 @@ did not produce.
 module Singular.Application.OpenDatum.RequestWorld
     ( -- * The compiled validator
       compiledScript
+    , compiledScriptOn
     , compiledUnapplied
     , compiledState
     , pinnedScriptHash
@@ -292,15 +293,21 @@ import Singular.State.Script (stateScriptFromBlueprint)
 reach the compiled validator proves nothing.
 -}
 compiledScript :: IO (Script ConwayEra)
-compiledScript = do
+compiledScript = compiledState >>= compiledScriptOn . hashScript
+
+{- | The request validator with the given state validator hash applied: the
+validator of an application that opens its registries under another state
+script.
+-}
+compiledScriptOn :: ScriptHash -> IO (Script ConwayEra)
+compiledScriptOn state = do
     path <- required "OPEN_DATUM_BLUEPRINT"
     blueprint <-
         loadBlueprint path >>= either (fail . ("blueprint: " <>)) pure
-    state <- compiledState
     either
         (fail . ("request script: " <>))
         pure
-        (requestScriptFromBlueprint blueprint (hashScript state))
+        (requestScriptFromBlueprint blueprint state)
 
 {- | The request validator as the blueprint carries it, before the hash of the
 state validator is applied: the script the identity manifest pins.

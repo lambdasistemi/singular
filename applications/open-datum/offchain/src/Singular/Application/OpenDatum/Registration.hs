@@ -161,7 +161,8 @@ import Singular.State.Script
 openDatumHost :: RequestParameters -> Host
 openDatumHost parameters =
     Host
-        { hostScripts = \blueprint state _ -> do
+        { hostCreates = True
+        , hostScripts = \blueprint state _ -> do
             script <- requestScriptFromBlueprint blueprint state
             pure (requestPolicy (RequestScript script Attached), [script])
         , hostCreation = \owned seed registry -> case owned of

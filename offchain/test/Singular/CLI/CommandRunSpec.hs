@@ -26,6 +26,7 @@ module Singular.CLI.CommandRunSpec
     , runAt
     , runVia
     , runViaApp
+    , runViaHost
     , envOf
     , capabilities
     , captured
@@ -474,7 +475,14 @@ value for the refusal rows.
 -}
 runViaApp
     :: Rig -> Env -> Application -> FilePath -> String -> [String] -> IO Run
-runViaApp rig env _app registry label args = do
+runViaApp rig env _app = runViaHost standInHost rig env
+
+{- | The same, in the program that hosts this application: the stand-in of these
+rows, or the neutral host that composes none.
+-}
+runViaHost
+    :: Host -> Rig -> Env -> FilePath -> String -> [String] -> IO Run
+runViaHost host rig env registry label args = do
     writeIORef (rigEvents rig) []
     command <-
         either
@@ -483,7 +491,7 @@ runViaApp rig env _app registry label args = do
             (parseCommand (commandLine rig registry args))
     (code, out, _) <-
         captured
-            (runHosted standInHost "singular" env command)
+            (runHosted host "singular" env command)
     receipt <-
         maybe
             (fail ("no receipt for " <> label <> ": " <> show out))
@@ -782,7 +790,8 @@ standInScript = scriptFromBytes "application stand-in" (unitProgram 1)
 standInHost :: Host
 standInHost =
     Host
-        { hostScripts = \_ _ _ ->
+        { hostCreates = True
+        , hostScripts = \_ _ _ ->
             Right (PolicyID (hashScript standInScript), [])
         , hostCreation = \_ _ registry -> do
             let script = standInScript

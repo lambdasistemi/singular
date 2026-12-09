@@ -23,13 +23,17 @@ import Lens.Micro ((&), (.~))
 import PlutusCore.Data qualified as PLC
 import Test.Hspec
 
+import Cardano.Ledger.Api.Tx (txIdTx)
 import Cardano.Ledger.Api.Tx.Out (addrTxOutL)
-import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Ledger.BaseTypes (TxIx (..))
+import Cardano.Ledger.Core (hashScript)
+import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 
 import Singular.Application.OpenDatum.CreationWorld
 import Singular.Application.OpenDatum.RequestWorld
     ( assetsOf
+    , compiledUnapplied
     , inlineDatum
     , keyAddress
     , mapOutput
@@ -136,6 +140,42 @@ spec = do
                 world <- newCreation >>= withPublicScripts
                 (tx, registry) <- createRegistry world >>= either (fail . show) pure
                 refused world (moveRecord world registry tx)
+
+        it
+            "the request validator refuses a creation whose state token is minted under another state validator than the one it is applied to"
+            $ do
+                genuine <- newCreation >>= withPublicScripts
+                (control, _) <- createRegistry genuine >>= either (fail . show) pure
+                judge genuine control >>= (`shouldSatisfy` everyScriptAccepts)
+                other <- compiledUnapplied
+                world <- newCreationAppliedOn (hashScript other) >>= withPublicScripts
+                outcome <- createRegistry world
+                case outcome of
+                    Left refusal ->
+                        T.pack (show refusal) `shouldSatisfy` T.isInfixOf "EvalFailure"
+                    Right _ -> expectationFailure "the request validator accepted the creation"
+
+        it
+            "the request validator refuses a transaction that spends a configuration record beside an otherwise valid creation"
+            $ do
+                world <- newCreation >>= withPublicScripts
+                (first, registry) <-
+                    createRegistry world >>= either (fail . show) pure
+                applyTx world first
+                let policy = requestPolicy (crRequest world)
+                    name = configurationTokenName registry
+                    recordRef =
+                        TxIn
+                            (txIdTx first)
+                            ( TxIx
+                                ( fromIntegral
+                                    (holderIndex policy name first)
+                                )
+                            )
+                second <- withFreshSeed world 'f'
+                (control, _) <- createRegistry second >>= either (fail . show) pure
+                judge second control >>= (`shouldSatisfy` everyScriptAccepts)
+                refused second (withSpentOutput recordRef control)
 
         it
             "the request validator refuses once its redeemer names another seed"

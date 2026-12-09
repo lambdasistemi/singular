@@ -194,16 +194,33 @@ spec = do
     describe
         "the validator refuses the genesis once one fact of it is made wrong"
         $ do
-            it "a second token under the state policy is minted" $ do
+            it
+                "a second token under the state policy is minted beside every mandatory mint" $ do
                 sc <- creation
-                (tx, RegistryIdentity _ name) <- built sc
-                let tokens =
-                        MultiAsset
-                            ( Map.singleton
-                                (statePolicy (scScript sc))
-                                (Map.fromList [(name, 1), (AssetName "extra", 1)])
+                (tx, registry@(RegistryIdentity _ name)) <- built sc
+                let mandatory =
+                        [
+                            ( statePolicy (scScript sc)
+                            , Map.fromList [(name, 1), (locatorTokenName registry, 1)]
                             )
-                refused sc (withMint tokens tx)
+                        , (standInPolicy, Map.singleton (configurationTokenName registry) 1)
+                        ]
+                    minting extra =
+                        MultiAsset $
+                            Map.fromList
+                                [ ( policy
+                                  , if policy == statePolicy (scScript sc)
+                                        then Map.union tokens extra
+                                        else tokens
+                                  )
+                                | (policy, tokens) <- mandatory
+                                ]
+                -- the control: the same mint without the extra token is accepted
+                judged <- judge (scWorld sc) (withMint (minting Map.empty) tx)
+                everyScriptAccepts judged `shouldBe` True
+                refused
+                    sc
+                    (withMint (minting (Map.singleton (AssetName "extra") 1)) tx)
 
             it "the root of the state output is not the empty root" $ do
                 sc <- creation
