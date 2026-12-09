@@ -35,7 +35,7 @@ import Data.Bifunctor qualified
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (unfoldr)
+import Data.List (sortOn, unfoldr)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
@@ -89,9 +89,8 @@ an atomic chain point.
 
 A 'referencedOutputs' read makes, per batch of at most b distinct references,
 one @tx_info@ exchange (and one more for each producing transaction the
-service does not know) and the pages of one @address_utxos@ listing of the
-addresses of what they produced: the exact read's two requests, once for
-the batch instead of once for each reference.
+service does not know) and the exact read's own @address_utxos@ request, with
+its pages, once for each distinct address of what they produced.
 -}
 koiosProvider
     :: (Monad m)
@@ -403,12 +402,15 @@ inBatchesOf width = unfoldr step
             in  Just (item :| more, rest)
 
 {- | Several output references answered together, in batches of at most
-'batchWidth' distinct references. Each batch makes the exact read's own
-two requests, for all its references at once: @tx_info@ for their producing
-transactions, and @address_utxos@ for the addresses of what those produced.
-A producer the service does not know is named by the service's failure,
-set aside and the request repeated without it, as the exact read treats an
-unknown transaction. Every reference is then settled by the rules of the
+'batchWidth' distinct references. Each batch reads the producing
+transactions of all its references together with one @tx_info@ request,
+and then each distinct address of what they produced once, with the
+exact read's own single-address @address_utxos@ request, so references
+that share a producer or an address share the read and a page limit
+refuses the batch only where it would refuse the exact read of one of its
+references. A producer the service does not know is named by the service's
+failure, set aside and the request repeated without it, as the exact read
+treats an unknown transaction. Every reference is then settled by the rules of the
 exact read ('producedOutput', 'confirmedLive'), so a failure, an omission
 or a different row at either endpoint reaches the answer as it reaches the
 exact read of that reference, and the first refusal in reference order
@@ -437,34 +439,41 @@ referencedOutputsOf client references =
         case producing of
             Left failure -> pure [(r, Left failure) | r <- wanted]
             Right (infos, unknown) -> do
-                let producedBy r@(TxIn key _)
-                        | key `elem` unknown = Right Nothing
-                        | otherwise =
-                            producedOutput
-                                r
-                                [info | info <- infos, Wire.txInfoId info == key]
-                    addresses =
-                        nubOrd
-                            [ output ^. addrTxOutL
-                            | r <- wanted
-                            , Right (Just output) <- [producedBy r]
+                let produced =
+                        [ (r, producedBy infos unknown r)
+                        | r <- wanted
+                        ]
+                    atAddress =
+                        Map.fromListWith
+                            (flip (<>))
+                            [ (output ^. addrTxOutL, [(r, output)])
+                            | (r, Right (Just output)) <- produced
                             ]
-                listing <- case NE.nonEmpty addresses of
-                    Nothing -> pure (Right [])
-                    Just present ->
-                        first backendFailure
-                            <$> Client.addressUtxos client (NE.toList present)
-                pure
-                    [ (r, producedBy r >>= maybe (Right Nothing) (settled r listing))
-                    | r <- wanted
-                    ]
-    settled r listing output = do
-        listed <- listing
-        live <-
-            confirmedLive
-                r
-                output
-                [row | row@(_, o) <- listed, o ^. addrTxOutL == output ^. addrTxOutL]
+                    unplaced =
+                        [ (r, Nothing <$ answer)
+                        | (r, answer) <- produced
+                        , not (placed answer)
+                        ]
+                settledAtAddresses <-
+                    traverse settleAddress (Map.toList atAddress)
+                pure (sortOn fst (unplaced <> concat settledAtAddresses))
+    producedBy infos unknown r@(TxIn key _)
+        | key `elem` unknown = Right Nothing
+        | otherwise =
+            producedOutput r [info | info <- infos, Wire.txInfoId info == key]
+    placed = \case
+        Right (Just _) -> True
+        _ -> False
+    -- one listing per distinct address, the exact read's own request
+    settleAddress (address, group) = do
+        listing <-
+            first backendFailure <$> Client.addressUtxos client [address]
+        pure
+            [ (r, listing >>= settled r output)
+            | (r, output) <- group
+            ]
+    settled r output listed = do
+        live <- confirmedLive r output listed
         pure (if live then Just output else Nothing)
     -- the producing transactions' rows, and the ones the service does not know
     producingRows keys = case NE.nonEmpty keys of
