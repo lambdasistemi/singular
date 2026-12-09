@@ -21,7 +21,7 @@ use singular_state/preimage.{
 use singular_state/state.{StateDatum}
 
 pub const application_policy: PolicyId =
-  #"a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9"
+  #"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 
 pub const state_policy: PolicyId =
   #"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"

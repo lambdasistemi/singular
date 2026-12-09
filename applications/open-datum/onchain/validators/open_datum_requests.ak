@@ -10,8 +10,8 @@
 ////
 //// ## Assumptions
 //// The hash of this script is both the policy of its tokens and the payment
-//// credential of its address, and the Singular state script of the
-//// application is applied to that hash.
+//// credential of its address. The script is parameterised with the hash of the
+//// Singular state script, which takes no parameter itself.
 ////
 //// ## Invariants
 //// A configuration record is never spent. A pending registration is spent only
@@ -26,16 +26,17 @@ use application/spend.{SpendAction, application_spend}
 use cardano/assets.{PolicyId}
 use cardano/transaction.{OutputReference, Transaction}
 
-/// The validator of the open-datum requests.
+/// The validator of the open-datum requests, parameterised with the hash of the
+/// Singular state script of its registries.
 ///
 /// - `mint`: the actions of the redeemer are decided by
 ///   `application/mint`.
 /// - `spend`: the action of the redeemer is decided by `application/spend`;
 ///   each input must satisfy the rule for the record it carries.
 /// - `else`: every other purpose fails.
-validator open_datum_requests {
+validator open_datum_requests(state_policy: PolicyId) {
   mint(redeemer: List<ApplicationAction>, policy_id: PolicyId, tx: Transaction) {
-    application_mint(policy_id, redeemer, tx)
+    application_mint(state_policy, policy_id, redeemer, tx)
   }
 
   spend(

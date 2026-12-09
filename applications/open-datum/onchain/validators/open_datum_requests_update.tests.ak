@@ -48,7 +48,13 @@ fn run(tx: Transaction) -> Bool {
   let raw = builtin.constr_data(3, [builtin.i_data(0)])
   when spend_action_of(raw) is {
     Some(action) ->
-      open_datum_requests.open_datum_requests.spend(None, action, f.seed_a, tx)
+      open_datum_requests.open_datum_requests.spend(
+        f.state_policy,
+        None,
+        action,
+        f.seed_a,
+        tx,
+      )
     None -> False
   }
 }
