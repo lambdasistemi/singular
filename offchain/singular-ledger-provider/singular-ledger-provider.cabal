@@ -96,3 +96,16 @@ library
     , time
     , transformers
     , unix
+
+-- The packaged-lookup test: the shipped network data is found through the
+-- built package, not through the source tree.
+test-suite packaged-lookup
+  import:           warnings
+  type:             exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs:   test
+  main-is:          PackagedLookup.hs
+  build-depends:
+    , base                      >=4.14 && <5
+    , directory
+    , singular-ledger-provider

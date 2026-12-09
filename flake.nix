@@ -492,7 +492,7 @@
                   export RELEASE_BUNDLE_DEVNET=required
                   # the table a bundle carries is the one this tree holds, and the
                   # scope job builds a bundle for a change to it
-                  export RELEASE_BUNDLE_SOURCE_TABLE=${./offchain/data/contracts/state-contracts.json}
+                  export RELEASE_BUNDLE_SOURCE_TABLE=${./offchain/singular-ledger-provider/data/contracts/state-contracts.json}
                   export RELEASE_BUNDLES_WORKFLOW=${./.github/workflows/release-bundles.yml}
                   bash ${./tools/release_bundle_smoke.sh} "$@"
                   bash ${./tools/release_bundle_smoke_controls.sh} "$@"
@@ -1069,7 +1069,7 @@
                 programs = [ (pkgs.lib.getExe (stampedOpenDatum system)) ];
                 extra = [
                   "${open-datum.packages.${system}.no-pin-refusals}/bin/no-pin-refusals"
-                  "${./offchain/data/contracts/state-contracts.json}"
+                  "${./offchain/singular-ledger-provider/data/contracts/state-contracts.json}"
                 ];
               };
               noPinTerminationRefusals = noPinJourney {
@@ -1098,7 +1098,7 @@
                   "${
                     ./test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json
                   }"
-                  "${./offchain/data/network/preprod/evaluation/protocol-parameters.cbor}"
+                  "${./offchain/singular-ledger-provider/data/network/preprod/evaluation/protocol-parameters.cbor}"
                   "${self}/test/fixtures/batch-measurement"
                   (pkgs.lib.getExe offchain.packages.${system}.cardano-node)
                 ];

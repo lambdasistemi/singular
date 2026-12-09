@@ -16,7 +16,12 @@
 # row naming no declared component, a missing issue/reason, or an empty set.
 # A green carrier therefore covers exactly the classified members — never the
 # whole package.
-{ pkgs, components }:
+{
+  pkgs,
+  components,
+  ledgerComponents,
+  koiosComponents,
+}:
 let
   inherit (pkgs) lib;
 
@@ -30,8 +35,6 @@ let
       # #299: the packaged `singular registry` commands the release
       # archive documents and the demo1-cli-check CI step runs.
       "singular"
-      # #389: the read-only Koios probe and fixture recorder.
-      "singular-koios"
       # #641: the test-harness tool that seals a devnet key into a vault for
       # the packaged bundle control.
       "vault-seal"
@@ -48,18 +51,51 @@ let
       # that may start a node.
       "devnet-argument-tests"
     ];
-    # #389: the inherited public Koios HTTP client and recorder stay active.
-    # Generic ledger evidence, signing, wallet, time and fixed local services
-    # have stable public ownership. Shipping composition links koios-http;
-    # the old process-global node/indexer runtime is deleted.
+    # #389: the Koios backend and the ledger-provider interface are packages of
+    # their own (rows below). Shipping composition links the koios-http
+    # boundary library; the old process-global node/indexer runtime is deleted.
     sublibs = [
-      "local-services"
       "koios-http"
       # #528 slice 4: the application lives in its own tree; the entry
       # commands moved there and this library names no application.
       "registry-cli"
     ];
   };
+
+  # The interface package and the backend package carry their own rows; every
+  # declared component of every package must still have exactly one row, and
+  # component names are unique across the three packages.
+  ledgerBuiltHere = {
+    library = [ "singular-ledger-provider" ];
+    exes = [ ];
+    # The shipped network data is found through the built package.
+    tests = [ "packaged-lookup" ];
+    sublibs = [ ];
+  };
+  koiosBuiltHere = {
+    library = [ "koios-ledger-provider" ];
+    # #389: the read-only Koios probe and fixture recorder.
+    exes = [ "singular-koios" ];
+    # The backend's own suite, run by its own app and check.
+    tests = [ "koios-tests" ];
+    # The loopback server and scripted transport the registry's command specs
+    # and open-datum link.
+    sublibs = [ "test-support" ];
+  };
+  packages = [
+    {
+      inherit components;
+      set = builtHere;
+    }
+    {
+      components = ledgerComponents;
+      set = ledgerBuiltHere;
+    }
+    {
+      components = koiosComponents;
+      set = koiosBuiltHere;
+    }
+  ];
 
   # Each entry carries its own kind and names the job and its verbatim
   # command: a covered-elsewhere component is by definition not in builtHere,
@@ -82,12 +118,15 @@ let
       throw "component-inventory: unknown kind for ${name}";
 
   rows =
-    map (name: {
-      class = "built-here";
-      kind = kindOf builtHere name;
-      inherit name;
-      detail = "";
-    }) (builtHere.library ++ builtHere.exes ++ builtHere.tests ++ builtHere.sublibs)
+    lib.concatMap (
+      p:
+      map (name: {
+        class = "built-here";
+        kind = kindOf p.set name;
+        inherit name;
+        detail = "";
+      }) (p.set.library ++ p.set.exes ++ p.set.tests ++ p.set.sublibs)
+    ) packages
     ++ map (row: {
       class = "covered-elsewhere";
       inherit (row) kind name;
@@ -129,9 +168,10 @@ let
       diffutils
     ];
     text = ''
-      usage() { echo "usage: component-inventory-check <singular-registry.cabal> <manifest>" >&2; exit 2; }
-      [ "$#" -eq 2 ] || usage
-      cabalFile="$1"; manifestFile="$2"
+      usage() { echo "usage: component-inventory-check <manifest> <package.cabal>..." >&2; exit 2; }
+      [ "$#" -ge 2 ] || usage
+      manifestFile="$1"; shift
+      cabalFiles=("$@")
 
       # Declared components, straight from the Cabal authority: EVERY
       # column-0 line is examined. Top-level package fields (name:, version:,
@@ -142,13 +182,14 @@ let
       # non-component stanza (common, flag, source-repository, custom-setup,
       # if, else) is skipped. Anything else fails the gate: a stanza kind
       # this parser does not know can never silently join no class.
-      declared=$(awk '
+      declared=$(for cabalFile in "''${cabalFiles[@]}"; do awk '
         /^[ \t]/ || /^$/ || /^--/ { next }
+        /^name:/ { package = $2; next }
         /^[a-zA-Z0-9-]+:/ { next }
         {
           keyword = tolower($1)
           if (keyword == "library") {
-            if (NF == 1) print "library\tsingular-registry"
+            if (NF == 1) print "library\t" package
             else { sub(/^[^ \t]+[ \t]+/, ""); print "sublib\t" $1 }
           } else if (keyword == "sublibrary" || keyword == "executable" ||
                      keyword == "test-suite" || keyword == "benchmark" ||
@@ -168,13 +209,13 @@ let
             print "UNRECOGNIZED-STANZA\t" $0
           }
         }
-      ' "$cabalFile" | sort)
+      ' "$cabalFile"; done | sort)
       if printf '%s\n' "$declared" | grep -q "^UNRECOGNIZED-STANZA"; then
-        echo "component-inventory: unrecognized column-0 stanza header(s) in $cabalFile — extend the recognition set or classify them:" >&2
+        echo "component-inventory: unrecognized column-0 stanza header(s) in the cabal files — extend the recognition set or classify them:" >&2
         printf '%s\n' "$declared" | grep "^UNRECOGNIZED-STANZA" >&2
         exit 1
       fi
-      [ -n "$declared" ] || { echo "component-inventory: no components declared in $cabalFile — refusing an empty derivation" >&2; exit 1; }
+      [ -n "$declared" ] || { echo "component-inventory: no components declared in the cabal files — refusing an empty derivation" >&2; exit 1; }
       declaredCount=$(printf '%s\n' "$declared" | wc -l)
 
       [ -s "$manifestFile" ] || { echo "component-inventory: classification manifest is empty — refusing an empty derivation" >&2; exit 1; }
@@ -209,17 +250,18 @@ let
   # .#component-build` itself. The manifest ships in the carrier output so
   # the published classification travels with the artifact.
   inventoryGate = pkgs.runCommand "component-inventory-gate" { } ''
-    ${lib.getExe checker} ${../singular-registry.cabal} ${manifest}
+    ${lib.getExe checker} ${manifest} ${../singular-registry.cabal} ${../singular-ledger-provider/singular-ledger-provider.cabal} ${../koios-ledger-provider/koios-ledger-provider.cabal}
     mkdir -p "$out/share"
     install -m 0444 ${manifest} "$out/share/component-build-manifest"
   '';
 
-  memberPaths = [
-    components.library
-  ]
-  ++ map (name: components.exes.${name}) builtHere.exes
-  ++ map (name: components.tests.${name}) builtHere.tests
-  ++ map (name: components.sublibs.${name}) builtHere.sublibs;
+  memberPaths = lib.concatMap (
+    p:
+    [ p.components.library ]
+    ++ map (name: p.components.exes.${name}) p.set.exes
+    ++ map (name: p.components.tests.${name}) p.set.tests
+    ++ map (name: p.components.sublibs.${name}) p.set.sublibs
+  ) packages;
 in
 {
   inherit memberPaths manifest inventoryGate;
