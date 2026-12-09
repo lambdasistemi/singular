@@ -307,7 +307,8 @@ oneAnswerEach ask answer =
     strictlyAscending xs = and (zipWith (<) xs (drop 1 xs)) === True
 
 {- | The session's batch read equals the answer assembled from its own exact
-reads, and has the asked shape.
+reads, and has the asked shape when it answers. A refusal equal to
+the exact read's is the agreement; it has no shape to check.
 -}
 agreesWithExactRead
     :: Session NoWitness IO -> NonEmpty TxIn -> IO Property
@@ -319,7 +320,7 @@ agreesWithExactRead session ask = do
             "the batch read against the exact reads of the same session"
         $ (fmap value batch === fmap value oracle)
             .&&. either
-                (const (counterexample "the read was refused" (QC.property False)))
+                (const (QC.property True))
                 (oneAnswerEach ask . value)
                 batch
 
@@ -701,16 +702,17 @@ failureSpec = describe "a missing reference is not a failure" $ do
                 (referencedOutputs session (reference txB 2 NE.:| []))
         answer `shouldBe` Right (modelAnswer chain [reference txB 2])
     it
-        "answers a producer the service omits as the exact read does: missing" $ do
-        let asked = reference txB 2
-        (batch, exact) <- inKoios (Damaged Wire.CallTxInfo Omits) 5 $ \session -> do
-            batchRead <- referencedOutputs session (asked NE.:| [])
-            exactRead <- outputs session (AtTxIn asked)
-            pure (fmap value batchRead, fmap value exactRead)
-        exact `shouldBe` Left (MissingOutput asked)
-        batch
-            `shouldBe` Right
-                ReferencedOutputs{liveOutputs = [], missingReferences = [asked]}
+        "answers a producer the service omits as the exact read does: missing"
+        $ do
+            let asked = reference txB 2
+            (batch, exact) <- inKoios (Damaged Wire.CallTxInfo Omits) 5 $ \session -> do
+                batchRead <- referencedOutputs session (asked NE.:| [])
+                exactRead <- outputs session (AtTxIn asked)
+                pure (fmap value batchRead, fmap value exactRead)
+            exact `shouldBe` Left (MissingOutput asked)
+            batch
+                `shouldBe` Right
+                    ReferencedOutputs{liveOutputs = [], missingReferences = [asked]}
 
 {- | The endpoints the reads call, discovered by making them over a healthy
 service: the exact read of every reference of the pool and the batch read
