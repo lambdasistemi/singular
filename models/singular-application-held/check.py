@@ -28,6 +28,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# Investigation statements restated by design E, each declared in its row with the
+# frozen type digest it replaces, the current type, and the reason. No other row
+# may carry a restatement, and these two must.
+RESTATED = {
+    "NoPin.ApplicationRequests.Statements.active_role_never_state",
+    "NoPin.ApplicationRequests.Statements.minted_active_never_state",
+}
+
+
 def renamed(text):
     for old, new in RENAMES:
         text = text.replace(old, new)
@@ -119,6 +128,27 @@ def preflight(statement_stage=False):
             digest(row["investigationType"].encode()) == row["statementSha256"],
             f"recorded type digest differs: {row['investigationName']}; printer={PRINTER}",
         )
+        restated = row.get("restated")
+        if row["investigationName"] in RESTATED:
+            require(
+                restated is not None,
+                f"approved restatement not declared: {row['investigationName']}",
+            )
+            require(
+                digest(restated["currentType"].encode()) == restated["currentSha256"],
+                f"restated type digest differs: {row['investigationName']}",
+            )
+            require(
+                restated["previousSha256"] == row["statementSha256"]
+                and restated["currentSha256"] != row["statementSha256"],
+                f"restatement does not replace the frozen type: {row['investigationName']}",
+            )
+            require(restated["reason"].strip(), "restatement without a reason")
+        else:
+            require(
+                restated is None,
+                f"undeclared restatement: {row['investigationName']}",
+            )
     print(
         f"PASS source binding: {len(rows)} distinct compiled types; escape scan {len(sources)} files"
     )
@@ -152,7 +182,8 @@ def compiled(report, statement_stage=False):
     )
     for row in rows:
         require(
-            observed[row["name"]] == row["investigationType"],
+            observed[row["name"]]
+            == row.get("restated", {}).get("currentType", row["investigationType"]),
             f"compiled statement differs: {row['name']}; printer={PRINTER}",
         )
     axioms = {}
@@ -213,6 +244,10 @@ def controls():
             ("history-definition", "frozen history closure changed"),
             ("history-row-dropped", "expected four history statements"),
             ("state-application-type", "approved state application type map changed"),
+            ("restated-current-drift", "restated type digest differs"),
+            ("restated-previous-drift", "recorded type digest differs"),
+            ("reader-inventory-stale-row", "reader inventory names a statement that does not exist"),
+            ("reader-inventory-missing-branch", "reader inventory omits a statement"),
         ):
             scratch = Path(temporary) / label
             shutil.copytree(baseline, scratch)
@@ -262,6 +297,40 @@ def controls():
                 record["statements"][0]["typeSha256"] = "0" * 64
                 path.write_text(json.dumps(record, indent=2) + "\n")
                 require("0" * 64 in path.read_text(), "state application control was not applied")
+            elif label in {"restated-current-drift", "restated-previous-drift"}:
+                path = project / "correspondence.json"
+                record = json.loads(path.read_text())
+                restated = [row for row in record["statements"] if "restated" in row]
+                require(len(restated) == 2, "restatement control found no restated rows")
+                if label == "restated-current-drift":
+                    restated[0]["restated"]["currentType"] += " altered"
+                else:
+                    restated[0]["investigationType"] += " altered"
+                path.write_text(json.dumps(record, indent=2) + "\n")
+            elif label == "reader-inventory-stale-row":
+                path = project / "reader-branches.json"
+                record = json.loads(path.read_text())
+                record["branches"].append(
+                    {
+                        "branch": "no token; recognised state names another application than the published one",
+                        "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application",
+                        "answer": "refused foreign application",
+                        "proofStatus": "PROVED",
+                    }
+                )
+                path.write_text(json.dumps(record, indent=2) + "\n")
+            elif label == "reader-inventory-missing-branch":
+                path = project / "reader-neutral-branches.json"
+                record = json.loads(path.read_text())
+                rows = record["branches"]
+                kept = [
+                    row
+                    for row in rows
+                    if not row["theorem"].endswith(".locator_opening_mismatch")
+                ]
+                require(len(kept) + 1 == len(rows), "inventory control found no branch row")
+                record["branches"] = kept
+                path.write_text(json.dumps(record, indent=2) + "\n")
             elif label == "history-row-dropped":
                 path = project / "correspondence.json"
                 record = json.loads(path.read_text())

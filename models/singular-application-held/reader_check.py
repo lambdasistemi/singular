@@ -39,7 +39,83 @@ def manifests(scope):
     ]
 
 
+INVENTORIES = (
+    ("reader-atoms.json", "atoms", "SingularApplicationHeld.ReaderStatements.", ".ReaderStatements."),
+    ("reader-branches.json", "branches", "SingularApplicationHeld.ReaderStatements.", None),
+    ("reader-neutral-atoms.json", "atoms", "SingularApplicationHeld.NeutralReaderStatements.", ".ReaderFixtures."),
+    ("reader-neutral-branches.json", "branches", "SingularApplicationHeld.NeutralReaderStatements.", None),
+)
+
+
+def inventories():
+    """The atom and branch inventories follow the reader statements exactly.
+
+    Each inventory names only statements that exist, names each at most with
+    its recorded proof status, and either lists or explicitly exempts, with a
+    reason, every statement of its own namespace."""
+    shared = {
+        row["name"]: row
+        for row in json.loads((PROJECT / "reader-statements.json").read_text())[
+            "statements"
+        ]
+    }
+    # The open-datum model is absent from the single-model scratch copies the
+    # controls make; its statements are checked whenever it is present.
+    ledger = APPLICATION / "reader-statements.json"
+    application = (
+        {row["name"]: row for row in json.loads(ledger.read_text())["statements"]}
+        if ledger.exists()
+        else {}
+    )
+    present = bool(application)
+    everything = {**shared, **application}
+    for file, field, prefix, extra in INVENTORIES:
+        inventory = json.loads((PROJECT / file).read_text())
+        universe = {name for name in shared if name.startswith(prefix)}
+        if extra:
+            universe |= {name for name in application if extra in name}
+        rows = inventory[field]
+        require(rows, f"reader inventory {file} is empty")
+        named = set()
+        for row in rows:
+            name = row["theorem"]
+            if not present and name.startswith("OpenDatumApplicationHeld."):
+                continue
+            require(
+                name in everything,
+                f"reader inventory names a statement that does not exist: {name}",
+            )
+            require(
+                name in universe,
+                f"reader inventory names a statement of another reader: {name}",
+            )
+            require(
+                row["proofStatus"] == everything[name]["proofStatus"] == "PROVED",
+                f"reader inventory proof status differs: {name}",
+            )
+            named.add(name)
+        exempt = {}
+        for row in inventory["exempt"]:
+            name = row["theorem"]
+            if not present and name.startswith("OpenDatumApplicationHeld."):
+                continue
+            require(name in universe, f"reader inventory exempts an unknown statement: {name}")
+            require(row["reason"].strip(), f"reader inventory exemption without a reason: {name}")
+            require(name not in exempt, f"reader inventory exempts twice: {name}")
+            exempt[name] = row["reason"]
+        require(
+            not named & set(exempt),
+            f"reader inventory both lists and exempts a statement in {file}",
+        )
+        missing = universe - named - set(exempt)
+        require(
+            not missing,
+            f"reader inventory omits a statement: {sorted(missing)[:1]} in {file}",
+        )
+
+
 def preflight(scope="shared"):
+    inventories()
     for (kind, project), ledger in zip(projects(scope), manifests(scope), strict=True):
         rows = ledger["statements"]
         count = 79 if kind == "shared" else 6

@@ -429,17 +429,39 @@ def controls():
                 f"control {label} failed for another reason or survived:\n{result.stdout}",
             )
             if label == "dropped-genesis-mint":
+                proofs = project / "lean/OpenDatumApplicationHeld/RefundLifecycleProofs.lean"
+                source = proofs.read_text().splitlines()
+                broken = set()
+                for number in re.findall(
+                    r"error: \S*RefundLifecycleProofs\.lean:(\d+):\d+:", result.stdout
+                ):
+                    for index in range(int(number) - 1, -1, -1):
+                        found = re.match(r"theorem (\S+)", source[index])
+                        if found:
+                            broken.add(found.group(1))
+                            break
                 require(
-                    "RefundLifecycleProofs.lean" in result.stdout,
-                    "genesis mint control failed outside the statement proof",
+                    "configuration_minted_once" in broken,
+                    "genesis mint control failed outside the proof of "
+                    f"configuration_minted_once: {sorted(broken)}\n"
+                    + "\n".join(
+                        line
+                        for line in result.stdout.splitlines()
+                        if "error" in line
+                    )[:3000],
                 )
             if label in {"dropped-premise", "money-definition"}:
                 require(
                     "error: Lean exited" not in result.stdout,
                     "premise control did not compile",
                 )
+            detail = (
+                "; broken proof: configuration_minted_once"
+                if label == "dropped-genesis-mint"
+                else ""
+            )
             print(
-                f"PASS control {label}: exit={result.returncode}, diagnostic={diagnostic}"
+                f"PASS control {label}: exit={result.returncode}, diagnostic={diagnostic}{detail}"
             )
 
 
