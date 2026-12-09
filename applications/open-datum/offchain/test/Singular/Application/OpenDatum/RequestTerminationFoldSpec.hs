@@ -115,7 +115,11 @@ import Singular.Application.OpenDatum.Requests.Script
     , requestPolicy
     , requestScriptHash
     )
-import Singular.Registry.Evidence (value)
+import Singular.Application.OpenDatum.WorldAgreement
+    ( agreesOnHeldAndAbsent
+    , neighbourAbsent
+    )
+import Singular.Registry.Evidence (NoWitness, value)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider
     ( OutputQuery (..)
@@ -235,21 +239,29 @@ handTermination world registry holding input = withSession world $ \session -> d
                 .~ Map.singleton appHash (rsScript (crRequest world))
         )
 
+{- | The session as a termination fold may read it: asking for the
+controller's wallet is an immediate test failure, every other read is the
+session's own.
+-}
+publicOnly :: Creation -> Session NoWitness IO -> Session NoWitness IO
+publicOnly world session =
+    session
+        { outputs = \query ->
+            if asksController query
+                then fail "fold read the controller's wallet"
+                else outputs session query
+        }
+  where
+    asksController = \case
+        AtAddress address -> address == crBooker world
+        AnyOf queries -> any asksController queries
+        AllOf queries -> any asksController queries
+        _ -> False
+
 -- | Public data only: querying the controller's wallet is an immediate test failure.
 folding :: Creation -> RegistryIdentity -> [TxIn] -> IO ConwayTx
 folding world registry requests = withSession world $ \session -> do
-    let public =
-            session
-                { outputs = \query ->
-                    if asksController query
-                        then fail "fold read the controller's wallet"
-                        else outputs session query
-                }
-        asksController = \case
-            AtAddress address -> address == crBooker world
-            AnyOf queries -> any asksController queries
-            AllOf queries -> any asksController queries
-            _ -> False
+    let public = publicOnly world session
     application <-
         expectBuilt =<< openDatumApplication public (crRequest world) network
     expectBuilt
@@ -263,6 +275,15 @@ folding world registry requests = withSession world $ \session -> do
 
 spec :: Spec
 spec = describe "termination folds from public data" $ do
+    it
+        "answers several references as its exact reads do, whatever it guards"
+        $ withTermination
+        $ \world _ request _ ->
+            withSession world $ \session ->
+                agreesOnHeldAndAbsent
+                    (publicOnly world session)
+                    request
+                    (neighbourAbsent request)
     it
         "discovers the termination from approvals and the replayed live keys without reading the booker's wallet"
         $ withTermination

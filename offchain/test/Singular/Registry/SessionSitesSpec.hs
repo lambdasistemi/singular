@@ -254,7 +254,7 @@ classified =
             (AnswersAlike "only the holders of one policy answer differently")
         , row
             "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestTerminationFoldSpec.hs"
-            "folding"
+            "publicOnly"
             Update
             1
             (AnswersAlike "only address queries are checked")

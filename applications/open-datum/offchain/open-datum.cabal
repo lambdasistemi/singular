@@ -172,6 +172,8 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.StateTokenSpec
     Singular.Application.OpenDatum.TraceSpec
     Singular.Application.OpenDatum.WriteSpec
+    Singular.Application.OpenDatum.WorldAgreement
+    Singular.Application.OpenDatum.WorldAgreementSpec
     Singular.Application.OpenDatum.CLISpec
     Singular.Application.OpenDatum.LibraryStateSpec
     Singular.Application.OpenDatum.WalletAdmissionSpec

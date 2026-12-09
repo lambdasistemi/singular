@@ -50,6 +50,10 @@ import Singular.Application.OpenDatum.Value
     , applicationIn
     , openDatumApplication
     )
+import Singular.Application.OpenDatum.WorldAgreement
+    ( agreesOnHeldAndAbsent
+    , neighbourAbsent
+    )
 import Singular.CLI.Command qualified as RegistryCLI ()
 import Singular.Registry.Application (Application (appPin))
 import Singular.Registry.Blueprint
@@ -76,7 +80,13 @@ import Singular.Registry.LedgerProvider qualified as LP
         , HoldingPolicy
         )
     , ReadFailure (MissingOutput)
-    , Session (mintRecord, networkTime, outputs, sessionNetwork)
+    , Session
+        ( mintRecord
+        , networkTime
+        , outputs
+        , referencedOutputs
+        , sessionNetwork
+        )
     )
 import Singular.Registry.StateToken
     ( IdentityRefusal (..)
@@ -114,6 +124,7 @@ spec = do
     modeReadFromChain
     unreadableNotGuessed
     loaderDecidesCode
+    worldAgreement
 
 -- ---------------------------------------------------------
 -- Shared pieces
@@ -228,6 +239,15 @@ modeReadFromChain = describe "the mode selected by the gate" $ do
     it
         "selects the open derivation for an open registry with an older blueprint"
         $ gateSelects False stateOpen `shouldReturn` Right Open
+
+worldAgreement :: Spec
+worldAgreement =
+    describe "the closed-mode world" $
+        it "answers several references as its exact reads do" $
+            agreesOnHeldAndAbsent
+                (sessionFor (chainWith stateClosed))
+                Fixture.stateIn
+                (neighbourAbsent Fixture.stateIn)
 
 unreadableNotGuessed :: Spec
 unreadableNotGuessed = describe "an unreadable mode is not guessed" $ do

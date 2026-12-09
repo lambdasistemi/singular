@@ -113,6 +113,10 @@ import Singular.Application.OpenDatum.Requests.Script
     , requestPolicy
     , requestScriptFromBlueprint
     )
+import Singular.Application.OpenDatum.WorldAgreement
+    ( agreesOnHeldAndAbsent
+    , neighbourAbsent
+    )
 import Singular.CLI.Command (singularVersion)
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Options (commandPaths)
@@ -187,6 +191,7 @@ spec = describe "the registration commands" $ do
     exclusionRows
     deadBundleRows
     earlyRefusalRows
+    worldAgreementRow
 
 -- ---------------------------------------------------------
 -- The command lines
@@ -1527,6 +1532,20 @@ holdersAnswering policy answer rig =
 {- | As Bob, when I book the registration of a key the registry state already
 rules out, the booking is refused before I am asked to sign anything.
 -}
+worldAgreementRow :: Spec
+worldAgreementRow =
+    describe
+        "the provider that answers the holders of one policy differently"
+        $ it "answers several references as its exact reads do"
+        $ withReleaseRig
+        $ \rig -> do
+            (token, held) <- reachedHolding rig
+            registry <- registryOf token
+            SessionIO.withLatest
+                (capReads (holdersAnswering (fst registry) cannotAnswer rig))
+                $ \session ->
+                    agreesOnHeldAndAbsent session held (neighbourAbsent held)
+
 earlyRefusalRows :: Spec
 earlyRefusalRows = describe "booking a key the registry state rules out" $ do
     it "refuses an active key: it is already registered, nothing is sent" $

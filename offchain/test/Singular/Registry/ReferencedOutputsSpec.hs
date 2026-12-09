@@ -28,6 +28,7 @@ unwrapped session fails the agreement assertion.
 module Singular.Registry.ReferencedOutputsSpec (spec) where
 
 import Cardano.Crypto.Hash.Class (hashFromBytes, hashToTextAsHex)
+import Cardano.Ledger.Api.PParams (emptyPParams)
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( feeTxBodyL
@@ -121,10 +122,17 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.Lifecycle (fundingView)
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.ProviderTrace (tracedLedgerProvider)
+import Singular.Registry.RawChainFixture
+    ( ChainFacts (..)
+    , advanceChain
+    , newRawChain
+    , rawChainProvider
+    )
 import Singular.Registry.SessionEvidence
     ( FactRecord (..)
     , observeSession
     )
+import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.StubSession
     ( referencedFromExactReads
     , servingSessionWithId
@@ -132,6 +140,7 @@ import Singular.Registry.StubSession
     , withAddressOutputs
     , withResolvedOutputs
     )
+import Singular.Registry.SyntheticTime (syntheticTime)
 import Singular.Registry.TimeSource (TimeSource (..))
 import Singular.Registry.Trace
     ( ErrorClass (..)
@@ -149,6 +158,7 @@ spec = describe "reading several output references at once" $ do
     endpointSpec
     chainedSpec
     wrapperSpec
+    worldSpec
     batchingSpec
     releaseSpec
 
@@ -337,6 +347,20 @@ holds property' = do
     pure $ case result of
         QC.Success{} -> True
         _ -> False
+
+{- | A world holds one reference live and lacks another: the batch read equals
+the answer assembled from the exact reads of the same session, and splits the
+two as the world holds them (so the agreement is not an agreement on nothing).
+-}
+agreesOnHeldAndAbsent
+    :: Session NoWitness IO -> TxIn -> TxIn -> Expectation
+agreesOnHeldAndAbsent session held absent = do
+    let ask = held NE.:| [absent]
+    exact <- referencedFromExactReads (outputs session) ask
+    batch <- referencedOutputs session ask
+    fmap (map fst . liveOutputs . value) exact `shouldBe` Right [held]
+    fmap (missingReferences . value) exact `shouldBe` Right [absent]
+    fmap value batch `shouldBe` fmap value exact
 
 -- | Run a property and report its failure by name.
 runProperty :: Property -> Expectation
@@ -1219,3 +1243,31 @@ releaseSpec = describe "a released session refuses" $ do
                         , missingReferences = [reference txA 0]
                         }
             fmap value batch `shouldBe` fmap value exact
+
+-- | The raw chain fixture's facts: the live outputs of the chain model.
+rawChainFacts :: ChainFacts
+rawChainFacts =
+    ChainFacts
+        { csNetwork = 42
+        , csTip = Nothing
+        , csPParams = emptyPParams
+        , csUTxO =
+            Map.fromList
+                [ (r, out)
+                | tx <- chainTxs chain
+                , (r, out) <- outputsOf tx
+                , Just _ <- [modelLive chain r]
+                ]
+        , csRegistered = Set.empty
+        , csNetworkTime = syntheticTime
+        }
+
+worldSpec :: Spec
+worldSpec = describe
+    "a session world that carries the read agrees with its exact read"
+    $ do
+        it "the raw chain fixture" $ do
+            world <- newRawChain rawChainFacts
+            advanceChain world id
+            Services.withLatest (rawChainProvider world) $ \session ->
+                agreesOnHeldAndAbsent session (reference txA 0) (reference txA 9)
