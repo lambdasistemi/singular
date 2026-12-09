@@ -7,6 +7,8 @@ index-state:
 packages:
   .
   ../../../offchain
+  ../../../offchain/singular-ledger-provider
+  ../../../offchain/koios-ledger-provider
 
 repository cardano-haskell-packages
   url: https://chap.intersectmbo.org/

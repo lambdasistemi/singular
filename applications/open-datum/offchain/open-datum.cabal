@@ -80,7 +80,7 @@ library
     , plutus-tx
     , serialise
     , singular-registry
-    , singular-registry:local-services
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
     , transformers
@@ -101,7 +101,7 @@ executable open-datum
 -- made wrong and submits it, so that the node judges what the packaged commands
 -- decline before they send. It lives with the application whose request
 -- validator it exercises.
-executable no-pin-refusals
+    executable no-pin-refusals
   import:           warnings
   default-language: GHC2021
   hs-source-dirs:   refusals
@@ -130,7 +130,8 @@ executable no-pin-refusals
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
 
@@ -188,8 +189,6 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.RegistryAddressSpec
     Singular.Registry.AddressOracle
     Singular.PhaseLogFixture
-    Singular.Provider.Koios.FakeServer
-    Singular.Provider.Koios.Scripted
     Singular.Registry.RawChainFixture
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger
@@ -235,7 +234,9 @@ test-suite open-datum-tests
     , QuickCheck
     , serialise
     , singular-registry
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , koios-ledger-provider:test-support
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , singular-registry:koios-http
     , temporary

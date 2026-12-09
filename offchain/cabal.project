@@ -6,6 +6,8 @@ index-state:
 
 packages:
   .
+  singular-ledger-provider
+  koios-ledger-provider
 
 repository cardano-haskell-packages
   url: https://chap.intersectmbo.org/

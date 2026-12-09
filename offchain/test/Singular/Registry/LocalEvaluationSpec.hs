@@ -24,7 +24,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
-import Paths_singular_registry (getDataFileName)
 import Prettyprinter (pretty)
 import Test.Hspec
     ( Spec
@@ -65,6 +64,7 @@ import PlutusLedgerApi.V3 qualified as PLC
 import Singular.Registry.LocalEvaluation
 import Singular.Registry.NetworkTime (validateNetworkTime)
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.TimeSource (networkDataFile)
 import Singular.Registry.TxBuilder.Internal (mkInlineDatum)
 
 data Answer = Units ExUnits | ScriptFailure Text [Text]
@@ -154,7 +154,7 @@ instance FromJSON Recorded where
 
 readRecorded :: FilePath -> IO ByteString
 readRecorded name =
-    getDataFileName ("data/network/preprod/evaluation/" <> name)
+    networkDataFile ("preprod/evaluation/" <> name)
         >>= BS.readFile
 
 decodeJSON :: (FromJSON a) => ByteString -> IO a
