@@ -4,7 +4,7 @@
   "accepted": false,
   "generated": {
     "method": "Native Lean environment types and standard axioms from Audit.lean",
-    "reportSha256": "364af5a812ca16e0f7957768ae9616624094b2eb0755dacd375a58378ee744bc"
+    "reportSha256": "332b5b70629eff5f80cd57a6a316e80acb2bf1267e2f256e5c6c4369cc66b392"
   },
   "doNotEdit": "Regenerate from the compiled audit report; the approved type map digest lives in state_application_check.py.",
   "statements": [
@@ -25,7 +25,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.application_fixed_for_life",
-      "typeSha256": "8be34360cf7f075fec9b9b689fc6125e42f95e8e0c531554384973e42bbbb21b",
+      "typeSha256": "52c680f13074e207efa71aa3dab168269a42dbee8ea1a0fb56b3670f86a60d8b",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -132,7 +132,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.fold_under_genesis_application",
-      "typeSha256": "870d4e38a3f3a1cbb3f9a05562c87e6acea1c34572b635b543c39fa51e2fcc11",
+      "typeSha256": "94b030885f6e34b29fa9af5c7c90b2529ce05fc5a44ab4f2c59c7b85869d589a",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -200,7 +200,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.genesis_transaction_closed",
-      "typeSha256": "6c710e367e7d849c551cfa98ee94817be81ca619a469b7ece6f38445a9b1bf5e",
+      "typeSha256": "79379abde29d2d9817735cf7d72fa8d2c085596b4adf634c57cc2a919b33775d",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -220,7 +220,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.locator_never_spent",
-      "typeSha256": "7592f7b5bbb99f06d413097a136be66b47a8a28609eb341b022a5041ad14d450",
+      "typeSha256": "642851c400b3e3593be966c3d51b523ebb916779f8d35830f74c56e9a7084a72",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",

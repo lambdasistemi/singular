@@ -326,7 +326,7 @@ def generate_corpus(report):
         for line in report.read_text().splitlines()
         if line.startswith("{")
     ]
-    require(len(rows) == 40, "reader generated corpus extent differs")
+    require(len(rows) == 51, "reader generated corpus extent differs")
     target = APPLICATION / "reader-corpus.json"
     target.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
     (PROJECT / "reader-corpus.json").write_text(

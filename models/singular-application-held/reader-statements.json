@@ -768,7 +768,7 @@
   ],
   "generated": {
     "method": "Native Lean environment types, standard axioms and walked definitions",
-    "reportSha256": "364af5a812ca16e0f7957768ae9616624094b2eb0755dacd375a58378ee744bc",
+    "reportSha256": "332b5b70629eff5f80cd57a6a316e80acb2bf1267e2f256e5c6c4369cc66b392",
     "approvedStatementRevision": "a7d4f1b6fbc3e972ef29d0fa695dc1df5131d5d7"
   },
   "doNotEdit": "Regenerate statement types and axioms from ReaderAudit and corpus answers from readerCorpus; witness and mutant plans are author proposals.",
@@ -1372,19 +1372,19 @@
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.CandidateReachable.fold": {
-      "typeSha256": "a14ce61cec31c691be83646becd7590025acffe479d74ced85afab202468c9a8",
+      "typeSha256": "f67305c8dde357c912d0ccae4a4ceece5fe2f6fbed113c5e1beb72278f7d83b6",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.CandidateReachable.genesis": {
-      "typeSha256": "fbe881e73fc963b3959169b2affe1f42b2694a3d8870988ebfba2028fb821e6a",
+      "typeSha256": "da6bf3a1e427c16d59bcad135b78677673c9c3a83fd9906ce900033b1bc260df",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.CandidateReachable.initial": {
-      "typeSha256": "02030db9257aa96eca9270a5e1ba6f94b90008531a08dc43f0ecb7b78a45ff66",
+      "typeSha256": "88a228f3cae10be000fdb3a0c9fbf5fe967b34904bbc5803ba5b1e68f26b943a",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.CandidateReachable.neutral": {
-      "typeSha256": "7d4ab4f67f65a1c5581d7d1e01d573c2a394eca37e0e86852fc4a937b2f79fab",
+      "typeSha256": "4f09a041236ce30e81dfc2cb2e08857fb587ead215906c0828abe1bce1552a59",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.CandidateWorld": {
@@ -1395,8 +1395,12 @@
       "typeSha256": "ab220c96b7f3bb63dfc0c38872a2778238d6dceb84b3f157fdd111d0977ea565",
       "valueSha256": "854a8f7dfbd7781d935593ab779676324abf8a69f9c5fe5210f0a611435af54a"
     },
+    "SingularApplicationHeld.CandidateWorld.genesisLog": {
+      "typeSha256": "40306bd819bcd1c50d26a9b9dffe3798d2eef8b2fa76518435510aac17403053",
+      "valueSha256": "fe12657f9e6185b3dba4f84a8c2f3e2ccc0b67733af3bb9e56c187295a9e5a42"
+    },
     "SingularApplicationHeld.CandidateWorld.mk": {
-      "typeSha256": "66517793d7ea9058fb2cb16c217e574e4d8f76d85affe0e43ee8125438037c67",
+      "typeSha256": "7b316189516a72ab0b4fc4378e5a12a034957e6ac761efc5c6c61ae864bf17d3",
       "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "SingularApplicationHeld.CandidateWorld.registries": {
@@ -1518,6 +1522,30 @@
     "SingularApplicationHeld.FoldObservation.spentOutputs": {
       "typeSha256": "e71ebdb24020444cb409015fd62ab3ed3b9c1f44b3f9441853d06a972488d527",
       "valueSha256": "662a23fc2ad9dad4c84a622935b7d3ccf1c6543d781d3c38315a9508d9c8e572"
+    },
+    "SingularApplicationHeld.GenesisRecord": {
+      "typeSha256": "b4611575b2b62eb57ff8b514cf96bf01666158b035ac2fcc89065136260d1e05",
+      "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "SingularApplicationHeld.GenesisRecord.application": {
+      "typeSha256": "261947931a3ae8b7db0ce2fbdb7c5fc2e577e1c4c6afcc5e200c16dd06231448",
+      "valueSha256": "8c63dba7900c6b8508ffd98c90683ac4a45daa21b18cbf7e5ec028f62b573a1a"
+    },
+    "SingularApplicationHeld.GenesisRecord.mk": {
+      "typeSha256": "e2452ce1583b1196bee90a11c7b5e841b4dd718a3b36d61fe090ed57962173c4",
+      "valueSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "SingularApplicationHeld.GenesisRecord.outputs": {
+      "typeSha256": "dfcea3169d7ee05b66c2d4e3ae2090b98388e4b96d5e30b8e45e116d5acd7156",
+      "valueSha256": "c9a18821ee86874f1fdd3ecd0de2586acc0d0514eabe2aeaa1f21adf572dd8ec"
+    },
+    "SingularApplicationHeld.GenesisRecord.seed": {
+      "typeSha256": "78d6a75433e8c618e8e0112e1bb48d4d7b00c00283893cb05d4abb4d83a3f319",
+      "valueSha256": "551a2a24be31de6d46bfa9ffda38f593ff87ee462a57f2f5b93fb755070b3b91"
+    },
+    "SingularApplicationHeld.GenesisRecord.view": {
+      "typeSha256": "30e19dbdbf9c39278115ce7859e2d9ba2e9b4b5a92a3b8bec91a4cbc200d9353",
+      "valueSha256": "5a3fd0e2bd9fb750df1135bc906ff7e22a1be0cb4d49e23837239e3414db5cb4"
     },
     "SingularApplicationHeld.Guard": {
       "typeSha256": "b4611575b2b62eb57ff8b514cf96bf01666158b035ac2fcc89065136260d1e05",
