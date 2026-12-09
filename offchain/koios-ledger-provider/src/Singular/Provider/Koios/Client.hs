@@ -33,6 +33,13 @@ total that is missing or changes between pages, rows missing before the
 total, or more pages than the configured ceiling each refuse the whole
 call: the client never returns a shorter answer as a whole one.
 
+An unpaged answer is held to the same rule. A status of 206, partial
+content, a range that does not start at the first row or does not name the
+rows the body holds, a stated total the rows do not match, a range that
+cannot be read, or more rows than a page each refuse the call as an
+incomplete page. A range that states no total, or no range, is an ordinary
+whole answer.
+
 A call over a list of references sends them in requests of at most one page
 of them and puts the rows together in the order asked, so no request is
 large enough for the service to cut its answer at its row cap.
@@ -252,10 +259,7 @@ answerWork result = QueryWork 1 rows bytes
         Left _ -> (0, 0)
         Right response ->
             let body = answerBody response
-                count = case decodeStrict' body of
-                    Just (Array entries) -> toInteger (length entries)
-                    Just _ -> 1
-                    Nothing -> 0
+                count = maybe 0 (toInteger . rowCount) (decodeStrict' body)
             in  (count, toInteger (BS.length body))
 
 -- | One request to one raw answer, in any monad.
@@ -321,7 +325,9 @@ data FailureReason
 
 -- | Why a page cannot be part of a whole answer.
 data PageRefusal
-    = -- | The body at this offset is cut off or not one JSON document
+    = {- | The body at this offset is cut off or not one JSON document, or
+      the service answers 206, partial content, to a request that does not page
+      -}
       PageCutOff Int Text
     | -- | The page at this offset has more rows than the limit: rows, limit
       PageOverLimit Int Int Int
@@ -395,7 +401,9 @@ readInt t = case reads (T.unpack (T.strip t)) of
     [(n, "")] -> Just n
     _ -> Nothing
 
--- | One unpaged request, decoded, with the attempts it took.
+{- | One unpaged request, decoded, with the attempts it took. The answer
+must be whole before it is decoded: see 'wholeAnswer'.
+-}
 single
     :: (Monad m)
     => Koios m
@@ -410,7 +418,42 @@ single k req decode = do
     pure $ do
         a <- answerOf failure 0 ex
         v <- first undecodable (parseBody (answerBody a))
+        first (failure attempts . IncompletePage) $
+            wholeAnswer (pageSize (koiosConfig k)) a v
         (,) attempts <$> first undecodable (decode v)
+
+{- | Whether an answer to an unpaged request is the whole answer: nothing
+in it says otherwise. Its status is not 206, partial content; it holds no
+more rows than a page; and its @Content-Range@, when it has one, can be read
+and names exactly the rows the body holds, from the first, with no stated
+total that the rows do not match. A range that states no total, or no range
+at all, is an ordinary whole answer. Paged answers are 206 by design and
+never come here.
+-}
+wholeAnswer :: Int -> Answer -> Value -> Either PageRefusal ()
+wholeAnswer size a v
+    | answerStatus a == 206 =
+        Left (PageCutOff 0 "the service answers 206, partial content")
+    | held > size = Left (PageOverLimit 0 held size)
+    | otherwise = case header "content-range" a of
+        Nothing -> Right ()
+        Just range -> case contentRange range of
+            Just (span', total)
+                | not (spanMatches 0 held span') -> Left (RangeMismatch 0 range)
+                | Just t <- total
+                , t > toInteger held ->
+                    Left (RowsMissing t (toInteger held))
+                | Just t <- total, t < toInteger held -> Left (RangeMismatch 0 range)
+                | otherwise -> Right ()
+            Nothing -> Left (RangeMismatch 0 range)
+  where
+    held = rowCount v
+
+-- | The rows of a decoded answer: the entries of an array, or one.
+rowCount :: Value -> Int
+rowCount = \case
+    Array entries -> length entries
+    _ -> 1
 
 {- | An unpaged request over a list of references, sent in requests of at
 most a page of them, one after another, and their rows put together in the
@@ -536,15 +579,23 @@ firstPage k req decode = go 0 0 Nothing
     reasonOf = T.pack . show
     rangeText = fromMaybe "" . header "content-range"
 
-{- | The span and exact total of a @Content-Range@ header: @a-b/T@, or
-@*/T@ for an empty page. 'Nothing' when absent or when the total is not
-exact.
+{- | The span and exact total of a paged answer's @Content-Range@ header.
+'Nothing' when absent, unreadable or when the total is not exact.
 -}
 rangeOf :: Answer -> Maybe (Maybe (Integer, Integer), Integer)
 rangeOf a = do
-    range <- header "content-range" a
-    let (span', rest) = T.breakOn "/" range
-    total <- readInteger (T.drop 1 rest)
+    (span', Just total) <- header "content-range" a >>= contentRange
+    Just (span', total)
+
+{- | The span and total of a @Content-Range@ value: @a-b/T@, @a-b/*@, or
+@*/T@ and @*/*@ for no rows. 'Nothing' when it cannot be read.
+-}
+contentRange
+    :: Text -> Maybe (Maybe (Integer, Integer), Maybe Integer)
+contentRange range = do
+    total <- case T.drop 1 rest of
+        "*" -> Just Nothing
+        t -> Just <$> readInteger t
     case span' of
         "*" -> Just (Nothing, total)
         _ ->
@@ -554,6 +605,7 @@ rangeOf a = do
                     t <- readInteger (T.drop 1 to)
                     Just (Just (f, t), total)
   where
+    (span', rest) = T.breakOn "/" range
     readInteger t = case reads (T.unpack t) of
         [(n, "")] -> Just n
         _ -> Nothing

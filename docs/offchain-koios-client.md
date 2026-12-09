@@ -156,12 +156,20 @@ exact total on every listing call when asked for one.
 
 The calls that do not page — tip, genesis, epoch_params,
 cli_protocol_params, tx_info, tx_cbor, tx_status, account_info, utxo_info
-and asset_info — never return a shorter answer as a whole one either. A call
-over a list of references (tx_info, tx_cbor, tx_status, utxo_info) sends them
-in requests of at most one page of references, one after another, and puts
-the rows together in the order asked, so no request is large enough for the
-service to cut its answer at its row cap; a refusal of any request refuses
-the call.
+and asset_info — never return a shorter answer as a whole one either. Each of
+these refuses the call as an incomplete page: a status of 206, partial
+content; a range that does not start at the first row or does not name the
+rows the body holds; a total that the range states and the rows do not
+match; a range that cannot be read; and more rows than one page. An answer
+with no range, or a range with no total, is a whole answer; the public
+preprod service sends a range from the first row with no total, or `*/*` for
+no rows, on every unpaged call.
+
+A call over a list of references (tx_info, tx_cbor, tx_status, utxo_info)
+sends them in requests of at most one page of references, one after
+another, and puts the rows together in the order asked, so no request is large
+enough for the service to cut its answer at its row cap; a refusal of any
+request refuses the call.
 
 ## Why a call stops
 
@@ -172,7 +180,7 @@ the call.
 | rate limited | 429 past the attempt bound, or a requested wait beyond the ceiling | yes, waiting as asked |
 | server failing | 5xx past the attempt bound | yes |
 | refused by the server | any other 4xx, a rejected token included | no |
-| incomplete page | one of the page refusals above | a body cut off on the connection only |
+| incomplete page | one of the page or unpaged-answer refusals above | a body cut off on the connection only |
 | unknown fact | a requested transaction, registration, epoch or tip absent from the answer | no |
 | undecodable | an answer that does not decode, with the JSON path that failed | no |
 | token file unreadable | the token file is missing or unreadable; no request is made | no |
