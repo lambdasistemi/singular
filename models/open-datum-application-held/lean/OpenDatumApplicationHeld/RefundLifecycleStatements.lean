@@ -199,8 +199,8 @@ theorem approval_burn_open (h : Hash) (c : Codec) (t : TrieCommit) (decode : Dec
     (release : PublishedRelease) (q : Input)
     (_premises : approval_burn_open_premise .none h c t decode release q) :
     approval_burn_open_claim .none h c t decode release q := by
-  rcases _premises with ⟨outside, actions, donation, mint⟩
-  exact Proofs.approval_open h c decode release q.observation outside actions donation mint
+  rcases _premises with ⟨address, outside, actions, donation, mint⟩
+  exact Proofs.approval_open h c decode release q.observation address outside actions donation mint
 
 
 theorem configuration_immutable (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)

@@ -133,7 +133,7 @@ private theorem terminal_reachable : CandidateReachable hash code commit release
   all_goals decide
 
 private theorem observed_correspondence (world : CandidateWorld) (registry : PublicRegistry) (key : Key)
-    (identity : registry.identity = registryId) :
+    (identity : registry.identity = registryId) (application : registry.application = release.applicationPolicy) :
     ReaderEvidenceCorrespondence hash code world registry key (observedAt world registry key) := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro outputs answer
@@ -144,14 +144,12 @@ private theorem observed_correspondence (world : CandidateWorld) (registry : Pub
     simpa using (ReaderRead.complete.inj answer).symm
   · intro trie answer
     exact (ReaderRead.complete.inj answer).symm
-  · intro outputs answer output member
+  · intro outputs answer
     have same := ReaderRead.complete.inj answer
-    rw [← same] at member
-    exact (List.mem_filter.mp member).1
-  · intro outputs answer output member
+    simpa [identity] using same.symm
+  · intro outputs answer
     have same := ReaderRead.complete.inj answer
-    rw [← same] at member
-    exact (List.mem_filter.mp member).1
+    simpa [identity, application, OpenDatumApplicationHeld.configurationAsset] using same.symm
 
 private theorem live_history : HistoryPremises hash code commit release liveWorld liveFold.after 7 :=
   ⟨live_reachable, by decide, by unfold FiniteEncoding; decide, by unfold FiniteCollisionFree; decide⟩
@@ -181,10 +179,10 @@ theorem story_antecedents :
     HistoryPremises hash code commit release terminalWorld terminalFold.after 9 ∧
     ReaderEvidenceCorrespondence hash code terminalWorld terminalFold.after 9 neverRegistered ∧
     applicationAction .none hash code decode release booking (.bookTermination liveOutput.reference 0) = true := by
-  exact ⟨live_history, observed_correspondence liveWorld liveFold.after 7 (by decide),
-    pending_history, observed_correspondence pendingWorld liveFold.after 7 (by decide),
-    terminal_history, observed_correspondence terminalWorld terminalFold.after 7 (by decide),
-    unknown_history, observed_correspondence terminalWorld terminalFold.after 9 (by decide), by decide⟩
+  exact ⟨live_history, observed_correspondence liveWorld liveFold.after 7 (by decide) (by decide),
+    pending_history, observed_correspondence pendingWorld liveFold.after 7 (by decide) (by decide),
+    terminal_history, observed_correspondence terminalWorld terminalFold.after 7 (by decide) (by decide),
+    unknown_history, observed_correspondence terminalWorld terminalFold.after 9 (by decide) (by decide), by decide⟩
 
 /-- Four distinct answers from those exact reachable stories. -/
 theorem story_answers :

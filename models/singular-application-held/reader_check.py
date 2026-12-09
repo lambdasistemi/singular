@@ -216,6 +216,8 @@ def driver_probe(driver):
             "network": {"complete": {"value": 9007199254740993}},
             "release": None,
             "activeOutputs": "missing",
+            "locator": "missing",
+            "configuration": "missing",
             "state": "missing",
             "trie": "missing",
         },

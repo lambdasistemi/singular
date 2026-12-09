@@ -206,8 +206,17 @@ theorem terminal_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeA
   have stateEqual := _evidence.2.1 state.output stateSeen
   have trieEqual := _evidence.2.2.1 state.trie trieSeen
   exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf,
-    locator, _evidence.2.2.2.1 [locator] locatorSeen locator (by simp),
-    configuration, _evidence.2.2.2.2 [configuration] configurationSeen configuration (by simp),
+    locator, by
+      have census := _evidence.2.2.2.1 [locator] locatorSeen
+      have mem : locator ∈ world.unspent.filter
+          (fun output => quantity output (locatorAsset h c registry.identity) > 0) := by rw [← census]; simp
+      exact (List.mem_filter.mp mem).1,
+    configuration, by
+      have census := _evidence.2.2.2.2 [configuration] configurationSeen
+      have mem : configuration ∈ world.unspent.filter (fun output =>
+          quantity output (configurationToken h c registry.application registry.identity) > 0) := by
+        rw [← census]; simp
+      exact (List.mem_filter.mp mem).1,
     sameTransaction⟩
 
 /-- A never-registered conclusion means this key is unknown in the reachable trie. -/
@@ -226,8 +235,17 @@ theorem never_registered_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode :
   have stateEqual := _evidence.2.1 state.output stateSeen
   have trieEqual := _evidence.2.2.1 state.trie trieSeen
   exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf,
-    locator, _evidence.2.2.2.1 [locator] locatorSeen locator (by simp),
-    configuration, _evidence.2.2.2.2 [configuration] configurationSeen configuration (by simp),
+    locator, by
+      have census := _evidence.2.2.2.1 [locator] locatorSeen
+      have mem : locator ∈ world.unspent.filter
+          (fun output => quantity output (locatorAsset h c registry.identity) > 0) := by rw [← census]; simp
+      exact (List.mem_filter.mp mem).1,
+    configuration, by
+      have census := _evidence.2.2.2.2 [configuration] configurationSeen
+      have mem : configuration ∈ world.unspent.filter (fun output =>
+          quantity output (configurationToken h c registry.application registry.identity) > 0) := by
+        rw [← census]; simp
+      exact (List.mem_filter.mp mem).1,
     sameTransaction⟩
 
 /-- Missing, failed or incomplete observations never supply either negative conclusion;

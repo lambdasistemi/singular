@@ -36,6 +36,8 @@ structure LedgerObservationCorrespondence (before after : CandidateWorld) (view 
   inputsPresent : ∀ input ∈ inputs, input ∈ before.unspent
   uniqueInputs : (inputs.map (·.reference)).Nodup
   outputsOneTransaction : ∀ a ∈ outputs, ∀ b ∈ outputs, a.reference.tx = b.reference.tx
+  freshTransaction : ∀ output ∈ outputs, ∀ reference ∈ before.spentReferences ++ before.unspent.map (·.reference),
+    output.reference.tx ≠ reference.tx
   completeBefore : (before.unspent.map (·.reference)).Nodup
   completeAfter : (after.unspent.map (·.reference)).Nodup
   nextUnspent : after.unspent =

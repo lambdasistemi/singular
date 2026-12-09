@@ -211,21 +211,38 @@ theorem genesis_configuration_mint (h : Hash) (c : Codec) (t : TrieCommit) (rele
   simp only [genesis, applyGuard_none, Bool.and_eq_true] at accepted
   simpa using accepted.2
 
-/-- Proof helper: every registry of a reachable world has its genesis, its configuration
-minted there, a locator in the genesis transaction and that locator still unspent. -/
+/-- Proof helper: one step keeps an unspent locator unspent and keeps its transaction identity
+closed over the outputs the creating transaction made. -/
+theorem story_step (before after : CandidateWorld) (view : SingularApplicationHeld.Assets.TxView)
+    (inputs outputs : List ObservedOutput) (fee donation : Nat)
+    (ledger : LedgerObservationCorrespondence before after view inputs outputs fee donation)
+    (locator : ObservedOutput) (made : List ObservedOutput) (member : locator ∈ before.unspent)
+    (closed : ∀ o ∈ before.unspent, o.reference.tx = locator.reference.tx → o ∈ made)
+    (untouched : ∀ input ∈ inputs, input ≠ locator) :
+    locator ∈ after.unspent ∧ ∀ o ∈ after.unspent, o.reference.tx = locator.reference.tx → o ∈ made := by
+  refine ⟨unspent_persists before after view inputs outputs fee donation ledger locator member untouched, ?_⟩
+  intro o ho same
+  rw [ledger.nextUnspent] at ho
+  rcases List.mem_append.mp ho with old | new
+  · exact closed o (List.mem_filter.mp old).1 same
+  · exact absurd same (ledger.freshTransaction o new locator.reference
+      (List.mem_append_right _ (List.mem_map.mpr ⟨locator, member, rfl⟩)))
+
+/-- Proof helper: every registry of a reachable world has its genesis, the configuration minted
+there, the locator and a configuration output of one creating transaction, that very locator still
+unspent, and no other output of that transaction identity anywhere in the world. -/
 theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
     ∀ registry ∈ world.registries, ∃ seed view outputs,
       genesis .none h c t release seed registry.application view outputs = true ∧
       registry.identity = stateAsset h c release seed registry.application ∧ registry.seed = seed ∧
-      (∃ locator ∈ outputs, ∃ configuration ∈ outputs,
+      ∃ locator ∈ outputs, ∃ configuration ∈ outputs,
         locatorShape release (locatorAsset h c registry.identity) locator = true ∧
         locator.datum = .locator seed registry.application ∧
         quantity configuration (configurationToken h c registry.application registry.identity) > 0 ∧
-        configuration.reference.tx = locator.reference.tx) ∧
-      (∃ locator ∈ world.unspent,
-        locatorShape release (locatorAsset h c registry.identity) locator = true ∧
-        locator.datum = .locator seed registry.application) := by
+        configuration.reference.tx = locator.reference.tx ∧
+        locator ∈ world.unspent ∧
+        ∀ o ∈ world.unspent, o.reference.tx = locator.reference.tx → o ∈ outputs := by
   induction reachable with
   | initial => simp
   | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
@@ -235,33 +252,39 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
     intro candidate member
     rw [registries] at member
     rcases List.mem_append.mp member with old | added
-    · obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, ⟨locator, locatorMember, shape, datum⟩⟩ :=
-        ih candidate old
-      refine ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, locator, ?_, shape, datum⟩
-      apply unspent_persists before after view inputs outputs fee donation ledger locator locatorMember
-      intro input inputMember same
-      have credential := noStateInput input inputMember
+    · obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+        configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ := ih candidate old
       have atState : locator.credential = release.statePolicy := by
         simp only [locatorShape, Bool.and_eq_true, beq_iff_eq] at shape
         exact shape.1.1
-      rw [same] at credential
-      exact credential atState
+      obtain ⟨persists, closedAfter⟩ := story_step before after view inputs outputs fee donation ledger locator
+        oldOutputs alive closed (by
+          intro input inputMember same
+          have credential := noStateInput input inputMember
+          rw [same] at credential
+          exact credential atState)
+      exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+        configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
     · have same : candidate = registry := by simpa using added
       subst candidate
       obtain ⟨locator, locatorMember, shape, datum⟩ :=
         genesis_locator_output h c t release seed application view outputs accepted
       obtain ⟨configuration, configurationMember, positive⟩ := configurationPresent
       have named : registry.identity = stateAsset h c release seed application := identity
-      refine ⟨seed, view, outputs, by rw [applicationBinding]; exact accepted, by rw [applicationBinding]; exact identity,
-        seedBinding, ⟨locator, locatorMember, configuration, configurationMember, ?_, ?_, ?_, ?_⟩,
-        locator, ?_, ?_, ?_⟩
+      refine ⟨seed, view, outputs, by rw [applicationBinding]; exact accepted,
+        by rw [applicationBinding]; exact identity, seedBinding, locator, locatorMember,
+        configuration, configurationMember, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · rw [named]; exact shape
       · rw [applicationBinding]; exact datum
       · rw [applicationBinding]; exact positive
       · exact ledger.outputsOneTransaction configuration configurationMember locator locatorMember
       · rw [ledger.nextUnspent]; exact List.mem_append_right _ locatorMember
-      · rw [named]; exact shape
-      · rw [applicationBinding]; exact datum
+      · intro o ho sameTx
+        rw [ledger.nextUnspent] at ho
+        rcases List.mem_append.mp ho with old | new
+        · exact absurd sameTx.symm (ledger.freshTransaction locator locatorMember o.reference
+            (List.mem_append_right _ (List.mem_map.mpr ⟨o, (List.mem_filter.mp old).1, rfl⟩)))
+        · exact new
   | fold reachable o ledger present accepted registries domain ih =>
     rename_i before after
     intro candidate member
@@ -271,39 +294,48 @@ theorem registry_story (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
     by_cases hit : previous.identity == o.before.identity
     · simp only [hit, ↓reduceIte] at same
       subst candidate
-      obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, ⟨locator, locatorMember, shape, datum⟩⟩ :=
+      obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+        configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ :=
         ih o.before present
-      rw [afterApplication, afterIdentity, afterSeed]
-      refine ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, locator, ?_, shape, datum⟩
       have atState : locator.credential = release.statePolicy := by
         simp only [locatorShape, Bool.and_eq_true, beq_iff_eq] at shape
         exact shape.1.1
-      exact unspent_persists before after o.assets o.spentOutputs o.outputs o.fee o.donation ledger locator
-        locatorMember (fold_untouches_locator h c t release o accepted locator atState ⟨_, _, datum⟩)
+      obtain ⟨persists, closedAfter⟩ := story_step before after o.assets o.spentOutputs o.outputs o.fee o.donation
+        ledger locator oldOutputs alive closed
+        (fold_untouches_locator h c t release o accepted locator atState ⟨_, _, datum⟩)
+      rw [afterApplication, afterIdentity, afterSeed]
+      exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+        configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
     · simp only [hit, Bool.false_eq_true, ↓reduceIte] at same
       subst candidate
-      obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, ⟨locator, locatorMember, shape, datum⟩⟩ :=
+      obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+        configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ :=
         ih previous previousMember
-      refine ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, locator, ?_, shape, datum⟩
       have atState : locator.credential = release.statePolicy := by
         simp only [locatorShape, Bool.and_eq_true, beq_iff_eq] at shape
         exact shape.1.1
-      exact unspent_persists before after o.assets o.spentOutputs o.outputs o.fee o.donation ledger locator
-        locatorMember (fold_untouches_locator h c t release o accepted locator atState ⟨_, _, datum⟩)
+      obtain ⟨persists, closedAfter⟩ := story_step before after o.assets o.spentOutputs o.outputs o.fee o.donation
+        ledger locator oldOutputs alive closed
+        (fold_untouches_locator h c t release o accepted locator atState ⟨_, _, datum⟩)
+      exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+        configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
   | neutral reachable view inputs outputs fee donation ledger noOwnMint noStateInput stateUntouched registries domain ih =>
     rename_i before after
     intro candidate member
     rw [registries] at member
-    obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, ⟨locator, locatorMember, shape, datum⟩⟩ :=
+    obtain ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      configuration, configurationMember, shape, datum, positive, sameTransaction, alive, closed⟩ :=
       ih candidate member
-    refine ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, story, locator, ?_, shape, datum⟩
-    apply unspent_persists before after view inputs outputs fee donation ledger locator locatorMember
-    intro input inputMember same
-    have credential := noStateInput input inputMember
     have atState : locator.credential = release.statePolicy := by
       simp only [locatorShape, Bool.and_eq_true, beq_iff_eq] at shape
       exact shape.1.1
-    rw [same] at credential
-    exact credential atState
+    obtain ⟨persists, closedAfter⟩ := story_step before after view inputs outputs fee donation ledger locator
+      oldOutputs alive closed (by
+        intro input inputMember same
+        have credential := noStateInput input inputMember
+        rw [same] at credential
+        exact credential atState)
+    exact ⟨oldSeed, oldView, oldOutputs, oldAccepted, oldIdentity, oldSeedEq, locator, locatorMember,
+      configuration, configurationMember, shape, datum, positive, sameTransaction, persists, closedAfter⟩
 
 end SingularApplicationHeld.Proofs

@@ -131,6 +131,7 @@ def TerminationPremises (h : Hash) (c : Codec) (t : TrieCommit) (q : Input) : Pr
   q.query.observation.before.application = q.query.release.applicationPolicy ∧
   q.query.release.applicationPolicy ≠ q.query.release.statePolicy ∧
   q.query.release.applicationCredential ≠ q.query.release.statePolicy ∧
+  q.query.release.applicationPolicy = q.query.release.applicationCredential ∧
   FiniteEncoding c (publicDomain q.query) ∧ FiniteCollisionFree h c (publicDomain q.query) ∧
   ∃ output registry key, q.query.requests = [.termination output registry key]
 

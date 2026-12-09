@@ -345,25 +345,43 @@ theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (rele
         quantity configuration (configurationToken h c registry.application registry.identity) > 0 ∧
         configuration.reference.tx = locator.reference.tx := by
   intro registry member
-  obtain ⟨seed, view, outputs, accepted, identity, seedEq, ⟨locator, locatorMember, configuration,
-    configurationMember, _, datum, positive, sameTransaction⟩, _⟩ := Proofs.registry_story h c t release world reachable registry member
+  obtain ⟨seed, view, outputs, accepted, identity, seedEq, locator, locatorMember, configuration,
+    configurationMember, _, datum, positive, sameTransaction, _⟩ :=
+    Proofs.registry_story h c t release world reachable registry member
   refine ⟨seed, view, outputs, accepted, identity, seedEq, ?_, locator, locatorMember, configuration,
     configurationMember, datum, positive, sameTransaction⟩
   have mint := Proofs.genesis_configuration_mint h c t release seed registry.application view outputs accepted
   rw [identity]
   exact mint
 
-/-- The locator a registry's genesis wrote is never consumed: in every reachable history, after
-every kind of transaction, it is an unspent output at the state script that keeps its datum. -/
+/-- The locator output a registry's genesis created, at the output reference genesis gave it, is
+unspent in every later world of every reachable history, whatever kind of transaction came between:
+it is the very output the accepted genesis made, still at the state script with its opening. -/
 theorem locator_never_spent (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
     (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
-    ∀ registry ∈ world.registries, ∃ locator ∈ world.unspent,
-      locatorShape release (locatorAsset h c registry.identity) locator = true ∧
-      locator.datum = .locator registry.seed registry.application := by
+    ∀ registry ∈ world.registries, ∃ seed view outputs,
+      genesis .none h c t release seed registry.application view outputs = true ∧
+      ∃ locator ∈ outputs,
+        locatorShape release (locatorAsset h c registry.identity) locator = true ∧
+        locator.datum = .locator seed registry.application ∧
+        locator ∈ world.unspent := by
   intro registry member
-  obtain ⟨seed, view, outputs, accepted, identity, seedEq, _, locator, locatorMember, shape, datum⟩ :=
+  obtain ⟨seed, view, outputs, accepted, _, _, locator, locatorMember, _, _, shape, datum, _, _, alive, _⟩ :=
     Proofs.registry_story h c t release world reachable registry member
-  exact ⟨locator, locatorMember, shape, by rw [seedEq]; exact datum⟩
+  exact ⟨seed, view, outputs, accepted, locator, locatorMember, shape, datum, alive⟩
+
+/-- Every output of the transaction identity of a registry's genesis locator that is unspent in a
+reachable world is an output of that genesis: no later transaction creates an output under an
+earlier transaction's identity, so a moved configuration never poses as part of the genesis. -/
+theorem genesis_transaction_closed (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
+    (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
+    ∀ registry ∈ world.registries, ∃ seed view outputs,
+      genesis .none h c t release seed registry.application view outputs = true ∧
+      ∃ locator ∈ outputs, ∀ o ∈ world.unspent, o.reference.tx = locator.reference.tx → o ∈ outputs := by
+  intro registry member
+  obtain ⟨seed, view, outputs, accepted, _, _, locator, locatorMember, _, _, _, _, _, _, _, closed⟩ :=
+    Proofs.registry_story h c t release world reachable registry member
+  exact ⟨seed, view, outputs, accepted, locator, locatorMember, closed⟩
 
 /-- A fold of a reachable world uses the application its registry's genesis committed: that
 genesis, which minted the application's configuration token for the registry, wrote exactly the

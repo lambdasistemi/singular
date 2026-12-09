@@ -73,6 +73,7 @@ theorem termination_effects (h : Hash) (c : Codec) (decode : DecodeApplication)
 
 theorem approval_open (h : Hash) (c : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (o : ApplicationObservation)
+    (address : release.applicationPolicy = release.applicationCredential)
     (outside : o.inputs.all (fun input => input.credential != release.applicationCredential) = true)
     (actions : o.actions = [.approvalBurn]) (donation : o.donation = 0)
     (mint : o.assets.mint.all (fun entry => entry.1.policy != release.applicationPolicy ||
@@ -83,10 +84,11 @@ theorem approval_open (h : Hash) (c : Codec) (decode : DecodeApplication)
     intro input member
     have hi := List.all_eq_true.mp outside input member
     simpa using hi
-  have noRecord : ∀ x ∈ o.inputs, ¬x.credential = release.applicationCredential ∨ configurationRecord x = false := by
+  have noRecord : ∀ x ∈ o.inputs, ¬x.credential = release.applicationPolicy ∨ configurationRecord x = false := by
     intro input member
     left
     have hi := List.all_eq_true.mp outside input member
+    rw [address]
     simpa using hi
   simp [applicationStep, RefundApplication.applicationStep, actions, empty,
     appGuard_none, applicationAction, RefundApplication.applicationAction,
@@ -345,7 +347,7 @@ theorem configuration_protected (h : Hash) (c : Codec) (decode : DecodeApplicati
     (accepted : applicationStep .none h c decode release o = true) :
     configurationProtected release o = true := by
   have unspendable : (o.inputs.all fun input =>
-      !(input.credential == release.applicationCredential && configurationRecord input)) = true := by
+      !(input.credential == release.applicationPolicy && configurationRecord input)) = true := by
     simp only [applicationStep, RefundApplication.applicationStep, appGuard_none, Bool.and_eq_true] at accepted
     exact accepted.1.1.1.1.1
   apply List.all_eq_true.mpr
@@ -489,7 +491,7 @@ theorem folder_protected (h : Hash) (c : Codec) (decode : DecodeApplication)
 
 theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input)
     (premises : TerminationPremises h c t q) : terminationAvailable .none h c t q := by
-  rcases premises with ⟨pub, named, policies, credentials, encoding, collision, output, registry, key, requests⟩
+  rcases premises with ⟨pub, named, policies, credentials, address, encoding, collision, output, registry, key, requests⟩
   have bound : withApplication q.query.release q.query.observation.before.application = q.query.release := by
     rw [named]; rfl
   have p : PublicPremises h c t q.query := ⟨pub, by rw [named]; exact policies, encoding, collision⟩
@@ -583,13 +585,15 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
     simp [mintActive, mintApproval]
   have donation : v.donation = 0 := rfl
   have emptyDecode : decoded (queryDecode q.query) output = none := by simp [decoded, outputEmpty]
-  have noRecord : ∀ x ∈ v.inputs, ¬x.credential = q.query.release.applicationCredential ∨
+  have noRecord : ∀ x ∈ v.inputs, ¬x.credential = q.query.release.applicationPolicy ∨
       configurationRecord x = false := by
     intro input member
-    by_cases credential : input.credential = q.query.release.applicationCredential
-    · have inFilter : input ∈ v.inputs.filter
+    by_cases credential : input.credential = q.query.release.applicationPolicy
+    · have atCredential : input.credential = q.query.release.applicationCredential := by
+        rw [credential]; exact address
+      have inFilter : input ∈ v.inputs.filter
           (fun input => input.credential == q.query.release.applicationCredential) :=
-        List.mem_filter.mpr ⟨member, by simp [credential]⟩
+        List.mem_filter.mpr ⟨member, by simp [atCredential]⟩
       rw [appInputs] at inFilter
       have same : input = output := by simpa using inFilter
       subst same

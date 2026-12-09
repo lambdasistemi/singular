@@ -243,7 +243,7 @@ def applicationStepConditions (hash : Hash) (code : Codec)
   let references := observation.actions.filterMap ApplicationAction.inputReference
   let appInputs := observation.inputs.filter fun output => output.credential == release.applicationCredential
   let births := observation.actions.filterMap (birthConditions hash code decode release observation)
-  (observation.inputs.all fun input => !(input.credential == release.applicationCredential && configurationRecord input)) &&
+  (observation.inputs.all fun input => !(input.credential == release.applicationPolicy && configurationRecord input)) &&
   (decide references.Nodup && references.length == appInputs.length &&
       appInputs.all (fun input => references.contains input.reference)) &&
   (decide (observation.actions.filterMap ApplicationAction.birthIndex).Nodup) &&

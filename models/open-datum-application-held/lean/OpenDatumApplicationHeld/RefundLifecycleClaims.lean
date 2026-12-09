@@ -113,10 +113,11 @@ abbrev no_stuck_termination_claim (m : AppMutation) (h : Hash) (c : Codec) (t : 
 
 
 def configurationProtected (release : PublishedRelease) (o : ApplicationObservation) : Bool :=
-  o.inputs.all fun input => input.credential != release.applicationCredential ||
+  o.inputs.all fun input => input.credential != release.applicationPolicy ||
     match input.datum with | .configuration _ => false | _ => true
 
-abbrev approval_burn_open_premise (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := q.observation.inputs.all (fun input => input.credential != release.applicationCredential) = true ∧ q.observation.actions = [.approvalBurn] ∧ q.observation.donation = 0 ∧
+abbrev approval_burn_open_premise (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := release.applicationPolicy = release.applicationCredential ∧
+    q.observation.inputs.all (fun input => input.credential != release.applicationCredential) = true ∧ q.observation.actions = [.approvalBurn] ∧ q.observation.donation = 0 ∧
     q.observation.assets.mint.all (fun entry => entry.1.policy != release.applicationPolicy || SingularApplicationHeld.Assets.mintQty q.observation.assets entry.1 ≤ 0) = true
 
 abbrev approval_burn_open_claim (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := applicationStep m h c decode release q.observation = true

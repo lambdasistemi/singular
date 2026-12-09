@@ -101,10 +101,11 @@ theorem creation_refuses_unspent_seed (h : Hash) (c : Codec) (decode : DecodeApp
   | true => exact absurd (creation_binds_genuine_state h c decode release seed output observation accepted).1 unspent
 
 /-- A configuration record is refused at spend, whatever redeemer or action spends it: any
-transaction that spends an input at this application carrying a configuration datum is refused. -/
+transaction that spends an input at this application's own policy hash carrying a configuration datum
+is refused, whatever the release says of any other credential. -/
 theorem configuration_record_refused_at_spend (h : Hash) (c : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (observation : ApplicationObservation) (record : ObservedOutput)
-    (member : record ∈ observation.inputs) (atApplication : record.credential = release.applicationCredential)
+    (member : record ∈ observation.inputs) (atApplication : record.credential = release.applicationPolicy)
     (parameters : ApplicationParameters)
     (isRecord : record.datum = .configuration parameters) :
     applicationStep .none h c decode release observation = false := by
@@ -112,7 +113,7 @@ theorem configuration_record_refused_at_spend (h : Hash) (c : Codec) (decode : D
   | false => rfl
   | true =>
     have unspendable : (observation.inputs.all fun input =>
-        !(input.credential == release.applicationCredential && configurationRecord input)) = true := by
+        !(input.credential == release.applicationPolicy && configurationRecord input)) = true := by
       simp only [applicationStep, RefundApplication.applicationStep,
         SingularApplicationHeld.Proofs.appGuard_none, Bool.and_eq_true] at accepted
       exact accepted.1.1.1.1.1
