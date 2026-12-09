@@ -633,10 +633,11 @@ On a terminal a command narrates `what` to standard error unless told otherwise.
 
 Indentation reflects the event's scope. Transaction mechanics retain their
 identifiers and elapsed times. A failure says
-where it happened, and the four places are distinct: refused by the client
+where it happened, and the five places are distinct: refused by the client
 before anything was submitted, refused by local script evaluation before
-anything was submitted, rejected by the ledger, or refused by the provider, so
-that no ledger judged the transaction.
+anything was submitted, rejected by the ledger, refused by the provider, so
+that no ledger judged the transaction, or an outcome that is not known, where
+the transaction may or may not be on chain.
 
 With `--trace-format json`, or a `file:PATH` sink, each event is one JSON
 object on its own line, written as it happens: its `level` (`what` or `how`),
