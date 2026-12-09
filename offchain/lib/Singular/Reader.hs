@@ -29,7 +29,7 @@ module Singular.Reader
     , recognizeReaderState
     ) where
 
-import Cardano.Crypto.Hash (hashToBytes)
+import Cardano.Crypto.Hash (hashFromBytes, hashToBytes)
 import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Api.Scripts.Data
     ( Datum (..)
@@ -41,9 +41,17 @@ import Cardano.Ledger.Api.Tx.Out
     , datumTxOutL
     , valueTxOutL
     )
-import Cardano.Ledger.Credential (Credential (..))
+import Cardano.Ledger.Credential
+    ( Credential (..)
+    , StakeReference (..)
+    )
 import Cardano.Ledger.Hashes (ScriptHash (..))
-import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
+import Cardano.Ledger.Mary.Value
+    ( MaryValue (..)
+    , MultiAsset (..)
+    , PolicyID (..)
+    )
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Data.ByteString (ByteString)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -56,7 +64,7 @@ import Singular.Registry.ContractTable
     , applicationOf
     )
 import Singular.Registry.Evidence (Evidenced (..))
-import Singular.Registry.Ledger (ConwayEra, Root (..), TxIn, TxOut)
+import Singular.Registry.Ledger (ConwayEra, Root (..), TxOut)
 import Singular.Registry.LedgerProvider
     ( Network
     , OutputQuery (..)
@@ -65,8 +73,13 @@ import Singular.Registry.LedgerProvider
     )
 import Singular.Registry.TrieState qualified as Trie
 import Singular.State.Lineage (registryAsset, registryTrieState)
-import Singular.State.Preimage (activeTokenName)
-import Singular.State.Records (decodeStateDatum)
+import Singular.State.Preimage
+    ( activeTokenName
+    , configurationTokenName
+    , locatorTokenName
+    , stateTokenName
+    )
+import Singular.State.Records (decodeLocatorDatum, decodeStateDatum)
 
 -- | The address's network and registry identity, and the caller's key.
 data ReaderRequest = ReaderRequest
@@ -88,6 +101,8 @@ data ReaderRead a
 data ReaderReadName
     = NetworkRead
     | ActiveOutputsRead
+    | LocatorRead
+    | ConfigurationRead
     | StateRead
     | TrieRead
     deriving stock (Eq, Show)
@@ -97,7 +112,14 @@ data ReaderUnavailable
     = Missing
     | Failed Text
     | Incomplete Text
+    | LocatorNotFound
+    | LocatorAmbiguous
+    | LocatorNotRecognized
+    | ConfigurationNotFound
+    | ConfigurationAmbiguous
+    | ConfigurationNotRecognized
     | StateNotFound
+    | StateAmbiguous
     | StateNotRecognized
     | TrieRootMismatch
     deriving stock (Eq, Show)
@@ -107,19 +129,27 @@ data ReaderRefusal
     = WrongNetwork Network Network
     | UnknownStatePolicy ByteString
     | ForeignStatePolicy ByteString ByteString
+    | LocatorForeignApplication ByteString ByteString
+    | LocatorOpeningMismatch Trie.RegistryIdentity
+    | ConfigurationOtherTransaction TxId TxId
     | TokenOutsideApplicationCustody TxIn Addr
     | ConflictingEvidence
     deriving stock (Eq, Show)
 
-{- | The model's observations in ledger representations. The trie observation
-contains its authenticated root and the result of looking up this request's
-key. It is supplied only after the selected state's history has been replayed.
+{- | The model's observations in ledger representations. Complete asset answers
+list every output that holds the asked token: the active token of the request,
+the registry's locator, the application's configuration token and the registry's
+state token. The trie observation contains its authenticated root and the result
+of looking up this request's key. It is supplied only after the selected state's
+history has been replayed.
 -}
 data ReaderObservation = ReaderObservation
     { observedNetwork :: ReaderRead Network
     , observedRelease :: Maybe ApplicationIdentity
     , observedActiveOutputs :: ReaderRead [(TxIn, TxOut ConwayEra)]
-    , observedState :: ReaderRead (Maybe (TxIn, TxOut ConwayEra))
+    , observedLocator :: ReaderRead [(TxIn, TxOut ConwayEra)]
+    , observedConfiguration :: ReaderRead [(TxIn, TxOut ConwayEra)]
+    , observedState :: ReaderRead [(TxIn, TxOut ConwayEra)]
     , observedTrie :: ReaderRead (Root, Trie.Leaf)
     }
     deriving stock (Eq, Show)
@@ -141,8 +171,10 @@ data NeutralReaderAnswer
     deriving stock (Eq, Show)
 
 {- | Classify in the frozen model's order: network, release, active token,
-then state and trie only when the complete asset answer is empty. The active
-name is derived from the registry identity and key, never accepted as input.
+then, only when the complete asset answer is empty, the registry's locator, its
+configuration, its state and the trie. The active name is derived from the
+registry identity and key, never accepted as input; an active answer needs only
+the holding.
 -}
 readNeutralKey
     :: ReaderRequest -> ReaderObservation -> NeutralReaderAnswer
@@ -164,10 +196,10 @@ readNeutralKey request observed =
                                     Refused
                                         (TokenOutsideApplicationCustody reference (output ^. addrTxOutL))
                                 | otherwise -> Active pair
-                            [] -> readState release
+                            [] -> readLocator release
                             _ -> Refused ConflictingEvidence
   where
-    registry@(Trie.RegistryIdentity (Trie.StatePolicyId policyBytes) _) = readerRegistry request
+    registry@(Trie.RegistryIdentity (Trie.StatePolicyId policyBytes) stateName) = readerRegistry request
     activeQuantity output = case registryAsset registry of
         Nothing -> 0
         Just (policy, _) ->
@@ -176,9 +208,36 @@ readNeutralKey request observed =
                     0
                     (activeTokenName registry (readerKey request))
                     (Map.findWithDefault Map.empty policy assets)
+    readLocator release = withRead LocatorRead (observedLocator observed) $ \case
+        [] -> Unavailable LocatorRead LocatorNotFound
+        _ : _ : _ -> Unavailable LocatorRead LocatorAmbiguous
+        [(reference, output)] -> case recognizeReaderLocator release registry output of
+            Nothing -> Unavailable LocatorRead LocatorNotRecognized
+            Just (seed, application)
+                | application /= applicationPolicy release ->
+                    Refused
+                        (LocatorForeignApplication application (applicationPolicy release))
+                | stateName /= stateTokenName seed application ->
+                    Refused (LocatorOpeningMismatch registry)
+                | otherwise -> readConfiguration release reference
+    readConfiguration release locatorReference =
+        withRead ConfigurationRead (observedConfiguration observed) $ \case
+            [] -> Unavailable ConfigurationRead ConfigurationNotFound
+            _ : _ : _ -> Unavailable ConfigurationRead ConfigurationAmbiguous
+            [(reference, output)]
+                | not (recognizeReaderConfiguration release registry output) ->
+                    Unavailable ConfigurationRead ConfigurationNotRecognized
+                | txIdOf reference /= txIdOf locatorReference ->
+                    Refused
+                        ( ConfigurationOtherTransaction
+                            (txIdOf locatorReference)
+                            (txIdOf reference)
+                        )
+                | otherwise -> readState release
     readState release = withRead StateRead (observedState observed) $ \case
-        Nothing -> Unavailable StateRead StateNotFound
-        Just pair -> case recognizeReaderState release registry pair of
+        [] -> Unavailable StateRead StateNotFound
+        _ : _ : _ -> Unavailable StateRead StateAmbiguous
+        [pair] -> case recognizeReaderState release registry pair of
             Nothing -> Unavailable StateRead StateNotRecognized
             Just root -> withRead TrieRead (observedTrie observed) $ \(actualRoot, leaf) ->
                 if root /= actualRoot
@@ -190,8 +249,12 @@ readNeutralKey request observed =
                                 Trie.Terminal -> Terminal state
                                 _ -> Refused ConflictingEvidence
 
-{- | Recognise the state's exact script credential, policy, single unit asset
-and inline root datum, as @recognizeReaderState@ in the Lean model does.
+txIdOf :: TxIn -> TxId
+txIdOf (TxIn txid _) = txid
+
+{- | Recognise the state's exact script credential, no stake credential, policy,
+single unit asset and inline root datum, as @recognizeReaderState@ in the Lean
+model does.
 -}
 recognizeReaderState
     :: ApplicationIdentity
@@ -200,7 +263,8 @@ recognizeReaderState
     -> Maybe Root
 recognizeReaderState release registry@(Trie.RegistryIdentity (Trie.StatePolicyId policy) _) (_, output)
     | policy /= appliedStatePolicy release
-        || credential output /= Just policy =
+        || credential output /= Just policy
+        || not (stakeless output) =
         Nothing
     | otherwise = do
         (pid, name) <- registryAsset registry
@@ -212,10 +276,62 @@ recognizeReaderState release registry@(Trie.RegistryIdentity (Trie.StatePolicyId
                     Root <$> decodeStateDatum (getPlutusData (binaryDataToData binary))
                 _ -> Nothing
 
+{- | Recognise the locator of a registry: the state script's address with no
+stake credential, only the locator token, and an inline locator datum, whose
+seed and application are returned.
+-}
+recognizeReaderLocator
+    :: ApplicationIdentity
+    -> Trie.RegistryIdentity
+    -> TxOut ConwayEra
+    -> Maybe (TxIn, ByteString)
+recognizeReaderLocator release registry output = do
+    (pid, _) <- registryAsset registry
+    let MaryValue _ assets = output ^. valueTxOutL
+        locator = locatorTokenName registry
+    if credential output == Just (appliedStatePolicy release)
+        && stakeless output
+        && assets == MultiAsset (Map.singleton pid (Map.singleton locator 1))
+        then case output ^. datumTxOutL of
+            Datum binary -> decodeLocatorDatum (getPlutusData (binaryDataToData binary))
+            _ -> Nothing
+        else Nothing
+
+{- | Recognise the configuration of a registry under the published application:
+the application's own address with no stake credential, only the configuration
+token and an inline datum. The application's datum is not interpreted.
+-}
+recognizeReaderConfiguration
+    :: ApplicationIdentity
+    -> Trie.RegistryIdentity
+    -> TxOut ConwayEra
+    -> Bool
+recognizeReaderConfiguration release registry output =
+    case policyIdOf (applicationPolicy release) of
+        Nothing -> False
+        Just pid ->
+            let MaryValue _ assets = output ^. valueTxOutL
+                token = configurationTokenName registry
+            in  credential output == Just (applicationPolicy release)
+                    && stakeless output
+                    && assets == MultiAsset (Map.singleton pid (Map.singleton token 1))
+                    && case output ^. datumTxOutL of
+                        Datum _ -> True
+                        _ -> False
+
+policyIdOf :: ByteString -> Maybe PolicyID
+policyIdOf bytes = PolicyID . ScriptHash <$> hashFromBytes bytes
+
 credential :: TxOut ConwayEra -> Maybe ByteString
 credential output = case output ^. addrTxOutL of
     Addr _ (ScriptHashObj (ScriptHash h)) _ -> Just (hashToBytes h)
     _ -> Nothing
+
+-- | The output's address has no stake credential.
+stakeless :: TxOut ConwayEra -> Bool
+stakeless output = case output ^. addrTxOutL of
+    Addr _ _ StakeRefNull -> True
+    _ -> False
 
 withRead
     :: ReaderReadName
@@ -238,8 +354,20 @@ readNeutralKeyFromSession
 readNeutralKeyFromSession session table request = do
     network <- providerRead <$> servedNetwork session
     let observed =
-            ReaderObservation network release ReadMissing ReadMissing ReadMissing
-    case readNeutralKey request observed of
+            ReaderObservation
+                network
+                release
+                ReadMissing
+                ReadMissing
+                ReadMissing
+                ReadMissing
+                ReadMissing
+    advance observed
+  where
+    registry@(Trie.RegistryIdentity (Trie.StatePolicyId policyBytes) _) = readerRegistry request
+    release = applicationOf table policyBytes
+    -- classify, and when the next read is the one missing, make it and classify again
+    advance observed = case readNeutralKey request observed of
         Unavailable ActiveOutputsRead Missing -> case registryAsset registry of
             Nothing -> pure (Refused ConflictingEvidence)
             Just (policy, _) -> do
@@ -248,48 +376,50 @@ readNeutralKeyFromSession session table request = do
                         <$> outputs
                             session
                             (HoldingAsset (policy, activeTokenName registry (readerKey request)))
-                readStateEvidence observed{observedActiveOutputs = active}
-        answer -> pure answer
-  where
-    registry@(Trie.RegistryIdentity (Trie.StatePolicyId policyBytes) _) = readerRegistry request
-    release = applicationOf table policyBytes
-    readStateEvidence observed = case readNeutralKey request observed of
+                advance observed{observedActiveOutputs = active}
+        Unavailable LocatorRead Missing -> case registryAsset registry of
+            Nothing -> pure (Refused ConflictingEvidence)
+            Just (policy, _) -> do
+                found <-
+                    providerRead
+                        <$> outputs session (HoldingAsset (policy, locatorTokenName registry))
+                advance observed{observedLocator = found}
+        Unavailable ConfigurationRead Missing -> case release >>= policyIdOf . applicationPolicy of
+            Nothing -> pure (Refused ConflictingEvidence)
+            Just policy -> do
+                found <-
+                    providerRead
+                        <$> outputs
+                            session
+                            (HoldingAsset (policy, configurationTokenName registry))
+                advance observed{observedConfiguration = found}
         Unavailable StateRead Missing -> case registryAsset registry of
             Nothing -> pure (Refused ConflictingEvidence)
             Just asset -> do
-                states <- providerRead <$> outputs session (HoldingAsset asset)
-                case states of
-                    Complete [] ->
-                        pure
-                            (readNeutralKey request observed{observedState = Complete Nothing})
-                    Complete [pair] ->
-                        readTrieEvidence observed{observedState = Complete (Just pair)} pair
-                    Complete _ -> pure (Refused ConflictingEvidence)
-                    ReadFailed why -> pure (Unavailable StateRead (Failed why))
-                    ReadIncomplete why -> pure (Unavailable StateRead (Incomplete why))
-                    ReadMissing -> pure (Unavailable StateRead Missing)
-        answer -> pure answer
-    readTrieEvidence observed pair = case readNeutralKey request observed of
-        Unavailable TrieRead Missing -> case release
-            >>= (\published -> recognizeReaderState published registry pair) of
-            Nothing -> pure (Unavailable StateRead StateNotRecognized)
-            Just root -> do
-                let selection =
-                        Trie.TrieSelection
-                            registry
-                            ( Trie.StatePoint
-                                (sessionId session)
-                                (sessionBinding session)
-                                (fst pair)
-                            )
-                            root
-                replayed <- Trie.withTrieState (registryTrieState session) selection $ \snapshot -> do
-                    leaf <- Trie.leafAt snapshot (readerKey request)
-                    pure ((Trie.trieRoot snapshot,) <$> leaf)
-                pure $ case replayed of
-                    Left failure -> Unavailable TrieRead (Failed (T.pack (show failure)))
-                    Right (Left failure) -> Unavailable TrieRead (Failed (T.pack (show failure)))
-                    Right (Right evidence) -> readNeutralKey request observed{observedTrie = Complete evidence}
+                found <- providerRead <$> outputs session (HoldingAsset asset)
+                advance observed{observedState = found}
+        Unavailable TrieRead Missing -> case (release, observedState observed) of
+            (Just published, Complete [pair]) ->
+                case recognizeReaderState published registry pair of
+                    Nothing -> pure (Unavailable StateRead StateNotRecognized)
+                    Just root -> do
+                        let selection =
+                                Trie.TrieSelection
+                                    registry
+                                    ( Trie.StatePoint
+                                        (sessionId session)
+                                        (sessionBinding session)
+                                        (fst pair)
+                                    )
+                                    root
+                        replayed <- Trie.withTrieState (registryTrieState session) selection $ \snapshot -> do
+                            leaf <- Trie.leafAt snapshot (readerKey request)
+                            pure ((Trie.trieRoot snapshot,) <$> leaf)
+                        pure $ case replayed of
+                            Left failure -> Unavailable TrieRead (Failed (T.pack (show failure)))
+                            Right (Left failure) -> Unavailable TrieRead (Failed (T.pack (show failure)))
+                            Right (Right evidence) -> readNeutralKey request observed{observedTrie = Complete evidence}
+            _ -> pure (Unavailable StateRead StateNotRecognized)
         answer -> pure answer
 
 providerRead :: Either ReadFailure (Evidenced w a) -> ReaderRead a
