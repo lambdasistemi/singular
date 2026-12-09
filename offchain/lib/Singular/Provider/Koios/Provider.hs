@@ -87,10 +87,11 @@ duplicate output references are merged only when their full outputs agree.
 Any incomplete read fails the whole query. Separate reads do not establish
 an atomic chain point.
 
-A 'referencedOutputs' read makes, per batch of at most b distinct references,
-one @tx_info@ exchange (and one more for each producing transaction the
-service does not know) and the exact read's own @address_utxos@ request, with
-its pages, once for each distinct address of what they produced.
+A 'referencedOutputs' read makes one @tx_info@ exchange per batch of at most b
+distinct producing transactions of the whole ask (and one more for each
+producing transaction the service does not know) and the exact read's own
+@address_utxos@ request, with its pages, once for each distinct address of
+what they produced.
 -}
 koiosProvider
     :: (Monad m)
@@ -401,31 +402,49 @@ inBatchesOf width = unfoldr step
             let (more, rest) = splitAt (width - 1) others
             in  Just (item :| more, rest)
 
-{- | Several output references answered together, in batches of at most
-'batchWidth' distinct references. Each batch reads the producing
-transactions of all its references together with one @tx_info@ request,
-and then each distinct address of what they produced once, with the
-exact read's own single-address @address_utxos@ request, so references
-that share a producer or an address share the read and a page limit
-refuses the batch only where it would refuse the exact read of one of its
-references. A producer the service does not know is named by the service's
-failure, set aside and the request repeated without it, as the exact read
-treats an unknown transaction. Every reference is then settled by the rules of the
-exact read ('producedOutput', 'confirmedLive'), so a failure, an omission
-or a different row at either endpoint reaches the answer as it reaches the
-exact read of that reference, and the first refusal in reference order
-refuses the whole read.
+{- | Several output references answered together. The distinct producing
+transactions of the whole ask are read in batches of at most 'batchWidth'
+with one @tx_info@ request each, and each distinct address of everything
+they produced is read once, with the exact read's own single-address
+@address_utxos@ request. References that share a producer or an address
+share the read wherever they stand in the ask, and a page limit refuses
+the read only where it would refuse the exact read of one of its
+references. A producer the service does not know is named by the
+service's failure, set aside and its batch repeated without it, as the
+exact read treats an unknown transaction. Every reference is then settled
+by the rules of the exact read ('producedOutput', 'confirmedLive'), so a
+failure, an omission or a different row at either endpoint reaches the
+answer as it reaches the exact read of that reference, and the first
+refusal in reference order refuses the whole read.
 -}
 referencedOutputsOf
     :: (Monad m)
     => Client.Koios m
     -> NonEmpty TxIn
     -> m (Either ReadFailure ReferencedOutputs)
-referencedOutputsOf client references =
-    settle . concat
-        <$> traverse answerBatch (inBatchesOf (batchWidth client) distinct)
+referencedOutputsOf client references = do
+    produced <-
+        concat
+            <$> traverse
+                produceBatch
+                (inBatchesOf (batchWidth client) (Map.toAscList byProducer))
+    let atAddress =
+            Map.fromListWith
+                (flip (<>))
+                [ (output ^. addrTxOutL, [(r, output)])
+                | (r, Right (Just output)) <- produced
+                ]
+        unplaced =
+            [ (r, Nothing <$ answer)
+            | (r, answer) <- produced
+            , not (placed answer)
+            ]
+    settledAtAddresses <- traverse settleAddress (Map.toList atAddress)
+    pure (settle (sortOn fst (unplaced <> concat settledAtAddresses)))
   where
     distinct = Set.toAscList (Set.fromList (NE.toList references))
+    byProducer =
+        Map.fromListWith (flip (<>)) [(key, [r]) | r@(TxIn key _) <- distinct]
     settle answers = do
         found <- traverse (\(r, answer) -> (,) r <$> answer) answers
         pure
@@ -433,31 +452,18 @@ referencedOutputsOf client references =
                 { liveOutputs = [(r, output) | (r, Just output) <- found]
                 , missingReferences = [r | (r, Nothing) <- found]
                 }
-    answerBatch asked = do
-        let wanted = NE.toList asked
-        producing <- producingRows (nubOrd [key | TxIn key _ <- wanted])
-        case producing of
-            Left failure -> pure [(r, Left failure) | r <- wanted]
-            Right (infos, unknown) -> do
-                let produced =
-                        [ (r, producedBy infos unknown r)
-                        | r <- wanted
-                        ]
-                    atAddress =
-                        Map.fromListWith
-                            (flip (<>))
-                            [ (output ^. addrTxOutL, [(r, output)])
-                            | (r, Right (Just output)) <- produced
-                            ]
-                    unplaced =
-                        [ (r, Nothing <$ answer)
-                        | (r, answer) <- produced
-                        , not (placed answer)
-                        ]
-                settledAtAddresses <-
-                    traverse settleAddress (Map.toList atAddress)
-                pure (sortOn fst (unplaced <> concat settledAtAddresses))
-    producedBy infos unknown r@(TxIn key _)
+    -- the references of each producer in the batch, as the producers' rows say
+    produceBatch batch = do
+        producing <- producingRows (map fst (NE.toList batch))
+        pure $ case producing of
+            Left failure ->
+                [(r, Left failure) | (_, rs) <- NE.toList batch, r <- rs]
+            Right (infos, unknown) ->
+                [ (r, producedBy infos unknown key r)
+                | (key, rs) <- NE.toList batch
+                , r <- rs
+                ]
+    producedBy infos unknown key r
         | key `elem` unknown = Right Nothing
         | otherwise =
             producedOutput r [info | info <- infos, Wire.txInfoId info == key]
