@@ -592,6 +592,7 @@ test-suite cage-tests
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec
     Singular.State.StateGenesisSpec
+    Singular.State.StateMeasurementSpec
     Singular.State.StateLineageSpec
     Singular.State.StatePublicationSpec
     Singular.State.StateRecordsSpec

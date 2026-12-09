@@ -110,6 +110,7 @@ module Singular.State.StateWorld
     , withMint
     , withoutMintOf
     , mapRedeemers
+    , withAlsoSpent
     ) where
 
 import Control.Monad.State.Strict (evalState)
@@ -1084,3 +1085,41 @@ holderIndex policy name tx =
          ] of
         ix : _ -> ix
         [] -> error "no output holds the token"
+
+{- | The transaction that also spends one more output and pays one more output
+at the end: the inputs stay in the ledger's order, so the redeemers of the
+spent inputs are re-indexed, and the new input gets the redeemer of the first
+spend, as a fold that names the same state script for each input would.
+-}
+withAlsoSpent :: TxIn -> TxOut ConwayEra -> ConwayTx -> ConwayTx
+withAlsoSpent ref recreated tx =
+    tx
+        & bodyTxL . inputsTxBodyL .~ newInputs
+        & bodyTxL . outputsTxBodyL
+            .~ StrictSeq.fromList (outputsOf tx <> [recreated])
+        & witsTxL . rdmrsTxWitsL .~ Redeemers remapped
+  where
+    oldList = toList (tx ^. bodyTxL . inputsTxBodyL)
+    newInputs = Set.insert ref (tx ^. bodyTxL . inputsTxBodyL)
+    newList = toList newInputs
+    Redeemers declared = tx ^. witsTxL . rdmrsTxWitsL
+    positionIn list x = fromIntegral (length (takeWhile (/= x) list))
+    shifted =
+        Map.fromList
+            [ ( case purpose of
+                    ConwaySpending (AsIx i) ->
+                        ConwaySpending
+                            (AsIx (positionIn newList (oldList !! fromIntegral i)))
+                    other -> other
+              , entry
+              )
+            | (purpose, entry) <- Map.toList declared
+            ]
+    template = case [entry | (ConwaySpending _, entry) <- Map.toList declared] of
+        entry : _ -> entry
+        [] -> error "the transaction spends no script input"
+    remapped =
+        Map.insert
+            (ConwaySpending (AsIx (positionIn newList ref)))
+            template
+            shifted

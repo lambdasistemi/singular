@@ -71,8 +71,9 @@ import Cardano.Ledger.Mary.Value
     , MaryValue (..)
     , MultiAsset (..)
     )
+import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
-import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Build qualified as Tx
 import Cardano.Tx.Ledger (ConwayTx)
@@ -269,6 +270,23 @@ spec = do
                             allowed `shouldBe` limit
                         Left other -> expectationFailure (show other)
                         Right _ -> expectationFailure "the oversized submitted batch was built"
+    describe "the state script spends only the opened state" $ do
+        it
+            "refuses a valid fold that also spends and recreates the locator, beside the same fold without it"
+            $ do
+                rg <- newRegistered
+                refs <- book rg 'p' [bookedKey "one" processingDeadline]
+                control <- expectBuilt =<< foldNow rg refs
+                judge (rgWorld rg) control >>= (`shouldSatisfy` everyScriptAccepts)
+                let TxIn locatorTx _ = rgState rg
+                    locatorRef = TxIn locatorTx (TxIx 1)
+                locator <-
+                    outputAt (rgWorld rg) locatorRef
+                        >>= maybe (fail "the locator is not live") pure
+                judged <-
+                    judge (rgWorld rg) (withAlsoSpent locatorRef locator control)
+                refusedBy judged `shouldBe` True
+
     describe "the largest fitting public batch" $ do
         it "counts the evaluated larger probe as well as the selected batch" $ do
             (rg, [one, two, _], _) <- prepareByteBoundary

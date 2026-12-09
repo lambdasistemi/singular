@@ -56,7 +56,11 @@ import Singular.State.Preimage
     ( configurationTokenName
     , locatorTokenName
     )
-import Singular.State.Records (genesisRedeemer, stateDatum)
+import Singular.State.Records
+    ( genesisRedeemer
+    , locatorDatum
+    , stateDatum
+    )
 import Singular.State.Refusal (Refusal (..))
 import Singular.State.Script
     ( StateScript (..)
@@ -220,6 +224,53 @@ spec = do
                 refused
                     sc
                     (mapOutput 0 (\out -> out & addrTxOutL .~ keyAddress 0x66) tx)
+
+            it "the locator sits at another address" $ do
+                sc <- creation
+                (tx, _) <- built sc
+                refused
+                    sc
+                    (mapOutput 1 (\out -> out & addrTxOutL .~ keyAddress 0x66) tx)
+
+            it "the locator records another application than the redeemer names" $ do
+                sc <- creation
+                (tx, _) <- built sc
+                refused
+                    sc
+                    ( mapOutput
+                        1
+                        (withDatum (locatorDatum (scSeed sc) (BS.replicate 28 0x42)))
+                        tx
+                    )
+
+            it "the locator is not minted" $ do
+                sc <- creation
+                (tx, registry@(RegistryIdentity _ name)) <- built sc
+                let tokens =
+                        MultiAsset
+                            ( Map.fromList
+                                [ (statePolicy (scScript sc), Map.singleton name 1)
+                                , (standInPolicy, Map.singleton (configurationTokenName registry) 1)
+                                ]
+                            )
+                refused sc (withMint tokens tx)
+
+            it
+                "the application mints another token than the configuration token of the registry"
+                $ do
+                    sc <- creation
+                    (tx, registry@(RegistryIdentity _ name)) <- built sc
+                    let tokens =
+                            MultiAsset
+                                ( Map.fromList
+                                    [
+                                        ( statePolicy (scScript sc)
+                                        , Map.fromList [(name, 1), (locatorTokenName registry, 1)]
+                                        )
+                                    , (standInPolicy, Map.singleton (AssetName "unrelated") 1)
+                                    ]
+                                )
+                    refused sc (withMint tokens tx)
 
             it
                 "the seed the redeemer names is not the one the token is named from"
