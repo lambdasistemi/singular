@@ -68,14 +68,14 @@ flowchart TD
   Recorder -->|writes every raw answer| Fixtures
 ```
 
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs">Singular.Provider.Koios.Wire</a>
+- <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs">Singular.Provider.Koios.Wire</a>
   describes one request per Koios call and decodes each answer into Conway
   ledger types. It performs no request.
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs">Singular.Provider.Koios.Client</a>
+- <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs">Singular.Provider.Koios.Client</a>
   defines the transport — one request in, one raw answer and its attempt
   count out — and builds every typed call on it: it pages, classifies the
   status and decodes, once, for every transport.
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs">Singular.Provider.Koios.Recorded</a>
+- <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs">Singular.Provider.Koios.Recorded</a>
   answers from a fixture directory. A request with no fixture is named as
   not recorded.
 - The HTTP transport, `Singular.Provider.Koios.Http`
