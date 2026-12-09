@@ -47,7 +47,7 @@ structure ApplicationObservation where
 def configurationShape (mutation : AppMutation) (hash : Hash) (code : Codec)
     (release : PublishedRelease) (registry : TokenId) (output : ObservedOutput) : Bool :=
   appGuard mutation .configurationShape
-    (output.credential == release.applicationCredential && output.stakingCredential == none &&
+    (output.credential == release.applicationPolicy && output.stakingCredential == none &&
       (match output.datum with | .configuration _ => true | _ => false) &&
       exactAssets output [(configurationAsset hash code release registry, 1)])
 

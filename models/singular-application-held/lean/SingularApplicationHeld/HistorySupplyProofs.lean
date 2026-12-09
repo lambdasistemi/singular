@@ -290,7 +290,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
         (by simpa [assetSupport] using assetMember) own
     simp [total_absent _ _ absent, worldIndicator]
   | @genesis before after reachable seed application view inputs outputs created fee donation ledger accepted
-      noStateInput identity seedBinding applicationBinding statePresent recognized emptyTrie newRegistry registries
+      noStateInput identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries
       domain ih =>
     intro registry key own encoding collision
     have subset : ∀ x ∈ before.domain ++ [.active registry key], x ∈ after.domain ++ [.active registry key] := by

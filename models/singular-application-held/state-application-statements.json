@@ -4,10 +4,19 @@
   "accepted": false,
   "generated": {
     "method": "Native Lean environment types and standard axioms from Audit.lean",
-    "reportSha256": "5a30225a87a0a62df9719c2d5c74f17e3be85590cede59d3e7a7a878f44ae8be"
+    "reportSha256": "09fa6f764e29c57d8cdff72afdb3600fbfeac815c1d6bb6e072d2c8bd7c4788d"
   },
   "doNotEdit": "Regenerate from the compiled audit report; the approved type map digest lives in state_application_check.py.",
   "statements": [
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.active_name_commits_application",
+      "typeSha256": "020fc4e2841355aa2f133dc3e334989be8624fc5a4e363fb7ca14d149a74b2cb",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Quot.sound",
+        "propext"
+      ]
+    },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.application_determined_by_state_hash",
       "typeSha256": "204eb9f21fcc9ad6edb11c616a7e6e85cf2cf996ac5924d4ef4ca587b6d3ac32",
@@ -16,7 +25,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.application_fixed_for_life",
-      "typeSha256": "351eaff2c6c0ac47a81c1bffa97e1bbc1114570e9351f27edc5c52f35245212c",
+      "typeSha256": "8be34360cf7f075fec9b9b689fc6125e42f95e8e0c531554384973e42bbbb21b",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -25,8 +34,8 @@
       ]
     },
     {
-      "name": "SingularApplicationHeld.StateApplicationStatements.fold_approvals_under_named_application",
-      "typeSha256": "8be1f9e239689780defe071525a07f50f421aa5cb72dc91b48de0648aa696694",
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_approvals_under_opened_application",
+      "typeSha256": "c88e0ef8527bf0c3f52bbf5f3386b9a179c078ea19c9e2023ac8570e148092ce",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Quot.sound",
@@ -34,26 +43,38 @@
       ]
     },
     {
-      "name": "SingularApplicationHeld.StateApplicationStatements.fold_keeps_application",
-      "typeSha256": "7508f1d506eed4fb85889a60e7306a48d203e7aadd43b594bed997a202ca5665",
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_continues_at_same_address",
+      "typeSha256": "1c9706c36b3528daefe8bedbe7b5e0fe571130480ca35f7b80812c317764d4f4",
       "proofStatus": "PROVED",
       "observedAxioms": [
+        "Classical.choice",
         "Quot.sound",
         "propext"
       ]
     },
     {
-      "name": "SingularApplicationHeld.StateApplicationStatements.fold_pairing_under_named_application",
-      "typeSha256": "b6d6cad9e63cf848e195bcd8d72af5dbfcfa3e4eacd0e41bf1a75b2f6b424729",
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_mint_only_active",
+      "typeSha256": "3ac5677c3f71bb0f4dc7a1d77f846c54daea5fced0b5df60c365eb596f8ae59c",
       "proofStatus": "PROVED",
       "observedAxioms": [
+        "Classical.choice",
         "Quot.sound",
         "propext"
       ]
     },
     {
-      "name": "SingularApplicationHeld.StateApplicationStatements.fold_refuses_changed_application",
-      "typeSha256": "0e335ebb70cece37bd72cc769af264090f386d479096d3b001fbcaa4eafc9c11",
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_opens_state_name",
+      "typeSha256": "5f9e6d0df567e9df443a55961d441c6586d6597b5799e92cce1c87102a94d493",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_pairing_under_opened_application",
+      "typeSha256": "564d7f54470e3b46a2b5969083515dfcee78ea44511a5f2f9a40cbe802d5cf4f",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Quot.sound",
@@ -62,7 +83,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.fold_refuses_foreign_approval",
-      "typeSha256": "b9749161588ea0e33977102908b9af2d8a1f5b6a62041fa33d3879d5cdadaf43",
+      "typeSha256": "70d19b3fe6c342a41fa2db0c1c8bde45bfed7d56bdbe8715cb9448027a303066",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Quot.sound",
@@ -70,8 +91,87 @@
       ]
     },
     {
-      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_binds_minting_application",
-      "typeSha256": "1bf64ce8e449ebf8b2319a317a7793909ea3b59d64b6b2ede365caf46faa3d1a",
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_refuses_locator_input",
+      "typeSha256": "1ac5d8a01b90811425134cacadbdedfd60f8b4ec02b99a09073804b31e6602ce",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_refuses_other_state_input",
+      "typeSha256": "daf0121b40bc8ba7e03dd64991f53f58d5d0398ede2edbc19d4f476fad06374d",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_refuses_unopened_state",
+      "typeSha256": "a709b396333cf0516464f432c6925f238d753d189e8c908bbe0626a19f800668",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_spends_only_opened_state",
+      "typeSha256": "52d7bdab1d87bf71964f4f3074a05325b6cb28af2c3ddbdd725d81e8f05a135c",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.fold_under_genesis_application",
+      "typeSha256": "870d4e38a3f3a1cbb3f9a05562c87e6acea1c34572b635b543c39fa51e2fcc11",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_mints_configuration",
+      "typeSha256": "c914378d70adc64bee294a92901b060a887d6e68f94132aad63739cadb35729c",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_mints_only_state_and_locator",
+      "typeSha256": "948423abfe8bf53fe5f223ee8a2edb437a782343b229684b33c170102db5627a",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_refuses_extra_mint",
+      "typeSha256": "34004c44311596414171734dd2a27887a95a37cfe2f75d5289300c6c5bb6094a",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_refuses_malformed_application",
+      "typeSha256": "8d1cad7b3d254f8372f0459b9f9e2856fcf25b466c9732c910bda27ff7b01e6c",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -81,7 +181,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.genesis_refuses_state_policy_as_application",
-      "typeSha256": "18b49df9baff476be3b11f629cc1e6dc3d86577a462c0d15c2e9652f5c9ee8e6",
+      "typeSha256": "0ec5afc79c6a40673edd707c5de36258a48cbacd3f647bf38a8bf0a406961c0c",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
@@ -90,14 +190,39 @@
       ]
     },
     {
-      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_refuses_unminted_application",
-      "typeSha256": "e95d286a0609c6b47a9f4689eb2ddf2cdc0db6c04ddc9c6fff7cffe33455b44b",
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_refuses_without_configuration",
+      "typeSha256": "609f4206a67f01a6c6d1e005e032941e4e6c08e9d5cf5eea4eb4e42e67c3c8e5",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.genesis_writes_state_and_locator",
+      "typeSha256": "b8dde507c514ef949da79976a4a29b410253fd84ccbc3e821775c76ced502630",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "Classical.choice",
         "Quot.sound",
         "propext"
       ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.locator_never_spent",
+      "typeSha256": "7a54ea5cf6edad8b424bfc40b4e230ff7294ba23b53067349494f118c9b4192f",
+      "proofStatus": "PROVED",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.names_separated",
+      "typeSha256": "e2ded3ce0932aeb17f7d37b43d0c6796a7504879daa5f2736cba23523ad75555",
+      "proofStatus": "PROVED",
+      "observedAxioms": []
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.state_policy_ignores_application_program",
@@ -107,7 +232,7 @@
     },
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.state_script_ignores_published_application",
-      "typeSha256": "e9aca1a54cc1b1e4a189579e7f6b0338c80346f221ad72eed9e3e7abdad5b38f",
+      "typeSha256": "7cae672e5615526198979f51b96d6513a5e21960645fcf550118582ab3e83b26",
       "proofStatus": "PROVED",
       "observedAxioms": [
         "propext"
@@ -118,6 +243,15 @@
     {
       "name": "SingularApplicationHeld.StateApplicationStatements.instLawfulBEqApplicationParameters",
       "typeSha256": "d0d7d6728b0ab7b17d8747e37d0f4fa93baf264ee4678f8f1da1f2def014ff77",
+      "observedAxioms": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    {
+      "name": "SingularApplicationHeld.StateApplicationStatements.instLawfulBEqObservedOutput",
+      "typeSha256": "cd79d44067f3225d06026da2c993b9ba3410c7f0c38626e64337bac2af81844c",
       "observedAxioms": [
         "Classical.choice",
         "Quot.sound",

@@ -64,7 +64,7 @@ def bookingEffects (h : Hash) (c : Codec) (decode : DecodeApplication)
     | some output => match decoded decode output with
       | some (.registration r) => o.signers.contains r.controller &&
           o.referenceOutputs.any (fun config =>
-            config.credential == release.applicationCredential &&
+            config.credential == release.applicationPolicy && config.stakingCredential == none &&
             exactAssets config [(configurationAsset h c release r.registry, 1)] &&
             o.referenceInputs.contains config.reference && match config.datum with
             | .configuration p => o.interval.lower < o.interval.upper && r.bookedAt == o.interval.upper &&

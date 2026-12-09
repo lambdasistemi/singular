@@ -112,7 +112,7 @@ private theorem initial_reachable : CandidateReachable hash code commit release 
 private theorem genesis_reachable : CandidateReachable hash code commit release genesisWorld := by
   refine CandidateReachable.genesis initial_reachable seed release.applicationPolicy genesisAssets [seedInput]
     [genesisState, genesisLocator, genesisConfiguration, genesisChange] genesisRegistry 0 0
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · constructor <;> decide
   all_goals decide
 
@@ -135,7 +135,7 @@ private theorem terminal_reachable : CandidateReachable hash code commit release
 private theorem observed_correspondence (world : CandidateWorld) (registry : PublicRegistry) (key : Key)
     (identity : registry.identity = registryId) :
     ReaderEvidenceCorrespondence hash code world registry key (observedAt world registry key) := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro outputs answer
     have same : world.unspent.filter (fun output => quantity output (activeAsset hash code registryId key) > 0) = outputs :=
       ReaderRead.complete.inj answer
@@ -144,6 +144,14 @@ private theorem observed_correspondence (world : CandidateWorld) (registry : Pub
     simpa using (ReaderRead.complete.inj answer).symm
   · intro trie answer
     exact (ReaderRead.complete.inj answer).symm
+  · intro outputs answer output member
+    have same := ReaderRead.complete.inj answer
+    rw [← same] at member
+    exact (List.mem_filter.mp member).1
+  · intro outputs answer output member
+    have same := ReaderRead.complete.inj answer
+    rw [← same] at member
+    exact (List.mem_filter.mp member).1
 
 private theorem live_history : HistoryPremises hash code commit release liveWorld liveFold.after 7 :=
   ⟨live_reachable, by decide, by unfold FiniteEncoding; decide, by unfold FiniteCollisionFree; decide⟩

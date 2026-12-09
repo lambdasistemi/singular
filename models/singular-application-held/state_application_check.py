@@ -6,7 +6,7 @@ from check import PROJECT, STANDARD, digest, require
 
 # Digest of the canonical map from statement name to compiled type digest.
 # Changing a statement, or tampering with the ledger, changes it.
-APPROVED_TYPES = "00ab1c989703ba193541a41c5ccca0a5a877ba88b1045fbc17dc59ee4312d6b3"
+APPROVED_TYPES = "623f4233cdd1c509bc7ce46acd0b0c0d9590ce01fac663feda50772b442c1e37"
 NAMESPACE = "SingularApplicationHeld.StateApplicationStatements."
 
 

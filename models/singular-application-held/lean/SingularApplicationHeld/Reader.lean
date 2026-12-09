@@ -100,11 +100,11 @@ def recognizeReaderLocator (h : Hash) (c : Codec) (release : PublishedRelease) (
   output.assets == [(locatorAsset h c registry, 1)] &&
   (match output.datum with | .locator _ _ => true | _ => false)
 
-/-- The configuration output of a registry under the published application: its address,
-no stake credential, only the configuration token, and a configuration datum. -/
+/-- The configuration output of a registry under the published application: the address that
+is the application's own policy hash, no stake credential, only the configuration token, and a configuration datum. -/
 def recognizeReaderConfiguration (h : Hash) (c : Codec) (release : PublishedRelease) (registry : TokenId)
     (output : ObservedOutput) : Bool :=
-  output.credential == release.applicationCredential && output.stakingCredential == none &&
+  output.credential == release.applicationPolicy && output.stakingCredential == none &&
   output.assets == [(configurationToken h c release.applicationPolicy registry, 1)] &&
   (match output.datum with | .configuration _ => true | _ => false)
 
@@ -241,7 +241,9 @@ def ReaderEvidenceCorrespondence (h : Hash) (c : Codec) (world : CandidateWorld)
   (∀ outputs, observed.activeOutputs = .complete outputs →
     outputs = world.unspent.filter (fun output => quantity output (activeAsset h c registry.identity key) > 0)) ∧
   (∀ output, observed.state = .complete [output] → output = registry.state) ∧
-  (∀ trie, observed.trie = .complete trie → trie = registry.trie)
+  (∀ trie, observed.trie = .complete trie → trie = registry.trie) ∧
+  (∀ outputs, observed.locator = .complete outputs → ∀ output ∈ outputs, output ∈ world.unspent) ∧
+  (∀ outputs, observed.configuration = .complete outputs → ∀ output ∈ outputs, output ∈ world.unspent)
 
 /-- The registry's locator and configuration are verified for the published release: one
 recognised locator whose opening, the seed and the published application, hashes to the

@@ -11,8 +11,8 @@ open Singular Lean SingularApplicationHeld
 
 /-- Accepted creation: the seed is spent once, the state script runs, the state token under
 exactly the parameter hash, named from the seed and this application's policy, is minted once,
-and the configuration token is minted once into an output at this application with no stake
-credential, a configuration datum and no other token. -/
+and the configuration token is minted once into an output at this application's own policy
+hash, which is its address, with no stake credential, a configuration datum and no other token. -/
 theorem creation_binds_genuine_state (h : Hash) (c : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (seed : OutRef) (output : ObservedOutput)
     (observation : ApplicationObservation)
@@ -23,7 +23,7 @@ theorem creation_binds_genuine_state (h : Hash) (c : Codec) (decode : DecodeAppl
       (stateAsset h c release seed release.applicationPolicy) = 1 ∧
     SingularApplicationHeld.Assets.mintQty observation.assets
       (configurationAsset h c release (stateAsset h c release seed release.applicationPolicy)) = 1 ∧
-    output.credential = release.applicationCredential ∧ output.stakingCredential = none ∧
+    output.credential = release.applicationPolicy ∧ output.stakingCredential = none ∧
     (∃ parameters, output.datum = .configuration parameters) ∧
     exactAssets output
       [(configurationAsset h c release (stateAsset h c release seed release.applicationPolicy), 1)] = true := by
@@ -80,6 +80,16 @@ theorem creation_refuses_stake_credential (h : Hash) (c : Codec) (decode : Decod
   cases accepted : configurationCreate .none h c decode release seed output observation with
   | false => rfl
   | true => exact absurd (creation_binds_genuine_state h c decode release seed output observation accepted).2.2.2.2.2.1 staked
+
+/-- A creation whose configuration output is at any address other than this application's own
+policy hash is refused: the record sits where the application that minted it guards it. -/
+theorem creation_refuses_configuration_at_other_credential (h : Hash) (c : Codec) (decode : DecodeApplication)
+    (release : PublishedRelease) (seed : OutRef) (output : ObservedOutput)
+    (observation : ApplicationObservation) (elsewhere : output.credential ≠ release.applicationPolicy) :
+    configurationCreate .none h c decode release seed output observation = false := by
+  cases accepted : configurationCreate .none h c decode release seed output observation with
+  | false => rfl
+  | true => exact absurd (creation_binds_genuine_state h c decode release seed output observation accepted).2.2.2.2.1 elsewhere
 
 /-- A creation that does not spend its seed exactly once is refused. -/
 theorem creation_refuses_unspent_seed (h : Hash) (c : Codec) (decode : DecodeApplication)

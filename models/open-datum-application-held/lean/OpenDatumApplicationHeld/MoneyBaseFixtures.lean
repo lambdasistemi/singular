@@ -31,7 +31,7 @@ def code : Codec
 
 def hash : Hash := fun xs => xs.foldl (fun accumulator value => accumulator * 4099 + value + 1) 1
 
-def release : PublishedRelease := ⟨5, 99, 70, 10⟩
+def release : PublishedRelease := ⟨5, 5, 70, 10⟩
 
 def seed : OutRef := ⟨11, 2⟩
 
@@ -43,7 +43,7 @@ def commit : TrieCommit := fun trie => trie.foldl (fun accumulator entry =>
 
 def control (key : Key) : ProtectedControl := ⟨registryId, activeAsset hash code registryId key, key, 42, 7⟩
 
-def registrationData : RegistrationData := ⟨registryId, 7, 42, 50, ⟨99, none⟩, 1007, 7, 1, 20, 30⟩
+def registrationData : RegistrationData := ⟨registryId, 7, 42, 50, ⟨5, none⟩, 1007, 7, 1, 20, 30⟩
 
 def decode : DecodeApplication
   | 1007 => some (.live (control 7) 123)

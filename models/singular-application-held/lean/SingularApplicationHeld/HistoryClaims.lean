@@ -51,7 +51,9 @@ def HistoryTransaction (h : Hash) (c : Codec) (t : TrieCommit) (release : Publis
       (∀ input ∈ inputs, input.credential ≠ release.statePolicy) ∧
       registry.identity = stateAsset h c release seed application ∧ registry.seed = seed ∧
       registry.application = application ∧
-      registry.state ∈ outputs ∧ recognizeState .none h c release seed application registry.state = true ∧
+      registry.state ∈ outputs ∧
+      (∃ output ∈ outputs, quantity output (configurationToken h c application registry.identity) > 0) ∧
+      recognizeState .none h c release seed application registry.state = true ∧
       registry.trie = [] ∧ registry.identity ∉ before.registries.map (·.identity) ∧
       after.registries = before.registries ++ [registry] ∧
       after.domain = before.domain ++ [.state seed application, .locator registry.identity]) ∨

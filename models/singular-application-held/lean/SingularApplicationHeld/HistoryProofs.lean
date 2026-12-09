@@ -68,7 +68,7 @@ theorem registry_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : Published
   induction reachable with
   | initial => simp
   | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
-      identity seedBinding applicationBinding statePresent recognized emptyTrie newRegistry registries domain ih =>
+      identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries domain ih =>
     intro candidate member
     rw [registries] at member
     rcases List.mem_append.mp member with old | added
@@ -103,7 +103,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
   induction reachable with
   | initial => simp
   | genesis reachable seed application view inputs outputs registry fee donation ledger accepted noStateInput
-      identity seedBinding applicationBinding statePresent recognized emptyTrie newRegistry registries domain ih =>
+      identity seedBinding applicationBinding statePresent configurationPresent recognized emptyTrie newRegistry registries domain ih =>
     intro a ha b hb same
     rw [registries] at ha hb
     simp only [List.mem_append, List.mem_singleton] at ha hb

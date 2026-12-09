@@ -330,6 +330,83 @@ theorem fold_continues_at_same_address (h : Hash) (c : Codec) (t : TrieCommit)
   have same := congrArg Address.stakingCredential address
   simpa [bare] using same
 
+/-- In every reachable history each registry has an accepted genesis that wrote its
+application, minted the application's configuration token for it exactly once, and created
+its locator and a configuration output in one transaction. -/
+theorem application_fixed_for_life (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
+    (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
+    ∀ registry ∈ world.registries, ∃ seed view outputs,
+      genesis .none h c t release seed registry.application view outputs = true ∧
+      registry.identity = stateAsset h c release seed registry.application ∧ registry.seed = seed ∧
+      SingularApplicationHeld.Assets.mintQty view
+        (configurationToken h c registry.application registry.identity) = 1 ∧
+      ∃ locator ∈ outputs, ∃ configuration ∈ outputs,
+        locator.datum = .locator seed registry.application ∧
+        quantity configuration (configurationToken h c registry.application registry.identity) > 0 ∧
+        configuration.reference.tx = locator.reference.tx := by
+  intro registry member
+  obtain ⟨seed, view, outputs, accepted, identity, seedEq, ⟨locator, locatorMember, configuration,
+    configurationMember, _, datum, positive, sameTransaction⟩, _⟩ := Proofs.registry_story h c t release world reachable registry member
+  refine ⟨seed, view, outputs, accepted, identity, seedEq, ?_, locator, locatorMember, configuration,
+    configurationMember, datum, positive, sameTransaction⟩
+  have mint := Proofs.genesis_configuration_mint h c t release seed registry.application view outputs accepted
+  rw [identity]
+  exact mint
+
+/-- The locator a registry's genesis wrote is never consumed: in every reachable history, after
+every kind of transaction, it is an unspent output at the state script that keeps its datum. -/
+theorem locator_never_spent (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
+    (world : CandidateWorld) (reachable : CandidateReachable h c t release world) :
+    ∀ registry ∈ world.registries, ∃ locator ∈ world.unspent,
+      locatorShape release (locatorAsset h c registry.identity) locator = true ∧
+      locator.datum = .locator registry.seed registry.application := by
+  intro registry member
+  obtain ⟨seed, view, outputs, accepted, identity, seedEq, _, locator, locatorMember, shape, datum⟩ :=
+    Proofs.registry_story h c t release world reachable registry member
+  exact ⟨locator, locatorMember, shape, by rw [seedEq]; exact datum⟩
+
+/-- A fold of a reachable world uses the application its registry's genesis committed: that
+genesis, which minted the application's configuration token for the registry, wrote exactly the
+application the fold's redeemer opens, and the continuing registry keeps it. -/
+theorem fold_under_genesis_application (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
+    (before : CandidateWorld) (reachable : CandidateReachable h c t release before)
+    (o : FoldObservation) (present : o.before ∈ before.registries)
+    (accepted : fold .none h c t release o = true) :
+    (∃ seed view outputs,
+      genesis .none h c t release seed o.before.application view outputs = true ∧
+      o.before.identity = stateAsset h c release seed o.before.application ∧
+      SingularApplicationHeld.Assets.mintQty view
+        (configurationToken h c o.before.application o.before.identity) = 1) ∧
+    o.after.application = o.before.application := by
+  obtain ⟨seed, view, outputs, accepted', identity, _, mint, _⟩ :=
+    application_fixed_for_life h c t release before reachable o.before present
+  exact ⟨⟨seed, view, outputs, accepted', identity, mint⟩, (Proofs.fold_identity h c t release o accepted).2.2.2⟩
+
+/-- An active token's name determines its registry, and through it the registry's seed and
+application, under the collision-free finite codec and hash of the history's domain. -/
+theorem active_name_commits_application (h : Hash) (c : Codec) (t : TrieCommit) (release : PublishedRelease)
+    (world : CandidateWorld) (reachable : CandidateReachable h c t release world)
+    (a b : PublicRegistry) (aMember : a ∈ world.registries) (bMember : b ∈ world.registries)
+    (x y : Key)
+    (encoding : FiniteEncoding c (world.domain ++ [.active a.identity x, .active b.identity y]))
+    (collision : FiniteCollisionFree h c (world.domain ++ [.active a.identity x, .active b.identity y]))
+    (same : activeAsset h c a.identity x = activeAsset h c b.identity y) :
+    a.identity = b.identity ∧ x = y ∧ a.seed = b.seed ∧ a.application = b.application := by
+  obtain ⟨aIdentity, aState, _⟩ := HistoryProofs.registry_identity h c t release world reachable a aMember
+  obtain ⟨bIdentity, bState, _⟩ := HistoryProofs.registry_identity h c t release world reachable b bMember
+  have activeA : Preimage.active a.identity x ∈ world.domain ++ [.active a.identity x, .active b.identity y] := by simp
+  have activeB : Preimage.active b.identity y ∈ world.domain ++ [.active a.identity x, .active b.identity y] := by simp
+  have injective := HistoryProofs.active_injective h c _ encoding collision a.identity b.identity x y activeA activeB same
+  have openingA : Preimage.state a.seed a.application ∈ world.domain ++ [.active a.identity x, .active b.identity y] :=
+    List.mem_append_left _ aState
+  have openingB : Preimage.state b.seed b.application ∈ world.domain ++ [.active a.identity x, .active b.identity y] :=
+    List.mem_append_left _ bState
+  have names : (stateAsset h c release a.seed a.application).name = (stateAsset h c release b.seed b.application).name := by
+    rw [← aIdentity, ← bIdentity, injective.1]
+  have opened := encoding _ openingA _ openingB (collision _ openingA _ openingB names)
+  injection opened with seedEq appEq
+  exact ⟨injective.1, injective.2, seedEq, appEq⟩
+
 /-- No decision of the state script reads the published application: replacing both
 published application identities leaves the fold, the genesis and the recognition unchanged. -/
 theorem state_script_ignores_published_application (m : Mutation) (h : Hash) (c : Codec)

@@ -30,7 +30,7 @@ def exactAssetsConditions (output : ObservedOutput) (expected : List (TokenId ×
 
 def configurationShapeConditions (hash : Hash) (code : Codec)
     (release : PublishedRelease) (registry : TokenId) (output : ObservedOutput) : Bool :=
-  (output.credential == release.applicationCredential && output.stakingCredential == none &&
+  (output.credential == release.applicationPolicy && output.stakingCredential == none &&
       (match output.datum with | .configuration _ => true | _ => false) &&
       exactAssetsConditions output [(configurationAsset hash code release registry, 1)])
 

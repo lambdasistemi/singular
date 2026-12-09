@@ -197,12 +197,18 @@ theorem terminal_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeA
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_answer : readKey h c t decode ⟨network, registry.identity, key⟩ observed = .terminal state) :
     state.output = registry.state ∧ state.trie = registry.trie ∧
-    trieGet registry.trie key = .known .terminal := by
-  obtain ⟨actual, networkSeen, published, policy, outputs, _, stateSeen, trieSeen, recognised, root, leaf⟩ :=
+    trieGet registry.trie key = .known .terminal ∧
+    ∃ locator ∈ world.unspent, ∃ configuration ∈ world.unspent,
+      configuration.reference.tx = locator.reference.tx := by
+  obtain ⟨actual, networkSeen, published, policy, outputs, ⟨locator, configuration, seed, locatorSeen, _, _, _,
+    configurationSeen, _, sameTransaction⟩, stateSeen, trieSeen, recognised, root, leaf⟩ :=
     (terminal_inversion h c t decode ⟨network, registry.identity, key⟩ observed state).mp _answer
   have stateEqual := _evidence.2.1 state.output stateSeen
-  have trieEqual := _evidence.2.2 state.trie trieSeen
-  exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf⟩
+  have trieEqual := _evidence.2.2.1 state.trie trieSeen
+  exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf,
+    locator, _evidence.2.2.2.1 [locator] locatorSeen locator (by simp),
+    configuration, _evidence.2.2.2.2 [configuration] configurationSeen configuration (by simp),
+    sameTransaction⟩
 
 /-- A never-registered conclusion means this key is unknown in the reachable trie. -/
 theorem never_registered_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication)
@@ -211,12 +217,18 @@ theorem never_registered_sound (h : Hash) (c : Codec) (t : TrieCommit) (decode :
     (_history : HistoryPremises h c t release world registry key)
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_answer : readKey h c t decode ⟨network, registry.identity, key⟩ observed = .neverRegistered state) :
-    state.output = registry.state ∧ state.trie = registry.trie ∧ trieGet registry.trie key = .unknown := by
-  obtain ⟨actual, networkSeen, published, policy, outputs, _, stateSeen, trieSeen, recognised, root, leaf⟩ :=
+    state.output = registry.state ∧ state.trie = registry.trie ∧ trieGet registry.trie key = .unknown ∧
+    ∃ locator ∈ world.unspent, ∃ configuration ∈ world.unspent,
+      configuration.reference.tx = locator.reference.tx := by
+  obtain ⟨actual, networkSeen, published, policy, outputs, ⟨locator, configuration, seed, locatorSeen, _, _, _,
+    configurationSeen, _, sameTransaction⟩, stateSeen, trieSeen, recognised, root, leaf⟩ :=
     (never_registered_inversion h c t decode ⟨network, registry.identity, key⟩ observed state).mp _answer
   have stateEqual := _evidence.2.1 state.output stateSeen
-  have trieEqual := _evidence.2.2 state.trie trieSeen
-  exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf⟩
+  have trieEqual := _evidence.2.2.1 state.trie trieSeen
+  exact ⟨stateEqual, trieEqual, by simpa [trieEqual] using leaf,
+    locator, _evidence.2.2.2.1 [locator] locatorSeen locator (by simp),
+    configuration, _evidence.2.2.2.2 [configuration] configurationSeen configuration (by simp),
+    sameTransaction⟩
 
 /-- Missing, failed or incomplete observations never supply either negative conclusion;
 an absence needs the locator, the configuration, the state and the trie, each complete. -/

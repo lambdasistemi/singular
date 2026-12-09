@@ -219,7 +219,7 @@ theorem configuration_created_once (h : Hash) (c : Codec) (t : TrieCommit) (deco
     (release : PublishedRelease) (q : Input)
     (_premises : configuration_created_once_premise .none h c t decode release q) :
     configuration_created_once_claim .none h c t decode release q := by
-  intro accepted registry seed index member
-  exact Proofs.configuration_minted_once h c decode release q.observation accepted registry seed index member
+  intro accepted seed index member
+  exact Proofs.configuration_minted_once h c decode release q.observation accepted seed index member
 
 end OpenDatumApplicationHeld.RefundLifecycle.Statements

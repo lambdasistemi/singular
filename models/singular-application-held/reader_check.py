@@ -12,7 +12,7 @@ REPOSITORY = PROJECT.parent.parent
 APPLICATION = REPOSITORY / "models/open-datum-application-held"
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 FROZEN_TYPES = {
-    "shared": "943d1908b5cf51e8966b6d7b18b11a8581d9baa160ac8c77232a9d2925ba0d02",
+    "shared": "9619d0641d283e54bd3454abeafad09e0341df8285ab4717b49919979a6fcc5b",
     "application": "53a6816d6995b73784703cc1641ffe94eacbe3b2e9036ca2c933576ad0c63ca7",
 }
 
@@ -42,7 +42,7 @@ def manifests(scope):
 def preflight(scope="shared"):
     for (kind, project), ledger in zip(projects(scope), manifests(scope), strict=True):
         rows = ledger["statements"]
-        count = 61 if kind == "shared" else 6
+        count = 79 if kind == "shared" else 6
         require(len(rows) == count, f"expected {count} reader statements in {kind}")
         types = {row["name"]: row["typeSha256"] for row in rows}
         require(len(types) == count, "duplicate reader statement")

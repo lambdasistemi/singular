@@ -35,6 +35,7 @@ structure LedgerObservationCorrespondence (before after : CandidateWorld) (view 
   outputAssets : view.outputs = outputs.map (fun output => ⟨output.assets⟩)
   inputsPresent : ∀ input ∈ inputs, input ∈ before.unspent
   uniqueInputs : (inputs.map (·.reference)).Nodup
+  outputsOneTransaction : ∀ a ∈ outputs, ∀ b ∈ outputs, a.reference.tx = b.reference.tx
   completeBefore : (before.unspent.map (·.reference)).Nodup
   completeAfter : (after.unspent.map (·.reference)).Nodup
   nextUnspent : after.unspent =
@@ -71,6 +72,8 @@ inductive CandidateReachable (hash : Hash) (code : Codec) (commit : TrieCommit)
       (seedBinding : registry.seed = seed)
       (applicationBinding : registry.application = application)
       (statePresent : registry.state ∈ outputs)
+      (configurationPresent : ∃ output ∈ outputs,
+        quantity output (configurationToken hash code application registry.identity) > 0)
       (recognized : recognizeState .none hash code release seed application registry.state = true)
       (emptyTrie : registry.trie = [])
       (newRegistry : registry.identity ∉ before.registries.map (·.identity))

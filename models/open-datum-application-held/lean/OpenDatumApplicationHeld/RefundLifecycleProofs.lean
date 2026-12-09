@@ -88,11 +88,12 @@ theorem approval_open (h : Hash) (c : Codec) (decode : DecodeApplication)
     left
     have hi := List.all_eq_true.mp outside input member
     simpa using hi
-  simpa [applicationStep, RefundApplication.applicationStep, actions, empty, noRecord,
+  simp [applicationStep, RefundApplication.applicationStep, actions, empty,
     appGuard_none, applicationAction, RefundApplication.applicationAction,
     OpenDatumApplicationHeld.applicationAction, requestValueSplit, requiredPayments,
     requiredTreasury, birth, donation, ApplicationAction.inputReference,
-    ApplicationAction.birthIndex] using mint
+    ApplicationAction.birthIndex]
+  exact ⟨noRecord, by simpa using mint⟩
 
 theorem burn_maps (h : Hash) (c : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (o : ApplicationObservation) (actions : List ApplicationAction)
@@ -596,8 +597,9 @@ theorem termination_available (h : Hash) (c : Codec) (t : TrieCommit) (q : Input
       simp [configurationRecord, outputEmpty]
     · left
       exact credential
-  simpa [applicationStep, RefundApplication.applicationStep, appInputs, actions, noRecord,
+  simp [applicationStep, RefundApplication.applicationStep, appInputs, actions,
     ApplicationAction.inputReference, ApplicationAction.birthIndex, action, birth,
-    requestValueSplit, requiredPayments, unique.1, emptyDecode, requiredTreasury, donation] using mintOnly
+    requestValueSplit, requiredPayments, unique.1, emptyDecode, requiredTreasury, donation]
+  exact ⟨noRecord, by simpa using mintOnly⟩
 
 end OpenDatumApplicationHeld.RefundLifecycle.Proofs

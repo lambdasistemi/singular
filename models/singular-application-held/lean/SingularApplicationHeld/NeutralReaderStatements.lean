@@ -102,7 +102,9 @@ theorem terminal_sound (h : Hash) (c : Codec) (t : TrieCommit)
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_answer : readNeutralKey h c t ⟨network, registry.identity, key⟩ observed = .terminal state) :
     state.output = registry.state ∧ state.trie = registry.trie ∧
-    trieGet registry.trie key = .known .terminal := by
+    trieGet registry.trie key = .known .terminal ∧
+    ∃ locator ∈ world.unspent, ∃ configuration ∈ world.unspent,
+      configuration.reference.tx = locator.reference.tx := by
   apply ReaderStatements.terminal_sound h c t (fun _ => none) release world registry network key observed state
     _history _evidence
   simp [readKey, _answer, refineReaderAnswer]
@@ -113,7 +115,9 @@ theorem never_registered_sound (h : Hash) (c : Codec) (t : TrieCommit)
     (_history : HistoryPremises h c t release world registry key)
     (_evidence : ReaderEvidenceCorrespondence h c world registry key observed)
     (_answer : readNeutralKey h c t ⟨network, registry.identity, key⟩ observed = .neverRegistered state) :
-    state.output = registry.state ∧ state.trie = registry.trie ∧ trieGet registry.trie key = .unknown := by
+    state.output = registry.state ∧ state.trie = registry.trie ∧ trieGet registry.trie key = .unknown ∧
+    ∃ locator ∈ world.unspent, ∃ configuration ∈ world.unspent,
+      configuration.reference.tx = locator.reference.tx := by
   apply ReaderStatements.never_registered_sound h c t (fun _ => none) release world registry network key observed state
     _history _evidence
   simp [readKey, _answer, refineReaderAnswer]
