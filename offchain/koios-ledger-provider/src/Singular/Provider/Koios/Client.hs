@@ -36,9 +36,9 @@ call: the client never returns a shorter answer as a whole one.
 An unpaged answer is held to the same rule. A status of 206, partial
 content, a range that does not start at the first row or does not name the
 rows the body holds, a stated total the rows do not match, a range that
-cannot be read, or more rows than a page each refuse the call as an
-incomplete page. A range that states no total, or no range, is an ordinary
-whole answer.
+cannot be read, or more rows than a page, never above the 1000 rows Koios
+answers in one request, each refuse the call as an incomplete page. A range
+that states no total, or no range, is an ordinary whole answer.
 
 A call over a list of references sends them in requests of at most one page
 of them, and never more than the service answers in one request, so no
@@ -288,6 +288,12 @@ defaultClientConfig = ClientConfig{pageSize = rowCap, pageCeiling = 100}
 rowCap :: Int
 rowCap = 1000
 
+{- | The most rows one answer may hold: a page, and never more than the service
+answers in one request.
+-}
+rowLimit :: Koios m -> Int
+rowLimit k = min rowCap (pageSize (koiosConfig k))
+
 -- | A Koios client: a paging configuration and a transport.
 data Koios m = Koios
     { koiosConfig :: ClientConfig
@@ -429,7 +435,7 @@ single k req decode = do
         a <- answerOf failure 0 ex
         first refuse (partialContent a)
         v <- first undecodable (parseBody (answerBody a))
-        first refuse (wholeAnswer (pageSize (koiosConfig k)) a v)
+        first refuse (wholeAnswer (rowLimit k) a v)
         (,) attempts <$> first undecodable (decode v)
 
 {- | An answer with status 206, partial content, is not the whole answer
@@ -443,11 +449,11 @@ partialContent a
     | otherwise = Right ()
 
 {- | Whether the body of an answer to an unpaged request is the whole answer:
-nothing in it says otherwise. It holds no more rows than a page, and its
-@Content-Range@, when it has one, can be read and names exactly the rows the
-body holds, from the first, with no stated total that the rows do not match.
-A range that states no total, or no range at all, is an ordinary whole
-answer.
+nothing in it says otherwise. It holds no more rows than the limit on the rows
+of one answer, and its @Content-Range@, when it has one, can be read and names
+exactly the rows the body holds, from the first, with no stated total that the
+rows do not match. A range that states no total, or no range at all, is an
+ordinary whole answer.
 -}
 wholeAnswer :: Int -> Answer -> Value -> Either PageRefusal ()
 wholeAnswer size a v
@@ -490,7 +496,7 @@ batched
     -> m (Either ClientFailure (Int, [b]))
 batched k request references decode = go 0 [] (chunks references)
   where
-    width = max 1 (min rowCap (pageSize (koiosConfig k)))
+    width = max 1 (rowLimit k)
     chunks xs = case splitAt width xs of
         (chunk, []) -> [chunk]
         (chunk, rest) -> chunk : chunks rest

@@ -160,10 +160,10 @@ and asset_info — never return a shorter answer as a whole one either. Each of
 these refuses the call as an incomplete page: a status of 206, partial
 content; a range that does not start at the first row or does not name the
 rows the body holds; a total that the range states and the rows do not
-match; a range that cannot be read; and more rows than one page. An answer
-with no range, or a range with no total, is a whole answer; the public
-preprod service sends a range from the first row with no total, or `*/*` for
-no rows, on every unpaged call.
+match; a range that cannot be read; and more rows than one page, or than the
+1000 Koios answers in one request. An answer with no range, or a range with no
+total, is a whole answer; the public preprod service sends a range from the
+first row with no total, or `*/*` for no rows, on every unpaged call.
 
 A call over a list of references (tx_info, tx_cbor, tx_status, utxo_info)
 sends them in requests of at most one page of references and never more than
