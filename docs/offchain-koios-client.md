@@ -68,14 +68,14 @@ flowchart TD
   Recorder -->|writes every raw answer| Fixtures
 ```
 
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs" data-api="module">Singular.Provider.Koios.Wire</a>
+- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs">Singular.Provider.Koios.Wire</a>
   describes one request per Koios call and decodes each answer into Conway
   ledger types. It performs no request.
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs" data-api="module">Singular.Provider.Koios.Client</a>
+- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs">Singular.Provider.Koios.Client</a>
   defines the transport — one request in, one raw answer and its attempt
   count out — and builds every typed call on it: it pages, classifies the
   status and decodes, once, for every transport.
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs" data-api="module">Singular.Provider.Koios.Recorded</a>
+- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs">Singular.Provider.Koios.Recorded</a>
   answers from a fixture directory. A request with no fixture is named as
   not recorded.
 - The HTTP transport, `Singular.Provider.Koios.Http`
@@ -87,8 +87,8 @@ flowchart TD
   run read requests named on the command line and either print their
   decoded facts or write every raw answer as a fixture.
 
-The `Http` and `Recorder` modules are documented here by their source, because
-the generated reference covers the main library only.
+The modules of the Koios backend package are documented here by their source,
+because the generated reference covers the main library only.
 
 ## What each call returns
 

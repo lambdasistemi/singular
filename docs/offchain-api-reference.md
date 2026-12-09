@@ -55,14 +55,6 @@ agree.
 MkDocs environment ready!
 Run: mkdocs serve
 - <a href="../offchain/lib/Singular/Reader.hs" data-api="module">Singular.Reader</a> — <a href="../offchain/lib/Singular/Reader.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs" data-api="module">Singular.Provider.Koios.Client</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Evidence.hs" data-api="module">Singular.Provider.Koios.Evidence</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Evidence.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/History.hs" data-api="module">Singular.Provider.Koios.History</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/History.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs" data-api="module">Singular.Provider.Koios.Provider</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs" data-api="module">Singular.Provider.Koios.Recorded</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Runtime.hs" data-api="module">Singular.Provider.Koios.Runtime</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Runtime.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/State.hs" data-api="module">Singular.Provider.Koios.State</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/State.hs" data-api="source">source</a>
-- <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs" data-api="module">Singular.Provider.Koios.Wire</a> — <a href="../offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Address.hs" data-api="module">Singular.Registry.Address</a> — <a href="../offchain/lib/Singular/Registry/Address.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Application.hs" data-api="module">Singular.Registry.Application</a> — <a href="../offchain/lib/Singular/Registry/Application.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/AssetName.hs" data-api="module">Singular.Registry.AssetName</a> — <a href="../offchain/lib/Singular/Registry/AssetName.hs" data-api="source">source</a>
