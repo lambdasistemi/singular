@@ -345,6 +345,9 @@ offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction readIORef 2
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId newIORef 1
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId readIORef 2
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId writeIORef 1
+offchain/test/Singular/Registry/TransactionReadSpec.hs traced modifyIORef' 1
+offchain/test/Singular/Registry/TransactionReadSpec.hs traced newIORef 1
+offchain/test/Singular/Registry/TransactionReadSpec.hs traced readIORef 1
 offchain/test/Singular/Registry/TrieStateSpec.hs frozenSpeculation newIORef 1
 offchain/test/Singular/Registry/TxBuilder/ReferencePublicationSpec.hs publish modifyIORef 1
 offchain/test/Singular/Registry/TxBuilder/ReferencePublicationSpec.hs publish newIORef 1

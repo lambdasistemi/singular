@@ -27,7 +27,7 @@ import Cardano.Ledger.Hashes (unsafeMakeSafeHash)
 import Cardano.Ledger.TxIn (TxId (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (forM_, guard)
-import Control.Monad.State.Strict (State, runState)
+import Control.Monad.State.Strict (State, evalState, runState)
 import Control.Tracer (Tracer (..))
 import Data.Aeson
     ( Value (..)
@@ -42,7 +42,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as LBS
 import Data.Either (isRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (partition)
 import Data.Map.Strict qualified as Map
@@ -161,9 +161,9 @@ servesRecording source set recorded =
             txIdTx (chainTransactionTx served) `shouldBe` asked
             chainTransactionValid served
                 `shouldBe` (chainTransactionTx served ^. isValidTxL == IsValid True)
-            case recordedStated recorded of
-                Just stated -> chainTransactionValid served `shouldBe` stated
-                Nothing -> pure ()
+            for_
+                (recordedStated recorded)
+                (chainTransactionValid served `shouldBe`)
         Left failure ->
             expectationFailure
                 ( "the recorded transaction "
@@ -354,8 +354,8 @@ syntheticService =
                         initialProviderState
             case escaped of
                 Right session -> do
-                    let read' = fst (runState (transaction session (txIdTx tx)) afterRelease)
-                        neighbour = fst (runState (inclusion session [txIdTx tx]) afterRelease)
+                    let read' = evalState (transaction session (txIdTx tx)) afterRelease
+                        neighbour = evalState (inclusion session [txIdTx tx]) afterRelease
                     fmap value read' `shouldBe` Left (ReleasedSession (sessionId session))
                     fmap value neighbour
                         `shouldBe` Left (ReleasedSession (sessionId session))
@@ -521,12 +521,12 @@ readWith
     -> TxId
     -> Either ReadFailure ChainTransaction
 readWith source client asked =
-    either (error . show) (fmap value) . fst $
-        runState
+    either (error . show) (fmap value) $
+        evalState
             ( acquire
                 (koiosProvider stateRuntime (Network 1) (pure (Right source)) client)
                 (Latest (Network 1))
-                (\session -> transaction session asked)
+                (`transaction` asked)
             )
             initialProviderState
 

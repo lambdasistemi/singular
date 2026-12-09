@@ -209,10 +209,11 @@ rawChainProvider chain =
                                                                     Nothing
                                                                 )
                                                         else Left (BackendReadFailure "ViewConnectionLost")
-                                            , transaction = \asked ->
+                                            , transaction =
                                                 fmap
                                                     (>>= \(Evidenced found witness) -> fmap (`Evidenced` witness) found)
-                                                    (fact (recordedTransaction recorded asked))
+                                                    . fact
+                                                    . recordedTransaction recorded
                                             }
                                 n <-
                                     atomicModifyIORef' (chainAcquisitions chain) (\k -> (k + 1, k + 1))
