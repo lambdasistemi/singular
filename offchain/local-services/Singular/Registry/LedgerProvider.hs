@@ -89,9 +89,17 @@ instance Exception ReadFailure
 -- | Signed submission's actual backend outcome.
 data SubmitResult
     = SubmitAccepted TxId
-    | SubmitRefused Text
+    | {- | The ledger refused the transaction at the first answer: it is
+      not on chain through this submission.
+      -}
+      SubmitRefused Text
     | SubmitFailed Text
     | SubmitWrongNetwork Network Network
+    | {- | The outcome is not known: the transaction may or may not be on
+      chain, as when an attempt got no answer and a later attempt was
+      refused. The reason is in words. Never a refusal.
+      -}
+      SubmitUncertain Text
     deriving stock (Eq, Show)
 
 -- | Exact output references and full ledger outputs.

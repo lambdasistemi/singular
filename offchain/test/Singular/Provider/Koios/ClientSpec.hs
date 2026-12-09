@@ -441,6 +441,14 @@ submitSpec = describe "submission" $ do
         result <- submitTx (koiosWith 10 10 transport) signedTransaction
         result `shouldBe` Right (SubmitRefused "BadInputsUTxO")
         map rawRetry <$> seen `shouldReturn` [RetryUnanswered]
+    it
+        "a 400 that answers an attempt after the first is a refusal after an unanswered attempt"
+        $ do
+            (transport, _) <-
+                scriptedTransport (\_ _ -> pure (answered 3 400 [] "BadInputsUTxO"))
+            result <- submitTx (koiosWith 10 10 transport) signedTransaction
+            result
+                `shouldBe` Right (SubmitRefusedAfterUnanswered "BadInputsUTxO" 3)
     it "a 202 returns the accepted transaction id" $ do
         (transport, _) <-
             scriptedTransport

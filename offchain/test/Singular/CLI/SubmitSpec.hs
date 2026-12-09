@@ -569,6 +569,29 @@ theRerun = describe "what the chain holds, by identity" $ do
             map fst <$> readIORef (rigSends rig)
                 `shouldReturn` take 1 (map bodyIdentity bodies)
     it
+        "stops at the provider's uncertain outcome, as it stops at an answer \
+        \that never came"
+        $ withRig
+        $ \rig -> do
+            tip <- tipSlot rig
+            let bodies = chainOf (replicate 2 (tip + 1000))
+                bundle = bundleOf bodies
+            bundlePath <- writeBundle rig "bundle.json" bundle
+            witnesses <- writeWitnesses (rigDir rig </> "w") walletKey bundle
+            writeIORef
+                (rigAnswers rig)
+                [ Just (Cage.SubmitUncertain "refused after 2 attempts: BadInputsUTxO")
+                ]
+            (code, receipt, _) <-
+                runSubmit rig (witnessArgs witnesses <> [bundlePath])
+            code `shouldBe` ExitFailure 15
+            textAt "outcome" receipt `shouldBe` Just "partial"
+            textAt "cause" receipt `shouldBe` Just "submission-uncertain"
+            fromMaybe "" (textAt "reason" receipt)
+                `shouldSatisfy` T.isInfixOf "may or may not have been accepted"
+            map fst <$> readIORef (rigSends rig)
+                `shouldReturn` take 1 (map bodyIdentity bodies)
+    it
         "sends nothing and reports every transaction found when all landed, \
         \though the first one's output is spent by the second"
         $ withRig

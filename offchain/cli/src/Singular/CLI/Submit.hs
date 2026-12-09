@@ -41,6 +41,7 @@ module Singular.CLI.Submit
     ( submitBundle
     , submitBundleFor
     , submitInMemory
+    , confirmedAnswer
     , earlierBodyInputs
     ) where
 
@@ -127,6 +128,7 @@ import Singular.CLI.Trace
     , txUnder
     , within
     )
+import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Evidence (Evidenced (..), NoWitness)
@@ -456,14 +458,25 @@ sendInOrder tracer tip bytes caps = go []
                             Right (Right (SubmitRefused _)) -> LedgerRefusedIt
                             Right (Right (SubmitFailed _)) -> ProviderFailed
                             Right (Right (SubmitWrongNetwork _ _)) -> WrongNetwork
+                            Right (Right (SubmitUncertain _)) -> ProviderFailed
                             Right (Left failure) -> SubmitThrew (errorClassOf failure)
                             Left c -> SubmitThrew c
                         }
                 )
-                (Wait.tryOutcome (capSubmit caps sealed))
+                ( Wait.tryOutcome
+                    ( confirmedAnswer (txIdTx (signedTx sealed))
+                        <$> capSubmit caps sealed
+                    )
+                )
         case answer of
             Left failure -> uncertain (show failure)
             Right (SubmitFailed reason) -> uncertain (T.unpack reason)
+            Right (SubmitUncertain reason) ->
+                stop Partial "submission-uncertain" $
+                    "the outcome of "
+                        <> identity
+                        <> " is not known; it may or may not have been accepted, and nothing is retried: "
+                        <> T.unpack reason
             Right (SubmitRefused reason) ->
                 stop LedgerRefusal "submission-refused" $
                     identity <> " refused by the node: " <> T.unpack reason
@@ -500,6 +513,21 @@ sendInOrder tracer tip bytes caps = go []
                                     <> " was accepted but not seen on chain in time; \
                                        \it is never resubmitted"
                         Right (Just ()) -> go ((t, Sent) : done) rest
+
+{- | A submission's answer read against the transaction submitted: an
+accepted answer that names another transaction does not confirm this
+one, so its outcome is not known.
+-}
+confirmedAnswer :: TxId -> SubmitResult -> SubmitResult
+confirmedAnswer submitted = \case
+    SubmitAccepted returned
+        | returned /= submitted ->
+            SubmitUncertain $
+                "the node accepted "
+                    <> Wire.txIdHex returned
+                    <> ", not "
+                    <> Wire.txIdHex submitted
+    answer -> answer
 
 -- | The validity interval of a body as slot numbers.
 validityOf :: ConwayTx -> (Maybe Word64, Maybe Word64)

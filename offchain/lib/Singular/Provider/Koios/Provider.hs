@@ -52,6 +52,8 @@ data ProviderEvent
     = SessionOpened SessionId Network
     | SessionClosed SessionId
     | RawExchange SessionId Client.RawRequest Client.Exchange
+    | -- | A submission's exchange, outside any session, with its attempts
+      SubmissionExchange Client.RawRequest Client.Exchange
     | RawTime SessionId TimeSource
     | RawTimeFailure SessionId ReadFailure
 
@@ -117,13 +119,38 @@ koiosProvider runtime configured loadSource client =
                 else do
                     -- The shared signed-only raw submitter is the allowlisted
                     -- transport composition. Submission is outside a read scope.
-                    result <- Client.submitTx client signed
+                    result <- Client.submitTx recordingClient signed
                     pure $ case result of
                         Left failure -> SubmitFailed (Text.pack (show failure))
                         Right (Client.SubmitAccepted key) -> SubmitAccepted key
                         Right (Client.SubmitRefused reason) -> SubmitRefused reason
+                        Right (Client.SubmitRefusedAfterUnanswered reason attempts) ->
+                            SubmitUncertain
+                                ( "refused after "
+                                    <> Text.pack (show attempts)
+                                    <> " attempts, the earlier ones without an answer, \
+                                       \so the transaction may or may not be on chain: "
+                                    <> reason
+                                )
         }
   where
+    -- A submission belongs to no read session; its exchange is recorded
+    -- on its own, with the attempts it took.
+    recordingClient =
+        client
+            { Client.koiosTransport = Client.Transport $ \request -> do
+                response <- Client.exchange (Client.koiosTransport client) request
+                recordEvent
+                    runtime
+                    ( SubmissionExchange
+                        request
+                            { Client.rawHeaders =
+                                filter ((/= "authorization") . fst) (Client.rawHeaders request)
+                            }
+                        response
+                    )
+                pure response
+            }
     timeEvent identity = either (RawTimeFailure identity) (RawTime identity)
     session identity source =
         let scopedClient =

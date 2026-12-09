@@ -122,7 +122,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.LedgerProvider qualified as Cage
     ( LedgerProvider (acquire)
     , Session (outputs)
-    , SubmitResult (SubmitAccepted, SubmitFailed)
+    , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
     )
 import Singular.Registry.RawChainFixture
     ( jumpChainTo
@@ -394,12 +394,15 @@ answeringWith rig rule = do
         , readIORef sent
         )
 
-{- | An environment whose second submission is applied by the node but
-answered with the identity of the first submission, which is another
+{- | An environment whose second submission is applied by the node and
+answered as the given function says, from the first submission's
 transaction.
 -}
-namingAnotherTransaction :: Rig -> IO (Env, IO [ConwayTx])
-namingAnotherTransaction rig = do
+answeringSecondWith
+    :: Rig
+    -> (ConwayTx -> Cage.SubmitResult)
+    -> IO (Env, IO [ConwayTx])
+answeringSecondWith rig answerOf = do
     sent <- newIORef []
     let caps = capabilities rig
         watching =
@@ -409,8 +412,7 @@ namingAnotherTransaction rig = do
                     modifyIORef' sent (<> [signedTx signed])
                     answer <- capSubmit caps signed
                     pure $ case (before, answer) of
-                        (earlier : _, Cage.SubmitAccepted _) ->
-                            Cage.SubmitAccepted (txIdTx earlier)
+                        (earlier : _, Cage.SubmitAccepted _) -> answerOf earlier
                         _ -> answer
                 }
     pure
@@ -1008,7 +1010,7 @@ interruptionRows = describe "an interrupted creation" $ do
         $ \rig -> do
             script <- stateScriptOf rig
             first : _ <- spareSeeds rig
-            (env, sent) <- namingAnotherTransaction rig
+            (env, sent) <- answeringSecondWith rig (Cage.SubmitAccepted . txIdTx)
             r <-
                 runState
                     rig
@@ -1024,6 +1026,41 @@ interruptionRows = describe "an interrupted creation" $ do
             fromMaybe "" (textAt "reason" (runReceipt r))
                 `shouldSatisfy` ( \reason ->
                                     all (`T.isInfixOf` reason) [createdTx, otherTx, "may or may not"]
+                                )
+            entries <- creationJournal rig "alice" script
+            [ journalEvent e
+              | e <- entries
+              , journalStep e == "create"
+              , journalTxId e == createdTx
+              ]
+                `shouldBe` ["prepared", "submit-unknown"]
+
+    it
+        "reports the provider's uncertain outcome as a submission that may or may not have been accepted, never as a ledger refusal"
+        $ withStateRig
+        $ \rig -> do
+            script <- stateScriptOf rig
+            first : _ <- spareSeeds rig
+            (env, sent) <-
+                answeringSecondWith
+                    rig
+                    (const (Cage.SubmitUncertain "refused after 2 attempts: BadInputsUTxO"))
+            r <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "uncertain"
+                    ["--seed", T.unpack (renderOutRef first)]
+            runExit r `shouldBe` ExitFailure 15
+            outcomeOf (runReceipt r) `shouldBe` Just "partial"
+            _ : created : _ <- sent
+            let createdTx = txIdHex created
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` ( \reason ->
+                                    all
+                                        (`T.isInfixOf` reason)
+                                        [createdTx, "may or may not", "BadInputsUTxO"]
                                 )
             entries <- creationJournal rig "alice" script
             [ journalEvent e

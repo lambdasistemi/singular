@@ -210,7 +210,7 @@ import Singular.CLI.Sign
     , bundleWitnesses
     , renderSignRefusal
     )
-import Singular.CLI.Submit (submitInMemory)
+import Singular.CLI.Submit (confirmedAnswer, submitInMemory)
 import Singular.CLI.Trace
     ( ConfirmVerdict (..)
     , Ended (..)
@@ -1261,10 +1261,11 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                     Right (Cage.SubmitRefused _) -> LedgerRefusedIt
                                     Right (Cage.SubmitFailed _) -> ProviderFailed
                                     Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
+                                    Right (Cage.SubmitUncertain _) -> ProviderFailed
                                     Left c -> SubmitThrew c
                                 }
                         )
-                        (capSubmit caps sealed)
+                        (confirmedAnswer (txIdTx signed) <$> capSubmit caps sealed)
                     )
             )
     case answer of
@@ -1288,6 +1289,16 @@ journalledSubmit tracer wc step ex scope unsigned = do
             journal "submit-unknown" (Just reason)
             refused tracer (Refused TransportFailed Nothing)
             reportedAs Partial ("no submission answer: " <> T.unpack reason)
+        Right (Cage.SubmitUncertain reason) -> do
+            journal "submit-unknown" (Just reason)
+            refused tracer (Refused TransportFailed Nothing)
+            reportedAs
+                Partial
+                ( "the outcome of "
+                    <> T.unpack txid
+                    <> " is not known; it may or may not have been accepted: "
+                    <> T.unpack reason
+                )
         Right (Cage.SubmitWrongNetwork wanted actual) -> do
             journal "rejected" (Just (T.pack (show (wanted, actual))))
             refused tracer (Refused ClientRefused Nothing)

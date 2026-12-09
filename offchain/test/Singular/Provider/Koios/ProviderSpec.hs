@@ -1793,14 +1793,17 @@ spec = describe "Koios ledger provider constructor" $ do
         answer `shouldBe` SubmitRefused "BadInputsUTxO"
 
     it
-        "does not report a refusal that answered a later attempt as a refusal"
+        "reports a refusal that answered a later attempt as not known, with its text and attempts"
         $ do
             (answer, _) <- submitAnsweredAfter 2
             case answer of
-                SubmitRefused _ ->
+                SubmitUncertain reason -> do
+                    reason `shouldSatisfy` Text.isInfixOf "BadInputsUTxO"
+                    reason `shouldSatisfy` Text.isInfixOf "2 attempts"
+                    reason `shouldSatisfy` Text.isInfixOf "may or may not be on chain"
+                other ->
                     expectationFailure
-                        "a refusal after an unanswered attempt was reported as a ledger refusal"
-                _ -> pure ()
+                        ("a refusal after an unanswered attempt was reported as " <> show other)
 
     it "names the attempts a submission took in the provider trace" $ do
         (_, once) <- submitAnsweredAfter 1
@@ -2241,6 +2244,12 @@ eventJson = \case
             [ "kind" .= ("raw-time-refusal" :: Text)
             , "session" .= identity
             , "refusal" .= show failure
+            ]
+    SubmissionExchange request exchange ->
+        object
+            [ "kind" .= ("submission-exchange" :: Text)
+            , "call" .= Wire.callName (Client.rawCall request)
+            , "attempts" .= Client.exchangeAttempts exchange
             ]
     RawExchange (SessionId identity) request exchange ->
         let response = case Client.exchangeResult exchange of

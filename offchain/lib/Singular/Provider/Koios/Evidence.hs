@@ -57,27 +57,31 @@ providerEventJson = \case
             , "eraHistoryCbor" .= hex eras
             ]
     RawExchange (SessionId identity) request exchange ->
-        object
-            [ "kind" .= ("raw-exchange" :: Text)
-            , "session" .= identity
-            , "call" .= Wire.callName (Client.rawCall request)
-            , "method" .= show (Client.rawMethod request)
-            , "path" .= Client.rawPath request
-            , "query" .= Client.rawQuery request
-            , "headers" .= Client.rawHeaders request
-            , "body" .= bodyJson (Client.rawBody request)
-            , "attempts" .= Client.exchangeAttempts exchange
-            , "work" .= Client.exchangeWork exchange
-            , "result" .= case Client.exchangeResult exchange of
-                Left refusal -> object ["noAnswer" .= show refusal]
-                Right answer ->
-                    object
-                        [ "status" .= Client.answerStatus answer
-                        , "headers" .= Client.answerHeaders answer
-                        , "bodyHex" .= hex (Client.answerBody answer)
-                        ]
-            ]
+        exchangeJson "raw-exchange" ["session" .= identity] request exchange
+    SubmissionExchange request exchange ->
+        exchangeJson "submission-exchange" [] request exchange
   where
+    exchangeJson kind extra request exchange =
+        object $
+            ["kind" .= (kind :: Text)]
+                <> extra
+                <> [ "call" .= Wire.callName (Client.rawCall request)
+                   , "method" .= show (Client.rawMethod request)
+                   , "path" .= Client.rawPath request
+                   , "query" .= Client.rawQuery request
+                   , "headers" .= Client.rawHeaders request
+                   , "body" .= bodyJson (Client.rawBody request)
+                   , "attempts" .= Client.exchangeAttempts exchange
+                   , "work" .= Client.exchangeWork exchange
+                   , "result" .= case Client.exchangeResult exchange of
+                        Left refusal -> object ["noAnswer" .= show refusal]
+                        Right answer ->
+                            object
+                                [ "status" .= Client.answerStatus answer
+                                , "headers" .= Client.answerHeaders answer
+                                , "bodyHex" .= hex (Client.answerBody answer)
+                                ]
+                   ]
     bodyJson Wire.NoBody = object ["kind" .= ("none" :: Text)]
     bodyJson (Wire.JsonBody document) =
         object

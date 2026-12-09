@@ -754,7 +754,13 @@ answerTo env tx = do
             pure (Accepted (txIdText txid))
         SubmitRefused why -> pure (Refused (txIdText (txIdTx tx)) why)
         SubmitFailed why -> die ("the submission failed: " <> T.unpack why)
-        wrong -> die ("the submission met the wrong network: " <> show wrong)
+        SubmitUncertain why ->
+            die
+                ( "the submission outcome is not known; it may or may not be on chain: "
+                    <> T.unpack why
+                )
+        wrong@(SubmitWrongNetwork _ _) ->
+            die ("the submission met the wrong network: " <> show wrong)
 
 answerJson :: Answer -> [Pair]
 answerJson = \case
