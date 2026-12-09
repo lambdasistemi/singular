@@ -14,21 +14,28 @@ module Singular.Provider.Koios.Provider
 import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
 import Cardano.Ledger.Api.Tx (bodyTxL)
 import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
-import Cardano.Ledger.Api.Tx.Out (addrTxOutL, valueTxOutL)
+import Cardano.Ledger.Api.Tx.Out (TxOut, addrTxOutL, valueTxOutL)
 import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.BaseTypes qualified as Ledger
+import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Credential (Credential (ScriptHashObj))
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
-import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
+import Control.Monad (foldM)
+import Control.Monad.Except
+    ( ExceptT (..)
+    , liftEither
+    , runExceptT
+    , throwError
+    )
 import Control.Tracer (nullTracer)
 import Data.Bifunctor (first)
 import Data.Bifunctor qualified
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (partition, unfoldr)
+import Data.List (unfoldr)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
@@ -80,10 +87,11 @@ duplicate output references are merged only when their full outputs agree.
 Any incomplete read fails the whole query. Separate reads do not establish
 an atomic chain point.
 
-A 'referencedOutputs' read makes at most 2 * ceiling(n/b) exchanges for n
-distinct references and batch width b (the policy read's width): one
-@utxo_info@ and one @tx_info@ per batch, and no address listing, so the
-count does not depend on what else the addresses hold.
+A 'referencedOutputs' read makes, per batch of at most b distinct references,
+one @tx_info@ exchange (and one more for each producing transaction the
+service does not know) and the pages of one @address_utxos@ listing of the
+addresses of what they produced: the exact read's two requests, once for
+the batch instead of once for each reference.
 -}
 koiosProvider
     :: (Monad m)
@@ -209,7 +217,6 @@ koiosProvider runtime configured loadSource client =
                 , referencedOutputs =
                     guarded identity
                         . fmap (fmap (`Evidenced` Nothing))
-                        . runExceptT
                         . referencedOutputsOf scopedClient
                 }
     guarded identity action = do
@@ -279,17 +286,16 @@ queryOutputs client = \case
         -- shared UTxO endpoint at the resolved output's address as well.
         infos <-
             ExceptT $ fmap (first missingTransaction) (Client.txInfo client [key])
-        produced <- mergeOutputs (concatMap Wire.txInfoOutputs infos)
-        case lookup reference produced of
+        produced <- liftEither (producedOutput reference infos)
+        case produced of
             Nothing -> throwError (MissingOutput reference)
             Just output -> do
-                current <-
+                listed <-
                     fetch (Client.addressUtxos client [output ^. addrTxOutL])
-                        >>= mergeOutputs
-                case lookup reference current of
-                    Nothing -> throwError (MissingOutput reference)
-                    Just actual | actual /= output -> throwError (ConflictingOutput reference)
-                    Just _ -> pure [(reference, output)]
+                live <- liftEither (confirmedLive reference output listed)
+                if live
+                    then pure [(reference, output)]
+                    else throwError (MissingOutput reference)
       where
         missingTransaction failure
             | Client.UnknownFact (Client.UnknownTransaction missing) <-
@@ -348,13 +354,38 @@ queryOutputs client = \case
     fetch = ExceptT . fmap (first backendFailure)
 
 mergeOutputs :: (Monad m) => Outputs -> ExceptT ReadFailure m Outputs
-mergeOutputs = fmap Map.toAscList . foldl step (pure Map.empty)
+mergeOutputs = liftEither . mergedOutputs
+
+-- | The outputs by reference; two different outputs for one reference refuse.
+mergedOutputs :: Outputs -> Either ReadFailure Outputs
+mergedOutputs = fmap Map.toAscList . foldM step Map.empty
   where
-    step accumulated (reference, output) = do
-        known <- accumulated
-        case Map.lookup reference known of
-            Just other | other /= output -> throwError (ConflictingOutput reference)
-            _ -> pure (Map.insert reference output known)
+    step known (reference, output) = case Map.lookup reference known of
+        Just other | other /= output -> Left (ConflictingOutput reference)
+        _ -> Right (Map.insert reference output known)
+
+{- | The output a reference's producing transaction gives it, if its rows
+name one. @tx_info@ includes spent outputs, so this is not yet liveness.
+-}
+producedOutput
+    :: TxIn -> [Wire.TxInfo] -> Either ReadFailure (Maybe (TxOut ConwayEra))
+producedOutput reference infos =
+    lookup reference
+        <$> mergedOutputs (concatMap Wire.txInfoOutputs infos)
+
+{- | Whether the live outputs listed at a produced output's address confirm
+it: not when they do not list the reference, a refusal when they list
+another output for it.
+-}
+confirmedLive
+    :: TxIn -> TxOut ConwayEra -> Outputs -> Either ReadFailure Bool
+confirmedLive reference output listed = do
+    current <- mergedOutputs listed
+    case lookup reference current of
+        Nothing -> Right False
+        Just actual
+            | actual /= output -> Left (ConflictingOutput reference)
+            | otherwise -> Right True
 
 -- | Names or references asked of the service in one request: the page size, at most 1000.
 batchWidth :: Client.Koios m -> Int
@@ -372,62 +403,83 @@ inBatchesOf width = unfoldr step
             in  Just (item :| more, rest)
 
 {- | Several output references answered together, in batches of at most
-'batchWidth' distinct references. Per batch, one @utxo_info@ call names
-which references the service reports unspent, and one @tx_info@ call
-carries the outputs of the transactions that produced them, decoded as the
-exact read decodes them. A reference the service reports spent, or does not
-know, is missing. A reference reported unspent whose transaction or output
-the same service then does not give is the service contradicting itself: a
-backend failure, not a missing reference. Outputs of one batch that name
-one reference twice with different content refuse as 'ConflictingOutput',
-as the exact read refuses them.
+'batchWidth' distinct references. Each batch makes the exact read's own
+two requests, for all its references at once: @tx_info@ for their producing
+transactions, and @address_utxos@ for the addresses of what those produced.
+A producer the service does not know is named by the service's failure,
+set aside and the request repeated without it, as the exact read treats an
+unknown transaction. Every reference is then settled by the rules of the
+exact read ('producedOutput', 'confirmedLive'), so a failure, an omission
+or a different row at either endpoint reaches the answer as it reaches the
+exact read of that reference, and the first refusal in reference order
+refuses the whole read.
 -}
 referencedOutputsOf
     :: (Monad m)
     => Client.Koios m
     -> NonEmpty TxIn
-    -> ExceptT ReadFailure m ReferencedOutputs
-referencedOutputsOf client references = do
-    answered <-
-        traverse answerBatch (inBatchesOf (batchWidth client) distinct)
-    pure
-        ReferencedOutputs
-            { liveOutputs = concatMap fst answered
-            , missingReferences = concatMap snd answered
-            }
+    -> m (Either ReadFailure ReferencedOutputs)
+referencedOutputsOf client references =
+    settle . concat
+        <$> traverse answerBatch (inBatchesOf (batchWidth client) distinct)
   where
     distinct = Set.toAscList (Set.fromList (NE.toList references))
-    fetch = ExceptT . fmap (first backendFailure)
+    settle answers = do
+        found <- traverse (\(r, answer) -> (,) r <$> answer) answers
+        pure
+            ReferencedOutputs
+                { liveOutputs = [(r, output) | (r, Just output) <- found]
+                , missingReferences = [r | (r, Nothing) <- found]
+                }
     answerBatch asked = do
-        rows <- fetch (Client.utxoInfo client asked)
-        let unspent =
-                Set.fromList
-                    [ Wire.utxoInfoReference row
-                    | row <- rows
-                    , not (Wire.utxoInfoSpent row)
+        let wanted = NE.toList asked
+        producing <- producingRows (nubOrd [key | TxIn key _ <- wanted])
+        case producing of
+            Left failure -> pure [(r, Left failure) | r <- wanted]
+            Right (infos, unknown) -> do
+                let producedBy r@(TxIn key _)
+                        | key `elem` unknown = Right Nothing
+                        | otherwise =
+                            producedOutput
+                                r
+                                [info | info <- infos, Wire.txInfoId info == key]
+                    addresses =
+                        nubOrd
+                            [ output ^. addrTxOutL
+                            | r <- wanted
+                            , Right (Just output) <- [producedBy r]
+                            ]
+                listing <- case NE.nonEmpty addresses of
+                    Nothing -> pure (Right [])
+                    Just present ->
+                        first backendFailure
+                            <$> Client.addressUtxos client (NE.toList present)
+                pure
+                    [ (r, producedBy r >>= maybe (Right Nothing) (settled r listing))
+                    | r <- wanted
                     ]
-            (candidates, missing) =
-                partition (`Set.member` unspent) (NE.toList asked)
-        case NE.nonEmpty (nubOrd [key | TxIn key _ <- candidates]) of
-            Nothing -> pure ([], missing)
-            Just producers -> do
-                transactions <-
-                    fetch (Client.txInfo client (NE.toList producers))
-                produced <-
-                    Map.fromList
-                        <$> mergeOutputs (concatMap Wire.txInfoOutputs transactions)
-                live <- traverse (outputOf produced) candidates
-                pure (live, missing)
-    outputOf produced candidate = case Map.lookup candidate produced of
-        Just output -> pure (candidate, output)
-        Nothing ->
-            throwError
-                ( BackendReadFailure
-                    ( "utxo_info reports "
-                        <> Text.pack (show candidate)
-                        <> " unspent and tx_info gives no such output"
-                    )
-                )
+    settled r listing output = do
+        listed <- listing
+        live <-
+            confirmedLive
+                r
+                output
+                [row | row@(_, o) <- listed, o ^. addrTxOutL == output ^. addrTxOutL]
+        pure (if live then Just output else Nothing)
+    -- the producing transactions' rows, and the ones the service does not know
+    producingRows keys = case NE.nonEmpty keys of
+        Nothing -> pure (Right ([], []))
+        Just asked -> do
+            result <- Client.txInfo client (NE.toList asked)
+            case result of
+                Right infos -> pure (Right (infos, []))
+                Left failure
+                    | Client.UnknownFact (Client.UnknownTransaction missing) <-
+                        Client.failureReason failure
+                    , missing `elem` keys ->
+                        fmap (Data.Bifunctor.second (missing :))
+                            <$> producingRows (filter (/= missing) keys)
+                    | otherwise -> pure (Left (backendFailure failure))
 
 {- | The asset's mint record: its latest minting transaction and supply from
 @asset_info@, and the inputs that transaction spent from @tx_info@. No row
