@@ -1,15 +1,12 @@
+import OpenDatumApplicationHeld.CreationProofs
 import OpenDatumApplicationHeld.RefundLifecycleStatements
 
 /-! The application's creation binds to the genuine state script. The state token it
 sees minted is under exactly the state script hash the application is parameterised with,
 and the one output holding it names this application's own policy in its datum. -/
 
-namespace OpenDatumApplicationHeld.CreationStatements
+namespace OpenDatumApplicationHeld.RefundLifecycle.Statements
 open Singular Lean SingularApplicationHeld
-
-local instance : LawfulBEq TokenId where
-  eq_of_beq := Proofs.token_eq _ _
-  rfl := by intro a; cases a; simp
 
 /-- Accepted creation: the state token is minted once in this transaction under the
 parameter hash, named from the seed, and its one holder names this application. -/
@@ -24,26 +21,8 @@ theorem creation_binds_genuine_state (h : Hash) (c : Codec) (decode : DecodeAppl
     SingularApplicationHeld.Assets.mintQty observation.assets registry = 1 ∧
     ∃ holder ∈ observation.outputs, quantity holder registry > 0 ∧
       stateApplication holder = release.applicationPolicy ∧
-      ∀ other ∈ observation.outputs, quantity other registry > 0 → other = holder := by
-  simp only [configurationCreate, Proofs.appGuard_none, Bool.and_eq_true] at accepted
-  obtain ⟨⟨⟨⟨_, hash⟩, genesis⟩, named⟩, _⟩ := accepted
-  simp only [Bool.and_eq_true, beq_iff_eq] at hash genesis
-  obtain ⟨⟨⟨⟨name, spent⟩, invoked⟩, minted⟩, _⟩ := genesis
-  simp only [stateNamesApplication, Bool.and_eq_true, List.all_eq_true, beq_iff_eq,
-    List.length_eq_one_iff] at named
-  obtain ⟨⟨holder, holderEq⟩, every⟩ := named
-  have member : holder ∈ observation.outputs.filter (fun output => quantity output registry > 0) := by
-    rw [holderEq]; simp
-  obtain ⟨holderMember, holderPositive⟩ := List.mem_filter.mp member
-  have names := every holder member
-  refine ⟨hash, name, spent, by simpa using invoked, minted, holder, holderMember,
-    by simpa using holderPositive, ?_, ?_⟩
-  · cases datum : holder.datum <;> simp_all [stateApplication]
-  · intro other otherMember otherPositive
-    have inFilter : other ∈ observation.outputs.filter (fun output => quantity output registry > 0) :=
-      List.mem_filter.mpr ⟨otherMember, by simpa using otherPositive⟩
-    rw [holderEq] at inFilter
-    simpa using inFilter
+      ∀ other ∈ observation.outputs, quantity other registry > 0 → other = holder :=
+  Proofs.creation_binding h c decode release registry seed output observation accepted
 
 /-- A state token under any other policy is refused, even when it carries the seed's name,
 is minted once and its holder names this application. -/
@@ -79,4 +58,4 @@ theorem creation_refuses_unminted_state (h : Hash) (c : Codec) (decode : DecodeA
   | false => rfl
   | true => exact absurd (creation_binds_genuine_state h c decode release registry seed output observation accepted).2.2.2.2.1 unminted
 
-end OpenDatumApplicationHeld.CreationStatements
+end OpenDatumApplicationHeld.RefundLifecycle.Statements

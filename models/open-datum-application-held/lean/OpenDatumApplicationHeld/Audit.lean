@@ -1,5 +1,6 @@
 import OpenDatumApplicationHeld.MoneyStatements
 import OpenDatumApplicationHeld.RefundLifecycleStatements
+import OpenDatumApplicationHeld.CreationStatements
 import Lean
 import ReaderAuditCore
 import OpenDatumApplicationHeld.ReaderFixtures
@@ -19,6 +20,10 @@ open Lean Elab Command
 #print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.configurationCreate_inversion
 #print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.configuration_created_once
 #print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.configuration_immutable
+#print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.creation_binds_genuine_state
+#print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.creation_refuses_foreign_application
+#print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.creation_refuses_foreign_state_policy
+#print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.creation_refuses_unminted_state
 #print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.expiredCleanup_inversion
 #print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.folder_protection
 #print axioms OpenDatumApplicationHeld.RefundLifecycle.Statements.liveUpdate_inversion

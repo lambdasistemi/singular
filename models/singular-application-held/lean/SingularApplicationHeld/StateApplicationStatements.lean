@@ -1,3 +1,4 @@
+import SingularApplicationHeld.StateApplicationProofs
 import SingularApplicationHeld.HistoryClaims
 import SingularApplicationHeld.Statements
 
@@ -25,79 +26,6 @@ local instance : LawfulBEq OutRef where
   eq_of_beq := by intro a b same; cases a; cases b; simp_all [BEq.beq, instBEqOutRef.beq]
   rfl := by intro a; cases a; simp [BEq.beq, instBEqOutRef.beq]
 
-/-- Proof helper: an accepted operation exposes the approval it consumes and burns. -/
-theorem change_approval (h : Hash) (c : Codec) (r : PublishedRelease)
-    (trie next : Trie) (action : Change) (o : FoldObservation)
-    (accepted : change .none h c r trie action o = .ok next) :
-    ∃ input approval,
-      o.spentOutputs.find? (fun output => output.reference == action.reference) = some input ∧
-      approvalFor h c r o action = some approval ∧
-      input.assets.filter (fun entry => entry.1.policy == r.applicationPolicy && entry.2 > 0) = [(approval, 1)] ∧
-      SingularApplicationHeld.Assets.mintQty o.assets approval = -1 := by
-  rw [Proofs.change_eq] at accepted
-  unfold changeConditions at accepted
-  simp only [bind, Except.bind, pure, Except.pure] at accepted
-  cases found : o.spentOutputs.find? (fun output => output.reference == action.reference) with
-  | none => simp [found, throw, throwThe] at accepted
-  | some input =>
-    cases approved : approvalFor h c r o action with
-    | none => simp [found, approved, throw, throwThe] at accepted
-    | some approval =>
-      refine ⟨input, approval, rfl, rfl, ?_⟩
-      simp only [found, approved] at accepted
-      split at accepted
-      · split at accepted
-        · rename_i c2
-          split at accepted
-          · rename_i c3
-            split at accepted
-            · rename_i c4
-              simp only [Bool.and_eq_true, beq_iff_eq] at c2 c3 c4
-              obtain ⟨len, snd⟩ := c2
-              obtain ⟨entry, entryEq⟩ := List.length_eq_one_iff.mp len
-              simp only [entryEq, List.head?_cons, Option.getD_some] at snd c3 c4
-              obtain ⟨entryAsset, entryAmount⟩ := entry
-              simp only at snd c3
-              have asset := c3
-              subst snd asset
-              exact ⟨by rw [entryEq], c4⟩
-            · simp at accepted
-          · simp at accepted
-        · simp at accepted
-      · simp at accepted
-
-/-- Proof helper: the approval an operation reads is under the release's application policy. -/
-theorem approval_policy (h : Hash) (c : Codec) (r : PublishedRelease) (o : FoldObservation)
-    (action : Change) (approval : TokenId) (found : approvalFor h c r o action = some approval) :
-    approval.policy = r.applicationPolicy := by
-  cases action with
-  | terminate _ key =>
-    simp only [approvalFor, pure, Option.some.injEq] at found
-    rw [← found]; rfl
-  | register _ key index deposit =>
-    cases hold : holdingAt o index with
-    | none => simp [approvalFor, hold] at found
-    | some output =>
-      cases hd : output.datum <;> simp [approvalFor, hold, hd, registrationApproval] at found <;> rw [← found]
-
-/-- Proof helper: every operation of an accepted ordered batch succeeded at some trie. -/
-theorem batch_each (h : Hash) (c : Codec) (r : PublishedRelease) (o : FoldObservation)
-    (actions : List Change) (trie next : Trie)
-    (accepted : actions.foldlM (fun trie action => change .none h c r trie action o) trie = .ok next) :
-    ∀ action ∈ actions, ∃ middle after, change .none h c r middle action o = .ok after := by
-  induction actions generalizing trie with
-  | nil => intro action member; simp at member
-  | cons first rest ih =>
-    simp only [List.foldlM_cons, bind, Except.bind] at accepted
-    cases step : change .none h c r trie first o with
-    | error why => simp [step] at accepted
-    | ok middle =>
-      simp only [step] at accepted
-      intro action member
-      rcases List.mem_cons.mp member with rfl | later
-      · exact ⟨trie, middle, step⟩
-      · exact ih middle accepted action later
-
 /-- Every approval an accepted fold consumes and burns is under the application
 policy its spent state's datum names, and each operation's input carries exactly it. -/
 theorem fold_approvals_under_named_application (h : Hash) (c : Codec) (t : TrieCommit)
@@ -111,10 +39,10 @@ theorem fold_approvals_under_named_application (h : Hash) (c : Codec) (t : TrieC
       SingularApplicationHeld.Assets.mintQty o.assets approval = -1 := by
   intro action member
   obtain ⟨result, _⟩ := Proofs.fold_result h c t release o accepted
-  obtain ⟨middle, after, step⟩ := batch_each h c (withApplication release o.before.application) o
+  obtain ⟨middle, after, step⟩ := Proofs.batch_each h c (withApplication release o.before.application) o
     o.changes o.before.trie o.after.trie result action member
-  obtain ⟨input, approval, found, approved, filtered, burned⟩ := change_approval h c _ middle after action o step
-  exact ⟨input, approval, found, approval_policy h c _ o action approval approved, filtered, burned⟩
+  obtain ⟨input, approval, found, approved, filtered, burned⟩ := Proofs.change_approval h c _ middle after action o step
+  exact ⟨input, approval, found, Proofs.approval_policy h c _ o action approval approved, filtered, burned⟩
 
 /-- A fold in which an operation's input carries no approval under the named
 application is refused, whatever other policy that input carries. -/
@@ -180,12 +108,6 @@ theorem fold_keeps_application (h : Hash) (c : Codec) (t : TrieCommit)
     simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
     simpa using accepted.1.1.1.1.1.1.1.1.1.1.1
   exact ⟨kept, by rw [root]; exact congrArg _ kept⟩
-
-/-- A policy mints in a transaction exactly when the ledger runs it and a nonzero quantity is minted or burned. -/
-theorem mints_policy_iff (tx : SingularApplicationHeld.Assets.TxView) (policy : Nat) :
-    mintsPolicy tx policy = true ↔
-      tx.invoked.contains policy = true ∧ ∃ entry ∈ tx.mint, entry.1.policy = policy ∧ entry.2 ≠ 0 := by
-  simp [mintsPolicy, Bool.and_eq_true, List.any_eq_true]
 
 /-- Genesis accepted: each output holding the new state token carries an empty root,
 and the application it names mints in the same transaction. -/

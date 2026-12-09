@@ -128,6 +128,9 @@ def preflight(statement_stage=False):
     import reader_check
 
     reader_check.preflight()
+    import state_application_check
+
+    state_application_check.preflight()
     return rows
 
 
@@ -170,10 +173,11 @@ def compiled(report, statement_stage=False):
     print("PASS compiled correspondence and standard-axiom audit: sixteen statements")
     import history_check
 
-    history_check.compiled(
-        [json.loads(line) for line in text.splitlines() if line.startswith("{")],
-        statement_stage,
-    )
+    records = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
+    history_check.compiled(records, statement_stage)
+    import state_application_check
+
+    state_application_check.compiled(records)
     import reader_check
 
     reader_check.compiled(report)
@@ -208,6 +212,7 @@ def controls():
             ("unreferenced-hole", "library escape"),
             ("history-definition", "frozen history closure changed"),
             ("history-row-dropped", "expected four history statements"),
+            ("state-application-type", "approved state application type map changed"),
         ):
             scratch = Path(temporary) / label
             shutil.copytree(baseline, scratch)
@@ -251,6 +256,12 @@ def controls():
                 require(
                     path.read_text() != text, "history definition edit was not applied"
                 )
+            elif label == "state-application-type":
+                path = project / "state-application-statements.json"
+                record = json.loads(path.read_text())
+                record["statements"][0]["typeSha256"] = "0" * 64
+                path.write_text(json.dumps(record, indent=2) + "\n")
+                require("0" * 64 in path.read_text(), "state application control was not applied")
             elif label == "history-row-dropped":
                 path = project / "correspondence.json"
                 record = json.loads(path.read_text())
