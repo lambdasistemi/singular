@@ -22,14 +22,18 @@ record update is told from a construction.
 module Singular.Registry.SessionSites
     ( Kind (..)
     , outputSites
+    , packageDirectories
+    , unscannedPackages
     ) where
 
 import Data.Char (isAlphaNum, isLower, isSpace, isUpper)
+import Data.List (isPrefixOf, nub, sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import System.FilePath (takeDirectory, takeExtension)
 
 -- | How a record sets its fields: from nothing, or from another record.
 data Kind = Construction | Update
@@ -248,3 +252,37 @@ bindingAt text position =
         , "class"
         , "deriving"
         ]
+
+-- ---------------------------------------------------------------------
+-- Which packages were read
+-- ---------------------------------------------------------------------
+
+{- | The directory of every package description among repository paths
+(relative to the repository root), so the packages a repository has are
+discovered from the repository and not listed.
+-}
+packageDirectories :: [FilePath] -> [FilePath]
+packageDirectories paths =
+    sort
+        ( nub
+            [takeDirectory path | path <- paths, takeExtension path == ".cabal"]
+        )
+
+{- | The packages none of whose own Haskell sources were scanned. A source
+belongs to the innermost package directory that contains it, so a package
+nested in another does not make the outer one look read.
+-}
+unscannedPackages :: [FilePath] -> [FilePath] -> [FilePath]
+unscannedPackages packages scanned =
+    [package | package <- packages, package `notElem` owners]
+  where
+    owners = [owner path | path <- scanned, owner path /= ""]
+    owner path =
+        case sortOn
+            (negate . length)
+            [ package
+            | package <- packages
+            , (package <> "/") `isPrefixOf` path
+            ] of
+            package : _ -> package
+            [] -> ""

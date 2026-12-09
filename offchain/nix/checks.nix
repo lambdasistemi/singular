@@ -8,6 +8,16 @@
   stateScriptIdentity,
 }:
 let
+  # Every Haskell source and package description of the repository, and nothing
+  # else: the source census reads them at run time. A flake source holds the
+  # tracked files only, so build output, worktree copies and untracked files are
+  # not in it.
+  haskellSources = pkgs.lib.fileset.toSource {
+    root = ../..;
+    fileset = pkgs.lib.fileset.fileFilter (
+      file: file.hasExt "hs" || file.hasExt "cabal"
+    ) ../..;
+  };
   # Recorded tests read fixtures relative to cwd and copy them for mutation.
   # Stage writable copies so their corruption controls work from any cwd.
   cageTestsWrapped = pkgs.writeShellApplication {
@@ -24,6 +34,7 @@ let
       export SINGULAR_COMPATIBILITY_ROWS=${../../docs/compatibility.rows.json}
       export SINGULAR_STATE_BLUEPRINT=${stateBlueprint}
       export SINGULAR_STATE_SCRIPT_IDENTITY=${stateScriptIdentity}
+      export SINGULAR_HASKELL_SOURCES=${haskellSources}
       cd "$fixture_dir"
       ${pkgs.lib.getExe components.tests.cage-tests} "$@"
     '';

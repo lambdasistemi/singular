@@ -1,9 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell #-}
--- The splice runs while this module compiles and makes GHC load the shared
--- libraries of the suite's dependencies; one of them is not on the loader path
--- of every build environment, and nothing here uses its symbols.
-{-# OPTIONS_GHC -Wno-missed-extra-shared-lib #-}
 
 {- |
 Module      : Singular.Registry.SessionSitesSpec
@@ -12,9 +8,9 @@ License     : Apache-2.0
 
 A session wrapper that rewrites the exact read by a record update, and
 leaves the several-reference read pointing at the session it wrapped, serves
-the unwrapped answer. This suite discovers every place in the package
-sources that sets the @outputs@ field of the ledger-provider session and
-requires each to be classified: a new wrapper cannot appear unnoticed, and a
+the unwrapped answer. This suite discovers every place in the
+repository's Haskell sources, in every package, that sets the @outputs@ field
+of the ledger-provider session and requires each to be classified: a new wrapper cannot appear unnoticed, and a
 classified site that disappears cannot stay on the list.
 
 The scan reads source text, so it only proposes the extent. Each classified
@@ -25,15 +21,28 @@ ignores what it must.
 -}
 module Singular.Registry.SessionSitesSpec (spec) where
 
+import Control.Monad (filterM, forM, forM_, unless)
+import Data.List (isPrefixOf, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
+import Data.Text.IO qualified as TIO
+import System.Directory
+    ( doesDirectoryExist
+    , doesFileExist
+    , listDirectory
+    )
+import System.Environment (lookupEnv)
+import System.FilePath (takeExtension, (</>))
 import Test.Hspec
 
-import Singular.Registry.EmbedSources (embedHaskellSources)
-import Singular.Registry.SessionSites (Kind (..), outputSites)
+import Singular.Registry.SessionSites
+    ( Kind (..)
+    , outputSites
+    , packageDirectories
+    , unscannedPackages
+    )
 
 -- | What a reviewer decided about a site that sets the exact read.
 data Disposition
@@ -58,159 +67,304 @@ data Disposition
 
 type Site = (FilePath, Text, Kind)
 
+-- | One row: the file, the binding, how it sets the field, how many sites, what was decided.
+row
+    :: FilePath
+    -> Text
+    -> Kind
+    -> Int
+    -> Disposition
+    -> (Site, (Int, Disposition))
+row file binding kind count disposition = ((file, binding, kind), (count, disposition))
+
+{- | Every site, from the repository root. The table is a reviewer's
+decision about what the scan discovers; the scan is what keeps it complete.
+-}
 classified :: Map Site (Int, Disposition)
 classified =
     Map.fromList
-        [
-            (
-                ( "lib/Singular/Provider/Koios/Provider.hs"
-                , "koiosProvider"
-                , Construction
-                )
-            , (1, Builds)
-            )
-        ,
-            ( ("lib/Singular/Registry/Lifecycle.hs", "fundingView", Update)
-            , (1, AnswersAlike "only the answers of address queries are filtered")
-            )
-        ,
-            (
-                ( "local-services/Singular/Registry/ChainedView.hs"
-                , "chainedSession"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            (
-                ( "local-services/Singular/Registry/ProviderTrace.hs"
-                , "tracedLedgerProvider"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            (
-                ( "local-services/Singular/Registry/SessionEvidence.hs"
-                , "observeSession"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            ( ("test/Singular/CLI/BundleCheckSpec.hs", "capabilitiesOf", Update)
-            , (1, Double "counts the exact queries a bundle check makes")
-            )
-        ,
-            ( ("test/Singular/CLI/InspectSpec.hs", "inspectPolicy", Update)
-            , (1, World)
-            )
-        ,
-            ( ("test/Singular/CLI/InspectSpec.hs", "withReader", Update)
-            , (1, World)
-            )
-        ,
-            ( ("test/Singular/CLI/StateCommandSpec.hs", "lyingAbout", Update)
-            , (1, Double "adds a script carrier to the answer of one query")
-            )
-        ,
-            ( ("test/Singular/Provider/Koios/ProviderSpec.hs", "spec", Update)
-            , (1, Double "makes every exact read refuse")
-            )
-        ,
-            (
-                ( "test/Singular/Registry/DeploymentSpec.hs"
-                , "providerServing"
-                , Update
-                )
-            , (1, Double "adds script carriers to the answer of one query")
-            )
-        ,
-            (
-                ( "test/Singular/Registry/RawChainFixture.hs"
-                , "rawChainProvider"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            (
-                ( "test/Singular/Registry/ReferencedOutputsSpec.hs"
-                , "failureSpec"
-                , Update
-                )
-            ,
-                ( 1
-                , Double "refuses every read, to show the agreement property can fail"
-                )
-            )
-        , (("test/Singular/Registry/ReaderSpec.hs", "spec", Update), (2, World))
-        ,
-            (
-                ( "test/Singular/Registry/SessionServicesSpec.hs"
-                , "rawSession"
-                , Construction
-                )
-            , (1, Builds)
-            )
-        ,
-            (
-                ( "test/Singular/Registry/StubSession.hs"
-                , "servingSessionWithId"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            ( ("test/Singular/Registry/StubSession.hs", "stubSession", Construction)
-            , (1, Builds)
-            )
-        ,
-            (
-                ( "test/Singular/Registry/StubSession.hs"
-                , "withAddressOutputs"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            (
-                ( "test/Singular/Registry/StubSession.hs"
-                , "withResolvedOutputs"
-                , Update
-                )
-            , (1, Carries)
-            )
-        ,
-            ( ("test/Singular/State/StateFoldSpec.hs", "discoverWithOrder", Update)
-            , (1, Double "reorders the exact answers")
-            )
-        ,
-            ( ("test/Singular/State/StateFoldSpec.hs", "spec", Update)
-            , (2, Double "counts and withholds exact answers")
-            )
-        ,
-            ( ("test/Singular/State/StatePublicationSpec.hs", "spec", Update)
-            , (4, Double "falsifies the answer of one query")
-            )
-        ,
-            (
-                ( "test/local-services-record/ConfirmationProbe.hs"
-                , "probeConfirmation"
-                , Construction
-                )
-            , (1, Builds)
-            )
+        [ row
+            "offchain/lib/Singular/Provider/Koios/Provider.hs"
+            "koiosProvider"
+            Construction
+            1
+            Builds
+        , row
+            "offchain/lib/Singular/Registry/Lifecycle.hs"
+            "fundingView"
+            Update
+            1
+            (AnswersAlike "only the answers of address queries are filtered")
+        , row
+            "offchain/local-services/Singular/Registry/ChainedView.hs"
+            "chainedSession"
+            Update
+            1
+            Carries
+        , row
+            "offchain/local-services/Singular/Registry/ProviderTrace.hs"
+            "tracedLedgerProvider"
+            Update
+            1
+            Carries
+        , row
+            "offchain/local-services/Singular/Registry/SessionEvidence.hs"
+            "observeSession"
+            Update
+            1
+            Carries
+        , row
+            "offchain/test/Singular/CLI/BundleCheckSpec.hs"
+            "capabilitiesOf"
+            Update
+            1
+            (Double "counts the exact queries a bundle check makes")
+        , row
+            "offchain/test/Singular/CLI/InspectSpec.hs"
+            "inspectPolicy"
+            Update
+            1
+            World
+        , row
+            "offchain/test/Singular/CLI/InspectSpec.hs"
+            "withReader"
+            Update
+            1
+            World
+        , row
+            "offchain/test/Singular/CLI/StateCommandSpec.hs"
+            "lyingAbout"
+            Update
+            1
+            (AnswersAlike "only the answer to a script-carrier query is falsified")
+        , row
+            "offchain/test/Singular/Provider/Koios/ProviderSpec.hs"
+            "spec"
+            Update
+            1
+            (Double "makes every exact read refuse")
+        , row
+            "offchain/test/Singular/Registry/DeploymentSpec.hs"
+            "providerServing"
+            Update
+            1
+            (AnswersAlike "only script-carrier queries are answered differently")
+        , row
+            "offchain/test/Singular/Registry/RawChainFixture.hs"
+            "rawChainProvider"
+            Update
+            1
+            Carries
+        , row
+            "offchain/test/Singular/Registry/ReaderSpec.hs"
+            "spec"
+            Update
+            2
+            World
+        , row
+            "offchain/test/Singular/Registry/ReferencedOutputsSpec.hs"
+            "failureSpec"
+            Update
+            1
+            (Double "refuses every read, to show the agreement property can fail")
+        , row
+            "offchain/test/Singular/Registry/SessionServicesSpec.hs"
+            "rawSession"
+            Construction
+            1
+            Builds
+        , row
+            "offchain/test/Singular/Registry/StubSession.hs"
+            "servingSessionWithId"
+            Update
+            1
+            Carries
+        , row
+            "offchain/test/Singular/Registry/StubSession.hs"
+            "stubSession"
+            Construction
+            1
+            Builds
+        , row
+            "offchain/test/Singular/Registry/StubSession.hs"
+            "withAddressOutputs"
+            Update
+            1
+            Carries
+        , row
+            "offchain/test/Singular/Registry/StubSession.hs"
+            "withResolvedOutputs"
+            Update
+            1
+            Carries
+        , row
+            "offchain/test/Singular/State/StateFoldSpec.hs"
+            "discoverWithOrder"
+            Update
+            1
+            (Double "reorders the exact answers")
+        , row
+            "offchain/test/Singular/State/StateFoldSpec.hs"
+            "spec"
+            Update
+            2
+            (Double "counts and withholds exact answers")
+        , row
+            "offchain/test/Singular/State/StatePublicationSpec.hs"
+            "spec"
+            Update
+            4
+            (AnswersAlike "only the answer to a script-carrier query is falsified")
+        , row
+            "offchain/test/local-services-record/ConfirmationProbe.hs"
+            "probeConfirmation"
+            Construction
+            1
+            Builds
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/ClosedModeSpec.hs"
+            "stubSessionFor"
+            Update
+            1
+            Carries
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs"
+            "historySpec"
+            Update
+            1
+            (Double "records which exact reads the reader makes")
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs"
+            "inspectPolicy"
+            Update
+            1
+            World
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs"
+            "withSyntheticSavedRegistry"
+            Update
+            1
+            (AnswersAlike "only the holder of one asset answers differently")
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs"
+            "holdersAnswering"
+            Update
+            1
+            (AnswersAlike "only the holders of one policy answer differently")
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestTerminationFoldSpec.hs"
+            "folding"
+            Update
+            1
+            (AnswersAlike "only address queries are checked")
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestWorld.hs"
+            "chainSession"
+            Update
+            1
+            Carries
+        , row
+            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/StateTokenFixture.hs"
+            "chainSession"
+            Update
+            1
+            Carries
+        , row
+            "applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs"
+            "rawChainProvider"
+            Update
+            1
+            Carries
+        , row
+            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
+            "servingSessionWithId"
+            Update
+            1
+            Carries
+        , row
+            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
+            "stubSession"
+            Construction
+            1
+            Builds
+        , row
+            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
+            "withAddressOutputs"
+            Update
+            1
+            Carries
+        , row
+            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
+            "withResolvedOutputs"
+            Update
+            1
+            Carries
         ]
 
-{- | The sources of the package, read while this suite was compiled: the
-root is the package directory, and a missing one is a compile error.
+{- | What the census reads: every Haskell source of the repository with its
+path from the repository root, and every package description's path.
 -}
-sources :: [(FilePath, Text)]
-sources =
-    [ (path, TE.decodeUtf8 bytes)
-    | (path, bytes) <- $(embedHaskellSources ["."])
-    ]
+data Repository = Repository
+    { repositorySources :: [(FilePath, Text)]
+    , repositoryPackages :: [FilePath]
+    }
+
+{- | The repository root: the directory the wrapper names in
+@SINGULAR_HASKELL_SOURCES@, else the checkout above the package. Neither
+available is a failure, never an empty census.
+-}
+repositoryRoot :: IO FilePath
+repositoryRoot =
+    lookupEnv "SINGULAR_HASKELL_SOURCES" >>= \case
+        Just root -> do
+            present <- doesDirectoryExist root
+            unless present . ioError . userError $
+                "SINGULAR_HASKELL_SOURCES names no directory: " <> root
+            pure root
+        Nothing ->
+            filterM
+                ( \candidate ->
+                    doesFileExist (candidate </> "offchain" </> "singular-registry.cabal")
+                )
+                [".", "..", "../.."]
+                >>= \case
+                    root : _ -> pure root
+                    [] ->
+                        ioError . userError $
+                            "no repository sources: SINGULAR_HASKELL_SOURCES is unset and no checkout is above the working directory"
+
+-- | The relative paths of the Haskell sources and package descriptions under a root.
+repositoryFiles :: FilePath -> IO [FilePath]
+repositoryFiles root = go ""
+  where
+    go directory = do
+        names <- sort <$> listDirectory (root </> directory)
+        fmap concat . forM names $ \name -> do
+            let path = if null directory then name else directory </> name
+            isDirectory <- doesDirectoryExist (root </> path)
+            if isDirectory
+                then if skipped name then pure [] else go path
+                else pure [path | takeExtension name `elem` [".hs", ".cabal"]]
+    -- build output, worktree copies and recorded fixtures are not sources
+    skipped name =
+        "." `isPrefixOf` name
+            || name == "dist-newstyle"
+            || name == "fixtures"
+            || name == "result"
+            || "result-" `isPrefixOf` name
+
+readRepository :: IO Repository
+readRepository = do
+    root <- repositoryRoot
+    files <- repositoryFiles root
+    sources <-
+        forM [file | file <- files, takeExtension file == ".hs"] $ \file ->
+            (,) file <$> TIO.readFile (root </> file)
+    pure
+        Repository
+            { repositorySources = sources
+            , repositoryPackages = packageDirectories files
+            }
 
 spec :: Spec
 spec = describe "every place that sets a session's exact read" $ do
@@ -279,24 +433,75 @@ spec = describe "every place that sets a session's exact read" $ do
             outputSites
                 [("e.hs", T.unlines ["module E where", "f s = s{outputs = g}"])]
                 `shouldBe` Map.empty
-    it "reads some sources" $ do
-        length sources `shouldSatisfy` (> 100)
-    it "notices a site the table does not classify" $ do
-        let extra =
-                ( "extra.hs"
-                , T.unlines
-                    [ "import Singular.Registry.LedgerProvider"
-                    , "wrap s = s{outputs = f}"
+    describe "the repository" $ beforeAll readRepository $ do
+        it "reads the Haskell sources of every package the repository has" $ \repository -> do
+            let packages = repositoryPackages repository
+                scanned = map fst (repositorySources repository)
+                counts =
+                    [ ( package
+                      , length [() | path <- scanned, (package <> "/") `isPrefixOf` path]
+                      )
+                    | package <- packages
                     ]
-                )
-        outputSites (extra : sources) `shouldNotBe` Map.map fst classified
-    it "notices a classified site that is no longer in the sources" $ do
-        let without =
-                filter
-                    ((/= "test/Singular/Registry/StubSession.hs") . fst)
-                    sources
-        outputSites without `shouldNotBe` Map.map fst classified
-    it
-        "classifies every discovered site, and discovers every classified site"
-        $ do
-            outputSites sources `shouldBe` Map.map fst classified
+            putStrLn $
+                "session-site census: "
+                    <> show (length scanned)
+                    <> " sources in "
+                    <> show (length packages)
+                    <> " packages: "
+                    <> unwords [package <> " (" <> show n <> ")" | (package, n) <- counts]
+            -- the packages are discovered; these three are what the discovery must find
+            packages
+                `shouldSatisfy` ( \found ->
+                                    all
+                                        (`elem` found)
+                                        ["offchain", "applications/open-datum/offchain", "conformance"]
+                                )
+            unscannedPackages packages scanned `shouldBe` []
+        it
+            "classifies every discovered site, and discovers every classified site"
+            $ \repository ->
+                outputSites (repositorySources repository)
+                    `shouldBe` Map.map fst classified
+        it "notices a site the table does not classify, in any package" $ \repository -> do
+            let extra path =
+                    ( path
+                    , T.unlines
+                        [ "import Singular.Registry.LedgerProvider"
+                        , "wrap s = s{outputs = f}"
+                        ]
+                    )
+            forM_
+                [ "offchain/extra.hs"
+                , "applications/open-datum/offchain/test/Extra.hs"
+                , "conformance/test/Extra.hs"
+                ]
+                $ \path ->
+                    outputSites (extra path : repositorySources repository)
+                        `shouldNotBe` Map.map fst classified
+        it "notices a classified site that is no longer in the sources" $ \repository -> do
+            let without file = filter ((/= file) . fst) (repositorySources repository)
+            forM_
+                [ "offchain/test/Singular/Registry/StubSession.hs"
+                , "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
+                ]
+                $ \file ->
+                    outputSites (without file) `shouldNotBe` Map.map fst classified
+    describe "the package check" $ do
+        it "reports a package none of whose sources were scanned" $
+            unscannedPackages
+                ["offchain", "conformance", "conformance/coverage"]
+                ["offchain/a.hs", "conformance/coverage/b.hs"]
+                `shouldBe` ["conformance"]
+        it "does not count a nested package's sources for the outer one" $
+            unscannedPackages
+                ["conformance", "conformance/coverage"]
+                ["conformance/coverage/b.hs"]
+                `shouldBe` ["conformance"]
+        it "discovers packages from their descriptions" $
+            packageDirectories
+                [ "offchain/x.cabal"
+                , "offchain/a.hs"
+                , "applications/y/y.cabal"
+                ]
+                `shouldBe` ["applications/y", "offchain"]
