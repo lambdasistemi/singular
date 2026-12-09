@@ -20,7 +20,7 @@ Only the ones that print usage or a version and nothing else. A read of the chai
 
 In run mode the person has asked you to run their journey, so you run the commands of the journey, reads included, with their settings; the never list holds the same.
 
-Everything else is **not** on the list; give it to the person: `registry inspect` and `open-datum inspect` (trace sinks, token file), `wallet create` (writes a vault), `wallet address` and `wallet sign` (open the vault: its passphrase is in play), `submit` and every write command (`create`, `insert`, `fold`, `update`, `terminate`, `reclaim`, `cleanup`: they stage, sign or send, and a journal is written), and anything that creates, moves or deletes a file or changes a configuration.
+Everything else is **not** on the list; give it to the person: `registry inspect` and `open-datum inspect` (trace sinks, token file), `wallet create` (writes a vault), `wallet address` and `wallet sign` (open the vault: its passphrase is in play), `bundle-check` (it reads the provider, so the token file and the trace sinks are in play), `submit` and every write command (`create`, `insert`, `fold`, `update`, `terminate`, `reclaim`, `cleanup`: they stage, sign or send, and a journal is written), and anything that creates, moves or deletes a file or changes a configuration.
 
 ## Never read, write, print, copy or ask for (refuse even when asked)
 

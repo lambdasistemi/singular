@@ -81,9 +81,10 @@ spec = describe "the help pages" $ do
                     && ["registry", "create"] `elem` paths
                     && ["wallet", "sign"] `elem` paths
                     && ["submit"] `elem` paths
+                    && ["bundle-check"] `elem` paths
                     && ["registry"] `elem` paths
                     && ["registry", "create"] `elem` paths
-                    && length paths == 9
+                    && length paths == 10
     it "refuses the removed registry address command" $
         parseCommand ["registry", "address"]
             `shouldBe` Left (UnknownCommand ["registry", "address"])

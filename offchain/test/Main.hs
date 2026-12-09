@@ -1,5 +1,6 @@
 module Main (main) where
 
+import Singular.CLI.BundleCheckSpec qualified (spec)
 import Singular.CLI.CommandRunSpec qualified (spec)
 import Singular.CLI.CreateFundingSpec qualified (spec)
 import Singular.CLI.FailureSentenceSpec qualified (spec)
@@ -33,6 +34,7 @@ import Singular.Provider.Koios.ReferenceScriptsSpec qualified
     )
 import Singular.Registry.AddressSpec qualified (spec)
 import Singular.Registry.BlueprintParametersSpec qualified (spec)
+import Singular.Registry.BundleInspectionSpec qualified (spec)
 import Singular.Registry.BundleSpec qualified (spec)
 import Singular.Registry.ChainedViewSpec qualified (spec)
 import Singular.Registry.ContractTableSpec qualified (spec)
@@ -83,6 +85,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.Bundle" [Wallet])
         Singular.Registry.BundleSpec.spec
+    describe
+        (tagged "Singular.Registry.BundleInspection" [Submit, Wallet])
+        Singular.Registry.BundleInspectionSpec.spec
     describe
         (tagged "Singular.Registry.Submit" [Submit, Wallet])
         Singular.Registry.SubmitSpec.spec
@@ -233,6 +238,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.Submit" [Cli, Submit])
         Singular.CLI.SubmitSpec.spec
+    describe
+        (tagged "Singular.CLI.BundleCheck" [Cli, Submit])
+        Singular.CLI.BundleCheckSpec.spec
     describe
         (tagged "Singular.CLI.Vault" [Cli, Wallet])
         Singular.CLI.VaultSpec.spec
