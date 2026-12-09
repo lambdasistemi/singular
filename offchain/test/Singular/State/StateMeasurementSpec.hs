@@ -1,5 +1,3 @@
-{-# LANGUAGE LambdaCase #-}
-
 {- |
 Module      : Singular.State.StateMeasurementSpec
 Description : The serialized size and the execution units of a genesis and of a fold
@@ -53,20 +51,21 @@ spec = describe "the measured transactions" $ do
                     >>= expectBuilt
         report world "genesis" tx
     it
-        "measures a fold of one booked registration: size and the cost of every script it runs" $ do
-        rg <- newRegistered
-        refs <- book rg 'm' [bookedKey "one" processingDeadline]
-        tx <-
-            withSession (rgWorld rg) $ \session ->
-                buildRegistrationFold
-                    session
-                    (rgScript rg)
-                    standInApplication
-                    (rgRegistry rg)
-                    refs
-                    (rgFolder rg)
-                    >>= expectBuilt
-        report (rgWorld rg) "fold" tx
+        "measures a fold of one booked registration: size and the cost of every script it runs"
+        $ do
+            rg <- newRegistered
+            refs <- book rg 'm' [bookedKey "one" processingDeadline]
+            tx <-
+                withSession (rgWorld rg) $ \session ->
+                    buildRegistrationFold
+                        session
+                        (rgScript rg)
+                        standInApplication
+                        (rgRegistry rg)
+                        refs
+                        (rgFolder rg)
+                        >>= expectBuilt
+            report (rgWorld rg) "fold" tx
 
 report :: World -> String -> ConwayTx -> Expectation
 report world label tx = do

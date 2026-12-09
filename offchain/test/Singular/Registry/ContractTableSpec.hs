@@ -308,6 +308,21 @@ listedReleases table =
 packageTag :: Text
 packageTag = tagOf (take 3 (versionBranch version))
 
+{- | The release the installed commands are in a record: this package's tag, or, while the
+package is a build that no row of the table carries yet, the release it will be cut as,
+the one after the newest the table lists.
+-}
+installedTag :: ContractTable -> Record -> Text
+installedTag table record
+    | Just own <- recordOwn record
+    , Just identity <- applicationOf table own
+    , null (singularReleases identity) =
+        let newest = maximumBy (comparing tagNumbers) (listedReleases table)
+        in  case tagNumbers newest of
+                major : minor : _ -> tagOf [major, minor + 1, 0]
+                _ -> packageTag
+    | otherwise = packageTag
+
 -- | The tag of a release from its numbers.
 tagOf :: [Int] -> Text
 tagOf numbers = "v" <> T.intercalate "." (map (T.pack . show) numbers)
@@ -883,7 +898,7 @@ evidenceLine table record row =
         <> "  library: "
         <> maybe
             "no contract to ask for"
-            (show . libraryAnswer packageTag table record)
+            (show . libraryAnswer (installedTag table record) table record)
             (rowContract row)
 
 -- | The table with one release removed from wherever it names it.
@@ -932,11 +947,11 @@ compatibilityRows = describe "the compatibility record" $ do
             recordOwn record `shouldSatisfy` (/= Nothing)
             putStrLn
                 ( "the installed commands are the release "
-                    <> T.unpack packageTag
+                    <> T.unpack (installedTag table record)
                 )
             forM_ (recordReleases record) $
                 putStrLn . evidenceLine table record
-            disagreements packageTag table record `shouldBe` []
+            disagreements (installedTag table record) table record `shouldBe` []
     it "says the same whichever release the installed commands are" $
         withRecord $ \table record -> do
             let listed = listedReleases table
@@ -944,8 +959,14 @@ compatibilityRows = describe "the compatibility record" $ do
                 above = case tagNumbers newest of
                     major : minor : _ -> [tagOf [major, minor + 1, 0], tagOf [major + 1, 0, 0]]
                     _ -> []
-            forM_ (packageTag : "v99.0.0" : above <> listed) $ \tag ->
-                disagreements tag table record `shouldBe` []
+            forM_
+                ( installedTag table record
+                    : "v99.0.0"
+                    : above
+                        <> [r | installedTag table record == packageTag, r <- listed]
+                )
+                $ \tag ->
+                    disagreements tag table record `shouldBe` []
     it
         "reads as this release the contract the library derives from the packaged state program"
         $ withRecord
@@ -981,7 +1002,7 @@ compatibilityRows = describe "the compatibility record" $ do
                             { recordReleases =
                                 replaceAt index row{rowSaid = said} (recordReleases record)
                             }
-                    problems = disagreements packageTag table edited
+                    problems = disagreements (installedTag table record) table edited
                 problems `shouldSatisfy` any (T.isInfixOf (rowName row))
     it "is caught when a row names another release serving it" $
         withRecord $ \table record ->
@@ -996,7 +1017,7 @@ compatibilityRows = describe "the compatibility record" $ do
                                             row{rowSaid = SaidEarlier "v0.0.1"}
                                             (recordReleases record)
                                     }
-                        disagreements packageTag table edited
+                        disagreements (installedTag table record) table edited
                             `shouldSatisfy` any (T.isInfixOf (rowName row))
                     _ -> pure ()
     it
@@ -1006,19 +1027,22 @@ compatibilityRows = describe "the compatibility record" $ do
             forM_ (listedReleases table) $ \release -> do
                 reduced <-
                     either (fail . T.unpack) pure (withoutRelease release table)
-                disagreements packageTag reduced record
+                disagreements (installedTag reduced record) reduced record
                     `shouldSatisfy` any (T.isInfixOf release)
     it "is caught when a release is missing from the record" $
         withRecord $ \table record ->
             forM_ (zip [0 ..] (recordReleases record)) $ \(index, row) ->
                 disagreements
-                    packageTag
+                    (installedTag table record)
                     table
                     record{recordReleases = dropAt index (recordReleases record)}
                     `shouldSatisfy` any (T.isInfixOf (rowName row))
     it "is caught when the record reads no release as this one" $
         withRecord $ \table record ->
-            disagreements packageTag table record{recordOwn = Nothing}
+            disagreements
+                (installedTag table record)
+                table
+                record{recordOwn = Nothing}
                 `shouldSatisfy` (not . null)
   where
     withRecord use = do
