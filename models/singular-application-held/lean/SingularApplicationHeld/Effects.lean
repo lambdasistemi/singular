@@ -14,7 +14,7 @@ def targetTrie (trie : Trie) (action : Change) : Trie :=
 def targetBatch (o : FoldObservation) : Trie := o.changes.foldl targetTrie o.before.trie
 /-- literal successor trie and its commitment. -/
 abbrev batchEffects (commit : TrieCommit) (o : FoldObservation) : Prop :=
-  o.after.trie = targetBatch o ∧ o.after.state.datum = .root (commit (targetBatch o))
+  o.after.trie = targetBatch o ∧ o.after.state.datum = .root (commit (targetBatch o)) o.after.application
 /-- each registration has its own deposit-bearing output. -/
 def holdingDelivery (hash : Hash) (code : Codec) (o : FoldObservation) : Bool :=
   o.changes.all fun action => match action with
@@ -37,7 +37,8 @@ def MintedOutputsConclusion (m : Mutation) (h : Hash) (c : Codec) (t : TrieCommi
   ∀ output ∈ q.observation.outputs, ∀ entry ∈ output.assets,
     entry.1.policy = q.release.statePolicy → entry.2 > 0 →
     SingularApplicationHeld.Assets.mintQty q.observation.assets entry.1 > 0 →
-    recognizeState .none h c q.release q.observation.before.seed output = false
+    recognizeState .none h c (withApplication q.release q.observation.before.application)
+      q.observation.before.seed output = false
 
 /-- the untouched-key frame over all keys. -/
 def FoldFrame (o : FoldObservation) : Prop :=

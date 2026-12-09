@@ -21,7 +21,7 @@ def MintedRolePremises (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Q
 /-- authenticity, phases and ordinary funding, never fold success. -/
 def PublicPremises (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Query) : Prop :=
   PublicFoldPremises hash code commit (queryDecode q) q.release q.observation.before q.requests q.funding ∧
-  q.release.applicationPolicy ≠ q.release.statePolicy ∧
+  q.observation.before.application ≠ q.release.statePolicy ∧
   FiniteEncoding code (publicDomain q) ∧ FiniteCollisionFree hash code (publicDomain q)
 /-- constructed public fold, empty signers and actual balance. -/
 abbrev PublicConclusion (mutation : Mutation) (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Query) : Prop :=

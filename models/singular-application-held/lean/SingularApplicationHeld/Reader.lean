@@ -34,6 +34,7 @@ inductive ReaderRefusal where
   | wrongNetwork (requested served : Nat)
   | unknownStatePolicy (policy : Nat)
   | foreignStatePolicy (requested published : Nat)
+  | foreignApplication (named published : Nat)
   | tokenOutsideApplicationCustody (reference : OutRef) (credential : Nat)
   | conflictingEvidence
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
@@ -80,7 +81,7 @@ def recognizeReaderState (release : PublishedRelease) (registry : TokenId)
     (output : ObservedOutput) : Bool :=
   output.credential == release.statePolicy && registry.policy == release.statePolicy &&
   output.assets == [(registry, 1)] &&
-  (match output.datum with | .root _ => true | _ => false)
+  (match output.datum with | .root _ _ => true | _ => false)
 
 /-- Singular's neutral conclusion, before application interpretation. -/
 inductive NeutralReaderAnswer where
@@ -131,12 +132,14 @@ def readNeutralKey (h : Hash) (c : Codec) (t : TrieCommit)
             | .complete (some output) =>
               if !recognizeReaderState release request.registry output then
                 return .unavailable .state .stateNotRecognized
+              if stateApplication output != release.applicationPolicy then
+                return .refused (.foreignApplication (stateApplication output) release.applicationPolicy)
               match observed.trie with
               | .missing => return .unavailable .trie .missing
               | .failed why => return .unavailable .trie (.failed why)
               | .incomplete why => return .unavailable .trie (.incomplete why)
               | .complete trie =>
-                if output.datum != .root (t trie) then
+                if output.datum != .root (t trie) (stateApplication output) then
                   return .unavailable .trie .trieRootMismatch
                 let state : ReaderState := ⟨output, trie⟩
                 match trieGet trie request.key with

@@ -130,7 +130,7 @@ theorem burn_only_terminating_fold (h : Hash) (c : Codec) (t : TrieCommit)
     obtain ⟨same, reference, action⟩ := HistoryProofs.fold_burn_action h c t release before after o
       premises.domain registry key encoding collision own premises.accepted burn
     refine ⟨o, rfl, same, ⟨reference, action⟩, ?_⟩
-    exact HistoryProofs.terminal_after_burn h c release o o.changes o.before.trie o.after.trie
+    exact HistoryProofs.terminal_after_burn h c (withApplication release o.before.application) o o.changes o.before.trie o.after.trie
       key reference action (Proofs.fold_result h c t release o premises.accepted).1
 
 /-- History guarantee.
@@ -156,7 +156,7 @@ theorem no_remint_after_terminal (h : Hash) (c : Codec) (t : TrieCommit)
     intro same
     have equal := HistoryProofs.registry_unique h c t release before reachable registry member
       o.before premises.present same
-    exact (HistoryProofs.terminal_batch h c release o o.changes o.before.trie o.after.trie key
+    exact (HistoryProofs.terminal_batch h c (withApplication release o.before.application) o o.changes o.before.trie o.after.trie key
       (Proofs.fold_result h c t release o premises.accepted).1 (by simpa [equal] using terminal)).1
   have zero := HistoryProofs.delta_zero_outside h c t release before after o premises.domain
     registry key encoding collision own premises.accepted outside
@@ -166,13 +166,13 @@ theorem no_remint_after_terminal (h : Hash) (c : Codec) (t : TrieCommit)
   obtain ⟨previous, previousMember, same⟩ := List.mem_map.mp successorMember
   have conditions := premises.accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.1.2
+  have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.2
   by_cases hit : previous.identity == o.before.identity
   · simp only [hit, ↓reduceIte] at same
     subst successor
     have equal := HistoryProofs.registry_unique h c t release before reachable registry member
       o.before premises.present (sameIdentity.symm.trans afterIdentity)
-    exact (HistoryProofs.terminal_batch h c release o o.changes o.before.trie o.after.trie key
+    exact (HistoryProofs.terminal_batch h c (withApplication release o.before.application) o o.changes o.before.trie o.after.trie key
       (Proofs.fold_result h c t release o premises.accepted).1 (by simpa [equal] using terminal)).2
   · simp only [hit, Bool.false_eq_true, ↓reduceIte] at same
     subst successor

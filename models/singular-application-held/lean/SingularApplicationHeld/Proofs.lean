@@ -71,16 +71,16 @@ theorem batch_success (h : Hash) (c : Codec) (r : PublishedRelease) (o : FoldObs
 /-- Proof helper: acceptance exposes the result and continuing root. -/
 theorem fold_result (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
     (o : FoldObservation) (accepted : fold .none h c t r o = true) :
-    changeBatch .none h c r o = .ok o.after.trie ∧
-    o.after.state.datum = .root (t o.after.trie) := by
+    changeBatch .none h c (withApplication r o.before.application) o = .ok o.after.trie ∧
+    o.after.state.datum = .root (t o.after.trie) o.after.application := by
   have conditions := accepted
   simp only [fold, applyGuard_none, Bool.and_eq_true] at conditions
   have result := conditions.1.1.1.1.1.2
-  cases actual : changeBatch .none h c r o with
+  cases actual : changeBatch .none h c (withApplication r o.before.application) o with
   | error why => simp [actual] at result
   | ok trie =>
     simp [actual] at result
-    have datum : o.after.state.datum = .root (t o.after.trie) := by
+    have datum : o.after.state.datum = .root (t o.after.trie) o.after.application := by
       cases shape : o.after.state.datum <;> simp_all [BEq.beq, instBEqOutputDatum.beq]
     exact ⟨by simpa [result.1] using actual, datum⟩
 
@@ -88,7 +88,7 @@ theorem fold_result (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedReleas
 theorem fold_effect (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
     (o : FoldObservation) (accepted : fold .none h c t r o = true) : batchEffects t o := by
   obtain ⟨result, root⟩ := fold_result h c t r o accepted
-  have same := batch_success h c r o o.changes o.before.trie o.after.trie result
+  have same := batch_success h c (withApplication r o.before.application) o o.changes o.before.trie o.after.trie result
   exact ⟨same, by simpa [same] using root⟩
 
 /-- Proof helper: independent updates retain keys outside the batch. -/

@@ -49,8 +49,9 @@ def prepareChanges (hash : Hash) (code : Codec) (requests : List PendingRequest)
          [(activeAsset hash code data.registry data.key, 1)], data.holdingAddress.stakingCredential⟩])
     | .termination output _ key => (changes ++ [.terminate output.reference key], holdings)) ([], [])
 /-- a constructive transaction, with public premise checks later. -/
-def buildFold (hash : Hash) (code : Codec) (commit : TrieCommit) (release : PublishedRelease)
+def buildFold (hash : Hash) (code : Codec) (commit : TrieCommit) (published : PublishedRelease)
     (registry : PublicRegistry) (requests : List PendingRequest) (funding : FoldFunding) : FoldObservation := Id.run do
+  let release := withApplication published registry.application
   let (changes, holdings) := prepareChanges hash code requests
   let processorValue := (requests.map PendingRequest.bid).sum + funding.ordinaryInput.lovelace - funding.fee
   let processor : ObservedOutput := ⟨⟨0, 0⟩, funding.processorAddress, processorValue, .empty, [], none⟩
@@ -69,7 +70,7 @@ def buildFold (hash : Hash) (code : Codec) (commit : TrieCommit) (release : Publ
   let observation := { provisional with assets := { view with mint := expectedDelta hash code provisional ++ approvals } }
   let afterTrie := match changeBatch .none hash code release observation with
     | .ok trie => trie | .error _ => registry.trie
-  let nextState := { state with datum := .root (commit afterTrie) }
+  let nextState := { state with datum := .root (commit afterTrie) registry.application }
   let finalOutputs := nextState :: outputs.drop 1
   let after : PublicRegistry := { registry with state := nextState, trie := afterTrie }
   let finalView : SingularApplicationHeld.Assets.TxView := { observation.assets with
@@ -80,13 +81,14 @@ def observedBalance (inputs outputs : List ObservedOutput) (fee donation : Nat) 
   (inputs.map (·.lovelace)).sum == (outputs.map (·.lovelace)).sum + fee + donation
 /-- public-input preconditions, no success judgement hidden here. -/
 def PublicFoldPremises (hash : Hash) (code : Codec) (commit : TrieCommit) (decode : DecodeApplication)
-    (release : PublishedRelease) (registry : PublicRegistry) (requests : List PendingRequest)
+    (published : PublishedRelease) (registry : PublicRegistry) (requests : List PendingRequest)
     (funding : FoldFunding) : Prop :=
+  let release := withApplication published registry.application
   requests ≠ [] ∧ (requests.map (·.output.reference)).Nodup ∧
   (requests.map PendingRequest.key).Nodup ∧
   recognizeState .none hash code release registry.seed registry.state = true ∧
   registry.identity = stateAsset hash code release registry.seed ∧
-  registry.state.datum = .root (commit registry.trie) ∧
+  registry.state.datum = .root (commit registry.trie) registry.application ∧
   funding.fee ≤ funding.ordinaryInput.lovelace ∧ funding.ordinaryInput.assets = [] ∧
   funding.ordinaryInput.credential ≠ release.applicationCredential ∧
   funding.processorAddress ≠ release.applicationCredential ∧

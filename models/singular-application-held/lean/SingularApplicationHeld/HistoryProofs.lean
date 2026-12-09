@@ -81,7 +81,7 @@ theorem registry_identity (h : Hash) (c : Codec) (t : TrieCommit) (r : Published
     obtain ⟨previous, previousMember, same⟩ := List.mem_map.mp member
     have conditions := accepted
     simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-    have identity := conditions.1.1.1.1.1.1.1.1.1.1
+    have identity := conditions.1.1.1.1.1.1.1.1.1.1.2
     have afterIdentity := Proofs.token_eq _ _ identity.1.2
     have seed := reference_eq _ _ identity.2
     by_cases hit : previous.identity == o.before.identity
@@ -118,7 +118,7 @@ theorem registry_unique (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRe
     obtain ⟨b', hb', rfl⟩ := List.mem_map.mp hb
     have conditions := accepted
     simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-    have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.1.2
+    have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.2
     have each : ∀ previous, (if previous.identity == o.before.identity then o.after else previous).identity =
         previous.identity := by
       intro previous
@@ -176,7 +176,7 @@ theorem fold_burn_action (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedR
     registry.identity = o.before.identity ∧ ∃ reference, Change.terminate reference key ∈ o.changes := by
   have conditions := accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.1.1
+  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.1
   have policy : o.before.identity.policy = r.statePolicy := by rw [beforeIdentity]; rfl
   have delta := Proofs.delta_at o.assets o.before.identity.policy (expectedDelta h c o)
     conditions.1.2 (activeAsset h c registry.identity key) (by simpa [activeAsset, policy] using own)
@@ -205,7 +205,7 @@ theorem delta_zero_outside (h : Hash) (c : Codec) (t : TrieCommit) (r : Publishe
     SingularApplicationHeld.Assets.mintQty o.assets (activeAsset h c registry.identity key) = 0 := by
   have conditions := accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.1.1
+  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.1
   have policy : o.before.identity.policy = r.statePolicy := by rw [beforeIdentity]; rfl
   have absent : activeAsset h c registry.identity key ∉ (expectedDelta h c o).map (·.1) := by
     intro member
@@ -247,7 +247,7 @@ theorem genesis_nonnegative (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
     0 ≤ SingularApplicationHeld.Assets.mintQty view asset := by
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
   have delta := Proofs.delta_at view r.statePolicy [(stateAsset h c r seed, 1)]
-    accepted.1.1.2 asset own
+    accepted.1.1.1.2 asset own
   rw [delta]
   simp only [List.filter_cons, List.filter_nil]
   split <;> simp

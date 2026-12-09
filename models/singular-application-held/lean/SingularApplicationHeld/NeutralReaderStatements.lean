@@ -77,14 +77,16 @@ theorem terminal_inversion (h : Hash) (c : Codec) (t : TrieCommit)
       request.registry.policy = release.statePolicy ∧ observed.activeOutputs = .complete [] ∧
       observed.state = .complete (some state.output) ∧ observed.trie = .complete state.trie ∧
       recognizeReaderState release request.registry state.output = true ∧
-      state.output.datum = .root (t state.trie) ∧ trieGet state.trie request.key = .known .terminal := by
+      stateApplication state.output = release.applicationPolicy ∧
+      state.output.datum = .root (t state.trie) (stateApplication state.output) ∧
+      trieGet state.trie request.key = .known .terminal := by
   constructor
   · intro answer
     simp only [readNeutralKey, bind, pure, Id.run] at answer
     all_goals repeat' (split at answer <;> try simp_all)
     all_goals grind
-  · rintro ⟨release, network, published, policy, outputs, seen, trie, recognised, root, leaf⟩
-    simp [readNeutralKey, network, published, policy, outputs, seen, trie, recognised, root, leaf]
+  · rintro ⟨release, network, published, policy, outputs, seen, trie, recognised, named, root, leaf⟩
+    simp [readNeutralKey, network, published, policy, outputs, seen, trie, recognised, named, root, leaf]
 
 theorem never_registered_inversion (h : Hash) (c : Codec) (t : TrieCommit)
     (request : ReaderRequest) (observed : ReaderObservation)
@@ -95,14 +97,16 @@ theorem never_registered_inversion (h : Hash) (c : Codec) (t : TrieCommit)
       request.registry.policy = release.statePolicy ∧ observed.activeOutputs = .complete [] ∧
       observed.state = .complete (some state.output) ∧ observed.trie = .complete state.trie ∧
       recognizeReaderState release request.registry state.output = true ∧
-      state.output.datum = .root (t state.trie) ∧ trieGet state.trie request.key = .unknown := by
+      stateApplication state.output = release.applicationPolicy ∧
+      state.output.datum = .root (t state.trie) (stateApplication state.output) ∧
+      trieGet state.trie request.key = .unknown := by
   constructor
   · intro answer
     simp only [readNeutralKey, bind, pure, Id.run] at answer
     all_goals repeat' (split at answer <;> try simp_all)
     all_goals grind
-  · rintro ⟨release, network, published, policy, outputs, seen, trie, recognised, root, leaf⟩
-    simp [readNeutralKey, network, published, policy, outputs, seen, trie, recognised, root, leaf]
+  · rintro ⟨release, network, published, policy, outputs, seen, trie, recognised, named, root, leaf⟩
+    simp [readNeutralKey, network, published, policy, outputs, seen, trie, recognised, named, root, leaf]
 
 theorem terminal_sound (h : Hash) (c : Codec) (t : TrieCommit)
     (release : PublishedRelease) (world : CandidateWorld) (registry : PublicRegistry)
@@ -140,7 +144,7 @@ theorem no_absence_from_missing_evidence (h : Hash) (c : Codec) (t : TrieCommit)
   | unavailable read reason => rfl
   | refused reason => rfl
   | terminal state =>
-    obtain ⟨release, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, root, leaf⟩ :=
+    obtain ⟨release, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, named, root, leaf⟩ :=
       (terminal_inversion h c t request observed state).mp answer
     rcases _missing with missing | noNetwork | noOutputs | ⟨noState | noTrie, empty⟩
     · simp_all
@@ -149,7 +153,7 @@ theorem no_absence_from_missing_evidence (h : Hash) (c : Codec) (t : TrieCommit)
     · exact False.elim (noState state.output stateSeen)
     · exact False.elim (noTrie state.trie trieSeen)
   | neverRegistered state =>
-    obtain ⟨release, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, root, leaf⟩ :=
+    obtain ⟨release, networkSeen, published, policy, outputs, stateSeen, trieSeen, recognised, named, root, leaf⟩ :=
       (never_registered_inversion h c t request observed state).mp answer
     rcases _missing with missing | noNetwork | noOutputs | ⟨noState | noTrie, empty⟩
     · simp_all
@@ -189,6 +193,7 @@ theorem trie_unavailable (h : Hash) (c : Codec) (t : TrieCommit)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
     (_state : observed.state = .complete (some output))
     (_recognised : recognizeReaderState release request.registry output = true)
+    (_named : stateApplication output = release.applicationPolicy)
     (_failure : observed.trie.unavailableReason = some reason) :
     readNeutralKey h c t request observed = .unavailable .trie reason := by
   cases answer : observed.trie <;> simp_all [readNeutralKey, ReaderRead.unavailableReason]
@@ -259,6 +264,18 @@ theorem state_not_found (h : Hash) (c : Codec) (t : TrieCommit)
     readNeutralKey h c t request observed = .unavailable .state .stateNotFound := by
   simp_all [readNeutralKey]
 
+theorem foreign_application (h : Hash) (c : Codec) (t : TrieCommit)
+    (request : ReaderRequest) (observed : ReaderObservation)
+    (release : PublishedRelease) (output : ObservedOutput)
+    (_network : observed.network = .complete request.network) (_release : observed.release = some release)
+    (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
+    (_state : observed.state = .complete (some output))
+    (_recognised : recognizeReaderState release request.registry output = true)
+    (_foreign : stateApplication output ≠ release.applicationPolicy) :
+    readNeutralKey h c t request observed =
+      .refused (.foreignApplication (stateApplication output) release.applicationPolicy) := by
+  simp_all [readNeutralKey]
+
 theorem state_not_recognized (h : Hash) (c : Codec) (t : TrieCommit)
     (request : ReaderRequest) (observed : ReaderObservation)
     (release : PublishedRelease) (output : ObservedOutput)
@@ -276,7 +293,9 @@ theorem trie_root_mismatch (h : Hash) (c : Codec) (t : TrieCommit)
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
     (_state : observed.state = .complete (some output))
     (_recognised : recognizeReaderState release request.registry output = true)
-    (_trie : observed.trie = .complete trie) (_mismatch : output.datum ≠ .root (t trie)) :
+    (_named : stateApplication output = release.applicationPolicy)
+    (_trie : observed.trie = .complete trie)
+    (_mismatch : output.datum ≠ .root (t trie) (stateApplication output)) :
     readNeutralKey h c t request observed = .unavailable .trie .trieRootMismatch := by
   simp_all [readNeutralKey]
 
@@ -287,7 +306,8 @@ theorem known_nonterminal_leaf_without_token (h : Hash) (c : Codec) (t : TrieCom
     (_policy : request.registry.policy = release.statePolicy) (_outputs : observed.activeOutputs = .complete [])
     (_state : observed.state = .complete (some output))
     (_recognised : recognizeReaderState release request.registry output = true)
-    (_trie : observed.trie = .complete trie) (_root : output.datum = .root (t trie))
+    (_named : stateApplication output = release.applicationPolicy)
+    (_trie : observed.trie = .complete trie) (_root : output.datum = .root (t trie) (stateApplication output))
     (_leaf : trieGet trie request.key = .known leaf) (_notTerminal : leaf ≠ .terminal) :
     readNeutralKey h c t request observed = .refused .conflictingEvidence := by
   cases leaf <;> simp_all [readNeutralKey]

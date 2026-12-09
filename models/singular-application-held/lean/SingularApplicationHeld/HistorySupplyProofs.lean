@@ -121,7 +121,7 @@ theorem fold_mint_indicator (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
         activeIndicator o.after.trie key - activeIndicator o.before.trie key else 0 := by
   have conditions := accepted
   simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.1.1
+  have beforeIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.1
   have policy : o.before.identity.policy = r.statePolicy := by rw [beforeIdentity]; rfl
   have delta := Proofs.delta_at o.assets o.before.identity.policy (expectedDelta h c o)
     conditions.1.2 (activeAsset h c registry key) (by simpa [activeAsset, policy] using own)
@@ -153,7 +153,7 @@ theorem fold_mint_indicator (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
     activeAsset h c registry key then actionDelta action else 0)).sum = _
   rw [List.map_congr_left entries]
   split
-  · exact batch_indicator h c r o.changes o.before.trie o.after.trie o key
+  · exact batch_indicator h c (withApplication r o.before.application) o.changes o.before.trie o.after.trie o key
       (Proofs.fold_result h c t r o accepted).1
   · simp
 
@@ -246,7 +246,7 @@ theorem genesis_active_zero (h : Hash) (c : Codec) (t : TrieCommit) (r : Publish
     exact different (Proofs.token_eq _ _ hit)
   simp only [genesis, Proofs.applyGuard_none, Bool.and_eq_true] at accepted
   have delta := Proofs.delta_at view r.statePolicy [(stateAsset h c r seed, 1)]
-    accepted.1.1.2 (activeAsset h c registry key) own
+    accepted.1.1.1.2 (activeAsset h c registry key) own
   simpa [noHit] using delta
 
 theorem encoding_mono (c : Codec) (small large : List Preimage)
@@ -305,7 +305,7 @@ theorem world_supply (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelea
     have delta := fold_mint_indicator h c t r before after o domain registry key encoding collision own accepted
     have conditions := accepted
     simp only [fold, Proofs.applyGuard_none, Bool.and_eq_true] at conditions
-    have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.1.2
+    have afterIdentity := Proofs.token_eq _ _ conditions.1.1.1.1.1.1.1.1.1.1.2.1.2
     by_cases same : registry = o.before.identity
     · have afterReachable := CandidateReachable.fold reachable o ledger present accepted registries domain
       have afterMember : o.after ∈ after.registries := by

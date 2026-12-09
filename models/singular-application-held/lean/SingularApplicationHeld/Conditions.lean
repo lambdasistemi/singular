@@ -14,7 +14,7 @@ def recognitionConditions (hash : Hash) (code : Codec)
   (entry.1.policy == asset.policy) &&
   (entry.1.name == asset.name) &&
   (entry.2 == 1) &&
-  (match output.datum with | .root _ => true | _ => false) &&
+  (match output.datum with | .root _ _ => true | _ => false) &&
   (output.assets.length == 1)
 
 /-- complete genesis branch conditions. -/
@@ -28,7 +28,8 @@ def genesisConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
   (policyDelta tx release.statePolicy [(asset, 1)]) &&
   (candidates.length == 1 && candidates.all (fun output =>
     recognizeState .none hash code release seed output)) &&
-  (candidates.all fun output => output.datum == .root (commit []))
+  (candidates.all fun output => output.datum == .root (commit []) (stateApplication output)) &&
+  (candidates.all fun output => mintsPolicy tx (stateApplication output))
 
 /-- complete change branch conditions. -/
 def changeConditions (hash : Hash) (code : Codec) (release : PublishedRelease)
@@ -69,24 +70,26 @@ def changeConditions (hash : Hash) (code : Codec) (release : PublishedRelease)
 
 /-- complete fold branch conditions. -/
 def foldConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
-    (release : PublishedRelease) (observation : FoldObservation) : Bool :=
+    (published : PublishedRelease) (observation : FoldObservation) : Bool :=
   let before := observation.before
   let after := observation.after
+  let release := withApplication published before.application
   let result := changeBatch .none hash code release observation
   let newHoldings := observation.changes.filterMap fun action => match action with
     | .register _ _ index _ => holdingAt observation index
     | .terminate .. => none
+  (after.application == before.application) &&
   (before.identity == stateAsset hash code release before.seed && after.identity == before.identity &&
       after.seed == before.seed) &&
   (recognizeState .none hash code release before.seed before.state &&
-     before.state.datum == .root (commit before.trie) &&
+     before.state.datum == .root (commit before.trie) before.application &&
      observation.assets.spent.count before.state.reference == 1 &&
      observation.spentOutputs.contains before.state) &&
   (!observation.changes.isEmpty) &&
   (decide (observation.changes.map Change.reference).Nodup) &&
   (exactPairing release observation) &&
   ((match result with | .ok trie => trie == after.trie | .error _ => false) &&
-      after.state.datum == .root (commit after.trie)) &&
+      after.state.datum == .root (commit after.trie) after.application) &&
   ((observation.outputs.filter fun output => quantity output before.identity > 0) == [after.state] &&
      bareState after.state before.identity) &&
   (after.state.credential == before.state.credential) &&

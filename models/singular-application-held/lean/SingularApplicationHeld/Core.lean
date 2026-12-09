@@ -1,18 +1,46 @@
 import SingularApplicationHeld.Assets
 
 /-! The application-held Singular model beside the current one, to be removed
-with it in #743. -/
+with it in #743. The state script is generic and its datum names the application.
+Binding the application into the state token's name was considered and not chosen. -/
 
 namespace SingularApplicationHeld
 open Singular Lean
 
-/-- published identities stay distinct. -/
+/-- Published identities stay distinct. `statePolicy` is the constant hash of
+the one generic state script, the same for every registry and application.
+`applicationPolicy` and `applicationCredential` are the identities of one
+application, derived off chain by applying the application program to the state
+script hash (`releaseFrom`). Readers and the application use them directly; the
+state script reads the application its own datum names. -/
 structure PublishedRelease where
   applicationPolicy : Nat
   applicationCredential : Nat
   stateProgram : Nat
   statePolicy : Nat
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
+
+/-- Abstract application of a parameterised program to its one parameter,
+interpreted like `Hash` and `Codec`: nothing is assumed about it, and no
+decision site calls it. It is used only to derive published identities. -/
+abbrev ApplyProgram := Nat → Nat → Nat
+
+/-- The unapplied programs of an application: its minting and spending scripts. -/
+structure ApplicationPrograms where
+  mint : Nat
+  spend : Nat
+  deriving Repr, BEq, DecidableEq, ToJson, FromJson
+
+/-- The application is parameterised by the state script hash alone; the state
+script is a release constant that takes no parameter. -/
+def releaseFrom (apply : ApplyProgram) (stateProgram statePolicy : Nat)
+    (programs : ApplicationPrograms) : PublishedRelease :=
+  ⟨apply programs.mint statePolicy, apply programs.spend statePolicy, stateProgram, statePolicy⟩
+
+/-- Inside the state script the application is the one its spent state's datum
+names, never a published constant. -/
+def withApplication (release : PublishedRelease) (application : Nat) : PublishedRelease :=
+  { release with applicationPolicy := application }
 
 /-- Abstract full address; the staking reference is an identity, not chain bytes. -/
 structure Address where
@@ -73,7 +101,7 @@ structure ApplicationParameters where
 
 /-- same-output datum category observation. -/
 inductive OutputDatum where
-  | root (commitment : Nat)
+  | root (commitment : Nat) (application : Nat)
   | application (data : Nat)
   | configuration (parameters : ApplicationParameters)
   | empty
@@ -96,6 +124,10 @@ structure ObservedOutput where
 /-- complete positive-quantity census. -/
 def quantity (output : ObservedOutput) (asset : TokenId) : Nat :=
   ((output.assets.filter fun entry => entry.1 == asset).map (·.2)).sum
+/-- The application policy a state output's datum names; a datum of another
+category names none, and recognition refuses it. -/
+def stateApplication (output : ObservedOutput) : Nat :=
+  match output.datum with | .root _ application => application | _ => 0
 /-- public genesis seed is not hash inversion. -/
 structure PublicRegistry where
   identity : TokenId
@@ -103,6 +135,9 @@ structure PublicRegistry where
   state : ObservedOutput
   trie : Trie
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
+
+/-- The application the registry's state names. -/
+abbrev PublicRegistry.application (registry : PublicRegistry) : Nat := stateApplication registry.state
 
 /-- one action and its physical input reference. -/
 inductive Change where
@@ -133,11 +168,11 @@ structure FoldObservation where
 /-- atomic production decision sites. -/
 inductive Guard where
   | stateCredential | statePolicy | stateName | stateQuantity | stateDatum | stateBare
-  | genesisSeed | genesisInvocation | genesisMint | genesisOutput | genesisEmpty
+  | genesisSeed | genesisInvocation | genesisMint | genesisOutput | genesisEmpty | genesisApplication
   | changeReference | changeApprovalShape | changeApproval | changeApprovalBurn | changeLeaf
   | registrationPlacement | registrationMint | registrationDeposit
   | terminationHeld | terminationBurn
-  | foldIdentity | foldBefore | foldNonempty | foldDistinct
+  | foldApplicationKept | foldIdentity | foldBefore | foldNonempty | foldDistinct
   | foldPairing | foldTrie | foldContinuation | foldAddress | foldValue
   | foldWholePolicy | foldNoNewConsumed
   deriving Repr, BEq, DecidableEq, ToJson, FromJson
@@ -152,6 +187,10 @@ def applyGuard (mutation : Mutation) (site : Guard) (condition : Bool) : Bool :=
 /-- ADA plus exactly the one state asset. -/
 def bareState (output : ObservedOutput) (asset : TokenId) : Bool :=
   quantity output asset == 1 && output.assets.all (fun entry => entry.1 == asset)
+/-- A policy mints in this transaction: the ledger runs it and a nonzero quantity is minted or burned. -/
+def mintsPolicy (tx : SingularApplicationHeld.Assets.TxView) (policy : Nat) : Bool :=
+  tx.invoked.contains policy && tx.mint.any fun entry => entry.1.policy == policy && entry.2 != 0
+
 /-- genuine active assets cannot pass by policy alone. -/
 def recognizeState (mutation : Mutation) (hash : Hash) (code : Codec)
     (release : PublishedRelease) (seed : OutRef) (output : ObservedOutput) : Bool :=
@@ -161,7 +200,7 @@ def recognizeState (mutation : Mutation) (hash : Hash) (code : Codec)
   applyGuard mutation .statePolicy (entry.1.policy == asset.policy) &&
   applyGuard mutation .stateName (entry.1.name == asset.name) &&
   applyGuard mutation .stateQuantity (entry.2 == 1) &&
-  applyGuard mutation .stateDatum (match output.datum with | .root _ => true | _ => false) &&
+  applyGuard mutation .stateDatum (match output.datum with | .root _ _ => true | _ => false) &&
   applyGuard mutation .stateBare (output.assets.length == 1)
 
 /-- compare signed sums over complete own-policy support. -/
@@ -181,7 +220,10 @@ def genesis (mutation : Mutation) (hash : Hash) (code : Codec) (commit : TrieCom
   applyGuard mutation .genesisMint (policyDelta tx release.statePolicy [(asset, 1)]) &&
   applyGuard mutation .genesisOutput (candidates.length == 1 && candidates.all (fun output =>
     recognizeState .none hash code release seed output)) &&
-  applyGuard mutation .genesisEmpty (candidates.all fun output => output.datum == .root (commit []))
+  applyGuard mutation .genesisEmpty (candidates.all fun output =>
+    output.datum == .root (commit []) (stateApplication output)) &&
+  applyGuard mutation .genesisApplication (candidates.all fun output =>
+    mintsPolicy tx (stateApplication output))
 
 /-- read the actual committed holding output. -/
 def holdingAt (observation : FoldObservation) (index : Nat) : Option ObservedOutput :=
@@ -273,26 +315,28 @@ def wholePolicyDelta (hash : Hash) (code : Codec) (observation : FoldObservation
 
 /-- routes no request money; committed holding deposit and state integrity stay checked. -/
 def fold (mutation : Mutation) (hash : Hash) (code : Codec) (commit : TrieCommit)
-    (release : PublishedRelease) (observation : FoldObservation) : Bool :=
+    (published : PublishedRelease) (observation : FoldObservation) : Bool :=
   let before := observation.before
   let after := observation.after
+  let release := withApplication published before.application
   let result := changeBatch mutation hash code release observation
   let newHoldings := observation.changes.filterMap fun action => match action with
     | .register _ _ index _ => holdingAt observation index
     | .terminate .. => none
+  applyGuard mutation .foldApplicationKept (after.application == before.application) &&
   applyGuard mutation .foldIdentity
     (before.identity == stateAsset hash code release before.seed && after.identity == before.identity &&
       after.seed == before.seed) &&
   applyGuard mutation .foldBefore
     (recognizeState .none hash code release before.seed before.state &&
-     before.state.datum == .root (commit before.trie) &&
+     before.state.datum == .root (commit before.trie) before.application &&
      observation.assets.spent.count before.state.reference == 1 &&
      observation.spentOutputs.contains before.state) &&
   applyGuard mutation .foldNonempty (!observation.changes.isEmpty) &&
   applyGuard mutation .foldDistinct (decide (observation.changes.map Change.reference).Nodup) &&
   applyGuard mutation .foldPairing (exactPairing release observation) &&
   applyGuard mutation .foldTrie ((match result with | .ok trie => trie == after.trie | .error _ => false) &&
-      after.state.datum == .root (commit after.trie)) &&
+      after.state.datum == .root (commit after.trie) after.application) &&
   applyGuard mutation .foldContinuation
     ((observation.outputs.filter fun output => quantity output before.identity > 0) == [after.state] &&
      bareState after.state before.identity) &&

@@ -77,7 +77,7 @@ theorem fold_state_mint_zero (h : Hash) (c : Codec) (t : TrieCommit) (r : Publis
   have full := accepted
   simp only [fold, applyGuard_none, Bool.and_eq_true] at full
   have identityBool : (o.before.identity == stateAsset h c r o.before.seed) = true :=
-    full.1.1.1.1.1.1.1.1.1.1.1.1
+    full.1.1.1.1.1.1.1.1.1.1.2.1.1
   have identity := token_eq _ _ identityBool
   have absent : stateAsset h c r o.before.seed ∉ (expectedDelta h c o).map (·.1) := by
     intro member
@@ -101,13 +101,19 @@ theorem minted_outputs (h : Hash) (c : Codec) (t : TrieCommit) (q : Query)
   rcases premises with ⟨encoding, collision, accepted⟩
   refine ⟨accepted, ?_⟩
   intro output _ entry member _ _ minted
-  cases recognized : recognizeState .none h c q.release q.observation.before.seed output with
+  cases recognized : recognizeState .none h c (withApplication q.release q.observation.before.application)
+      q.observation.before.seed output with
   | false => rfl
   | true =>
-    have assets := recognized_assets h c q.release q.observation.before.seed output recognized
-    have same : entry = (stateAsset h c q.release q.observation.before.seed, 1) := by
+    have assets := recognized_assets h c (withApplication q.release q.observation.before.application)
+      q.observation.before.seed output recognized
+    have same : entry = (stateAsset h c (withApplication q.release q.observation.before.application)
+        q.observation.before.seed, 1) := by
       simpa [assets] using member
-    have zero := fold_state_mint_zero h c t q.release q.observation encoding collision accepted
+    have zero : SingularApplicationHeld.Assets.mintQty q.observation.assets
+        (stateAsset h c (withApplication q.release q.observation.before.application)
+          q.observation.before.seed) = 0 :=
+      fold_state_mint_zero h c t q.release q.observation encoding collision accepted
     rw [same] at minted
     simp only [zero] at minted
     omega
