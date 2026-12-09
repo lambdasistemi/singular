@@ -27,7 +27,7 @@ journey.
 module Singular.CLI.StateCommandSpec (spec) where
 
 import Cardano.Crypto.Hash (hashFromBytes)
-import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx, witsTxL)
+import Cardano.Ledger.Api.Tx (bodyTxL, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( inputsTxBodyL
     , referenceInputsTxBodyL
@@ -105,6 +105,7 @@ import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session (Env (..), txIdHex)
+import Singular.CLI.Trace qualified as Trace
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Bundle (Bundle (..), decodeBundle)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -395,14 +396,11 @@ answeringWith rig rule = do
         )
 
 {- | An environment whose second submission is applied by the node and
-answered as the given function says, from the first submission's
-transaction.
+answered as given.
 -}
-answeringSecondWith
-    :: Rig
-    -> (ConwayTx -> Cage.SubmitResult)
-    -> IO (Env, IO [ConwayTx])
-answeringSecondWith rig answerOf = do
+answeringSecondAs
+    :: Rig -> Cage.SubmitResult -> IO (Env, IO [ConwayTx])
+answeringSecondAs rig answerGiven = do
     sent <- newIORef []
     let caps = capabilities rig
         watching =
@@ -412,7 +410,7 @@ answeringSecondWith rig answerOf = do
                     modifyIORef' sent (<> [signedTx signed])
                     answer <- capSubmit caps signed
                     pure $ case (before, answer) of
-                        (earlier : _, Cage.SubmitAccepted _) -> answerOf earlier
+                        (_ : _, Cage.SubmitAccepted _) -> answerGiven
                         _ -> answer
                 }
     pure
@@ -1005,46 +1003,15 @@ interruptionRows = describe "an interrupted creation" $ do
             states `shouldSatisfy` null
 
     it
-        "reports an accepted answer that names another transaction as not known, with the node's answer unconfirmed"
-        $ withStateRig
-        $ \rig -> do
-            script <- stateScriptOf rig
-            first : _ <- spareSeeds rig
-            (env, sent) <- answeringSecondWith rig (Cage.SubmitAccepted . txIdTx)
-            r <-
-                runState
-                    rig
-                    env
-                    "alice"
-                    "another identity"
-                    ["--seed", T.unpack (renderOutRef first)]
-            runExit r `shouldBe` ExitFailure 15
-            outcomeOf (runReceipt r) `shouldBe` Just "partial"
-            publication : created : _ <- sent
-            let createdTx = txIdHex created
-                otherTx = txIdHex publication
-            fromMaybe "" (textAt "reason" (runReceipt r))
-                `shouldSatisfy` ( \reason ->
-                                    all (`T.isInfixOf` reason) [createdTx, otherTx, "may or may not"]
-                                )
-            entries <- creationJournal rig "alice" script
-            [ journalEvent e
-              | e <- entries
-              , journalStep e == "create"
-              , journalTxId e == createdTx
-              ]
-                `shouldBe` ["prepared", "submit-unknown"]
-
-    it
         "reports the provider's uncertain outcome as a submission that may or may not have been accepted, never as a ledger refusal"
         $ withStateRig
         $ \rig -> do
             script <- stateScriptOf rig
             first : _ <- spareSeeds rig
             (env, sent) <-
-                answeringSecondWith
+                answeringSecondAs
                     rig
-                    (const (Cage.SubmitUncertain "refused after 2 attempts: BadInputsUTxO"))
+                    (Cage.SubmitUncertain "refused after 2 attempts: BadInputsUTxO")
             r <-
                 runState
                     rig
@@ -1069,6 +1036,26 @@ interruptionRows = describe "an interrupted creation" $ do
               , journalTxId e == createdTx
               ]
                 `shouldBe` ["prepared", "submit-unknown"]
+            -- the trace says the outcome is not known, in its verdict and its words
+            let refusals =
+                    [ (k, Trace.renderText t)
+                    | t@(Trace.Trace _ (Trace.What (Trace.Refused k _))) <- runEvents r
+                    ]
+                verdicts =
+                    [ Trace.submitVerdict x
+                    | Trace.Trace _ (Trace.How (Trace.Tx x@Trace.TxSubmitted{})) <-
+                        runEvents r
+                    ]
+            map fst refusals `shouldBe` [Trace.OutcomeNotKnown]
+            [ T.isInfixOf "outcome is not known" line
+              | (_, Just line) <- refusals
+              ]
+                `shouldBe` [True]
+            [ T.isInfixOf "refused" line
+              | (_, Just line) <- refusals
+              ]
+                `shouldBe` [False]
+            drop (length verdicts - 1) verdicts `shouldBe` [Trace.SubmitNotKnown]
 
     it
         "ends the transaction an hour past the tip, and declares it excluded once the tip reaches that bound, so the next command goes on"

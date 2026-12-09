@@ -12,7 +12,7 @@ module Singular.Provider.Koios.Provider
     ) where
 
 import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
-import Cardano.Ledger.Api.Tx (bodyTxL)
+import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
 import Cardano.Ledger.Api.Tx.Out (addrTxOutL, valueTxOutL)
 import Cardano.Ledger.BaseTypes (TxIx (..))
@@ -43,6 +43,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime
     ( validateNetworkTime
     )
+import Singular.Registry.Signing (signedTx)
 import Singular.Registry.TimeSource (TimeSource (..))
 
 {- | Every exchange and local raw time read carries its acquisition identity.
@@ -119,10 +120,20 @@ koiosProvider runtime configured loadSource client =
                 else do
                     -- The shared signed-only raw submitter is the allowlisted
                     -- transport composition. Submission is outside a read scope.
+                    let submitted = txIdTx (signedTx signed)
                     result <- Client.submitTx recordingClient signed
                     pure $ case result of
                         Left failure -> SubmitFailed (Text.pack (show failure))
-                        Right (Client.SubmitAccepted key) -> SubmitAccepted key
+                        Right (Client.SubmitAccepted key)
+                            | key == submitted -> SubmitAccepted key
+                            | otherwise ->
+                                SubmitUncertain
+                                    ( "the node accepted "
+                                        <> Wire.txIdHex key
+                                        <> ", not the transaction submitted, "
+                                        <> Wire.txIdHex submitted
+                                        <> "; it may or may not be on chain"
+                                    )
                         Right (Client.SubmitRefused reason) -> SubmitRefused reason
                         Right (Client.SubmitRefusedAfterUnanswered reason attempts) ->
                             SubmitUncertain

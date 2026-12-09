@@ -549,26 +549,6 @@ theRerun = describe "what the chain holds, by identity" $ do
                 `shouldBe` [Just "found", Just "sent", Just "sent"]
             expectChainFacts rig identities entries
     it
-        "stops at an accepted answer that names another transaction, as it \
-        \stops at an answer that never came"
-        $ withRig
-        $ \rig -> do
-            tip <- tipSlot rig
-            let bodies = chainOf (replicate 2 (tip + 1000))
-                bundle = bundleOf bodies
-            bundlePath <- writeBundle rig "bundle.json" bundle
-            witnesses <- writeWitnesses (rigDir rig </> "w") walletKey bundle
-            writeIORef
-                (rigAnswers rig)
-                [Just (Cage.SubmitAccepted (txIdTx (bodies !! 1)))]
-            (code, receipt, _) <-
-                runSubmit rig (witnessArgs witnesses <> [bundlePath])
-            code `shouldBe` ExitFailure 15
-            textAt "outcome" receipt `shouldBe` Just "partial"
-            textAt "cause" receipt `shouldBe` Just "submission-uncertain"
-            map fst <$> readIORef (rigSends rig)
-                `shouldReturn` take 1 (map bodyIdentity bodies)
-    it
         "stops at the provider's uncertain outcome, as it stops at an answer \
         \that never came"
         $ withRig

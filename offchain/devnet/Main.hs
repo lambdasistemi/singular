@@ -670,7 +670,9 @@ fund caps f = do
     result <- capSubmit caps signed
     case result of
         SubmitAccepted _ -> pure ()
-        other -> fail ("devnet: funding not accepted: " <> show other)
+        SubmitUncertain why ->
+            fail ("devnet: funding outcome not known: " <> show why)
+        refusal -> fail ("devnet: funding rejected: " <> show refusal)
     capConfirm caps (signedTx signed)
     hPutStrLn stderr $
         "devnet: funded "

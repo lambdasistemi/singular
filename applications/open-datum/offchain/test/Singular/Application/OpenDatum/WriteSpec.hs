@@ -1129,6 +1129,14 @@ narrationRows = describe "the narration of a write (#416)" $ do
                             (submitting (pure (Cage.SubmitFailed "connection refused")) ctx)
                             id
                             fx
+                    OutcomeNotKnown -> \fx ctx ->
+                        writeVia
+                            ( submitting
+                                (pure (Cage.SubmitUncertain "refused after 2 attempts"))
+                                ctx
+                            )
+                            id
+                            fx
                 run kind = withFixture $ \fx -> do
                     (seen, collect) <- traceCollector
                     r <-

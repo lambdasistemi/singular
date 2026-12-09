@@ -175,6 +175,9 @@ answers a later attempt follows an attempt that got no answer, so it
 cannot exclude that the first attempt landed: it is returned with its
 text and the number of attempts as a refusal after an unanswered
 attempt, and the provider reports the outcome as not known.
+An accepted answer that names another transaction than the one submitted is
+also reported as not known, by the provider, so no caller reads it as
+acceptance of the transaction it sent.
 
 The HTTP transport's bounds are configuration values. Their defaults are a
 20 second timeout per attempt, five attempts, delays doubling from a

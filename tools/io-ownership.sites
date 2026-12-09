@@ -252,9 +252,9 @@ offchain/test/Singular/CLI/PackagedSpec.hs postCommand modifyIORef' 1
 offchain/test/Singular/CLI/PackagedSpec.hs refusalsNameTheProgram newIORef 2
 offchain/test/Singular/CLI/PackagedSpec.hs singularCommandsUnderTheApplication newIORef 4
 offchain/test/Singular/CLI/PackagedSpec.hs singularCommandsUnderTheApplication readIORef 1
-offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondWith modifyIORef' 1
-offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondWith newIORef 1
-offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondWith readIORef 2
+offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs readIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith modifyIORef' 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith newIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith readIORef 2
@@ -283,8 +283,8 @@ offchain/test/Singular/CLI/SubmitSpec.hs theNarration newIORef 6
 offchain/test/Singular/CLI/SubmitSpec.hs theNarration readIORef 4
 offchain/test/Singular/CLI/SubmitSpec.hs theRefusals readIORef 3
 offchain/test/Singular/CLI/SubmitSpec.hs theRegistryName readIORef 1
-offchain/test/Singular/CLI/SubmitSpec.hs theRerun readIORef 8
-offchain/test/Singular/CLI/SubmitSpec.hs theRerun writeIORef 4
+offchain/test/Singular/CLI/SubmitSpec.hs theRerun readIORef 7
+offchain/test/Singular/CLI/SubmitSpec.hs theRerun writeIORef 3
 offchain/test/Singular/CLI/SubmitSpec.hs theSends readIORef 3
 offchain/test/Singular/CLI/SubmitSpec.hs withRig newIORef 5
 offchain/test/Singular/CLI/VaultSpec.hs exclusiveCreation link 5

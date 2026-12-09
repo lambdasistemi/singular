@@ -173,6 +173,7 @@ import Singular.CLI.Trace
         ( Accepted
         , LedgerRefusedIt
         , ProviderFailed
+        , SubmitNotKnown
         , SubmitThrew
         , WrongNetwork
         )
@@ -1648,6 +1649,7 @@ refusalFits :: RefusalKind -> Maybe Text -> Bool
 refusalFits k o = case k of
     LedgerRejected -> o == Just "ledger-refusal"
     TransportFailed -> o `elem` map Just ["partial", "node-unavailable", "timeout"]
+    OutcomeNotKnown -> o == Just "partial"
     ClientRefused ->
         o
             `elem` map
@@ -1787,6 +1789,7 @@ disagreements _invokedKey receipt events =
         (Left LedgerRefusedIt, Just x) -> x == "rejected"
         (Left WrongNetwork, Just x) -> x == "rejected"
         (Left ProviderFailed, Just x) -> x == "unknown"
+        (Left SubmitNotKnown, Just x) -> x == "unknown"
         (Left (SubmitThrew _), Just x) -> x == "unknown"
         (Right Confirmed, Just x) -> x `elem` ["included", "rolled-back", "excluded"]
         (Right ConfirmTimedOut, Just x) -> x == "timeout"
