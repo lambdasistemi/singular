@@ -192,7 +192,7 @@ newCreationFor booker folder = do
         loadBlueprint path >>= either (fail . ("blueprint: " <>)) pure
     state <-
         either (fail . ("state script: " <>)) pure $
-            stateScriptFromBlueprint blueprint (requestPolicy request)
+            stateScriptFromBlueprint blueprint
     chain <-
         newRawChain
             ChainFacts
@@ -361,6 +361,7 @@ createRegistry world = do
             session
             (crState world)
             (crSeed world)
+            (requestPolicy (crRequest world))
             (crBooker world)
             references
             ( \registry ->

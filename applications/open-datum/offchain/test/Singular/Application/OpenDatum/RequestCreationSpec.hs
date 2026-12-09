@@ -51,7 +51,11 @@ import Singular.Application.OpenDatum.Requests.Script
     )
 import Singular.Registry.TrieState (RegistryIdentity (..))
 import Singular.State.Genesis (buildGenesis)
-import Singular.State.Preimage (configurationTokenName, seedData)
+import Singular.State.Preimage
+    ( configurationTokenName
+    , locatorTokenName
+    , seedData
+    )
 import Singular.State.Refusal (CapacityLimit (..), Refusal (..))
 import Singular.State.Script (statePolicy)
 
@@ -81,13 +85,14 @@ spec = do
                 purposesRun judged `shouldBe` [(Mint, 2)]
 
             it
-                "mints the state token and the configuration token once each, and nothing else"
+                "mints the state token, its locator and the configuration token once each, and nothing else"
                 $ do
                     world <- newCreation >>= withPublicScripts
                     (tx, registry@(RegistryIdentity _ stateName)) <-
                         createRegistry world >>= either (fail . show) pure
                     mintedOf tx
                         `shouldMatchList` [ (statePolicy (crState world), stateName, 1)
+                                          , (statePolicy (crState world), locatorTokenName registry, 1)
                                           , (requestPolicy (crRequest world), configurationTokenName registry, 1)
                                           ]
 
@@ -153,6 +158,7 @@ spec = do
                             session
                             (crState world)
                             (crSeed world)
+                            (requestPolicy (crRequest world))
                             (crBooker world)
                             references
                             ( \registry -> do
@@ -195,6 +201,6 @@ state policy's redeemer as it is.
 -}
 otherSeed :: TxIn -> a -> PLC.Data -> PLC.Data
 otherSeed seed _ = \case
-    PLC.List [PLC.Constr 0 [policy, name, _, output]] ->
-        PLC.List [PLC.Constr 0 [policy, name, seedData seed, output]]
+    PLC.List [PLC.Constr 0 [_, output]] ->
+        PLC.List [PLC.Constr 0 [seedData seed, output]]
     other -> other

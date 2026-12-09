@@ -58,6 +58,8 @@ import Singular.Application.OpenDatum.RequestWorld
     , adjustRegistrationField
     , bookWithScript
     , compiledScript
+    , compiledState
+    , compiledUnapplied
     , defaultPending
     , everyScriptAccepts
     , expectBuilt
@@ -107,7 +109,6 @@ import Singular.Registry.TxBuilder.Internal
     ( scriptFromBytes
     , scriptHashBytes
     )
-import Singular.State.Script (stateScriptFromBlueprint)
 import System.Environment (lookupEnv)
 
 tipSlot :: SlotNo
@@ -116,15 +117,7 @@ tipSlot = SlotNo 10_000
 currentIdentity :: IO (ByteString, ByteString)
 currentIdentity = do
     application <- compiledScript
-    path <-
-        lookupEnv "SINGULAR_STATE_BLUEPRINT"
-            >>= maybe (fail "state blueprint is not set") pure
-    blueprint <- loadBlueprint path >>= either fail pure
-    state <-
-        either
-            fail
-            pure
-            (stateScriptFromBlueprint blueprint (PolicyID (hashScript application)))
+    state <- compiledState
     pure
         ( scriptHashBytes (hashScript state)
         , scriptHashBytes (hashScript application)
@@ -136,16 +129,7 @@ spec = do
         it
             "has the current build's applied state policy in the packaged release table"
             $ do
-                application <- compiledScript
-                path <-
-                    lookupEnv "SINGULAR_STATE_BLUEPRINT"
-                        >>= maybe (fail "state blueprint is not set") pure
-                blueprint <- loadBlueprint path >>= either fail pure
-                state <-
-                    either
-                        fail
-                        pure
-                        (stateScriptFromBlueprint blueprint (PolicyID (hashScript application)))
+                state <- compiledState
                 table <- loadContractTable >>= either (fail . show) pure
                 contractsOf table (scriptHashBytes (hashScript state))
                     `shouldSatisfy` (/= NoKnownRelease)
@@ -181,21 +165,28 @@ spec = do
             without <- either (fail . show) pure (parseContractTable bytes)
             present table `shouldBe` True
             present without `shouldBe` False
-        it "is the one the pinned identity records" $ do
-            script <- compiledScript
+        it
+            "is the one the pinned identity records, before the state hash is applied" $ do
+            script <- compiledUnapplied
             pinned <- pinnedScriptHash
             hashScript script `shouldBe` pinned
-        it "is the one the library reads from the blueprint" $ do
+        it
+            "is the one the library reads from the blueprint and applies the state hash to" $ do
             blueprint <- blueprintHere
-            expected <- pinnedScriptHash
-            fmap hashScript (requestScriptFromBlueprint blueprint)
+            state <- compiledState
+            expected <- hashScript <$> compiledScript
+            unapplied <- pinnedScriptHash
+            fmap
+                hashScript
+                (requestScriptFromBlueprint blueprint (hashScript state))
                 `shouldBe` Right expected
+            expected `shouldNotBe` unapplied
         it
             "gives the policy and the address of the tokens and the pending registrations"
             $ do
                 script <- compiledScript
-                pinned <- pinnedScriptHash
-                let carried = RequestScript script Attached
+                let pinned = hashScript script
+                    carried = RequestScript script Attached
                 requestScriptHash carried `shouldBe` pinned
                 requestPolicy carried `shouldBe` PolicyID pinned
                 requestAddress network carried

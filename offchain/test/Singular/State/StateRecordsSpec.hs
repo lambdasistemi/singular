@@ -29,10 +29,12 @@ import Singular.State.Records
     ( Change (..)
     , decodeFoldRedeemer
     , decodeGenesisRedeemer
+    , decodeLocatorDatum
     , decodeStateDatum
     , foldRedeemer
     , foldedRedeemer
     , genesisRedeemer
+    , locatorDatum
     , stateDatum
     )
 import Singular.State.StateWorld (txInOf)
@@ -48,18 +50,43 @@ spec = do
             decodeStateDatum (PLC.Constr 1 [PLC.B root]) `shouldBe` Nothing
             decodeStateDatum (PLC.Constr 0 [PLC.I 3]) `shouldBe` Nothing
 
+    describe "the locator datum" $ do
+        it "is the seed and the application, the second constructor" $
+            locatorDatum (txInOf 'a' 3) application
+                `shouldBe` PLC.Constr
+                    1
+                    [ PLC.Constr 0 [PLC.B (BS.replicate 32 0x61), PLC.I 3]
+                    , PLC.B application
+                    ]
+
+        it "is read back, and is not a state datum" $ do
+            decodeLocatorDatum (locatorDatum (txInOf 'a' 3) application)
+                `shouldBe` Just (txInOf 'a' 3, application)
+            decodeLocatorDatum (stateDatum root) `shouldBe` Nothing
+            decodeStateDatum (locatorDatum (txInOf 'a' 3) application)
+                `shouldBe` Nothing
+            decodeLocatorDatum (PLC.Constr 1 [PLC.B root]) `shouldBe` Nothing
+
     describe "the actions of the state policy" $ do
-        it "genesis carries the seed as an output reference" $
-            genesisRedeemer (txInOf 'a' 3)
-                `shouldBe` PLC.Constr 0 [PLC.Constr 0 [PLC.B (BS.replicate 32 0x61), PLC.I 3]]
+        it
+            "genesis carries the seed as an output reference and the application" $
+            genesisRedeemer (txInOf 'a' 3) application
+                `shouldBe` PLC.Constr
+                    0
+                    [ PLC.Constr 0 [PLC.B (BS.replicate 32 0x61), PLC.I 3]
+                    , PLC.B application
+                    ]
 
         it
             "a mint that belongs to a fold is the second constructor, without fields"
             $ foldedRedeemer `shouldBe` PLC.Constr 1 []
 
-        it "the seed of a genesis is read back" $ do
-            decodeGenesisRedeemer (genesisRedeemer (txInOf 'a' 3))
-                `shouldBe` Just (txInOf 'a' 3)
+        it "the seed and the application of a genesis are read back" $ do
+            decodeGenesisRedeemer (genesisRedeemer (txInOf 'a' 3) application)
+                `shouldBe` Just (txInOf 'a' 3, application)
+            decodeGenesisRedeemer
+                (PLC.Constr 0 [PLC.Constr 0 [PLC.B (BS.replicate 32 0x61), PLC.I 3]])
+                `shouldBe` Nothing
             decodeGenesisRedeemer foldedRedeemer `shouldBe` Nothing
 
     describe "the hash of the datum a holding starts with" $ do
@@ -76,11 +103,12 @@ spec = do
 
     describe "the spend of the state" $ do
         it
-            "a fold carries the seed and its changes, each in the order of the validator's type"
-            $ foldRedeemer (txInOf 'a' 3) [registration]
+            "a fold carries the seed, the application and its changes, each in the order of the validator's type"
+            $ foldRedeemer (txInOf 'a' 3) application [registration]
                 `shouldBe` PLC.Constr
                     0
                     [ PLC.Constr 0 [PLC.B (BS.replicate 32 0x61), PLC.I 3]
+                    , PLC.B application
                     , PLC.List
                         [ PLC.Constr
                             0
@@ -105,8 +133,16 @@ spec = do
 
         it "is read back with every change as it was written" $
             decodeFoldRedeemer
-                (foldRedeemer (txInOf 'a' 3) [registration, termination, registration])
-                `shouldBe` Just (txInOf 'a' 3, [registration, termination, registration])
+                ( foldRedeemer
+                    (txInOf 'a' 3)
+                    application
+                    [registration, termination, registration]
+                )
+                `shouldBe` Just
+                    ( txInOf 'a' 3
+                    , application
+                    , [registration, termination, registration]
+                    )
 
         it "is not read from the data of another action" $ do
             decodeFoldRedeemer foldedRedeemer `shouldBe` Nothing
@@ -114,6 +150,7 @@ spec = do
                 `shouldBe` Nothing
   where
     root = BS.replicate 32 9
+    application = BS.replicate 28 0xa1
     registration =
         Register
             { changeRequest = txInOf 'b' 0

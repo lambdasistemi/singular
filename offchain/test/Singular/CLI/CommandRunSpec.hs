@@ -32,6 +32,7 @@ module Singular.CLI.CommandRunSpec
     , readWallet
     , scriptPinned
     , policyArgs
+    , standInScript
     , tokenArgs
     , externalArgs
     , outcomeOf
@@ -42,6 +43,7 @@ module Singular.CLI.CommandRunSpec
     , receiptReason
     ) where
 
+import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( EraTxBody
@@ -54,10 +56,16 @@ import Cardano.Ledger.Api.Tx.Body
 import Cardano.Ledger.Api.Tx.Out
     ( EraTxOut (TxOut, mkBasicTxOut, valueTxOutL)
     )
-import Cardano.Ledger.BaseTypes (TxIx (TxIx))
-import Cardano.Ledger.Mary.Value (MaryValue (MaryValue))
+import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (TxIx))
+import Cardano.Ledger.Core (Script, hashScript)
+import Cardano.Ledger.Credential
+    ( Credential (..)
+    , StakeReference (..)
+    )
+import Cardano.Ledger.Mary.Value (MaryValue (MaryValue), MultiAsset (..), PolicyID (..))
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
+import Cardano.Tx.Build qualified as Tx
 import Control.Exception (bracket, finally)
 import Control.Monad (forM_)
 import Control.Tracer (Tracer (..))
@@ -96,7 +104,12 @@ import Data.IORef
     , writeIORef
     )
 import Data.List (isInfixOf, isPrefixOf)
-import Data.Map.Strict qualified as Map (delete, fromList, union)
+import Data.Map.Strict qualified as Map
+    ( delete
+    , fromList
+    , singleton
+    , union
+    )
 import Data.Maybe (listToMaybe)
 import Data.Sequence.Strict qualified as StrictSeq (singleton)
 import Data.Set qualified as Set (empty, fromList, toList)
@@ -107,7 +120,9 @@ import Data.Text.Encoding qualified as TE
     , encodeUtf8
     )
 import Lens.Micro ((&), (.~), (^.))
-import Singular.CLI (runCommand)
+import PlutusCore.Data qualified as PLC
+import PlutusTx.Builtins.Internal (BuiltinData (..))
+import Singular.CLI (runHosted)
 import Singular.CLI.Command
     ( Command (..)
     , WalletArgs
@@ -124,6 +139,7 @@ import Singular.CLI.Passphrase
     , publicNetworks
     )
 import Singular.CLI.Session (Env (..))
+import Singular.CLI.State (Host (..))
 import Singular.CLI.Trace (Trace)
 import Singular.CLI.Vault
     ( createVaultFile
@@ -182,6 +198,7 @@ import Singular.Registry.SyntheticTime (syntheticTime)
 import Singular.Registry.TxBuilder.BookingFixture (preprodParams)
 import Singular.Registry.TxBuilder.Internal
     ( computeScriptHash
+    , scriptFromBytes
     , scriptHashBytes
     )
 import Singular.Registry.Wallet
@@ -189,6 +206,7 @@ import Singular.Registry.Wallet
     , bech32Address
     , loadWallet
     )
+import Singular.State.Preimage (configurationTokenName)
 import System.Directory (doesPathExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -353,7 +371,7 @@ blueprintOf program =
                , validator "script-app.script-app" 2
                , validator "witness.witness" 3
                , validator "witness.witness" 3
-               , validator "singular_state.singular_state.spend" 2
+               , validator "singular_state.singular_state.spend" 1
                ]
         , "definitions" .= Aeson.object []
         ]
@@ -452,7 +470,7 @@ value for the refusal rows.
 -}
 runViaApp
     :: Rig -> Env -> Application -> FilePath -> String -> [String] -> IO Run
-runViaApp rig env app registry label args = do
+runViaApp rig env _app registry label args = do
     writeIORef (rigEvents rig) []
     command <-
         either
@@ -461,7 +479,7 @@ runViaApp rig env app registry label args = do
             (parseCommand (commandLine rig registry args))
     (code, out, _) <-
         captured
-            (runCommand app env command)
+            (runHosted standInHost "singular" env command)
     receipt <-
         maybe
             (fail ("no receipt for " <> label <> ": " <> show out))
@@ -695,7 +713,7 @@ walletVariableRow =
                         }
                 running command =
                     withVariable (Just (BC.pack vaultPassphrase)) $
-                        captured (runCommand neutralApplication (envOf rig) command)
+                        captured (runHosted standInHost "singular" (envOf rig) command)
             forM_ publicNetworks $ \(name, public) -> do
                 (code, out, err) <- running (WalletAddress (arguments absent public))
                 code `shouldBe` ExitFailure 1
@@ -746,3 +764,35 @@ rigVault rig name = do
     let path = rigDir rig </> (name <> ".vault")
     createVaultFile path sealed >>= either (fail . show) pure
     pure path
+
+{- | The application of these rows: a script that accepts everything. Its hash
+is the application a registry is opened with, and its step of a creation mints
+the configuration token of the registry once into an output at its address, as
+the state validator requires of the application. Its code travels in the witness
+set, so it is no script of the program's own to publish.
+-}
+standInScript :: Script ConwayEra
+standInScript = scriptFromBytes "application stand-in" (unitProgram 1)
+
+-- | The program of these rows: the commands hosting the stand-in application.
+standInHost :: Host
+standInHost =
+    Host
+        { hostScripts = \_ _ _ ->
+            Right (PolicyID (hashScript standInScript), [])
+        , hostCreation = \_ _ registry -> do
+            let script = standInScript
+                policy = PolicyID (hashScript script)
+                token = configurationTokenName registry
+            _ <-
+                Tx.payTo'
+                    (Addr Testnet (ScriptHashObj (hashScript script)) StakeRefNull)
+                    ( MaryValue
+                        (Coin 0)
+                        (MultiAsset (Map.singleton policy (Map.singleton token 1)))
+                    )
+                    (BuiltinData (PLC.Constr 0 []))
+            Tx.mint policy (Map.singleton token 1) (BuiltinData (PLC.List []))
+            Tx.attachScript script
+        , hostFold = \_ _ _ -> pure (Left "these rows fold nothing")
+        }

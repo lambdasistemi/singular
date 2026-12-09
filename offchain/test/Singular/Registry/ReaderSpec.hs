@@ -25,6 +25,7 @@ import Data.Aeson
     , parseJSON
     , withObject
     , (.:)
+    , (.:?)
     , (.=)
     )
 import Data.Aeson.Key (Key)
@@ -81,9 +82,12 @@ import Singular.State.Lineage (registryAsset)
 import Singular.State.Preimage
     ( activeTokenName
     , approvalName
+    , configurationTokenName
+    , locatorTokenName
+    , stateTokenName
     , terminationPreimage
     )
-import Singular.State.Records (stateDatum)
+import Singular.State.Records (locatorDatum, stateDatum)
 
 spec :: Spec
 spec = describe "reading a key from complete or unavailable evidence" $ do
@@ -125,22 +129,15 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
                                     if precedesOutputs expected
                                         then
                                             fail "reader queried outputs before its network and release checks"
-                                        else case registryAsset (R.readerRegistry request) of
-                                            Just stateAsset
-                                                | query == LP.HoldingAsset stateAsset ->
-                                                    pure
-                                                        ( fmap
-                                                            (\fact -> Evidenced (maybe [] pure (value fact)) (witness fact))
-                                                            (providerAnswer (R.observedState observed))
-                                                        )
-                                            _ -> case query of
-                                                LP.HoldingAsset _ -> pure (providerAnswer (R.observedActiveOutputs observed))
-                                                _ -> fail "reader scanned an address for a refusal"
+                                        else case query of
+                                            LP.HoldingAsset asset ->
+                                                pure (answerFor request observed asset)
+                                            _ -> fail "reader scanned an address for a refusal"
                                 , LP.history = \_ _ -> fail "reader read history for a custody refusal"
                                 }
                     R.readNeutralKeyFromSession session table request
                         `shouldReturn` expected
-        forM_ [R.NetworkRead, R.ActiveOutputsRead, R.StateRead] $ \readName ->
+        forM_ [R.NetworkRead, R.ActiveOutputsRead, R.LocatorRead] $ \readName ->
             it
                 ("names a failed " <> show readName <> " without concluding absence")
                 $ do
@@ -164,13 +161,17 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
                                         if readName == R.NetworkRead
                                             then failed
                                             else providerAnswer (R.observedNetwork observed)
-                                , LP.outputs = \query -> case registryAsset (R.readerRegistry request) of
-                                    Just stateAsset | query == LP.HoldingAsset stateAsset -> pure failed
-                                    _ ->
-                                        pure $
-                                            if readName == R.StateRead
-                                                then Right (Evidenced [] Nothing)
-                                                else failed
+                                , LP.outputs = \query -> case query of
+                                    LP.HoldingAsset asset
+                                        | asset == activeAssetOf request ->
+                                            pure
+                                                ( if readName == R.ActiveOutputsRead
+                                                    then failed
+                                                    else Right (Evidenced [] Nothing)
+                                                )
+                                        | asset == locatorAssetOf request ->
+                                            pure failed
+                                    _ -> pure failed
                                 }
                     R.readNeutralKeyFromSession session table request
                         `shouldReturn` R.Unavailable readName (R.Failed "read unavailable")
@@ -178,13 +179,20 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
 sessionRefusal :: R.ReaderObservation -> R.NeutralReaderAnswer -> Bool
 sessionRefusal observed answer = case answer of
     R.Refused R.ForeignStatePolicy{} -> False
+    R.Refused R.LocatorForeignApplication{} -> True
+    R.Refused R.LocatorOpeningMismatch{} -> True
+    R.Refused R.ConfigurationOtherTransaction{} -> True
     R.Refused _ ->
         precedesOutputs answer || case R.observedActiveOutputs observed of
             R.Complete (_ : _) -> True
             _ -> False
     R.Unavailable readName R.Failed{} -> readName /= R.TrieRead
     R.Unavailable R.StateRead R.StateNotFound -> True
+    R.Unavailable R.StateRead R.StateAmbiguous -> True
     R.Unavailable R.StateRead R.StateNotRecognized -> True
+    R.Unavailable _ R.Missing -> False
+    R.Unavailable R.LocatorRead _ -> True
+    R.Unavailable R.ConfigurationRead _ -> True
     _ -> False
 
 providerRefusalKind :: R.NeutralReaderAnswer -> Maybe Text
@@ -196,6 +204,18 @@ providerRefusalKind = \case
     R.Unavailable R.NetworkRead R.Failed{} -> Just "failed network read"
     R.Unavailable R.ActiveOutputsRead R.Failed{} -> Just "failed active read"
     R.Unavailable R.StateRead R.Failed{} -> Just "failed state read"
+    R.Unavailable R.LocatorRead R.Failed{} -> Just "failed locator read"
+    R.Unavailable R.LocatorRead R.LocatorNotFound -> Just "locator not found"
+    R.Unavailable R.LocatorRead R.LocatorAmbiguous -> Just "locator ambiguous"
+    R.Unavailable R.LocatorRead R.LocatorNotRecognized -> Just "locator not recognised"
+    R.Refused R.LocatorForeignApplication{} -> Just "locator names another application"
+    R.Refused R.LocatorOpeningMismatch{} -> Just "locator opening mismatch"
+    R.Unavailable R.ConfigurationRead R.Failed{} -> Just "failed configuration read"
+    R.Unavailable R.ConfigurationRead R.ConfigurationNotFound -> Just "configuration not found"
+    R.Unavailable R.ConfigurationRead R.ConfigurationAmbiguous -> Just "configuration ambiguous"
+    R.Unavailable R.ConfigurationRead R.ConfigurationNotRecognized -> Just "configuration not recognised"
+    R.Refused R.ConfigurationOtherTransaction{} -> Just "configuration from another transaction"
+    R.Unavailable R.StateRead R.StateAmbiguous -> Just "state ambiguous"
     R.Unavailable R.StateRead R.StateNotFound -> Just "state not found"
     R.Unavailable R.StateRead R.StateNotRecognized -> Just "unrecognised state"
     _ -> Nothing
@@ -240,7 +260,7 @@ rowOf = withObject "exported reader story" $ \row -> do
         ( \q -> do
             request <- q .: "request"
             bridge <- bridgeOf q
-            asked <- requestOf request
+            asked <- requestOf bridge request
             observed <- q .: "observation" >>= observationOf bridge asked q
             expected <- row .: "neutralAnswer" >>= answerOf bridge asked q
             (,,,)
@@ -251,12 +271,22 @@ rowOf = withObject "exported reader story" $ \row -> do
         )
         query
 
-requestOf :: Value -> Parser R.ReaderRequest
-requestOf = withObject "reader request" $ \o ->
+requestOf :: Bridge -> Value -> Parser R.ReaderRequest
+requestOf bridge = withObject "reader request" $ \o ->
     R.ReaderRequest . LP.Network
         <$> o .: "network"
-        <*> (o .: "registry" >>= registryOf)
+        <*> (o .: "registry" >>= registryWith bridge)
         <*> (bytes 8 <$> o .: "key")
+
+-- | The registry as the bridge names its state token, else as raw bytes
+registryWith :: Bridge -> Value -> Parser Trie.RegistryIdentity
+registryWith bridge v = do
+    (policy, name) <- modelAsset v
+    raw <- registryOf v
+    pure $ case Map.lookup (policy, name) bridge of
+        Just (_, concrete) ->
+            Trie.RegistryIdentity (Trie.StatePolicyId (bytes 28 policy)) concrete
+        Nothing -> raw
 
 registryOf :: Value -> Parser Trie.RegistryIdentity
 registryOf = withObject "registry" $ \o ->
@@ -278,9 +308,31 @@ bridgeOf :: Data.Aeson.Object -> Parser Bridge
 bridgeOf q = do
     codes <- q .: "codes"
     hashes <- q .: "hashes"
-    Map.fromList <$> traverse (entry hashes) codes
+    states <-
+        Map.fromList . catMaybes
+            <$> traverse (entry Map.empty True hashes) codes
+    others <-
+        Map.fromList . catMaybes
+            <$> traverse (entry states False hashes) codes
+    pure (Map.union states others)
   where
-    entry hashes = withObject "encoding entry" $ \o -> do
+    -- the model policy number of the registry's state script
+    requestPolicyNumber = q .: "request" >>= (.: "registry") >>= (.: "policy")
+    -- the application the observation's release publishes, as the model's number
+    releaseApplication :: Parser (Maybe Integer)
+    releaseApplication = do
+        obs <- q .: "observation"
+        withObject
+            "observation"
+            ( \ob -> do
+                release <- ob .: "release"
+                case release of
+                    Null -> pure Nothing
+                    _ ->
+                        withObject "release" (\r -> Just <$> r .: "applicationPolicy") release
+            )
+            obs
+    entry bridge1 phase hashes = withObject "encoding entry" $ \o -> do
         encoded <- o .: "encoded"
         matches <- traverse (hashEntry encoded) hashes
         let name = case catMaybes matches of
@@ -288,51 +340,55 @@ bridgeOf q = do
                 [] -> 0
         preimage <- o .: "preimage"
         (role, fields) <- tagged preimage
-        withObject
-            "preimage fields"
-            ( \p -> do
-                regValue <- p .: "registry"
-                reg <- registryOf regValue
-                (modelPolicy, _) <- modelAsset regValue
-                key <- bytes 8 <$> p .: "key"
-                policy <- case role of
-                    "active" -> policyOf modelPolicy
-                    "terminationApproval" -> do
-                        obs <- q .: "observation"
-                        withObject
-                            "observation"
-                            ( \ob -> do
-                                release <- ob .: "release"
-                                case release of
-                                    Null -> policyOf modelPolicy
-                                    _ ->
-                                        withObject
-                                            "release"
-                                            (\r -> r .: "applicationPolicy" >>= policyOf)
-                                            release
-                            )
-                            obs
-                    _ -> fail "the reader corpus contains an unsupported preimage role"
-                let concrete = case role of
-                        "active" -> activeTokenName reg key
-                        _ -> approvalName (terminationPreimage key reg)
-                    modelPolicyOf = case role of
-                        "active" -> pure modelPolicy
-                        _ -> do
-                            obs <- q .: "observation"
-                            withObject
-                                "observation"
-                                ( \ob -> do
-                                    release <- ob .: "release"
-                                    case release of
-                                        Null -> pure modelPolicy
-                                        _ -> withObject "release" (.: "applicationPolicy") release
-                                )
-                                obs
-                pnum <- modelPolicyOf
-                pure ((pnum, name), (policy, concrete))
-            )
-            fields
+        application <- releaseApplication
+        statePolicyNumber <- requestPolicyNumber
+        if (role == ("state" :: Text)) /= phase
+            then pure Nothing
+            else
+                fmap Just $
+                    withObject
+                        "preimage fields"
+                        ( \p -> case role of
+                            "state" -> do
+                                seed <- p .: "seed" >>= referenceOf
+                                applicationNumber <- p .: "application"
+                                policy <- policyOf statePolicyNumber
+                                pure
+                                    ( (statePolicyNumber, name)
+                                    , (policy, stateTokenName seed (bytes 28 applicationNumber))
+                                    )
+                            "locator" -> do
+                                regValue <- p .: "registry"
+                                reg <- registryWith bridge1 regValue
+                                (modelPolicy, _) <- modelAsset regValue
+                                policy <- policyOf modelPolicy
+                                pure ((modelPolicy, name), (policy, locatorTokenName reg))
+                            "applicationConfiguration" -> do
+                                regValue <- p .: "registry"
+                                reg <- registryWith bridge1 regValue
+                                (modelPolicy, _) <- modelAsset regValue
+                                let owner = fromMaybe modelPolicy application
+                                policy <- policyOf owner
+                                pure ((owner, name), (policy, configurationTokenName reg))
+                            _ -> do
+                                regValue <- p .: "registry"
+                                reg <- registryWith bridge1 regValue
+                                (modelPolicy, _) <- modelAsset regValue
+                                key <- bytes 8 <$> p .: "key"
+                                let owner = case role of
+                                        "active" -> modelPolicy
+                                        "terminationApproval" -> fromMaybe modelPolicy application
+                                        _ -> modelPolicy
+                                policy <- case role of
+                                    "active" -> policyOf modelPolicy
+                                    "terminationApproval" -> policyOf owner
+                                    _ -> fail "the reader corpus contains an unsupported preimage role"
+                                let concrete = case role of
+                                        "active" -> activeTokenName reg key
+                                        _ -> approvalName (terminationPreimage key reg)
+                                pure ((owner, name), (policy, concrete))
+                        )
+                        fields
     hashEntry encoded = withObject "hash entry" $ \o -> do
         input <- o .: "input" :: Parser [Integer]
         n <- o .: "output"
@@ -351,7 +407,15 @@ observationOf bridge request q = withObject "reader observation" $ \o ->
         <*> ( o .: "activeOutputs"
                 >>= readOf (Data.Aeson.parseJSON >=> traverse (outputOf bridge))
             )
-        <*> (o .: "state" >>= readOf (optional (outputOf bridge)))
+        <*> ( o .: "locator"
+                >>= readOf (Data.Aeson.parseJSON >=> traverse (outputOf bridge))
+            )
+        <*> ( o .: "configuration"
+                >>= readOf (Data.Aeson.parseJSON >=> traverse (outputOf bridge))
+            )
+        <*> ( o .: "state"
+                >>= readOf (Data.Aeson.parseJSON >=> traverse (outputOf bridge))
+            )
         <*> (o .: "trie" >>= readOf (trieOf request q))
 
 releaseOf :: Value -> Parser ApplicationIdentity
@@ -408,7 +472,10 @@ trieOf request q trie = do
 outputOf :: Bridge -> Value -> Parser (TxIn, TxOut ConwayEra)
 outputOf bridge = withObject "observed output" $ \o -> do
     reference <- o .: "reference" >>= referenceOf
-    address <- o .: "credential" >>= addressOf
+    address <- do
+        credentialNumber <- o .: "credential"
+        stake <- o .:? "stakingCredential"
+        addressWithStake credentialNumber (stake :: Maybe Integer)
     amount <- Coin <$> o .: "lovelace"
     assets <- o .: "assets" >>= traverse assetPair
     datum <- o .: "datum" >>= datumOf
@@ -435,6 +502,11 @@ outputOf bridge = withObject "observed output" $ \o -> do
         case kind of
             "empty" -> pure Nothing
             "root" -> Just . stateDatum . bytes 32 <$> field "commitment" fields
+            "locator" -> do
+                seed <- field "seed" fields >>= referenceOf
+                application <- bytes 28 <$> field "application" fields
+                pure (Just (locatorDatum seed application))
+            "configuration" -> pure (Just (PLC.Constr 0 []))
             "application" -> Just . PLC.I <$> field "data" fields
             _ -> fail "unknown observed datum"
 
@@ -465,6 +537,8 @@ answerOf bridge request q v = do
     readName = \case
         "network" -> pure R.NetworkRead
         "activeOutputs" -> pure R.ActiveOutputsRead
+        "locator" -> pure R.LocatorRead
+        "configuration" -> pure R.ConfigurationRead
         "state" -> pure R.StateRead
         "trie" -> pure R.TrieRead
         _ -> fail "unknown read name"
@@ -474,7 +548,14 @@ answerOf bridge request q v = do
             "missing" -> pure R.Missing
             "failed" -> R.Failed <$> field "reason" fields
             "incomplete" -> R.Incomplete <$> field "reason" fields
+            "locatorNotFound" -> pure R.LocatorNotFound
+            "locatorAmbiguous" -> pure R.LocatorAmbiguous
+            "locatorNotRecognized" -> pure R.LocatorNotRecognized
+            "configurationNotFound" -> pure R.ConfigurationNotFound
+            "configurationAmbiguous" -> pure R.ConfigurationAmbiguous
+            "configurationNotRecognized" -> pure R.ConfigurationNotRecognized
             "stateNotFound" -> pure R.StateNotFound
+            "stateAmbiguous" -> pure R.StateAmbiguous
             "stateNotRecognized" -> pure R.StateNotRecognized
             "trieRootMismatch" -> pure R.TrieRootMismatch
             _ -> fail "unknown unavailable constructor"
@@ -494,6 +575,17 @@ answerOf bridge request q v = do
                 R.TokenOutsideApplicationCustody
                     <$> (field "reference" fields >>= referenceOf)
                     <*> (field "credential" fields >>= addressOf)
+            "locatorForeignApplication" ->
+                R.LocatorForeignApplication . bytes 28
+                    <$> field "named" fields
+                    <*> (bytes 28 <$> field "published" fields)
+            "locatorOpeningMismatch" ->
+                R.LocatorOpeningMismatch
+                    <$> (field "registry" fields >>= registryWith bridge)
+            "configurationOtherTransaction" ->
+                R.ConfigurationOtherTransaction
+                    <$> (txIdOf32 <$> field "locator" fields)
+                    <*> (txIdOf32 <$> field "configuration" fields)
             "conflictingEvidence" -> pure R.ConflictingEvidence
             _ -> fail "unknown refusal constructor"
 
@@ -508,10 +600,30 @@ referenceOf = withObject "output reference" $ \o -> do
             (hashFromBytes (bytes 32 tid))
     pure (TxIn (TxId (unsafeMakeSafeHash hashed)) (TxIx ix))
 
+txIdOf32 :: Integer -> TxId
+txIdOf32 n =
+    TxId
+        ( unsafeMakeSafeHash
+            ( fromMaybe
+                (error "transaction hash bytes")
+                (hashFromBytes (bytes 32 n))
+            )
+        )
+
 policyOf :: Integer -> Parser PolicyID
 policyOf n =
     PolicyID . ScriptHash
         <$> maybe (fail "policy hash bytes") pure (hashFromBytes (bytes 28 n))
+
+addressWithStake :: Integer -> Maybe Integer -> Parser Addr
+addressWithStake n stake = do
+    PolicyID script <- policyOf n
+    reference <- case stake of
+        Nothing -> pure StakeRefNull
+        Just s -> do
+            PolicyID staking <- policyOf s
+            pure (StakeRefBase (ScriptHashObj staking))
+    pure (Addr Testnet (ScriptHashObj script) reference)
 
 addressOf :: Integer -> Parser Addr
 addressOf n = do
@@ -536,3 +648,47 @@ field name = withObject "constructor fields" (.: name)
 optional :: (Value -> Parser a) -> Value -> Parser (Maybe a)
 optional _ Null = pure Nothing
 optional parse v = Just <$> parse v
+
+-- | The asset the active token of the request is.
+activeAssetOf :: R.ReaderRequest -> LP.Asset
+activeAssetOf request =
+    case registryAsset registry of
+        Just (policy, _) -> (policy, activeTokenName registry (R.readerKey request))
+        Nothing -> error "the request names a registry without a policy"
+  where
+    registry = R.readerRegistry request
+
+-- | The asset the locator of the registry is.
+locatorAssetOf :: R.ReaderRequest -> LP.Asset
+locatorAssetOf request =
+    case registryAsset registry of
+        Just (policy, _) -> (policy, locatorTokenName registry)
+        Nothing -> error "the request names a registry without a policy"
+  where
+    registry = R.readerRegistry request
+
+-- | The asset the configuration of the registry is, under the observed application.
+configurationAssetOf
+    :: R.ReaderRequest -> R.ReaderObservation -> Maybe LP.Asset
+configurationAssetOf request observed = do
+    release <- R.observedRelease observed
+    hash <- hashFromBytes (applicationPolicy release)
+    pure
+        ( PolicyID (ScriptHash hash)
+        , configurationTokenName (R.readerRegistry request)
+        )
+
+-- | The provider's complete answer for the asset a read asks about.
+answerFor
+    :: R.ReaderRequest
+    -> R.ReaderObservation
+    -> LP.Asset
+    -> Either LP.ReadFailure (Evidenced w [(TxIn, TxOut ConwayEra)])
+answerFor request observed asset
+    | Just asset == registryAsset (R.readerRegistry request) =
+        providerAnswer (R.observedState observed)
+    | asset == locatorAssetOf request =
+        providerAnswer (R.observedLocator observed)
+    | Just asset == configurationAssetOf request observed =
+        providerAnswer (R.observedConfiguration observed)
+    | otherwise = providerAnswer (R.observedActiveOutputs observed)

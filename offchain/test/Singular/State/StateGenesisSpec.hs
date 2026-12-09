@@ -22,6 +22,7 @@ module Singular.State.StateGenesisSpec
 import Control.Monad (void)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
+import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Lens.Micro ((&), (.~))
 import PlutusCore.Data qualified as PLC
@@ -51,6 +52,10 @@ import Singular.Registry.TrieState (RegistryIdentity (..))
 import Singular.Registry.TxBuilder.Internal (mkInlineDatum)
 import Singular.State.Assemble (assembleTransaction)
 import Singular.State.Genesis (buildGenesis)
+import Singular.State.Preimage
+    ( configurationTokenName
+    , locatorTokenName
+    )
 import Singular.State.Records (genesisRedeemer, stateDatum)
 import Singular.State.Refusal (Refusal (..))
 import Singular.State.Script
@@ -75,11 +80,14 @@ spec = do
                 let hand = handGenesis (scScript sc) (scSeed sc) (ada 100)
                 accepted <- judge (scWorld sc) hand
                 everyScriptAccepts accepted `shouldBe` True
-                purposesRun accepted `shouldBe` [(Mint, 1)]
+                purposesRun accepted `shouldBe` [(Mint, 2)]
                 judgedOther <-
                     judge
                         (scWorld sc)
-                        (mapRedeemers (\_ _ -> genesisRedeemer (txInOf '9' 9)) hand)
+                        ( mapRedeemers
+                            (\_ _ -> genesisRedeemer (txInOf '9' 9) standInBytes)
+                            hand
+                        )
                 refusedBy judgedOther `shouldBe` True
 
     describe "the built genesis" $ do
@@ -88,15 +96,20 @@ spec = do
             (tx, _) <- built sc
             judged <- judge (scWorld sc) tx
             everyScriptAccepts judged `shouldBe` True
-            purposesRun judged `shouldBe` [(Mint, 1)]
+            purposesRun judged `shouldBe` [(Mint, 2)]
 
         it
-            "spends the seed and mints one state token named from it, and nothing else"
+            "spends the seed and mints the state token named from it and the application, its locator and the configuration token, and nothing else"
             $ do
                 sc <- creation
-                (tx, RegistryIdentity _ name) <- built sc
+                (tx, registry@(RegistryIdentity _ name)) <- built sc
                 inputsOf tx `shouldSatisfy` elem (scSeed sc)
-                mintedOf tx `shouldBe` [(statePolicy (scScript sc), name, 1)]
+                sort (mintedOf tx)
+                    `shouldBe` sort
+                        [ (statePolicy (scScript sc), name, 1)
+                        , (statePolicy (scScript sc), locatorTokenName registry, 1)
+                        , (standInPolicy, configurationTokenName registry, 1)
+                        ]
 
         it
             "creates one state output at the state address with the token alone and the empty root"
@@ -157,7 +170,14 @@ spec = do
                         pure ()
                 (tx, RegistryIdentity _ (AssetName name)) <-
                     withSession (scWorld sc) $ \session ->
-                        buildGenesis session (scScript sc) (scSeed sc) (scPayer sc) [] step
+                        buildGenesis
+                            session
+                            (scScript sc)
+                            (scSeed sc)
+                            standInPolicy
+                            (scPayer sc)
+                            []
+                            (\registry -> standInCreation registry >> step registry)
                             >>= expectBuilt
                 [ inlineDatum out
                   | out <- outputsOf tx
@@ -206,7 +226,9 @@ spec = do
                 $ do
                     sc <- creation
                     (tx, _) <- built sc
-                    refused sc (mapRedeemers (\_ _ -> genesisRedeemer (txInOf '9' 9)) tx)
+                    refused
+                        sc
+                        (mapRedeemers (\_ _ -> genesisRedeemer (txInOf '9' 9) standInBytes) tx)
 
             it "the state token is not minted" $ do
                 sc <- creation
@@ -227,9 +249,10 @@ spec = do
                             session
                             (scScript sc)
                             (scSeed sc)
+                            standInPolicy
                             (scPayer sc)
                             [(code, holder)]
-                            (const (Tx.reference code))
+                            (\registry -> standInCreation registry >> Tx.reference code)
                             >>= expectBuilt
                 needed <- ledgerMinimumFee (scWorld sc) tx
                 (needed, feeOf tx) `shouldSatisfy` uncurry (<=)
@@ -277,7 +300,7 @@ creation = creationOver syntheticTime
 -- | The same scenario over another network's time.
 creationOver :: NetworkTime -> IO Scenario
 creationOver time = do
-    script <- stateScriptFor standInPolicy
+    script <- stateScriptFor
     let payer = keyAddress 0x41
     world <-
         newWorldOver
@@ -295,9 +318,10 @@ built sc =
             session
             (scScript sc)
             (scSeed sc)
+            standInPolicy
             (scPayer sc)
             []
-            (const (pure ()))
+            standInCreation
             >>= expectBuilt
 
 -- | The builder's answer for a seed and a payer, reduced to its refusal.
@@ -305,7 +329,14 @@ declined :: Scenario -> TxIn -> Addr -> IO (Either Refusal ())
 declined sc seed payer =
     withSession (scWorld sc) $ \session ->
         void
-            <$> buildGenesis session (scScript sc) seed payer [] (const (pure ()))
+            <$> buildGenesis
+                session
+                (scScript sc)
+                seed
+                standInPolicy
+                payer
+                []
+                standInCreation
 
 -- | The validator refuses the transaction: some script purpose answers with a failure.
 refused :: Scenario -> ConwayTx -> Expectation

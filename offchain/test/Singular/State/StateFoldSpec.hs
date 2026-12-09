@@ -613,7 +613,9 @@ spec = do
                 -- The output with this datum is the stand-in's configuration.
                 naming datum =
                     standInApplication
-                        { appIsConfiguration = \output -> inlineDatum output == Just datum
+                        { appIsConfiguration = \output ->
+                            inlineDatum output == Just datum
+                                || appIsConfiguration standInApplication output
                         }
                 marker = PLC.Constr 7 [PLC.I 7]
                 -- A datum shaped like an application's configuration that the stand-in does not name.
@@ -1312,7 +1314,8 @@ mapHolding rg key change tx =
 -- | The state redeemer with the proofs of its changes emptied.
 dropProofs :: ConwayPlutusPurpose f ConwayEra -> PLC.Data -> PLC.Data
 dropProofs _ datum = case decodeFoldRedeemer datum of
-    Just (seed, changes) -> foldRedeemer seed (map empty changes)
+    Just (seed, application, changes) ->
+        foldRedeemer seed application (map empty changes)
     Nothing -> datum
   where
     empty = \case

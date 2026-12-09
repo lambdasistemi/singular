@@ -21,6 +21,8 @@ did not produce.
 module Singular.Application.OpenDatum.RequestWorld
     ( -- * The compiled validator
       compiledScript
+    , compiledUnapplied
+    , compiledState
     , pinnedScriptHash
     , attachedScript
     , scriptHashOf
@@ -238,6 +240,7 @@ import Singular.Application.OpenDatum.Requests.Refusal (Refusal)
 import Singular.Application.OpenDatum.Requests.Script
     ( RequestScript (..)
     , ScriptSource (..)
+    , requestScriptFromBlueprint
     , requestScriptTitle
     )
 import Singular.Registry.Blueprint
@@ -278,6 +281,7 @@ import Singular.State.Preimage
     , registrationPreimage
     , stateTokenName
     )
+import Singular.State.Script (stateScriptFromBlueprint)
 
 -- ---------------------------------------------------------
 -- The compiled validator
@@ -292,12 +296,37 @@ compiledScript = do
     path <- required "OPEN_DATUM_BLUEPRINT"
     blueprint <-
         loadBlueprint path >>= either (fail . ("blueprint: " <>)) pure
+    state <- compiledState
+    either
+        (fail . ("request script: " <>))
+        pure
+        (requestScriptFromBlueprint blueprint (hashScript state))
+
+{- | The request validator as the blueprint carries it, before the hash of the
+state validator is applied: the script the identity manifest pins.
+-}
+compiledUnapplied :: IO (Script ConwayEra)
+compiledUnapplied = do
+    path <- required "OPEN_DATUM_BLUEPRINT"
+    blueprint <-
+        loadBlueprint path >>= either (fail . ("blueprint: " <>)) pure
     code <-
         maybe
             (fail ("the blueprint carries no " <> T.unpack requestScriptTitle))
             pure
             (extractCompiledCode requestScriptTitle blueprint)
     pure (scriptFromBytes "open-datum-requests" code)
+
+-- | The state validator, read from the blueprint named in @SINGULAR_STATE_BLUEPRINT@.
+compiledState :: IO (Script ConwayEra)
+compiledState = do
+    path <- required "SINGULAR_STATE_BLUEPRINT"
+    blueprint <-
+        loadBlueprint path >>= either (fail . ("blueprint: " <>)) pure
+    either
+        (fail . ("state script: " <>))
+        pure
+        (stateScriptFromBlueprint blueprint)
 
 {- | The hash the pinned identity manifest (@OPEN_DATUM_SCRIPT_IDENTITY@)
 records for the request validator.
@@ -896,7 +925,7 @@ registryUnderTest :: RegistryIdentity
 registryUnderTest =
     RegistryIdentity
         (StatePolicyId (BS.replicate 28 0xaa))
-        (stateTokenName seedIn)
+        (stateTokenName seedIn (BS.replicate 28 0xab))
 
 -- | A chain with a payer who has funds, and a registry with its record.
 data Scenario = Scenario

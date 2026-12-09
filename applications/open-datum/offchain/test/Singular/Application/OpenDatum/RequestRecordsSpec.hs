@@ -234,17 +234,10 @@ spec = do
 
     describe "the actions of the mint" $ do
         it
-            "creates the configuration record naming the registry, the seed and the output"
-            $ mintRedeemer [ConfigurationCreate registryOne seedIn 1]
+            "creates the configuration record naming the seed and the output, not the registry"
+            $ mintRedeemer [ConfigurationCreate seedIn 1]
                 `shouldBe` PLC.List
-                    [ PLC.Constr
-                        0
-                        [ PLC.B (BS.replicate 28 0xaa)
-                        , PLC.B "registry one"
-                        , seedData
-                        , PLC.I 1
-                        ]
-                    ]
+                    [PLC.Constr 0 [seedData, PLC.I 1]]
         it "books the registration of an output" $
             mintRedeemer [BookRegistration 0]
                 `shouldBe` PLC.List [PLC.Constr 1 [PLC.I 0]]

@@ -25,10 +25,7 @@ These cases hold what a refusal says from it, and what keeps it complete:
 -}
 module Singular.Registry.ContractTableSpec (spec) where
 
-import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Core (hashScript)
-import Cardano.Ledger.Hashes (ScriptHash (..))
-import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Control.Exception (bracket_)
 import Control.Monad (forM_)
 import Data.Aeson qualified as Aeson
@@ -912,22 +909,17 @@ withoutRelease release table =
                          ]
             ]
 
--- | The state policy the library derives from the packaged state program for an application.
-derivedStatePolicy :: ByteString -> IO ByteString
-derivedStatePolicy application = do
+-- | The state policy the library derives from the packaged state program: the same for every application.
+derivedStatePolicy :: IO ByteString
+derivedStatePolicy = do
     path <-
         lookupEnv "SINGULAR_STATE_BLUEPRINT"
             >>= maybe (fail "SINGULAR_STATE_BLUEPRINT names no state blueprint") pure
     blueprint <-
         loadBlueprint path >>= either (fail . ("blueprint: " <>)) pure
-    hash <-
-        maybe
-            (fail "the application policy is not 28 bytes")
-            (pure . ScriptHash)
-            (hashFromBytes application)
     script <-
         either (fail . ("state script: " <>)) pure $
-            stateScriptFromBlueprint blueprint (PolicyID hash)
+            stateScriptFromBlueprint blueprint
     pure (scriptHashBytes (hashScript script))
 
 compatibilityRows :: Spec
@@ -973,14 +965,7 @@ compatibilityRows = describe "the compatibility record" $ do
                     pure
                     (applicationOf table own)
             applicationPolicy identity `shouldBe` recordPolicy record
-            derivedStatePolicy (applicationPolicy identity) >>= (`shouldBe` own)
-    it
-        "does not read as this release the contract derived for another application"
-        $ withRecord
-        $ \_ record -> do
-            let other = BS.map (+ 1) (recordPolicy record)
-            derived <- derivedStatePolicy other
-            Just derived `shouldNotBe` recordOwn record
+            derivedStatePolicy >>= (`shouldBe` own)
     it
         "is caught when a row says another thing than the library, for each release"
         $ withRecord
