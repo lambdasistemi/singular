@@ -210,8 +210,9 @@ refuses a fixture whose body does not match its hash, fixtures recorded
 under different schema revisions, two fixtures for one request, and an
 empty directory.
 
-The preprod set under `offchain/test/fixtures/koios/preprod/` is recorded
-by `just koios-fixtures` from `https://preprod.koios.rest/api/v1` with read
+The preprod set under `offchain/koios-ledger-provider/test/fixtures/koios/preprod/` is recorded
+by `just koios-fixtures` from `https://preprod.koios.rest/api/v1` (another
+base URL through `KOIOS_URL`) with read
 calls only. The tests replay it through the recorded transport and through
 the HTTP transport pointed at a loopback server serving the same answers,
 and both must decode identically. A loopback server in the test suite also

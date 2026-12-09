@@ -2109,7 +2109,7 @@
       },
       "parametersSha256": "49e19000ee0c4b8f7d289378b639693a987793fa5066f3080a83ad4013d6ef09",
       "recordingDate": "Sun, 04 Oct 2026 18:06:12 GMT",
-      "source": "offchain/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json",
+      "source": "offchain/koios-ledger-provider/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json",
       "sourceSha256": "9df0ddb2f85a7fae3df18039bdd476d911605a680299e4d9228d59f232cb5276"
     },
     "workloads": {
