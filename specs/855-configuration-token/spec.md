@@ -1,4 +1,4 @@
-# A generic state script: the application names the state program, the state token names the application
+# A generic state script: the application names the state program, the state datum names the application
 
 Issue: https://github.com/lambdasistemi/singular/issues/855
 
@@ -6,22 +6,20 @@ Issue: https://github.com/lambdasistemi/singular/issues/855
 
 As the creator of a registry, I spend a seed and, in the same transaction, the
 generic state script mints the registry's state token and the application I
-chose mints too. The state token is named by the hash of the seed and that
-application, and the state output starts with the empty root. The state script
-checks that the application it names is minting in this transaction; the application, which carries the state script's
+chose mints too. The state output's datum names that application and starts
+with the empty root. The state script checks that the application it names is
+minting in this transaction; the application, which carries the state script's
 hash as its only Singular-specific parameter, checks that the state token is
 minted under exactly that hash.
 
-As anyone folding registrations later, I spend the state output and give the
-seed and the application in the redeemer; the state script checks that their
-hash is the state token's name and accepts approvals only under that
-application. The continuing state holds the same token, so the application
-never changes.
+As anyone folding registrations later, I spend the state output; the state
+script accepts approvals only under the application policy written in its own
+datum, and the continuing state keeps that application unchanged.
 
 As a reader checking a registry, I compare the state token's policy with the
-state script hash published with the Singular release, and derive the expected
-state token name from the seed and the application hash published for that
-release. No script hash is recomputed.
+state script hash published with the Singular release, and the application
+named in the state datum with the application hash published for that release.
+No hash is recomputed.
 
 ## Requirements
 
@@ -31,19 +29,19 @@ release. No script hash is recomputed.
 - **application-names-state-program**: an application is parameterised by the
   state script hash. At registry creation it accepts only if the state token is
   minted under exactly that hash.
-- **state-token-names-application**: the state token's name is the hash of the
-  seed and the application policy. The state datum is the root only. A datum
-  field holding the application was considered and not chosen.
+- **state-datum-names-application**: the state datum carries the application
+  policy beside the root. Genesis writes it once; every fold keeps it unchanged.
+  The state token's name stays the hash of the seed. Binding the application
+  into that name was considered and not chosen: it changes the name derivation
+  for every reader and adds a hash and redeemer bytes to every fold.
 - **genesis-checks-named-application-mints**: genesis accepts only if the
-  application bound into the new state token's name is minting in the same
+  application policy written in the new state datum is minting in the same
   transaction.
-- **fold-approvals-under-named-application**: a fold accepts only a redeemer
-  whose seed and application hash to the state token's name, and checks
-  approvals, pairing and burns only under that application.
+- **fold-approvals-under-named-application**: a fold accepts approvals, pairing
+  and burns only under the application policy its own datum names.
 - **no-hash-inside-a-validator**: no validator rebuilds or hashes another
-  script's bytes; each compares a policy id with a parameter or its own id. The
-  one hash a fold computes is over public data (the seed and the application
-  policy), never over script bytes.
+  script's bytes; each compares a policy id with a parameter, its own id or a
+  datum field.
 - **open-datum-binding-enforced**: the open-datum application's creation check
   enforces the state hash it is parameterised with, instead of stating the
   binding as an assumption.
