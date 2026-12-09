@@ -168,9 +168,11 @@ no rows, on every unpaged call.
 A call over a list of references (tx_info, tx_cbor, tx_status, utxo_info)
 sends them in requests of at most one page of references and never more than
 the 1000 rows Koios answers in one request, one after another, and puts the
-rows together in the order asked, so no request is large enough for the
-service to cut its answer at its row cap; a refusal of any request refuses the
-call.
+rows together in the order of the requests, so no request is large enough for
+the service to cut its answer at its row cap; a refusal of any request refuses
+the call. The answers of tx_info, tx_cbor and tx_status are in the order asked.
+The rows of utxo_info are as the service answered them, and each is identified
+by its output reference, not by its position.
 
 ## Why a call stops
 

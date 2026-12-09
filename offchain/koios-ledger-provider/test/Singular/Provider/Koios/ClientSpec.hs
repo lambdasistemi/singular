@@ -15,12 +15,13 @@ refusal and never in a shorter answer.
 module Singular.Provider.Koios.ClientSpec (spec) where
 
 import Control.Monad (forM, forM_, void)
-import Data.Aeson (Value (..), encode, object, (.=))
+import Data.Aeson (Value (..), decodeStrict', encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as BSL
 import Data.Foldable (toList)
+import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
@@ -398,6 +399,14 @@ withStatus status ex =
         { exchangeResult =
             fmap (\a -> a{answerStatus = status}) (exchangeResult ex)
         }
+
+-- | The same answer with its rows in the opposite order, its range unchanged.
+reversedRows :: Exchange -> Exchange
+reversedRows ex = case exchangeResult ex of
+    Right a
+        | Just (Array rows) <- decodeStrict' (answerBody a) ->
+            withBody (BSL.toStrict (encode (reverse (toList rows)))) ex
+    _ -> ex
 
 withoutRange :: Exchange -> Exchange
 withoutRange ex =
@@ -803,6 +812,18 @@ batchSpec = describe "a batch of references" $ do
                         === map (batchedReference b) entries
                     , result === Right (map (batchedDigest b) entries)
                     ]
+    it
+        "is read by reference when the service answers each request out of order"
+        $ once . ioProperty . fmap conjoin . forM batchGrid
+        $ \(size, n) ->
+            fmap conjoin . forM batchedCalls $ \b -> do
+                let entries = take n universe
+                    expected = map (batchedDigest b) entries
+                (_, result) <- runBatched b size entries (const reversedRows)
+                pure . counterexample (show (batchedCall b, size, n, result)) $
+                    if batchedCall b == CallUtxoInfo
+                        then fmap sort result === Right (sort expected)
+                        else result === Right expected
     it "within the page size is one request"
         $ once
             . ioProperty
