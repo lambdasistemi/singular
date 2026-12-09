@@ -32,6 +32,10 @@ larger than the limit, a range that does not match the page asked for, a
 total that is missing or changes between pages, rows missing before the
 total, or more pages than the configured ceiling each refuse the whole
 call: the client never returns a shorter answer as a whole one.
+
+A call over a list of references sends them in requests of at most one page
+of them and puts the rows together in the order asked, so no request is
+large enough for the service to cut its answer at its row cap.
 -}
 module Singular.Provider.Koios.Client
     ( -- * Transport
@@ -408,6 +412,33 @@ single k req decode = do
         v <- first undecodable (parseBody (answerBody a))
         (,) attempts <$> first undecodable (decode v)
 
+{- | An unpaged request over a list of references, sent in requests of at
+most a page of them, one after another, and their rows put together in the
+order asked. An answer to a request holds at most one row for each reference
+it names, so none can reach the service's cap on rows and come back cut off
+with no stated total. The attempts are those of every request; a failure of
+any request is the failure of the whole call. An empty list is one request.
+-}
+batched
+    :: (Monad m)
+    => Koios m
+    -> ([a] -> Request r)
+    -> [a]
+    -> (Value -> Either DecodeFailure [b])
+    -> m (Either ClientFailure (Int, [b]))
+batched k request references decode = go 0 [] (chunks references)
+  where
+    width = max 1 (pageSize (koiosConfig k))
+    chunks xs = case splitAt width xs of
+        (chunk, []) -> [chunk]
+        (chunk, rest) -> chunk : chunks rest
+    go attempts rows = \case
+        [] -> pure (Right (attempts, concat (reverse rows)))
+        chunk : rest ->
+            single k (request chunk) decode >>= \case
+                Left failure -> pure (Left failure)
+                Right (made, found) -> go (attempts + made) (found : rows) rest
+
 {- | A checked page and its deferred continuation over the same request.
 No subsequent HTTP exchange happens until the continuation is executed.
 The continuation retains the first total and the configured page ceiling;
@@ -629,14 +660,14 @@ txInfo
     :: (Monad m) => Koios m -> [TxId] -> m (Either ClientFailure [TxInfo])
 txInfo k ids =
     eachAsked (failing CallTxInfo) txInfoId ids
-        <$> single k (txInfoRequest ids) decodeTxInfos
+        <$> batched k txInfoRequest ids decodeTxInfos
 
 -- | The named transactions' bytes, in the order asked.
 txCbor
     :: (Monad m) => Koios m -> [TxId] -> m (Either ClientFailure [TxCbor])
 txCbor k ids =
     eachAsked (failing CallTxCbor) txCborId ids
-        <$> single k (txCborRequest ids) decodeTxCbors
+        <$> batched k txCborRequest ids decodeTxCbors
 
 -- | The protocol parameters of an epoch.
 epochParams
@@ -699,7 +730,7 @@ txStatus
     -> m (Either ClientFailure [TxStatus])
 txStatus k ids =
     fmap (complete . snd)
-        <$> single k (txStatusRequest ids) decodeTxStatuses
+        <$> batched k txStatusRequest ids decodeTxStatuses
   where
     complete found =
         [ fromMaybe (TxStatus i Nothing) (find ((== i) . txStatusId) found)
@@ -755,7 +786,7 @@ utxoInfo
     -> m (Either ClientFailure [UtxoInfo])
 utxoInfo k references =
     fmap snd
-        <$> single k (utxoInfoRequest (toList references)) decodeUtxoInfos
+        <$> batched k utxoInfoRequest (toList references) decodeUtxoInfos
 
 -- | The asset's latest minting transaction and supply, or no row.
 assetInfo

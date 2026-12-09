@@ -152,6 +152,17 @@ total that changes between pages, fewer rows than the total, and more
 pages than the configured ceiling. The public preprod service answers an
 exact total on every listing call when asked for one.
 
+## How unpaged answers are read
+
+The calls that do not page — tip, genesis, epoch_params,
+cli_protocol_params, tx_info, tx_cbor, tx_status, account_info, utxo_info
+and asset_info — never return a shorter answer as a whole one either. A call
+over a list of references (tx_info, tx_cbor, tx_status, utxo_info) sends them
+in requests of at most one page of references, one after another, and puts
+the rows together in the order asked, so no request is large enough for the
+service to cut its answer at its row cap; a refusal of any request refuses
+the call.
+
 ## Why a call stops
 
 | Failure | Raised when | Retried first |
