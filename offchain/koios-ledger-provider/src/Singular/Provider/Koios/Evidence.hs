@@ -33,9 +33,10 @@ hex :: ByteString -> Text
 hex = decodeUtf8 . B16.encode
 
 {- | The public evidence of a session's events, oldest first. A read's start and
-end bracket the exchanges it made, and a submission's start and end bracket
-the exchange it made; an exchange outside a read or a submission that began
-and ended is not settled, and its answer is not published.
+end bracket the exchanges it made, and a submission's end settles the exchange of
+the submission whose identity it carries; an exchange outside a read that began
+and ended, or of a submission that did not end, is not settled, and its answer
+is not published.
 -}
 publicEvidence :: [ProviderEvent] -> [Value]
 publicEvidence = snd . foldr step ((Map.empty, Map.empty), [])
@@ -49,8 +50,6 @@ publicEvidence = snd . foldr step ((Map.empty, Map.empty), [])
             ((Map.delete identity reads', submission), published)
         SubmissionSettled identity end ->
             ((reads', Map.insert identity end submission), published)
-        SubmissionStarted identity ->
-            ((reads', Map.delete identity submission), published)
         RawExchange identity@(SessionId label) request exchange ->
             ( (reads', submission)
             , exchangeValue

@@ -2880,9 +2880,6 @@ eventJson = \case
             , "call" .= Wire.callName (Client.rawCall request)
             , "attempts" .= Client.exchangeAttempts exchange
             ]
-    SubmissionStarted (SubmissionId number) ->
-        object
-            ["kind" .= ("submission-started" :: Text), "submission" .= number]
     SubmissionSettled (SubmissionId number) end ->
         object
             [ "kind" .= ("submission-settled" :: Text)

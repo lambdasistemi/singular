@@ -65,8 +65,6 @@ data ProviderEvent
     | RawExchange SessionId Client.RawRequest Client.Exchange
     | -- | A submission's exchange, outside any session, with its attempts
       SubmissionExchange SubmissionId Client.RawRequest Client.Exchange
-    | -- | A submission begins: the exchange recorded under its identity is its own.
-      SubmissionStarted SubmissionId
     | -- | The submission of this identity ends.
       SubmissionSettled SubmissionId ReadEnd
     | RawTime SessionId TimeSource
@@ -162,7 +160,6 @@ koiosProvider runtime configured loadSource client =
                     -- transport composition. Submission is outside a read scope.
                     let submitted = txIdTx (signedTx signed)
                     identity <- submissionIdentity runtime
-                    recordEvent runtime (SubmissionStarted identity)
                     result <- Client.submitTx (recordingClient identity) signed
                     let outcome = case result of
                             Left failure -> SubmitFailed (Text.pack (show failure))
