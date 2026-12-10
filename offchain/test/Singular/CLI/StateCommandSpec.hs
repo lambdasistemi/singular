@@ -1187,6 +1187,26 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
             outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
             valueAt "sessionEvidence" (runReceipt r) `shouldBe` Just Aeson.Null
     it
+        "as null when the command refuses before it acquires a session: the neutral program composes no application and cannot make a creation"
+        $ withStateRig
+        $ \rig -> do
+            (env, _) <- recordingEnv rig
+            r <-
+                runViaHost
+                    neutralHost
+                    rig
+                    env
+                    "registry"
+                    "no session"
+                    ( ["registry", "create"]
+                        <> policyArgs
+                        <> externalArgs rig (rigDir rig </> "no-session.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            maybe "" T.unpack (textAt "reason" (runReceipt r))
+                `shouldContain` "needs an application"
+            valueAt "sessionEvidence" (runReceipt r) `shouldBe` Just Aeson.Null
+    it
         "keeps every field the receipt had, for a bundle and for a refusal: the evidence is an added field"
         $ withStateRig
         $ \rig -> do

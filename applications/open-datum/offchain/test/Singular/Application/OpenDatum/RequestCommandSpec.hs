@@ -1831,6 +1831,46 @@ evidenceRows = describe
                     `shouldContain` "the provider cannot answer for the holding"
                 map factVerdict facts `shouldSatisfy` elem "Refused"
                 carries r facts
+        describe "a refusal that comes before any session" $ do
+            let foreignToken = replicate 56 'b' <> "." <> replicate 64 'c'
+                lines' rig =
+                    [
+                        ( "a booking"
+                        , bookLine rig foreignToken "beta"
+                        )
+                    ,
+                        ( "an update"
+                        , ["update", "--state-token", foreignToken, "--holding", absent]
+                            <> ["--payload", rigDir rig </> "payload-2.json"]
+                        )
+                    ,
+                        ( "a termination"
+                        , ["terminate", "--state-token", foreignToken, "--holding", absent]
+                        )
+                    ]
+                refusedBefore rig label args = do
+                    (r, facts) <- recording rig label args
+                    outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                    maybe "" T.unpack (textAt "reason" (runReceipt r))
+                        `shouldContain` "state-token-foreign-release"
+                    facts `shouldBe` []
+                    pure r
+            forM_ ["a booking", "an update", "a termination"] $ \what -> do
+                it
+                    ( what
+                        <> " staged for a signer elsewhere says it had no session evidence, as null"
+                    )
+                    $ withReleaseRig
+                    $ \rig -> do
+                        args <- maybe (fail what) pure (lookup what (lines' rig))
+                        r <-
+                            refusedBefore rig what (args <> staged rig "before-session.bundle")
+                        carried r `shouldBe` Just Aeson.Null
+                it (what <> " that signs for itself keeps the receipt it had") $
+                    withReleaseRig $ \rig -> do
+                        args <- maybe (fail what) pure (lookup what (lines' rig))
+                        r <- refusedBefore rig what args
+                        carried r `shouldBe` Nothing
 
 {- | The recording environment of the rig whose provider fails every read that
 asks for this output with a typed failure, as a service that cannot answer
