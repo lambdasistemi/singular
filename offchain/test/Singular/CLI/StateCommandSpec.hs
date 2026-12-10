@@ -79,6 +79,7 @@ import Data.ByteString qualified as BS
     , length
     , readFile
     , replicate
+    , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Short qualified as SBS (fromShort)
@@ -87,7 +88,13 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (singleton)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
-import Data.Text qualified as T (isInfixOf, pack, takeWhile, unpack)
+import Data.Text qualified as T
+    ( isInfixOf
+    , isPrefixOf
+    , pack
+    , takeWhile
+    , unpack
+    )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
 import Singular.CLI (runCommand)
@@ -176,7 +183,7 @@ import Singular.State.Script
     , stateScriptFromBlueprint
     )
 import Singular.State.StateWorld (hourPastTip, validityOf)
-import System.Directory (doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec
@@ -1251,18 +1258,16 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                 `shouldBe` Just (Aeson.toJSON asked)
                             (valueAt "result" source >>= valueAt "status")
                                 `shouldBe` Just (Aeson.toJSON status)
-                            if status < 300
-                                then
-                                    (valueAt "result" source >>= textAt "bodyHex")
-                                        `shouldBe` Just (TE.decodeUtf8 (B16.encode body))
-                                else do
-                                    -- the bytes of a refusal stay out of the public evidence
-                                    (valueAt "result" source >>= textAt "bodyHex")
-                                        `shouldBe` Nothing
-                                    (valueAt "result" source >>= valueAt "bodyOmitted")
-                                        `shouldBe` Just (Aeson.Bool True)
-                                    (valueAt "result" source >>= valueAt "bodyBytes")
-                                        `shouldBe` Just (Aeson.toJSON (BS.length body))
+                            -- the client refused this answer, whatever its status:
+                            -- its bytes stay out of the public evidence
+                            (valueAt "result" source >>= textAt "bodyHex")
+                                `shouldBe` Nothing
+                            (valueAt "result" source >>= valueAt "headers")
+                                `shouldBe` Nothing
+                            (valueAt "result" source >>= valueAt "bodyOmitted")
+                                `shouldBe` Just (Aeson.Bool True)
+                            (valueAt "result" source >>= valueAt "bodyBytes")
+                                `shouldBe` Just (Aeson.toJSON (BS.length body))
                         other ->
                             fail
                                 ( "not one exchange of the startup read: "
@@ -1349,13 +1354,15 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                     <> show (length other)
                                 )
             it
-                "the public trace and receipt carry the safe fields of a refusal and none of the text the service sent"
+                "the public trace and receipt carry the safe fields of a refusal and none of the text the service sent, whether the status refuses the answer or the client does"
                 $ withStateRig
                 $ \rig ->
                     forM_
-                        [ (startupAnswers !! 1, "RefusedByServer 403", marker403)
-                        , (serverFailing, "ServerFailing 500", marker500)
-                        ]
+                        ( [ (startupAnswers !! 1, "RefusedByServer 403", marker403)
+                          , (serverFailing, "ServerFailing 500", marker500)
+                          ]
+                            <> refusedTwoXx
+                        )
                         $ \(answer, safe, marker) -> do
                             startup <- refusedAtStartup rig answer
                             startupExit startup `shouldBe` ExitFailure 12
@@ -1401,6 +1408,87 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                 $ \field -> detail `shouldSatisfy` T.isInfixOf field
                             maybe "" T.unpack (textAt "reason" (startupReceipt startup))
                                 `shouldContain` T.unpack detail
+            it
+                "a 2xx answer the client refused is recorded in the raw sources by its status and size alone"
+                $ withStateRig
+                $ \rig -> forM_ refusedTwoXx $ \(answer@(status, body), _, _) -> do
+                    startup <- refusedAtStartup rig answer
+                    session <- startupSession startup
+                    case [ source
+                         | source <- fromMaybe [] (elementsAt "rawSources" session)
+                         , textAt "call" source == Just "cli_protocol_params"
+                         ] of
+                        [source] -> do
+                            let result = valueAt "result" source
+                            (result >>= valueAt "status")
+                                `shouldBe` Just (Aeson.toJSON status)
+                            forM_ ["bodyHex", "headers"] $ \field ->
+                                (result >>= valueAt field) `shouldBe` Nothing
+                            (result >>= valueAt "bodyOmitted")
+                                `shouldBe` Just (Aeson.Bool True)
+                            (result >>= valueAt "bodyBytes")
+                                `shouldBe` Just (Aeson.toJSON (BS.length body))
+                        other ->
+                            fail
+                                ( "not one exchange of the startup read: "
+                                    <> show (length other)
+                                )
+            it
+                "an unreadable token file ends the command as node-unavailable, naming the failure and none of the file's path or the exception's text"
+                $ withStateRig
+                $ \rig -> do
+                    let unreadable =
+                            rigDir rig
+                                </> T.unpack (TE.decodeUtf8 markerTokenPath)
+                                </> "token"
+                    startup <-
+                        refusedAtStartupWith
+                            rig
+                            ["--koios-token-file", unreadable]
+                            startupShape
+                    startupExit startup `shouldBe` ExitFailure 12
+                    outcomeOf (startupReceipt startup)
+                        `shouldBe` Just "node-unavailable"
+                    absentFromPublic startup markerTokenPath
+                    maybe "" T.unpack (textAt "reason" (startupReceipt startup))
+                        `shouldContain` "TokenFileUnreadable"
+            it
+                "a time source that cannot be read leaves the public evidence the class of its failure and none of the path or the exception's text"
+                $ withStateRig
+                $ \rig -> do
+                    let missing =
+                            rigDir rig </> T.unpack (TE.decodeUtf8 markerTimePath)
+                    startup <-
+                        refusedAtStartupWith
+                            rig
+                            ["--network-time", missing]
+                            startupShape
+                    absentFromPublic startup markerTimePath
+                    refusals <- timeSourceRefusals startup
+                    refusals `shouldSatisfy` ((== 1) . length)
+                    forM_ refusals $ \refusal ->
+                        refusal `shouldSatisfy` T.isPrefixOf "BackendReadFailure"
+            it
+                "a time source whose manifest is no document leaves the public evidence the class of its failure and none of the file's text"
+                $ withStateRig
+                $ \rig -> do
+                    let directory = rigDir rig </> "time-garbled"
+                    createDirectoryIfMissing True directory
+                    BS.writeFile
+                        (directory </> "time-manifest.json")
+                        (markerManifest <> " is not a document")
+                    BS.writeFile (directory </> "shelley-genesis.json") ""
+                    BS.writeFile (directory </> "era-history.cbor") ""
+                    startup <-
+                        refusedAtStartupWith
+                            rig
+                            ["--network-time", directory]
+                            startupShape
+                    absentFromPublic startup markerManifest
+                    refusals <- timeSourceRefusals startup
+                    refusals `shouldSatisfy` ((== 1) . length)
+                    forM_ refusals $ \refusal ->
+                        refusal `shouldSatisfy` T.isPrefixOf "NetworkTimeRefusal"
 
 {- | How the service answers the startup read of the protocol parameters: a
 well-formed answer of another shape, and an error body. They leave different
@@ -1408,8 +1496,36 @@ refusals.
 -}
 startupAnswers :: [(Int, BS.ByteString)]
 startupAnswers =
-    [ (200, "[{\"not\":\"protocol parameters\"}]")
+    [ startupShape
     , (403, "<html>" <> marker403 <> " the service says no</html>")
+    ]
+
+-- | A well-formed answer of another shape than the protocol parameters.
+startupShape :: (Int, BS.ByteString)
+startupShape = (200, "[{\"not\":\"protocol parameters\"}]")
+
+{- | Answers of status 2xx that the client refuses, each with the safe reason
+its refusal keeps and the text it carries: a body that is no document, a
+partial answer to a request that does not page, and a document of another
+shape.
+-}
+refusedTwoXx :: [((Int, BS.ByteString), Text, BS.ByteString)]
+refusedTwoXx =
+    [
+        ( (200, "<html>" <> marker200 <> "</html>")
+        , "IncompletePage PageCutOff"
+        , marker200
+        )
+    ,
+        ( (206, "[{\"not\":\"" <> marker206 <> "\"}]")
+        , "IncompletePage PageCutOff"
+        , marker206
+        )
+    ,
+        ( (200, "[{\"not\":\"" <> markerShape <> "\"}]")
+        , "Undecodable"
+        , markerShape
+        )
     ]
 
 {- | A failing service. The transport retries it before it gives up, so it
@@ -1419,9 +1535,23 @@ serverFailing :: (Int, BS.ByteString)
 serverFailing = (500, "{\"detail\":\"" <> marker500 <> "\"}")
 
 -- | Harmless synthetic text the service sends in its refusals.
-marker403, marker500 :: BS.ByteString
+marker403
+    , marker500
+    , marker200
+    , marker206
+    , markerShape
+        :: BS.ByteString
 marker403 = "SYNTHETIC-BODY-MARKER-403-9f31c2"
 marker500 = "SYNTHETIC-BODY-MARKER-500-ab47d0"
+marker200 = "SYNTHETIC-BODY-MARKER-200-61c0e8"
+marker206 = "SYNTHETIC-BODY-MARKER-206-3d9b54"
+markerShape = "SYNTHETIC-BODY-MARKER-SHAPE-7e2a19"
+
+-- | Harmless synthetic text in a local path and in a local file's content.
+markerTokenPath, markerTimePath, markerManifest :: BS.ByteString
+markerTokenPath = "SYNTHETIC-PATH-MARKER-TOKEN-c41f07"
+markerTimePath = "SYNTHETIC-PATH-MARKER-TIME-92be6d"
+markerManifest = "SYNTHETIC-MANIFEST-d57a30"
 
 -- | The network magic the loopback service serves and the command is told.
 servedMagic :: Int
@@ -1454,7 +1584,12 @@ data Startup = Startup
     }
 
 refusedAtStartup :: Rig -> (Int, BS.ByteString) -> IO Startup
-refusedAtStartup rig (status, body) = do
+refusedAtStartup rig = refusedAtStartupWith rig []
+
+-- | The same, with more flags for the command.
+refusedAtStartupWith
+    :: Rig -> [String] -> (Int, BS.ByteString) -> IO Startup
+refusedAtStartupWith rig extra (status, body) = do
     traced <- newIORef []
     let scene seen _ = case seenPath seen of
             "/genesis" ->
@@ -1485,6 +1620,7 @@ refusedAtStartup rig (status, body) = do
                        , "--network-magic"
                        , show servedMagic
                        ]
+                    <> extra
         (code, out, _) <- captured (runCommand neutralApplication env command)
         receipt <- maybe (fail "no receipt") pure (Aeson.decodeStrict out)
         requests <- served
@@ -1498,6 +1634,31 @@ refusedAtStartup rig (status, body) = do
                 , startupOut = out
                 , startupTraceBytes = BS.concat (map renderJsonLine events)
                 }
+
+{- | Everything public the command wrote, the receipt as printed and every
+line of the narrated trace, holds none of this text, nor its hexadecimal form.
+-}
+absentFromPublic :: Startup -> BS.ByteString -> IO ()
+absentFromPublic startup text =
+    forM_
+        [ ("receipt", startupOut startup)
+        , ("trace", startupTraceBytes startup)
+        ]
+        $ \(surface, bytes) ->
+            forM_ [text, B16.encode text] $ \needle ->
+                (surface, needle `BS.isInfixOf` bytes)
+                    `shouldBe` (surface :: String, False)
+
+-- | What the receipt's raw sources say of each time source that failed.
+timeSourceRefusals :: Startup -> IO [Text]
+timeSourceRefusals startup = do
+    session <- startupSession startup
+    pure
+        [ refusal
+        | source <- fromMaybe [] (elementsAt "rawSources" session)
+        , textAt "kind" source == Just "time-source-refusal"
+        , Just refusal <- [textAt "refusal" source]
+        ]
 
 -- | The sessions the provider opened, with how each was bound.
 openedSessions :: Startup -> [(Text, Text)]
