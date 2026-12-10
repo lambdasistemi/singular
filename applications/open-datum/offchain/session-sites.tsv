@@ -11,6 +11,7 @@ test/Singular/Application/OpenDatum/ReaderSpec.hs	historySpec	update	1	double	re
 test/Singular/Application/OpenDatum/ReaderSpec.hs	inspectPolicy	update	1	world	its exact read answers no output reference
 test/Singular/Application/OpenDatum/RecoverySpec.hs	withSyntheticSavedRegistry	update	1	answers-alike	only the holder of one asset answers differently
 test/Singular/Application/OpenDatum/RequestCommandSpec.hs	holdersAnswering	update	1	answers-alike	only the holders of one policy answer differently
+test/Singular/Application/OpenDatum/RequestCommandSpec.hs	refusingHolding	update	1	answers-alike	only the reads that ask for one output are failed, every other answer is the chain's
 test/Singular/Application/OpenDatum/RequestTerminationFoldSpec.hs	publicOnly	update	1	answers-alike	only address queries are checked
 test/Singular/Application/OpenDatum/RequestWorld.hs	chainSession	update	1	carries
 test/Singular/Application/OpenDatum/StateTokenFixture.hs	chainSession	update	1	carries
