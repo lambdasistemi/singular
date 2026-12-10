@@ -435,6 +435,7 @@ test-suite cage-tests
     Singular.CLI.VersionSpec
     Singular.PhaseLogFixture
     Singular.Provider.Koios.ProviderSpec
+    Singular.Provider.Koios.PublicEvidenceSpec
     Singular.Provider.Koios.ReferenceScriptsSpec
     Singular.Registry.AddressOracle
     Singular.Registry.AddressVectors
