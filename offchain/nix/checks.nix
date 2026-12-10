@@ -8,13 +8,15 @@
   stateScriptIdentity,
 }:
 let
-  # Every Haskell source and package description of the repository, and nothing
-  # else: the source census reads them at run time. A flake source holds the
-  # tracked files only, so build output, worktree copies and untracked files are
-  # not in it.
+  # Every Haskell source, package description and session-site table
+  # (session-sites.tsv) of the repository, and nothing else: the source census
+  # reads them at run time. A flake source holds the tracked files only, so
+  # build output, worktree copies and untracked files are not in it.
   haskellSources = pkgs.lib.fileset.toSource {
     root = ../..;
-    fileset = pkgs.lib.fileset.fileFilter (file: file.hasExt "hs" || file.hasExt "cabal") ../..;
+    fileset = pkgs.lib.fileset.fileFilter (
+      file: file.hasExt "hs" || file.hasExt "cabal" || file.name == "session-sites.tsv"
+    ) ../..;
   };
   # Recorded tests read fixtures relative to cwd and copy them for mutation.
   # Stage writable copies so their corruption controls work from any cwd.

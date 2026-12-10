@@ -13,16 +13,19 @@ repository's Haskell sources, in every package, that sets the @outputs@ field
 of the ledger-provider session and requires each to be classified: a new wrapper cannot appear unnoticed, and a
 classified site that disappears cannot stay on the list.
 
-The scan reads source text, so it only proposes the extent. Each classified
+The classifications are the tables that sit in the packages whose sites they
+describe, found by their file name and read at run time like the sources; a package that has sites and no table has unclassified sites. The
+scan reads source text, so it only proposes the extent. Each classified
 site is exercised by behavioural tests in
 "Singular.Registry.ReferencedOutputsSpec" or is a fixture that supplies no
 batch read at all; the controls below prove the scan finds what it must and
-ignores what it must.
+ignores what it must, and that the census goes red for each kind of
+disagreement, in every package it discovers.
 -}
 module Singular.Registry.SessionSitesSpec (spec) where
 
 import Control.Monad (filterM, forM, forM_, unless)
-import Data.List (isPrefixOf, sort)
+import Data.List (isPrefixOf, nub, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -34,305 +37,67 @@ import System.Directory
     , listDirectory
     )
 import System.Environment (lookupEnv)
-import System.FilePath (takeExtension, (</>))
+import System.FilePath
+    ( takeDirectory
+    , takeExtension
+    , takeFileName
+    , (</>)
+    )
 import Test.Hspec
 
 import Singular.Registry.SessionSites
     ( Batch (..)
+    , Disposition (..)
     , Kind (..)
+    , Site
+    , classifications
     , outputSites
     , packageDirectories
+    , supplies
     , unscannedPackages
     )
 
--- | What a reviewer decided about a site that sets the exact read.
-data Disposition
-    = {- | rewrites the exact read and the batch read together; exercised
-      by "Singular.Registry.ReferencedOutputsSpec"
-      -}
-      Carries
-    | -- | builds a session and supplies the batch read itself
-      Builds
-    | -- | rewrites only answers the batch read does not depend on
-      AnswersAlike Text
-    | {- | updates the empty fixture session with a world whose exact read
-      never answers an output reference, so the batch read can stay its
-      explicit refusal without disagreeing with it; a world that does
-      answer one supplies the batch read over its exact read ('Carries')
-      -}
-      World Text
-    | {- | a test double over a real session, for a consumer that does not
-      read several references at once
-      -}
-      Double Text
-
-type Site = (FilePath, Text, Kind)
-
--- | One row: the file, the binding, how it sets the field, how many sites, what was decided.
-row
-    :: FilePath
-    -> Text
-    -> Kind
-    -> Int
-    -> Disposition
-    -> (Site, (Int, Disposition))
-row file binding kind count disposition = ((file, binding, kind), (count, disposition))
-
-{- | Every site, from the repository root. The table is a reviewer's
-decision about what the scan discovers; the scan is what keeps it complete.
--}
-classified :: Map Site (Int, Disposition)
-classified =
-    Map.fromList
-        [ row
-            "offchain/lib/Singular/Provider/Koios/Provider.hs"
-            "koiosProvider"
-            Construction
-            1
-            Builds
-        , row
-            "offchain/lib/Singular/Registry/Lifecycle.hs"
-            "fundingView"
-            Update
-            1
-            (AnswersAlike "only the answers of address queries are filtered")
-        , row
-            "offchain/local-services/Singular/Registry/ChainedView.hs"
-            "chainedSession"
-            Update
-            1
-            Carries
-        , row
-            "offchain/local-services/Singular/Registry/ProviderTrace.hs"
-            "tracedLedgerProvider"
-            Update
-            1
-            Carries
-        , row
-            "offchain/local-services/Singular/Registry/SessionEvidence.hs"
-            "observeSession"
-            Update
-            1
-            Carries
-        , row
-            "offchain/test/Singular/CLI/BundleCheckSpec.hs"
-            "capabilitiesOf"
-            Update
-            1
-            (Double "counts the exact queries a bundle check makes")
-        , row
-            "offchain/test/Singular/CLI/InspectSpec.hs"
-            "inspectPolicy"
-            Update
-            1
-            (World "its exact read answers no output reference")
-        , row
-            "offchain/test/Singular/CLI/InspectSpec.hs"
-            "withReader"
-            Update
-            1
-            (World "its exact read answers no output reference")
-        , row
-            "offchain/test/Singular/CLI/StateCommandSpec.hs"
-            "lyingAbout"
-            Update
-            1
-            (AnswersAlike "only the answer to a script-carrier query is falsified")
-        , row
-            "offchain/test/Singular/Provider/Koios/ProviderSpec.hs"
-            "spec"
-            Update
-            1
-            (Double "makes every exact read refuse")
-        , row
-            "offchain/test/Singular/Registry/DeploymentSpec.hs"
-            "providerServing"
-            Update
-            1
-            (AnswersAlike "only script-carrier queries are answered differently")
-        , row
-            "offchain/test/Singular/Registry/RawChainFixture.hs"
-            "rawChainProvider"
-            Update
-            1
-            Carries
-        , row
-            "offchain/test/Singular/Registry/ReaderSpec.hs"
-            "spec"
-            Update
-            2
-            (World "its exact read answers no output reference")
-        , row
-            "offchain/test/Singular/Registry/ReferencedOutputsSpec.hs"
-            "failureSpec"
-            Update
-            1
-            Carries
-        , row
-            "offchain/test/Singular/Registry/SessionServicesSpec.hs"
-            "rawSession"
-            Construction
-            1
-            Builds
-        , row
-            "offchain/test/Singular/Registry/StubSession.hs"
-            "servingSessionWithId"
-            Update
-            1
-            Carries
-        , row
-            "offchain/test/Singular/Registry/StubSession.hs"
-            "stubSession"
-            Construction
-            1
-            Builds
-        , row
-            "offchain/test/Singular/Registry/StubSession.hs"
-            "withAddressOutputs"
-            Update
-            1
-            Carries
-        , row
-            "offchain/test/Singular/Registry/StubSession.hs"
-            "withResolvedOutputs"
-            Update
-            1
-            Carries
-        , row
-            "offchain/test/Singular/State/StateFoldSpec.hs"
-            "discoverWithOrder"
-            Update
-            1
-            (Double "reorders the exact answers")
-        , row
-            "offchain/test/Singular/State/StateFoldSpec.hs"
-            "spec"
-            Update
-            2
-            (Double "counts and withholds exact answers")
-        , row
-            "offchain/test/Singular/State/StatePublicationSpec.hs"
-            "spec"
-            Update
-            4
-            (AnswersAlike "only the answer to a script-carrier query is falsified")
-        , row
-            "offchain/test/local-services-record/ConfirmationProbe.hs"
-            "probeConfirmation"
-            Construction
-            1
-            Builds
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/ClosedModeSpec.hs"
-            "stubSessionFor"
-            Update
-            1
-            Carries
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs"
-            "historySpec"
-            Update
-            1
-            (Double "records which exact reads the reader makes")
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs"
-            "inspectPolicy"
-            Update
-            1
-            (World "its exact read answers no output reference")
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs"
-            "withSyntheticSavedRegistry"
-            Update
-            1
-            (AnswersAlike "only the holder of one asset answers differently")
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs"
-            "holdersAnswering"
-            Update
-            1
-            (AnswersAlike "only the holders of one policy answer differently")
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestTerminationFoldSpec.hs"
-            "publicOnly"
-            Update
-            1
-            (AnswersAlike "only address queries are checked")
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestWorld.hs"
-            "chainSession"
-            Update
-            1
-            Carries
-        , row
-            "applications/open-datum/offchain/test/Singular/Application/OpenDatum/StateTokenFixture.hs"
-            "chainSession"
-            Update
-            1
-            Carries
-        , row
-            "applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs"
-            "rawChainProvider"
-            Update
-            1
-            Carries
-        , row
-            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
-            "servingSessionWithId"
-            Update
-            1
-            Carries
-        , row
-            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
-            "stubSession"
-            Construction
-            1
-            Builds
-        , row
-            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
-            "withAddressOutputs"
-            Update
-            1
-            Carries
-        , row
-            "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
-            "withResolvedOutputs"
-            Update
-            1
-            Carries
-        ]
-
--- | Whether a disposition has the record that sets the exact read also set the batch read.
-supplies :: Disposition -> Batch
-supplies = \case
-    Carries -> WithBatchRead
-    Builds -> WithBatchRead
-    _ -> WithoutBatchRead
-
--- | The reason a disposition gives for withholding the batch read.
-reasonOf :: Disposition -> Text
-reasonOf = \case
-    AnswersAlike reason -> reason
-    World reason -> reason
-    Double reason -> reason
-    _ -> ""
-
-{- | The sites the table says exist: each with the batch read the record
+{- | The sites the tables say exist: each with the batch read the record
 is said to set, which the scan derives from the source and must agree with.
 -}
-expectedSites :: Map (FilePath, Text, Kind, Batch) Int
-expectedSites =
+expectedSites
+    :: Map Site (Int, Disposition) -> Map (FilePath, Text, Kind, Batch) Int
+expectedSites classified =
     Map.fromList
         [ ((file, binding, kind, supplies disposition), count)
-        | ((file, binding, kind), (count, disposition)) <- Map.toList classified
+        | ((file, binding, kind), (count, disposition)) <-
+            Map.toList classified
         ]
 
+-- | The name of the file that classifies the sites of the package that holds it.
+tableName :: FilePath
+tableName = "session-sites.tsv"
+
+{- | Where the scan and the tables disagree: each site whose number the scan
+found differs from the number the tables say, with both numbers, so a
+failure names the sites and nothing else.
+-}
+disagreements
+    :: Map (FilePath, Text, Kind, Batch) Int
+    -> Map (FilePath, Text, Kind, Batch) Int
+    -> [((FilePath, Text, Kind, Batch), Int, Int)]
+disagreements found said =
+    [ (site, inFound, inSaid)
+    | site <- Map.keys (Map.union found said)
+    , let inFound = Map.findWithDefault 0 site found
+          inSaid = Map.findWithDefault 0 site said
+    , inFound /= inSaid
+    ]
+
 {- | What the census reads: every Haskell source of the repository with its
-path from the repository root, and every package description's path.
+path from the repository root, every package description's path, and the
+decisions of every table of session sites.
 -}
 data Repository = Repository
     { repositorySources :: [(FilePath, Text)]
     , repositoryPackages :: [FilePath]
+    , repositoryTables :: [FilePath]
+    , repositoryClassified :: Map Site (Int, Disposition)
     }
 
 {- | The repository root: the directory the wrapper names in
@@ -359,7 +124,9 @@ repositoryRoot =
                         ioError . userError $
                             "no repository sources: SINGULAR_HASKELL_SOURCES is unset and no checkout is above the working directory"
 
--- | The relative paths of the Haskell sources and package descriptions under a root.
+{- | The relative paths of the Haskell sources, package descriptions and
+tables of session sites under a root.
+-}
 repositoryFiles :: FilePath -> IO [FilePath]
 repositoryFiles root = go ""
   where
@@ -370,7 +137,11 @@ repositoryFiles root = go ""
             isDirectory <- doesDirectoryExist (root </> path)
             if isDirectory
                 then if skipped name then pure [] else go path
-                else pure [path | takeExtension name `elem` [".hs", ".cabal"]]
+                else
+                    pure
+                        [ path
+                        | takeExtension name `elem` [".hs", ".cabal"] || name == tableName
+                        ]
     -- build output, worktree copies and recorded fixtures are not sources
     skipped name =
         "." `isPrefixOf` name
@@ -379,17 +150,33 @@ repositoryFiles root = go ""
             || name == "result"
             || "result-" `isPrefixOf` name
 
+-- | Where the scan of these sources disagrees with the tables of the repository.
+censusOf
+    :: Repository
+    -> [(FilePath, Text)]
+    -> [((FilePath, Text, Kind, Batch), Int, Int)]
+censusOf repository sources =
+    disagreements
+        (outputSites sources)
+        (expectedSites (repositoryClassified repository))
+
 readRepository :: IO Repository
 readRepository = do
     root <- repositoryRoot
     files <- repositoryFiles root
-    sources <-
-        forM [file | file <- files, takeExtension file == ".hs"] $ \file ->
-            (,) file <$> TIO.readFile (root </> file)
+    let readAll wanted =
+            forM (filter wanted files) $ \file ->
+                (,) file <$> TIO.readFile (root </> file)
+    sources <- readAll ((== ".hs") . takeExtension)
+    tables <- readAll ((== tableName) . takeFileName)
+    classified <-
+        either (ioError . userError) pure (classifications tables)
     pure
         Repository
             { repositorySources = sources
             , repositoryPackages = packageDirectories files
+            , repositoryTables = map fst tables
+            , repositoryClassified = classified
             }
 
 spec :: Spec
@@ -512,50 +299,173 @@ spec = describe "every place that sets a session's exact read" $ do
                     <> show (length packages)
                     <> " packages: "
                     <> unwords [package <> " (" <> show n <> ")" | (package, n) <- counts]
-            -- the packages are discovered; these three are what the discovery must find
-            packages
-                `shouldSatisfy` ( \found ->
-                                    all
-                                        (`elem` found)
-                                        ["offchain", "applications/open-datum/offchain", "conformance"]
-                                )
+            -- the packages are discovered from their descriptions, never listed
+            packages `shouldSatisfy` elem "offchain"
             unscannedPackages packages scanned `shouldBe` []
+        it "finds no Haskell source outside the packages it found" $ \repository ->
+            [ path
+            | (path, _) <- repositorySources repository
+            , not
+                ( any
+                    (\package -> (package <> "/") `isPrefixOf` path)
+                    (repositoryPackages repository)
+                )
+            ]
+                `shouldBe` []
+        it "finds every table of sites inside a package it found" $ \repository -> do
+            repositoryTables repository `shouldSatisfy` (not . null)
+            [ table
+              | table <- repositoryTables repository
+              , takeDirectory table `notElem` repositoryPackages repository
+              ]
+                `shouldBe` []
         it
             "classifies every discovered site, and discovers every classified site"
-            $ \repository ->
-                outputSites (repositorySources repository)
-                    `shouldBe` expectedSites
-        it "notices a site the table does not classify, in any package" $ \repository -> do
-            let extra path =
-                    ( path
+            $ \repository -> do
+                let classified = repositoryClassified repository
+                    discovered = outputSites (repositorySources repository)
+                putStrLn $
+                    "session-site census: "
+                        <> show (sum (Map.elems discovered))
+                        <> " sites in "
+                        <> show (Map.size classified)
+                        <> " classified rows of "
+                        <> show (length (repositoryTables repository))
+                        <> " tables"
+                Map.null classified `shouldBe` False
+                censusOf repository (repositorySources repository) `shouldBe` []
+        it "notices a site no table classifies, in every package" $ \repository -> do
+            let extra package =
+                    ( package </> "Extra.hs"
                     , T.unlines
                         [ "import Singular.Registry.LedgerProvider"
                         , "wrap s = s{outputs = f}"
                         ]
                     )
-            forM_
-                [ "offchain/extra.hs"
-                , "applications/open-datum/offchain/test/Extra.hs"
-                , "conformance/test/Extra.hs"
-                ]
-                $ \path ->
-                    outputSites (extra path : repositorySources repository)
-                        `shouldNotBe` expectedSites
+                packages = repositoryPackages repository
+            packages `shouldSatisfy` (not . null)
+            forM_ packages $ \package ->
+                censusOf repository (extra package : repositorySources repository)
+                    `shouldNotBe` censusOf repository (repositorySources repository)
         it "notices a classified site that is no longer in the sources" $ \repository -> do
-            let without file = filter ((/= file) . fst) (repositorySources repository)
-            forM_
-                [ "offchain/test/Singular/Registry/StubSession.hs"
-                , "applications/open-datum/offchain/test/Singular/Registry/StubSession.hs"
+            let files =
+                    nub
+                        [file | (file, _, _) <- Map.keys (repositoryClassified repository)]
+                without file = filter ((/= file) . fst) (repositorySources repository)
+            files `shouldSatisfy` (not . null)
+            forM_ files $ \file ->
+                censusOf repository (without file)
+                    `shouldNotBe` censusOf repository (repositorySources repository)
+        it
+            "notices a record that no longer sets the batch read its table says it sets"
+            $ \repository -> do
+                let classified = repositoryClassified repository
+                    carrying =
+                        nub
+                            [ file
+                            | ((file, _, _), (_, disposition)) <- Map.toList classified
+                            , supplies disposition == WithBatchRead
+                            ]
+                    lacking file =
+                        [ ( path
+                          , if path == file
+                                then T.replace "referencedOutputs" "referencedOutputsRemoved" source
+                                else source
+                          )
+                        | (path, source) <- repositorySources repository
+                        ]
+                carrying `shouldSatisfy` (not . null)
+                forM_ carrying $ \file -> do
+                    lacking file `shouldNotBe` repositorySources repository
+                    censusOf repository (lacking file)
+                        `shouldNotBe` censusOf repository (repositorySources repository)
+        it
+            "notices a table that gives a site the other decision about the batch read"
+            $ \repository -> do
+                let classified = repositoryClassified repository
+                    opposite disposition = case supplies disposition of
+                        WithBatchRead -> Double "opposite"
+                        WithoutBatchRead -> Carries
+                forM_ (Map.keys classified) $ \site ->
+                    disagreements
+                        (outputSites (repositorySources repository))
+                        (expectedSites (Map.adjust (fmap opposite) site classified))
+                        `shouldNotBe` censusOf repository (repositorySources repository)
+    describe "the tables" $ do
+        it "reads each row against the directory of its table" $
+            classifications
+                [
+                    ( "pkg/session-sites.tsv"
+                    , T.unlines
+                        [ "# a comment"
+                        , ""
+                        , "lib/A.hs\twrap\tupdate\t2\tcarries"
+                        , "lib/B.hs\tbuild\tconstruction\t1\tbuilds"
+                        , "test/C.hs\tfake\tupdate\t1\tdouble\tcounts the exact queries"
+                        , "  test/D.hs\tother\tupdate\t1\tworld\tno output reference  "
+                        ]
+                    )
                 ]
-                $ \file ->
-                    outputSites (without file) `shouldNotBe` expectedSites
-    it "gives a reason for every site that withholds the batch read" $
-        [ site
-        | (site, (_, disposition)) <- Map.toList classified
-        , supplies disposition == WithoutBatchRead
-        , T.null (reasonOf disposition)
-        ]
-            `shouldBe` []
+                `shouldBe` Right
+                    ( Map.fromList
+                        [ (("pkg/lib/A.hs", "wrap", Update), (2, Carries))
+                        , (("pkg/lib/B.hs", "build", Construction), (1, Builds))
+                        ,
+                            ( ("pkg/test/C.hs", "fake", Update)
+                            , (1, Double "counts the exact queries")
+                            )
+                        ,
+                            ( ("pkg/test/D.hs", "other", Update)
+                            , (1, World "no output reference")
+                            )
+                        ]
+                    )
+        it "reads several tables into one" $
+            classifications
+                [ ("one/session-sites.tsv", "x.hs\tf\tupdate\t1\tcarries")
+                , ("two/session-sites.tsv", "x.hs\tf\tupdate\t1\tcarries")
+                ]
+                `shouldBe` Right
+                    ( Map.fromList
+                        [ (("one/x.hs", "f", Update), (1, Carries))
+                        , (("two/x.hs", "f", Update), (1, Carries))
+                        ]
+                    )
+        it "refuses a row it cannot read, naming the table and the line"
+            $ forM_
+                [ "x.hs  f  update  1  carries"
+                , "x.hs\tf\tupdate\t1"
+                , "x.hs\tf\tchange\t1\tcarries"
+                , "x.hs\tf\tupdate\t0\tcarries"
+                , "x.hs\tf\tupdate\tmany\tcarries"
+                , "x.hs\tf\tupdate\t1\tshrugs"
+                , "x.hs\tf\tupdate\t1\tcarries\twith a reason"
+                , "x.hs\tf\tupdate\t1\tbuilds\twith a reason"
+                , "x.hs\tf\tupdate\t1\tdouble"
+                , "x.hs\tf\tupdate\t1\tworld"
+                , "x.hs\tf\tupdate\t1\tanswers-alike"
+                , "../x.hs\tf\tupdate\t1\tcarries"
+                , "lib/../../x.hs\tf\tupdate\t1\tcarries"
+                , "/x.hs\tf\tupdate\t1\tcarries"
+                ]
+            $ \row ->
+                classifications
+                    [("pkg/session-sites.tsv", "# header\n" <> row)]
+                    `shouldSatisfy` either ("pkg/session-sites.tsv:2:" `isPrefixOf`) (const False)
+        it "refuses a site that two lines classify" $ do
+            classifications
+                [
+                    ( "pkg/session-sites.tsv"
+                    , T.unlines
+                        ["x.hs\tf\tupdate\t1\tcarries", "x.hs\tf\tupdate\t2\tbuilds"]
+                    )
+                ]
+                `shouldSatisfy` either ("classified twice: pkg/x.hs f" `isPrefixOf`) (const False)
+            classifications
+                [ ("pkg/session-sites.tsv", "lib/x.hs\tf\tupdate\t1\tcarries")
+                , ("pkg/lib/session-sites.tsv", "x.hs\tf\tupdate\t1\tcarries")
+                ]
+                `shouldSatisfy` either ("classified twice: pkg/lib/x.hs f" `isPrefixOf`) (const False)
     describe "the package check" $ do
         it "reports a package none of whose sources were scanned" $
             unscannedPackages
@@ -571,6 +481,6 @@ spec = describe "every place that sets a session's exact read" $ do
             packageDirectories
                 [ "offchain/x.cabal"
                 , "offchain/a.hs"
-                , "applications/y/y.cabal"
+                , "extras/y/y.cabal"
                 ]
-                `shouldBe` ["applications/y", "offchain"]
+                `shouldBe` ["extras/y", "offchain"]
