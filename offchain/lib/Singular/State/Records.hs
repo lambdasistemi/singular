@@ -18,6 +18,7 @@ module Singular.State.Records
     , decodeStateDatum
     , locatorDatum
     , decodeLocatorDatum
+    , configurationTerms
 
       -- * The mint
     , genesisRedeemer
@@ -31,6 +32,7 @@ module Singular.State.Records
     ) where
 
 import Data.ByteString (ByteString)
+import Data.Word (Word16)
 import PlutusCore.Data qualified as PLC
 import PlutusTx.Builtins.Internal (BuiltinData (..))
 import PlutusTx.IsData.Class (FromData (..), ToData (..))
@@ -52,6 +54,23 @@ decodeStateDatum :: PLC.Data -> Maybe ByteString
 decodeStateDatum = \case
     PLC.Constr 0 [PLC.B root] -> Just root
     _ -> Nothing
+
+{- | The five terms of a configuration record, in the order of the record: the
+registration cost, the minimum tip, the process time, the retract time and the
+booking width. The record is constructor 0 holding one constructor 0 of five
+integers; nothing else is a configuration record. The terms are returned as
+they are on the wire, a signed integer, so that the reader can tell a record
+with a negative term from a datum that is no record.
+-}
+configurationTerms :: PLC.Data -> Maybe [Integer]
+configurationTerms = \case
+    PLC.Constr 0 [PLC.Constr 0 terms]
+        | length terms == 5 -> traverse integer terms
+    _ -> Nothing
+  where
+    integer = \case
+        PLC.I n -> Just n
+        _ -> Nothing
 
 {- | The datum of a locator output (constructor 1): the seed the registry was
 created from and the application it was opened with.
@@ -163,10 +182,14 @@ decodeProof = \case
     PLC.List steps -> traverse (fromBuiltinData . BuiltinData) steps
     _ -> Nothing
 
+{- | A reference to an output. The index is the ledger's 16-bit output index: a
+wider number names no output and is never narrowed to one that does.
+-}
 decodeReference :: PLC.Data -> Maybe TxIn
 decodeReference = \case
     PLC.Constr 0 [PLC.B bytes, PLC.I index]
         | index >= 0
+        , index <= toInteger (maxBound :: Word16)
         , Just hash <- hashFromBytes bytes ->
             Just
                 (TxIn (TxId (unsafeMakeSafeHash hash)) (TxIx (fromInteger index)))

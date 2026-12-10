@@ -452,6 +452,8 @@ unavailableReason = \case
     R.ConfigurationNotFound -> "the registry's configuration was not found"
     R.ConfigurationAmbiguous -> "several outputs hold the registry's configuration"
     R.ConfigurationNotRecognized -> "the output was not recognised as the registry's configuration"
+    R.ConfigurationNegativeTerm ->
+        "the registry's configuration record carries a negative term, which is no configuration: its terms are natural numbers"
     R.StateNotFound -> "the registry's state output was not found"
     R.StateAmbiguous -> "several outputs hold the registry's state token"
     R.StateNotRecognized -> "the output was not recognised as the registry's state"

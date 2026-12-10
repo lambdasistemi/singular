@@ -79,7 +79,11 @@ import Singular.State.Preimage
     , locatorTokenName
     , stateTokenName
     )
-import Singular.State.Records (decodeLocatorDatum, decodeStateDatum)
+import Singular.State.Records
+    ( configurationTerms
+    , decodeLocatorDatum
+    , decodeStateDatum
+    )
 
 -- | The address's network and registry identity, and the caller's key.
 data ReaderRequest = ReaderRequest
@@ -118,6 +122,8 @@ data ReaderUnavailable
     | ConfigurationNotFound
     | ConfigurationAmbiguous
     | ConfigurationNotRecognized
+    | -- | A record of the configuration with a negative term: no configuration
+      ConfigurationNegativeTerm
     | StateNotFound
     | StateAmbiguous
     | StateNotRecognized
@@ -225,6 +231,9 @@ readNeutralKey request observed =
             [] -> Unavailable ConfigurationRead ConfigurationNotFound
             _ : _ : _ -> Unavailable ConfigurationRead ConfigurationAmbiguous
             [(reference, output)]
+                | ConfigurationNegative <-
+                    classifyReaderConfiguration release registry output ->
+                    Unavailable ConfigurationRead ConfigurationNegativeTerm
                 | not (recognizeReaderConfiguration release registry output) ->
                     Unavailable ConfigurationRead ConfigurationNotRecognized
                 | txIdOf reference /= txIdOf locatorReference ->
@@ -297,27 +306,57 @@ recognizeReaderLocator release registry output = do
             _ -> Nothing
         else Nothing
 
-{- | Recognise the configuration of a registry under the published application:
+-- | What the reader makes of the one output that may be the configuration.
+data ConfigurationVerdict
+    = -- | The record of the configuration: five natural terms.
+      ConfigurationRecognized
+    | {- | The record, at the application's address with its token, with a
+      negative term: no configuration, and the terms are natural numbers
+      -}
+      ConfigurationNegative
+    | -- | Anything else
+      ConfigurationForeign
+    deriving stock (Eq, Show)
+
+{- | Classify the configuration of a registry under the published application:
 the application's own address with no stake credential, only the configuration
-token and an inline datum. The application's datum is not interpreted.
+token and an inline datum that is the record of the five terms, each a natural
+number.
 -}
+classifyReaderConfiguration
+    :: ApplicationIdentity
+    -> Trie.RegistryIdentity
+    -> TxOut ConwayEra
+    -> ConfigurationVerdict
+classifyReaderConfiguration release registry output =
+    case policyIdOf (applicationPolicy release) of
+        Nothing -> ConfigurationForeign
+        Just pid ->
+            let MaryValue _ assets = output ^. valueTxOutL
+                token = configurationTokenName registry
+                placed =
+                    credential output == Just (applicationPolicy release)
+                        && stakeless output
+                        && assets == MultiAsset (Map.singleton pid (Map.singleton token 1))
+            in  case output ^. datumTxOutL of
+                    Datum binary
+                        | placed
+                        , Just terms <-
+                            configurationTerms (getPlutusData (binaryDataToData binary)) ->
+                            if any (< 0) terms
+                                then ConfigurationNegative
+                                else ConfigurationRecognized
+                    _ -> ConfigurationForeign
+
+-- | The output is the configuration of the registry.
 recognizeReaderConfiguration
     :: ApplicationIdentity
     -> Trie.RegistryIdentity
     -> TxOut ConwayEra
     -> Bool
 recognizeReaderConfiguration release registry output =
-    case policyIdOf (applicationPolicy release) of
-        Nothing -> False
-        Just pid ->
-            let MaryValue _ assets = output ^. valueTxOutL
-                token = configurationTokenName registry
-            in  credential output == Just (applicationPolicy release)
-                    && stakeless output
-                    && assets == MultiAsset (Map.singleton pid (Map.singleton token 1))
-                    && case output ^. datumTxOutL of
-                        Datum _ -> True
-                        _ -> False
+    classifyReaderConfiguration release registry output
+        == ConfigurationRecognized
 
 policyIdOf :: ByteString -> Maybe PolicyID
 policyIdOf bytes = PolicyID . ScriptHash <$> hashFromBytes bytes

@@ -41,13 +41,18 @@ import Data.Maybe (catMaybes, fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Lens.Micro ((&), (.~))
+import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import System.Environment (lookupEnv)
 import Test.Hspec
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
+import Cardano.Ledger.Api.Scripts.Data
+    ( Datum (..)
+    , binaryDataToData
+    , getPlutusData
+    )
 import Cardano.Ledger.Api.Tx.Out (datumTxOutL, mkBasicTxOut)
 import Cardano.Ledger.BaseTypes
     ( Network (Testnet)
@@ -97,6 +102,8 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
     forM_ rows $ \(name, request, observed, expected) ->
         it (T.unpack name) $
             R.readNeutralKey request observed `shouldBe` expected
+    configurationRows rows
+    locatorIndexRows rows
     describe "provider refusals" $ do
         let kinds cohort =
                 Set.fromList
@@ -176,6 +183,149 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
                     R.readNeutralKeyFromSession session table request
                         `shouldReturn` R.Unavailable readName (R.Failed "read unavailable")
 
+{- | The locator names the output it was created from by a ledger index of 16
+bits: an index outside the range is no output, and is not read as the one it
+would wrap to.
+-}
+locatorIndexRows
+    :: [(Text, R.ReaderRequest, R.ReaderObservation, R.NeutralReaderAnswer)]
+    -> Spec
+locatorIndexRows rows = describe
+    "the locator names its seed by an index in the ledger's range"
+    $ do
+        let widen by datum = case datum of
+                PLC.Constr 1 [PLC.Constr 0 [hash, PLC.I index], application] ->
+                    PLC.Constr 1 [PLC.Constr 0 [hash, PLC.I (index + by)], application]
+                _ -> error "not a locator datum"
+            locatorWith by (request, observed) = case R.observedLocator observed of
+                R.Complete [(reference, output)] ->
+                    case output ^. datumTxOutL of
+                        Datum binary ->
+                            R.readNeutralKey
+                                request
+                                observed
+                                    { R.observedLocator =
+                                        R.Complete
+                                            [ withDatum
+                                                (widen by (getPlutusData (binaryDataToData binary)))
+                                                (reference, output)
+                                            ]
+                                    }
+                        _ -> error "the locator has no inline datum"
+                _ -> error "the active read has no one locator"
+        it "reads the locator that names its seed in range (the control)" $ do
+            (request, observed, concluded) <- activeRead rows
+            locatorWith 0 (request, observed) `shouldBe` concluded
+        forM_ [65536, 65537, 2 ^ (40 :: Int)] $ \by ->
+            it
+                ( "refuses an index "
+                    <> show by
+                    <> " beyond the genuine one, which would wrap to it"
+                )
+                $ do
+                    (request, observed, _) <- activeRead rows
+                    locatorWith by (request, observed)
+                        `shouldBe` R.Unavailable R.LocatorRead R.LocatorNotRecognized
+
+-- | The datum of a configuration: five integers in one record.
+configurationRecord :: [Integer] -> PLC.Data
+configurationRecord terms = PLC.Constr 0 [PLC.Constr 0 (map PLC.I terms)]
+
+-- | The output with another inline datum.
+withDatum
+    :: PLC.Data -> (TxIn, TxOut ConwayEra) -> (TxIn, TxOut ConwayEra)
+withDatum datum (reference, output) =
+    (reference, output & datumTxOutL .~ mkInlineDatum datum)
+
+{- | A complete read that reaches the configuration and concludes: the evidence the
+rows below alter in one place.
+-}
+activeRead
+    :: [(Text, R.ReaderRequest, R.ReaderObservation, R.NeutralReaderAnswer)]
+    -> IO (R.ReaderRequest, R.ReaderObservation, R.NeutralReaderAnswer)
+activeRead rows =
+    case [ (request, observed, answer)
+         | (_, request, observed, answer) <- rows
+         , concluded answer
+         , R.Complete [_] <- [R.observedConfiguration observed]
+         , R.Complete [_] <- [R.observedLocator observed]
+         ] of
+        first : _ -> pure first
+        [] ->
+            fail
+                "the corpus holds no read that reaches the configuration and concludes"
+  where
+    concluded = \case
+        R.Terminal _ -> True
+        R.NeverRegistered _ -> True
+        _ -> False
+
+configurationRows
+    :: [(Text, R.ReaderRequest, R.ReaderObservation, R.NeutralReaderAnswer)]
+    -> Spec
+configurationRows rows = describe "the configuration is recognised by its record" $ do
+    let alter request observed datum =
+            case R.observedConfiguration observed of
+                R.Complete [output] ->
+                    R.readNeutralKey
+                        request
+                        observed
+                            { R.observedConfiguration = R.Complete [withDatum datum output]
+                            }
+                _ -> error "the active read has no one configuration"
+        valid = [13, 1, 20, 30, 1]
+        negative = R.Unavailable R.ConfigurationRead R.ConfigurationNegativeTerm
+        unrecognised = R.Unavailable R.ConfigurationRead R.ConfigurationNotRecognized
+    it "reads the record of five natural terms" $ do
+        (request, observed, concluded) <- activeRead rows
+        alter request observed (configurationRecord valid)
+            `shouldBe` concluded
+    it "reads every term at zero (the boundary)" $ do
+        (request, observed, concluded) <- activeRead rows
+        alter request observed (configurationRecord (replicate 5 0))
+            `shouldBe` concluded
+    forM_
+        ( zip
+            [0 :: Int ..]
+            [ "registration cost"
+            , "minimum tip"
+            , "process time"
+            , "retract time"
+            , "booking width"
+            ]
+        )
+        $ \(index, name) ->
+            forM_ [-1, -2000000, -(2 ^ (63 :: Int))] $ \value ->
+                it
+                    ( "refuses a "
+                        <> name
+                        <> " of "
+                        <> show value
+                        <> " in an otherwise valid record"
+                    )
+                    $ do
+                        (request, observed, _) <- activeRead rows
+                        alter
+                            request
+                            observed
+                            ( configurationRecord
+                                (take index valid <> [value] <> drop (index + 1) valid)
+                            )
+                            `shouldBe` negative
+    it
+        "refuses an inline datum that is no record, at the address, with the token, in the transaction of the locator"
+        $ do
+            (request, observed, _) <- activeRead rows
+            forM_
+                [ PLC.I 7
+                , PLC.Constr 0 []
+                , PLC.Constr 0 [PLC.Constr 0 (map PLC.I (take 4 valid))]
+                , PLC.Constr 0 [PLC.Constr 0 (map PLC.I valid <> [PLC.I 1])]
+                , PLC.Constr 0 [PLC.Constr 0 (PLC.B "x" : map PLC.I (drop 1 valid))]
+                , PLC.Constr 1 [PLC.Constr 0 (map PLC.I valid)]
+                ]
+                $ \datum -> alter request observed datum `shouldBe` unrecognised
+
 sessionRefusal :: R.ReaderObservation -> R.NeutralReaderAnswer -> Bool
 sessionRefusal observed answer = case answer of
     R.Refused R.ForeignStatePolicy{} -> False
@@ -214,6 +364,7 @@ providerRefusalKind = \case
     R.Unavailable R.ConfigurationRead R.ConfigurationNotFound -> Just "configuration not found"
     R.Unavailable R.ConfigurationRead R.ConfigurationAmbiguous -> Just "configuration ambiguous"
     R.Unavailable R.ConfigurationRead R.ConfigurationNotRecognized -> Just "configuration not recognised"
+    R.Unavailable R.ConfigurationRead R.ConfigurationNegativeTerm -> Just "configuration with a negative term"
     R.Refused R.ConfigurationOtherTransaction{} -> Just "configuration from another transaction"
     R.Unavailable R.StateRead R.StateAmbiguous -> Just "state ambiguous"
     R.Unavailable R.StateRead R.StateNotFound -> Just "state not found"
@@ -506,7 +657,20 @@ outputOf bridge = withObject "observed output" $ \o -> do
                 seed <- field "seed" fields >>= referenceOf
                 application <- bytes 28 <$> field "application" fields
                 pure (Just (locatorDatum seed application))
-            "configuration" -> pure (Just (PLC.Constr 0 []))
+            "configuration" -> do
+                -- the record of the five terms of the model, in the order the
+                -- configuration datum carries them
+                terms <- field "parameters" fields
+                [cost, tip, process, retract, width] <-
+                    traverse
+                        (\name -> (terms :: Value) & field name)
+                        [ "registrationCost"
+                        , "minimumTip"
+                        , "processTime"
+                        , "retractTime"
+                        , "bookingWidth"
+                        ]
+                pure (Just (configurationRecord [cost, tip, process, retract, width]))
             "application" -> Just . PLC.I <$> field "data" fields
             _ -> fail "unknown observed datum"
 
