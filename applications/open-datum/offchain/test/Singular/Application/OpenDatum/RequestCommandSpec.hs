@@ -137,7 +137,11 @@ import Singular.CLI.Trace
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
-import Singular.Registry.Evidence (Evidenced, NoWitness)
+import Singular.Registry.Evidence
+    ( Evidenced
+    , NoWitness
+    , unverifiedVerifier
+    )
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider (OutputQuery (..), Session)
 import Singular.Registry.LedgerProvider qualified as Cage
@@ -147,6 +151,10 @@ import Singular.Registry.RawChainFixture
     , advanceChain
     , jumpChainTo
     , rawChainProvider
+    )
+import Singular.Registry.SessionEvidence
+    ( FactRecord (..)
+    , observeProvider
     )
 import Singular.Registry.SessionIO qualified as SessionIO
 import Singular.Registry.Signing (signedTx)
@@ -1757,3 +1765,93 @@ evidenceRows = describe
                         )
                 outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
                 carries r facts
+        it
+            "an update refused after the provider failed while it read the holding"
+            $ withReleaseRig
+            $ \rig -> do
+                (token, ref) <- reachedHolding rig
+                (env, recorded) <- refusingHolding rig ref
+                r <-
+                    runVia
+                        rig
+                        env
+                        "registry"
+                        "provider-failed update"
+                        ( ["update"]
+                            <> holdingFlags token ref
+                            <> ["--payload", rigDir rig </> "payload-2.json"]
+                            <> staged rig "failed-update.bundle"
+                        )
+                facts <- recorded
+                outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                map factVerdict facts `shouldSatisfy` elem "Refused"
+                carries r facts
+        it
+            "a termination refused after the provider failed while it read the holding"
+            $ withReleaseRig
+            $ \rig -> do
+                (token, ref) <- reachedHolding rig
+                (env, recorded) <- refusingHolding rig ref
+                r <-
+                    runVia
+                        rig
+                        env
+                        "registry"
+                        "provider-failed termination"
+                        ( ["terminate"]
+                            <> holdingFlags token ref
+                            <> staged rig "failed-terminate.bundle"
+                        )
+                facts <- recorded
+                outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                map factVerdict facts `shouldSatisfy` elem "Refused"
+                carries r facts
+
+{- | The recording environment of the rig whose provider fails every read that
+asks for this output with a typed failure, as a service that cannot answer
+would, and answers every other read as the chain does. The facts the
+capabilities recorded, the failed read among them, are returned with it.
+-}
+refusingHolding :: Rig -> TxIn -> IO (Env, IO [FactRecord])
+refusingHolding rig held = do
+    recorded <- newIORef []
+    let caps0 = capabilities rig
+        (network, provider) = capReads caps0
+        refusing =
+            provider
+                { Cage.acquire = \acquisition use ->
+                    Cage.acquire provider acquisition (use . faulty)
+                }
+        faulty session =
+            session
+                { Cage.outputs = \query ->
+                    if asks query
+                        then
+                            pure
+                                ( Left
+                                    ( Cage.BackendReadFailure
+                                        "the provider cannot answer for the holding"
+                                    )
+                                )
+                        else Cage.outputs session query
+                }
+        asks = \case
+            AtTxIn out -> out == held
+            AnyOf queries -> any asks queries
+            AllOf queries -> any asks queries
+            _ -> False
+        caps =
+            caps0
+                { capReads =
+                    ( network
+                    , observeProvider
+                        unverifiedVerifier
+                        (\fact -> modifyIORef' recorded (fact :))
+                        refusing
+                    )
+                , capFacts = reverse <$> readIORef recorded
+                }
+    pure
+        ( (envOf rig){envWrites = \_ k -> k caps}
+        , reverse <$> readIORef recorded
+        )
