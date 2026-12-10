@@ -64,7 +64,7 @@ import Control.Concurrent
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
 import Control.Monad (forM, forM_, void, when)
-import Control.Tracer (nullTracer)
+import Control.Tracer (Tracer (..))
 import Data.Aeson qualified as Aeson
     ( KeyValue ((.=))
     , Value (Array, Bool, Null)
@@ -84,8 +84,15 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (singleton)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Data.Text qualified as T (isInfixOf, null, pack, unpack)
-import Data.Text.Encoding qualified as TE (decodeUtf8)
+import Data.Text qualified as T
+    ( breakOn
+    , isInfixOf
+    , pack
+    , stripPrefix
+    , takeWhile
+    , unpack
+    )
+import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
 import Singular.CLI (runCommand)
 import Singular.CLI.Command (CLIError (..), parseCommand)
@@ -113,11 +120,13 @@ import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session (Env (..), koiosEnv, txIdHex)
+import Singular.CLI.Trace (Event (..), How (..), Trace (..))
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
     , respond
     , withFakeKoios
     )
+import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Bundle (Bundle (..), decodeBundle)
@@ -151,6 +160,14 @@ import Singular.Registry.SessionIO qualified as SessionIO
     )
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
+import Singular.Registry.Trace
+    ( BackendEvent (..)
+    , ErrorClass (..)
+    , Query (..)
+    , QueryEnd (..)
+    , ReadEvent (..)
+    , ViewOpening (..)
+    )
 import Singular.Registry.TxBuilder.Internal
     ( addrFromKeyHashBytes
     , computeScriptHash
@@ -1219,88 +1236,221 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
             outcomeOf (runReceipt refused) `shouldBe` Just "client-refusal"
             forM_ ["command", "outcome", "reason"] $ \field ->
                 valueAt field (runReceipt refused) `shouldSatisfy` (/= Nothing)
-    it
-        "after a refusal at the startup read of the ordinary write environment: the session evidence follows what the session observed, whatever the service answered"
-        $ withStateRig
-        $ \rig -> do
-            observed <- forM answers $ \(status, body) -> do
-                let scene seen _ = case seenPath seen of
-                        "/genesis" -> respond 200 [] "[{\"networkmagic\":42}]"
-                        "/cli_protocol_params" -> respond status [] body
-                        _ -> respond 404 [] "none"
-                withFakeKoios scene $ \url served -> do
-                    command <-
-                        either (fail . show) pure . parseCommand $
-                            ["registry", "create"]
-                                <> policyArgs
-                                <> externalArgs rig (rigDir rig </> "startup.bundle")
-                                <> [ "--state-dir"
-                                   , rigDir rig </> "startup"
-                                   , "--blueprint"
-                                   , rigBlueprint rig
-                                   , "--koios-url"
-                                   , T.unpack url
-                                   , "--network-magic"
-                                   , "42"
-                                   ]
-                    (code, out, _) <-
-                        captured (runCommand neutralApplication (koiosEnv nullTracer) command)
-                    receipt <- maybe (fail "no receipt") pure (Aeson.decodeStrict out)
-                    code `shouldBe` ExitFailure 12
-                    outcomeOf receipt `shouldBe` Just "node-unavailable"
-                    textAt "reason" receipt `shouldSatisfy` (/= Nothing)
-                    requests <- served
-                    session <- case valueAt "sessionEvidence" receipt of
-                        Just (Aeson.Array sessions) | [one] <- toList sessions -> pure one
-                        other -> fail ("not one session of evidence: " <> take 200 (show other))
-                    let label = textAt "session" session
-                        facts = fromMaybe [] (elementsAt "facts" session)
-                        refused =
-                            [ valueAt "value" fact
-                            | fact <- facts
-                            , textAt "query" fact == Just "Protocol parameters"
-                            , textAt "verdict" fact == Just "Refused"
-                            ]
-                        asked =
+    describe
+        "after a refusal at the startup read of the ordinary write environment"
+        $ do
+            it
+                "the command ends as node-unavailable and its receipt names the exchange the service saw"
+                $ withStateRig
+                $ \rig -> forM_ startupAnswers $ \answer@(status, body) -> do
+                    startup <- refusedAtStartup rig answer
+                    startupExit startup `shouldBe` ExitFailure 12
+                    outcomeOf (startupReceipt startup)
+                        `shouldBe` Just "node-unavailable"
+                    session <- startupSession startup
+                    let asked =
                             length
-                                [() | seen <- requests, seenPath seen == "/cli_protocol_params"]
-                    -- the session's own identity, network and binding, as the provider opened it
-                    label `shouldSatisfy` (/= Nothing)
-                    valueAt "networkMagic" session
-                        `shouldBe` Just (Aeson.toJSON (42 :: Int))
-                    valueAt "binding" session
-                        `shouldBe` Just (Aeson.object ["kind" Aeson..= ("Unbound" :: Text)])
-                    forM_ facts $ \fact -> do
-                        textAt "session" fact `shouldBe` label
-                        valueAt "binding" fact `shouldBe` valueAt "binding" session
-                    -- the exchange the service saw is the exchange the receipt names: the
-                    -- call, how often it was asked, the status and the bytes answered
+                                [ ()
+                                | seen <- startupRequests startup
+                                , seenPath seen == "/cli_protocol_params"
+                                ]
                     case [ source
                          | source <- fromMaybe [] (elementsAt "rawSources" session)
                          , textAt "call" source == Just "cli_protocol_params"
                          ] of
                         [source] -> do
-                            textAt "session" source `shouldBe` label
-                            valueAt "attempts" source `shouldBe` Just (Aeson.toJSON asked)
+                            valueAt "attempts" source
+                                `shouldBe` Just (Aeson.toJSON asked)
                             (valueAt "result" source >>= valueAt "status")
                                 `shouldBe` Just (Aeson.toJSON status)
                             (valueAt "result" source >>= textAt "bodyHex")
                                 `shouldBe` Just (TE.decodeUtf8 (B16.encode body))
                         other ->
-                            fail ("not one exchange of the startup read: " <> show (length other))
-                    -- the refused read, with the refusal the provider reported for it
-                    case refused of
-                        [Just value] ->
-                            (textAt "refusal" value >>= Just . not . T.null) `shouldBe` Just True
-                        other -> fail ("not one refused fact: " <> show (length other))
-                    pure refused
-            -- an answer of another kind leaves another observation, and the receipt follows it
-            case observed of
-                [first, second] -> first `shouldNotBe` second
-                other -> fail ("two answers were served, not " <> show (length other))
-  where
-    answers :: [(Int, BS.ByteString)]
-    answers =
-        [ (200, "[{\"not\":\"protocol parameters\"}]")
-        , (200, "{\"error\":\"maintenance window\"}")
-        ]
+                            fail
+                                ( "not one exchange of the startup read: "
+                                    <> show (length other)
+                                )
+            it
+                "the evidence is of the session the provider opened: its identity, binding and network"
+                $ withStateRig
+                $ \rig -> forM_ startupAnswers $ \answer -> do
+                    startup <- refusedAtStartup rig answer
+                    (opened, binding) <- case openedSessions startup of
+                        [one] -> pure one
+                        other ->
+                            fail
+                                ( "the provider opened "
+                                    <> show (length other)
+                                    <> " sessions, not one"
+                                )
+                    session <- startupSession startup
+                    textAt "session" session `shouldBe` Just opened
+                    (valueAt "binding" session >>= textAt "kind")
+                        `shouldBe` Just binding
+                    valueAt "networkMagic" session
+                        `shouldBe` Just (Aeson.toJSON servedMagic)
+                    forM_ (fromMaybe [] (elementsAt "facts" session)) $ \fact -> do
+                        textAt "session" fact `shouldBe` Just opened
+                        valueAt "binding" fact
+                            `shouldBe` valueAt "binding" session
+                    forM_ (fromMaybe [] (elementsAt "rawSources" session)) $ \source ->
+                        textAt "session" source `shouldBe` Just opened
+            it
+                "the evidence's facts are the reads the session made, and the refusal is what the read raised, whatever the service answered"
+                $ withStateRig
+                $ \rig -> do
+                    refusals <- forM startupAnswers $ \answer -> do
+                        startup <- refusedAtStartup rig answer
+                        (opened, _) <- case openedSessions startup of
+                            [one] -> pure one
+                            other ->
+                                fail
+                                    ( "the provider opened "
+                                        <> show (length other)
+                                        <> " sessions, not one"
+                                    )
+                        session <- startupSession startup
+                        -- the provider's own account of its reads in the session:
+                        -- which call, and how it ended
+                        (call, tag) <- case providerReads opened startup of
+                            [(call, QueryFailed (ErrorClass tag))] -> pure (call, tag)
+                            other ->
+                                fail
+                                    ( "not one failed provider read in the session: "
+                                        <> show (length other)
+                                    )
+                        -- what the read raised, as the command reported it
+                        raised <-
+                            case T.stripPrefix
+                                " could not be used: "
+                                ( snd
+                                    ( T.breakOn
+                                        " could not be used: "
+                                        (fromMaybe "" (textAt "reason" (startupReceipt startup)))
+                                    )
+                                ) of
+                                Just failure -> pure failure
+                                Nothing -> fail "the command's reason does not name the failure"
+                        label <- case lookup call factLabels of
+                            Just one -> pure one
+                            Nothing -> fail ("a read the receipt has no label for: " <> show call)
+                        case fromMaybe [] (elementsAt "facts" session) of
+                            [fact] -> do
+                                textAt "query" fact `shouldBe` Just label
+                                textAt "verdict" fact `shouldBe` Just "Refused"
+                                valueAt "value" fact
+                                    `shouldBe` Just (Aeson.object ["refusal" Aeson..= raised])
+                            other ->
+                                fail
+                                    ( "not one fact of the session: "
+                                        <> show (length other)
+                                    )
+                        -- the constructor the provider traced for the read is the
+                        -- one the refusal begins with
+                        T.takeWhile (/= ' ') raised `shouldBe` tag
+                        pure raised
+                    case refusals of
+                        [first, second] -> first `shouldNotBe` second
+                        other ->
+                            fail
+                                ( "two answers were served, not "
+                                    <> show (length other)
+                                )
+
+{- | How the service answers the startup read of the protocol parameters: a
+well-formed answer of another shape, and an error body. They leave different
+refusals.
+-}
+startupAnswers :: [(Int, BS.ByteString)]
+startupAnswers =
+    [ (200, "[{\"not\":\"protocol parameters\"}]")
+    , (200, "{\"error\":\"maintenance window\"}")
+    ]
+
+-- | The network magic the loopback service serves and the command is told.
+servedMagic :: Int
+servedMagic = 42
+
+{- | The label a receipt gives the fact of a provider read, by the name of the
+call the provider traces for it.
+-}
+factLabels :: [(Text, Text)]
+factLabels = [("protocolParameters", "Protocol parameters")]
+
+{- | The ordinary staged create over the shipping Koios environment and a
+loopback server that answers the startup read with a status and a body, with
+what the command's own trace recorded meanwhile. The trace is an observer of
+the session independent of the receipt: it names the session the provider
+opened and its binding, and each read the provider made in it with how it
+ended.
+-}
+data Startup = Startup
+    { startupExit :: ExitCode
+    , startupReceipt :: Aeson.Value
+    , startupRequests :: [Seen]
+    -- ^ what the service saw
+    , startupEvents :: [Trace]
+    }
+
+refusedAtStartup :: Rig -> (Int, BS.ByteString) -> IO Startup
+refusedAtStartup rig (status, body) = do
+    traced <- newIORef []
+    let scene seen _ = case seenPath seen of
+            "/genesis" ->
+                respond
+                    200
+                    []
+                    ( TE.encodeUtf8
+                        ( "[{\"networkmagic\":"
+                            <> T.pack (show servedMagic)
+                            <> "}]"
+                        )
+                    )
+            "/cli_protocol_params" -> respond status [] body
+            _ -> respond 404 [] "none"
+        env = koiosEnv (Tracer (\event -> modifyIORef' traced (event :)))
+    withFakeKoios scene $ \url served -> do
+        command <-
+            either (fail . show) pure . parseCommand $
+                ["registry", "create"]
+                    <> policyArgs
+                    <> externalArgs rig (rigDir rig </> "startup.bundle")
+                    <> [ "--state-dir"
+                       , rigDir rig </> "startup"
+                       , "--blueprint"
+                       , rigBlueprint rig
+                       , "--koios-url"
+                       , T.unpack url
+                       , "--network-magic"
+                       , show servedMagic
+                       ]
+        (code, out, _) <- captured (runCommand neutralApplication env command)
+        receipt <- maybe (fail "no receipt") pure (Aeson.decodeStrict out)
+        requests <- served
+        events <- reverse <$> readIORef traced
+        pure (Startup code receipt requests events)
+
+-- | The sessions the provider opened, with how each was bound.
+openedSessions :: Startup -> [(Text, Text)]
+openedSessions startup =
+    [ (session, binding)
+    | Trace
+        _
+        (How (Backend (BackendViewOpened (SessionViewOpened session binding)))) <-
+        startupEvents startup
+    ]
+
+-- | The reads the provider made in this session, in order: the call and its end.
+providerReads :: Text -> Startup -> [(Text, QueryEnd)]
+providerReads session startup =
+    [ (queryName q, queryEnd q)
+    | Trace _ (How (Read (Queried q))) <- startupEvents startup
+    , querySource q == koiosSource
+    , querySession q == Just session
+    ]
+
+-- | The one session of evidence a refused startup carries.
+startupSession :: Startup -> IO Aeson.Value
+startupSession startup = case valueAt "sessionEvidence" (startupReceipt startup) of
+    Just (Aeson.Array sessions) | [one] <- toList sessions -> pure one
+    other -> fail ("not one session of evidence: " <> take 200 (show other))
