@@ -81,7 +81,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (fold, toList)
 import Data.Functor.Identity (runIdentity)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (permutations, sort, sortOn, subsequences)
+import Data.List (isInfixOf, permutations, sort, sortOn, subsequences)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
@@ -1305,6 +1305,35 @@ spec = describe "Koios ledger provider constructor" $ do
             void unreadable
                 `shouldBe` Left (NetworkTimeRefusal (TimeSourceMismatch "time manifest"))
 
+    it
+        "leaves the facts, the trace and the refusal of a time source that cannot be read no path of the machine"
+        $ withSystemTempDirectory "time-source"
+        $ \directory -> do
+            let marker = "SYNTHETIC-PATH-MARKER-5b21e0"
+                missing = directory </> marker
+            caps <-
+                newCapabilities
+                    nullTracer
+                    ProviderSettings
+                        { providerUrl = "http://127.0.0.1:1/api/v1"
+                        , providerMagic = 1
+                        , providerTokenFile = Nothing
+                        , providerTimeDirectory = Just missing
+                        }
+            let (network, provider) = capReads caps
+            result <-
+                acquire provider (Latest network) (fmap void . networkTime)
+            facts <- capFacts caps
+            trace <- capTrace caps
+            case result of
+                Right (Left (BackendReadFailure reason)) ->
+                    reason `shouldBe` "time source unreadable: does not exist"
+                _ -> expectationFailure "the unreadable source was not refused by name"
+            facts `shouldSatisfy` (not . null)
+            forM_
+                [show result, show facts, show (encode trace), show (encode facts)]
+                $ \public ->
+                    public `shouldNotSatisfy` isInfixOf marker
     it
         "uses the same constructor in pure State, refuses released reads and binds raw time and parameters"
         $ do
