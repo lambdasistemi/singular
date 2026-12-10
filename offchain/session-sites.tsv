@@ -27,5 +27,5 @@ test/Singular/Registry/StubSession.hs	withAddressOutputs	update	1	carries
 test/Singular/Registry/StubSession.hs	withResolvedOutputs	update	1	carries
 test/Singular/State/StateFoldSpec.hs	discoverWithOrder	update	1	double	reorders the exact answers
 test/Singular/State/StateFoldSpec.hs	spec	update	2	double	counts and withholds exact answers
-test/Singular/State/StatePublicationSpec.hs	spec	update	4	answers-alike	only the answer to a script-carrier query is falsified
+test/Singular/State/StatePublicationSpec.hs	spec	update	3	answers-alike	only the answer to a script-carrier query is falsified
 test/local-services-record/ConfirmationProbe.hs	probeConfirmation	construction	1	builds
