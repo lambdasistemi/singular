@@ -1784,6 +1784,9 @@ evidenceRows = describe
                         )
                 facts <- recorded
                 outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                runExit r `shouldBe` ExitFailure 10
+                maybe "" T.unpack (textAt "reason" (runReceipt r))
+                    `shouldContain` "the provider cannot answer for the holding"
                 map factVerdict facts `shouldSatisfy` elem "Refused"
                 carries r facts
         it
@@ -1804,6 +1807,9 @@ evidenceRows = describe
                         )
                 facts <- recorded
                 outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                runExit r `shouldBe` ExitFailure 10
+                maybe "" T.unpack (textAt "reason" (runReceipt r))
+                    `shouldContain` "the provider cannot answer for the holding"
                 map factVerdict facts `shouldSatisfy` elem "Refused"
                 carries r facts
 
