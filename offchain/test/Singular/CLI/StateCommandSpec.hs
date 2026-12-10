@@ -82,16 +82,9 @@ import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (singleton)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
-import Data.Text qualified as T
-    ( breakOn
-    , isInfixOf
-    , pack
-    , stripPrefix
-    , takeWhile
-    , unpack
-    )
+import Data.Text qualified as T (isInfixOf, pack, takeWhile, unpack)
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
 import Singular.CLI (runCommand)
@@ -120,7 +113,7 @@ import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session (Env (..), koiosEnv, txIdHex)
-import Singular.CLI.Trace (Event (..), How (..), Trace (..))
+import Singular.CLI.Trace (renderJsonLine)
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
     , respond
@@ -160,14 +153,6 @@ import Singular.Registry.SessionIO qualified as SessionIO
     )
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
-import Singular.Registry.Trace
-    ( BackendEvent (..)
-    , ErrorClass (..)
-    , Query (..)
-    , QueryEnd (..)
-    , ReadEvent (..)
-    , ViewOpening (..)
-    )
 import Singular.Registry.TxBuilder.Internal
     ( addrFromKeyHashBytes
     , computeScriptHash
@@ -1296,7 +1281,7 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                     forM_ (fromMaybe [] (elementsAt "rawSources" session)) $ \source ->
                         textAt "session" source `shouldBe` Just opened
             it
-                "the evidence's facts are the reads the session made, and the refusal is what the read raised, whatever the service answered"
+                "the evidence's facts are the reads the session made, and the refusal is the detail the provider traced for that read, whatever the service answered"
                 $ withStateRig
                 $ \rig -> do
                     refusals <- forM startupAnswers $ \answer -> do
@@ -1310,27 +1295,22 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                         <> " sessions, not one"
                                     )
                         session <- startupSession startup
-                        -- the provider's own account of its reads in the session:
-                        -- which call, and how it ended
-                        (call, tag) <- case providerReads opened startup of
-                            [(call, QueryFailed (ErrorClass tag))] -> pure (call, tag)
+                        -- the provider's own account of the session's reads, as the
+                        -- narrated trace wrote them while the command ran
+                        read' <- case failedReads opened startup of
+                            [one] -> pure one
                             other ->
                                 fail
                                     ( "not one failed provider read in the session: "
                                         <> show (length other)
                                     )
-                        -- what the read raised, as the command reported it
-                        raised <-
-                            case T.stripPrefix
-                                " could not be used: "
-                                ( snd
-                                    ( T.breakOn
-                                        " could not be used: "
-                                        (fromMaybe "" (textAt "reason" (startupReceipt startup)))
-                                    )
-                                ) of
-                                Just failure -> pure failure
-                                Nothing -> fail "the command's reason does not name the failure"
+                        let call = fromMaybe "" (textAt "name" read')
+                            tag = fromMaybe "" (textAt "errorClass" read')
+                        detail <- case textAt "refusal" read' of
+                            Just text -> pure text
+                            Nothing ->
+                                fail
+                                    "the provider's trace of the failed read carries no refusal detail"
                         label <- case lookup call factLabels of
                             Just one -> pure one
                             Nothing -> fail ("a read the receipt has no label for: " <> show call)
@@ -1339,16 +1319,15 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                 textAt "query" fact `shouldBe` Just label
                                 textAt "verdict" fact `shouldBe` Just "Refused"
                                 valueAt "value" fact
-                                    `shouldBe` Just (Aeson.object ["refusal" Aeson..= raised])
+                                    `shouldBe` Just (Aeson.object ["refusal" Aeson..= detail])
                             other ->
                                 fail
                                     ( "not one fact of the session: "
                                         <> show (length other)
                                     )
-                        -- the constructor the provider traced for the read is the
-                        -- one the refusal begins with
-                        T.takeWhile (/= ' ') raised `shouldBe` tag
-                        pure raised
+                        -- the constructor the trace names is the one the detail begins with
+                        T.takeWhile (/= ' ') detail `shouldBe` tag
+                        pure detail
                     case refusals of
                         [first, second] -> first `shouldNotBe` second
                         other ->
@@ -1382,14 +1361,15 @@ loopback server that answers the startup read with a status and a body, with
 what the command's own trace recorded meanwhile. The trace is an observer of
 the session independent of the receipt: it names the session the provider
 opened and its binding, and each read the provider made in it with how it
-ended.
+ended and, for a refusal, the detail. Its events are kept as the narrated
+trace writes them.
 -}
 data Startup = Startup
     { startupExit :: ExitCode
     , startupReceipt :: Aeson.Value
     , startupRequests :: [Seen]
     -- ^ what the service saw
-    , startupEvents :: [Trace]
+    , startupTrace :: [Aeson.Value]
     }
 
 refusedAtStartup :: Rig -> (Int, BS.ByteString) -> IO Startup
@@ -1428,25 +1408,33 @@ refusedAtStartup rig (status, body) = do
         receipt <- maybe (fail "no receipt") pure (Aeson.decodeStrict out)
         requests <- served
         events <- reverse <$> readIORef traced
-        pure (Startup code receipt requests events)
+        pure
+            Startup
+                { startupExit = code
+                , startupReceipt = receipt
+                , startupRequests = requests
+                , startupTrace = mapMaybe (Aeson.decodeStrict . renderJsonLine) events
+                }
 
 -- | The sessions the provider opened, with how each was bound.
 openedSessions :: Startup -> [(Text, Text)]
 openedSessions startup =
     [ (session, binding)
-    | Trace
-        _
-        (How (Backend (BackendViewOpened (SessionViewOpened session binding)))) <-
-        startupEvents startup
+    | line <- startupTrace startup
+    , textAt "event" line == Just "backend-view-opened"
+    , Just session <- [textAt "session" line]
+    , Just binding <- [textAt "binding" line]
     ]
 
--- | The reads the provider made in this session, in order: the call and its end.
-providerReads :: Text -> Startup -> [(Text, QueryEnd)]
-providerReads session startup =
-    [ (queryName q, queryEnd q)
-    | Trace _ (How (Read (Queried q))) <- startupEvents startup
-    , querySource q == koiosSource
-    , querySession q == Just session
+-- | The reads the provider made in this session that ended as a failure.
+failedReads :: Text -> Startup -> [Aeson.Value]
+failedReads session startup =
+    [ line
+    | line <- startupTrace startup
+    , textAt "event" line == Just "query"
+    , textAt "source" line == Just koiosSource
+    , textAt "session" line == Just session
+    , textAt "outcome" line == Just "failed"
     ]
 
 -- | The one session of evidence a refused startup carries.

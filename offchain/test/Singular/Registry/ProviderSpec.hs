@@ -1,4 +1,6 @@
 {-# LANGUAGE NumericUnderscores #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 {- | Retained generic raw-source and common time obligations. Original
 atomic node/indexer requirements are published uncovered by ContractSuite;
@@ -8,18 +10,38 @@ module Singular.Registry.ProviderSpec (spec) where
 
 import Cardano.Ledger.Api.PParams (emptyPParams)
 import Cardano.Slotting.Slot (SlotNo (..))
+import Control.Exception (ErrorCall (..), throwIO, try)
+import Control.Monad (void)
+import Control.Tracer (Tracer (..))
+import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString qualified as BS
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Singular.CLI.Trace
+    ( Event (..)
+    , How (..)
+    , Trace (..)
+    , renderJsonLine
+    )
 import Singular.Registry.ContractMemory (memoryHarness)
 import Singular.Registry.ContractSuite (contractSuite)
 import Singular.Registry.Evidence (value)
 import Singular.Registry.LedgerProvider
-    ( Network (..)
+    ( Acquisition (..)
+    , LedgerProvider (..)
+    , Network (..)
     , ReadFailure (..)
     , Session (..)
+    , SubmitResult (..)
     , TipObservation (..)
     )
 import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
+import Singular.Registry.ProviderTrace (tracedLedgerProvider)
 import Singular.Registry.RawChainFixture
     ( ChainFacts (..)
     , advanceChain
@@ -29,6 +51,7 @@ import Singular.Registry.RawChainFixture
     )
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.SessionServices qualified as Common
+import Singular.Registry.StubSession (stubSession)
 import Singular.Registry.SyntheticTime (syntheticTime)
 import Test.Hspec
 
@@ -94,6 +117,53 @@ spec = describe
             escaped <- Services.withLatest (rawChainProvider chain) pure
             Common.floorSlot escaped 5_000
                 `shouldReturn` Left (Common.ServiceReadFailure (ReleasedSession (sessionId escaped)))
+        it
+            "the narrated trace names the refusal a provider returns as a value beside its class, and names none for an answered read or a thrown exception"
+            $ do
+                recorded <- newIORef []
+                let refusal = BackendReadFailure "fixture refuses the served network"
+                    session =
+                        stubSession
+                            { servedNetwork = pure (Left refusal)
+                            , networkTime = throwIO (ErrorCall "producer CRED-7f3a9")
+                            }
+                    provider =
+                        tracedLedgerProvider
+                            "fixture"
+                            (Tracer (\event -> modifyIORef' recorded (event :)))
+                            LedgerProvider
+                                { acquire = \_ action -> Right <$> action session
+                                , submitTx = \_ _ -> pure (SubmitFailed "unused")
+                                }
+                result <-
+                    acquire provider (Latest (Network 42)) $ \s -> do
+                        void (servedNetwork s)
+                        void (tipObservation s)
+                        try (networkTime s)
+                case result of
+                    Right (Left (failure :: ErrorCall)) ->
+                        show failure `shouldBe` "producer CRED-7f3a9"
+                    _ ->
+                        expectationFailure "the thrown read was not rethrown to its caller"
+                rendered <-
+                    map (renderJsonLine . Trace [] . How . Read)
+                        . reverse
+                        <$> readIORef recorded
+                let queries = mapMaybe Aeson.decodeStrict rendered :: [Aeson.Object]
+                    text key row = case KeyMap.lookup key row of
+                        Just (Aeson.String t) -> Just t
+                        _ -> Nothing
+                    lineOf name = [row | row <- queries, text "name" row == Just (name :: Text)]
+                map (text "refusal") (lineOf "servedNetwork")
+                    `shouldBe` [Just (T.pack (show refusal))]
+                map (text "errorClass") (lineOf "servedNetwork")
+                    `shouldBe` [Just "BackendReadFailure"]
+                map (text "outcome") (lineOf "tip") `shouldBe` [Just "answered"]
+                map (text "refusal") (lineOf "tip") `shouldBe` [Nothing]
+                map (text "errorClass") (lineOf "networkTime")
+                    `shouldBe` [Just "ErrorCall"]
+                map (text "refusal") (lineOf "networkTime") `shouldBe` [Nothing]
+                BS.concat rendered `shouldNotSatisfy` BS.isInfixOf "CRED-7f3a9"
 
 genesis :: ChainFacts
 genesis =
