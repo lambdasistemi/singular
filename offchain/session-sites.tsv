@@ -1,16 +1,22 @@
-# Every place in this package that sets the exact read of a ledger session,
-# and what a reviewer decided about it. The census discovers the places
-# from the sources and requires this table to agree. Tab-separated columns:
+# Every place in this package, and in the two packages nested in it, that sets
+# the exact read of a ledger session, and what a reviewer decided about it.
+# The census discovers the places from the sources and requires this table to
+# agree. Tab-separated columns:
 # file (relative to this directory), top-level binding, update or construction,
 # number of sites, decision, and the reason for a decision that withholds the
 # several-reference read. The decisions are described in
 # Singular.Registry.SessionSites.
+#
+# The ledger-provider interface (singular-ledger-provider) and the Koios
+# backend (koios-ledger-provider) are classified here: neither has a suite of
+# its own that runs the census, and the registry suite reads their sources and
+# this table in the same run.
 
-lib/Singular/Provider/Koios/Provider.hs	koiosProvider	construction	1	builds
+koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs	koiosProvider	construction	1	builds
 lib/Singular/Registry/Lifecycle.hs	fundingView	update	1	answers-alike	only the answers of address queries are filtered
-local-services/Singular/Registry/ChainedView.hs	chainedSession	update	1	carries
-local-services/Singular/Registry/ProviderTrace.hs	tracedLedgerProvider	update	1	carries
-local-services/Singular/Registry/SessionEvidence.hs	observeSession	update	1	carries
+singular-ledger-provider/src/Singular/Registry/ChainedView.hs	chainedSession	update	1	carries
+singular-ledger-provider/src/Singular/Registry/ProviderTrace.hs	tracedLedgerProvider	update	1	carries
+singular-ledger-provider/src/Singular/Registry/SessionEvidence.hs	observeSession	update	1	carries
 test/Singular/CLI/BundleCheckSpec.hs	capabilitiesOf	update	1	double	counts the exact queries a bundle check makes
 test/Singular/CLI/InspectSpec.hs	inspectPolicy	update	1	world	its exact read answers no output reference
 test/Singular/CLI/InspectSpec.hs	withReader	update	1	world	its exact read answers no output reference

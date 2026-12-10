@@ -21,8 +21,11 @@ record update is told from a construction.
 
 The reviewer's decisions are kept with the package whose sites they
 classify, one tab-separated file per package, so a package carries the account
-of its own sites and the census reads them all at run time. Blank lines and
-lines starting with @#@ are ignored, and each other line has the columns
+of its own sites and the census reads them all at run time. A package nested
+in another, with no suite of its own that runs the census, has no table: the
+enclosing package's table classifies its sites, naming its files below its own
+directory. Blank lines and lines starting with @#@ are ignored, and each other
+line has the columns
 
 > file  binding  kind  count  decision  reason
 

@@ -14,8 +14,12 @@ of the ledger-provider session and requires each to be classified: a new wrapper
 classified site that disappears cannot stay on the list.
 
 The classifications are the tables that sit in the packages whose sites they
-describe, found by their file name and read at run time like the sources; a package that has sites and no table has unclassified sites. The
-scan reads source text, so it only proposes the extent. Each classified
+describe, found by their file name and read at run time like the sources; a
+package that has sites and no table has unclassified sites. A package nested
+in another and without a suite that runs the census is classified by the
+enclosing package's table, as the ledger-provider interface and the Koios
+backend are by the registry's. The scan reads source text, so it only
+proposes the extent. Each classified
 site is exercised by behavioural tests in
 "Singular.Registry.ReferencedOutputsSpec" or is a fixture that supplies no
 batch read at all; the controls below prove the scan finds what it must and
@@ -243,11 +247,16 @@ spec = describe "every place that sets a session's exact read" $ do
                     <> " packages: "
                     <> unwords [package <> " (" <> show n <> ")" | (package, n) <- counts]
             -- the packages are discovered from their descriptions, never listed;
-            -- the two that are not applications must be among them, so a
-            -- bundle that left either out is red (an application checks its
-            -- own sites in its own suite)
+            -- the ones that are not applications must be among them, so a
+            -- bundle that left any out is red, whatever sites it holds (an
+            -- application checks its own sites in its own suite)
             [ required
-              | required <- ["offchain", "conformance"]
+              | required <-
+                    [ "offchain"
+                    , "offchain/singular-ledger-provider"
+                    , "offchain/koios-ledger-provider"
+                    , "conformance"
+                    ]
               , required `notElem` packages
               ]
                 `shouldBe` []
