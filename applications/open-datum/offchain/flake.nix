@@ -179,6 +179,7 @@
             export OPEN_DATUM_BLUEPRINT=${openDatumBlueprint}
             export OPEN_DATUM_SCRIPT_IDENTITY=${../onchain/script-identity.json}
             export SINGULAR_STATE_BLUEPRINT=${singularStateBlueprint}
+            export SINGULAR_PACKAGE_SOURCES=${appSrc}
             cd "$fixture_dir"
             ${pkgs.lib.getExe openDatumComponents.tests.open-datum-tests} "$@"
           '';

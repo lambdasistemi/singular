@@ -25,17 +25,14 @@ disagreement, in every package it discovers.
 module Singular.Registry.SessionSitesSpec (spec) where
 
 import Control.Monad (filterM, forM, forM_, unless)
-import Data.List (isPrefixOf, nub, sort)
+import Data.List (isPrefixOf, nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import System.Directory
-    ( doesDirectoryExist
-    , doesFileExist
-    , listDirectory
-    )
+import System.Directory (doesDirectoryExist, doesFileExist)
 import System.Environment (lookupEnv)
 import System.FilePath
     ( takeDirectory
@@ -51,43 +48,15 @@ import Singular.Registry.SessionSites
     , Kind (..)
     , Site
     , classifications
+    , disagreements
+    , expectedSites
     , outputSites
     , packageDirectories
+    , sourceFiles
     , supplies
+    , tableName
     , unscannedPackages
     )
-
-{- | The sites the tables say exist: each with the batch read the record
-is said to set, which the scan derives from the source and must agree with.
--}
-expectedSites
-    :: Map Site (Int, Disposition) -> Map (FilePath, Text, Kind, Batch) Int
-expectedSites classified =
-    Map.fromList
-        [ ((file, binding, kind, supplies disposition), count)
-        | ((file, binding, kind), (count, disposition)) <-
-            Map.toList classified
-        ]
-
--- | The name of the file that classifies the sites of the package that holds it.
-tableName :: FilePath
-tableName = "session-sites.tsv"
-
-{- | Where the scan and the tables disagree: each site whose number the scan
-found differs from the number the tables say, with both numbers, so a
-failure names the sites and nothing else.
--}
-disagreements
-    :: Map (FilePath, Text, Kind, Batch) Int
-    -> Map (FilePath, Text, Kind, Batch) Int
-    -> [((FilePath, Text, Kind, Batch), Int, Int)]
-disagreements found said =
-    [ (site, inFound, inSaid)
-    | site <- Map.keys (Map.union found said)
-    , let inFound = Map.findWithDefault 0 site found
-          inSaid = Map.findWithDefault 0 site said
-    , inFound /= inSaid
-    ]
 
 {- | What the census reads: every Haskell source of the repository with its
 path from the repository root, every package description's path, and the
@@ -124,32 +93,6 @@ repositoryRoot =
                         ioError . userError $
                             "no repository sources: SINGULAR_HASKELL_SOURCES is unset and no checkout is above the working directory"
 
-{- | The relative paths of the Haskell sources, package descriptions and
-tables of session sites under a root.
--}
-repositoryFiles :: FilePath -> IO [FilePath]
-repositoryFiles root = go ""
-  where
-    go directory = do
-        names <- sort <$> listDirectory (root </> directory)
-        fmap concat . forM names $ \name -> do
-            let path = if null directory then name else directory </> name
-            isDirectory <- doesDirectoryExist (root </> path)
-            if isDirectory
-                then if skipped name then pure [] else go path
-                else
-                    pure
-                        [ path
-                        | takeExtension name `elem` [".hs", ".cabal"] || name == tableName
-                        ]
-    -- build output, worktree copies and recorded fixtures are not sources
-    skipped name =
-        "." `isPrefixOf` name
-            || name == "dist-newstyle"
-            || name == "fixtures"
-            || name == "result"
-            || "result-" `isPrefixOf` name
-
 -- | Where the scan of these sources disagrees with the tables of the repository.
 censusOf
     :: Repository
@@ -163,7 +106,7 @@ censusOf repository sources =
 readRepository :: IO Repository
 readRepository = do
     root <- repositoryRoot
-    files <- repositoryFiles root
+    files <- sourceFiles root
     let readAll wanted =
             forM (filter wanted files) $ \file ->
                 (,) file <$> TIO.readFile (root </> file)
@@ -317,6 +260,16 @@ spec = describe "every place that sets a session's exact read" $ do
             [ table
               | table <- repositoryTables repository
               , takeDirectory table `notElem` repositoryPackages repository
+              ]
+                `shouldBe` []
+        it "gives every package that has a table the registry's own scanner" $ \repository -> do
+            let scanner = "test/Singular/Registry/SessionSites.hs"
+                sources = Map.fromList (repositorySources repository)
+                registrys = Map.lookup ("offchain" </> scanner) sources
+            registrys `shouldSatisfy` isJust
+            [ package
+              | package <- map takeDirectory (repositoryTables repository)
+              , Map.lookup (package </> scanner) sources /= registrys
               ]
                 `shouldBe` []
         it

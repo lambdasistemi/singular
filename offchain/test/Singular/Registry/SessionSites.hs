@@ -43,18 +43,31 @@ where @file@ is relative to the table's own directory, @kind@ is @update@ or
 
 A decision that withholds the several-reference read gives its reason in the
 last column; one that supplies it gives none.
+
+Every package that has a table also carries this module, unchanged, and its
+own suite runs the census over its own package, so the extent of its sites
+is checked by a suite that does not depend on another suite's snapshot of
+the repository; the repository-wide census requires each copy to equal the
+registry's.
 -}
 module Singular.Registry.SessionSites
     ( Kind (..)
     , Batch (..)
     , Disposition (..)
     , Site
+    , Found
     , supplies
     , classifications
+    , expectedSites
+    , disagreements
     , outputSites
+    , tableName
+    , sourceFiles
     , packageDirectories
     , unscannedPackages
     ) where
+
+import Control.Monad (forM)
 
 import Data.Char (isAlphaNum, isLower, isSpace, isUpper)
 import Data.List (group, isPrefixOf, nub, sort, sortOn)
@@ -63,6 +76,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath
     ( isRelative
     , normalise
@@ -191,12 +205,17 @@ tableRows table text =
                     )
             | otherwise = Right (disposition reason)
 
+{- | What the scan found, or what the tables say exist: for each file,
+enclosing top-level binding, kind and whether the same record sets
+@referencedOutputs@, the number of sites.
+-}
+type Found = Map (FilePath, Text, Kind, Batch) Int
+
 {- | Every site setting the session's @outputs@ field, with the number of
 such sites for each file, enclosing top-level binding, kind and whether the
 same record sets @referencedOutputs@.
 -}
-outputSites
-    :: [(FilePath, Text)] -> Map (FilePath, Text, Kind, Batch) Int
+outputSites :: [(FilePath, Text)] -> Found
 outputSites sources =
     Map.fromListWith
         (+)
@@ -443,6 +462,66 @@ bindingAt text position =
         , "class"
         , "deriving"
         ]
+
+-- ---------------------------------------------------------------------
+-- The census: what the scan found against what the tables say
+-- ---------------------------------------------------------------------
+
+-- | The name of the file that classifies the sites of the package that holds it.
+tableName :: FilePath
+tableName = "session-sites.tsv"
+
+{- | The sites the tables say exist: each with the batch read the record is
+said to set, which the scan derives from the source and must agree with.
+-}
+expectedSites :: Map Site (Int, Disposition) -> Found
+expectedSites classified =
+    Map.fromList
+        [ ((file, binding, kind, supplies disposition), count)
+        | ((file, binding, kind), (count, disposition)) <-
+            Map.toList classified
+        ]
+
+{- | Where the scan and the tables disagree: each site whose number the scan
+found differs from the number the tables say, with both numbers, so a
+failure names the sites and nothing else.
+-}
+disagreements
+    :: Found -> Found -> [((FilePath, Text, Kind, Batch), Int, Int)]
+disagreements found said =
+    [ (site, inFound, inSaid)
+    | site <- Map.keys (Map.union found said)
+    , let inFound = Map.findWithDefault 0 site found
+          inSaid = Map.findWithDefault 0 site said
+    , inFound /= inSaid
+    ]
+
+{- | The relative paths of the Haskell sources, package descriptions and
+tables of session sites under a root. Build output, worktree copies and
+recorded fixtures are not sources.
+-}
+sourceFiles :: FilePath -> IO [FilePath]
+sourceFiles root = go ""
+  where
+    go directory = do
+        names <- sort <$> listDirectory (root </> directory)
+        fmap concat . forM names $ \name -> do
+            let path = if null directory then name else directory </> name
+            isDirectory <- doesDirectoryExist (root </> path)
+            if isDirectory
+                then if skipped name then pure [] else go path
+                else
+                    pure
+                        [ path
+                        | takeExtension name `elem` [".hs", ".cabal"]
+                            || name == tableName
+                        ]
+    skipped name =
+        "." `isPrefixOf` name
+            || name == "dist-newstyle"
+            || name == "fixtures"
+            || name == "result"
+            || "result-" `isPrefixOf` name
 
 -- ---------------------------------------------------------------------
 -- Which packages were read
