@@ -1,7 +1,7 @@
 {
     "bundle": {
         "hash": "fdb4c74d6abf3e1fce3a8b4ec092135944008bd3b98bde4af133203f5f6e7bd7",
-        "saved": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/state-create/net-1/499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679-/wallets/15caba98867f02ba56f8cb008b852b043d2b7c82ff2872e00c0c5ce5/submissions/bundle-fdb4c74d6abf3e1fce3a8b4ec092135944008bd3b98bde4af133203f5f6e7bd7.bundle",
+        "saved": "$SCRATCH/state-create/net-1/499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679-/wallets/15caba98867f02ba56f8cb008b852b043d2b7c82ff2872e00c0c5ce5/submissions/bundle-fdb4c74d6abf3e1fce3a8b4ec092135944008bd3b98bde4af133203f5f6e7bd7.bundle",
         "signers": [
             "addr_test1vq2u4w5csels9wjklr9spzu99vzr62mustljsuhqpsx9eeg5qgklt"
         ],
@@ -15,7 +15,7 @@
                 "step": "create"
             }
         ],
-        "written": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/create-open-datum.bundle"
+        "written": "$SCRATCH/create-open-datum.bundle"
     },
     "command": "create",
     "expected": {

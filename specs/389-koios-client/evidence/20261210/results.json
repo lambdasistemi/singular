@@ -3,7 +3,7 @@
     "name": "singular-inspect-alice",
     "exit": 0,
     "wall_ms": 4484,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-result/bin/singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "command": "singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -46,7 +46,7 @@
     "name": "singular-inspect-bob",
     "exit": 0,
     "wall_ms": 3656,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-result/bin/singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key bob --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "command": "singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key bob --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -56,7 +56,7 @@
     "name": "singular-inspect-never",
     "exit": 0,
     "wall_ms": 3316,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-result/bin/singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key nobody-here --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "command": "singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key nobody-here --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -66,7 +66,7 @@
     "name": "opendatum-inspect-alice",
     "exit": 0,
     "wall_ms": 4426,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/open-datum-result/bin/open-datum inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "command": "open-datum inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -76,7 +76,7 @@
     "name": "tip",
     "exit": 0,
     "wall_ms": 359,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tip",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tip",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -86,7 +86,7 @@
     "name": "genesis",
     "exit": 0,
     "wall_ms": 359,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 genesis",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 genesis",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -96,7 +96,7 @@
     "name": "address-utxos",
     "exit": 0,
     "wall_ms": 767,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 address_utxos:<alice.addr>",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 address_utxos:addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -106,7 +106,7 @@
     "name": "asset-utxos",
     "exit": 0,
     "wall_ms": 600,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_utxos:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_utxos:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -116,7 +116,7 @@
     "name": "asset-txs",
     "exit": 0,
     "wall_ms": 1019,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_txs:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_txs:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -126,7 +126,7 @@
     "name": "tx-info",
     "exit": 0,
     "wall_ms": 356,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_info:2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_info:2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -136,7 +136,7 @@
     "name": "tx-cbor",
     "exit": 0,
     "wall_ms": 584,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_cbor:2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_cbor:2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -146,7 +146,7 @@
     "name": "tx-cbor-last",
     "exit": 0,
     "wall_ms": 626,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_cbor:54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_cbor:54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -156,7 +156,7 @@
     "name": "tx-status",
     "exit": 0,
     "wall_ms": 376,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_status:54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_status:54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -166,7 +166,7 @@
     "name": "epoch-params",
     "exit": 0,
     "wall_ms": 484,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 epoch_params:330",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 epoch_params:330",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -176,7 +176,7 @@
     "name": "cli-protocol-params",
     "exit": 0,
     "wall_ms": 656,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 cli_protocol_params",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 cli_protocol_params",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -186,7 +186,7 @@
     "name": "account-registered",
     "exit": 0,
     "wall_ms": 317,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 account_info:stake_test17zy7ujlley7twgsnlqmpkue5338vgkqucz2uky864020czgktxcpl",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 account_info:stake_test17zy7ujlley7twgsnlqmpkue5338vgkqucz2uky864020czgktxcpl",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -196,7 +196,7 @@
     "name": "account-unregistered",
     "exit": 0,
     "wall_ms": 416,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 account_info:stake_test17r5ar06gltlpcvvtuv7e7p06x9cn0mqaqsazsllqgwu32jss2sprr",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 account_info:stake_test17r5ar06gltlpcvvtuv7e7p06x9cn0mqaqsazsllqgwu32jss2sprr",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -206,7 +206,7 @@
     "name": "policy-asset-list",
     "exit": 0,
     "wall_ms": 322,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 policy_asset_list:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 policy_asset_list:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -216,7 +216,7 @@
     "name": "asset-info",
     "exit": 0,
     "wall_ms": 631,
-    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_info:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+    "command": "singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_info:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
     "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
@@ -274,29 +274,32 @@
         "max_ms": 114.928
       }
     },
-    "trace": "staged/create.trace.jsonl"
+    "trace": "staged/create.trace.jsonl",
+    "command": "open-datum create --state-dir $SCRATCH/state-create --blueprint $BLUEPRINT --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vq2u4w5csels9wjklr9spzu99vzr62mustljsuhqpsx9eeg5qgklt --bundle $SCRATCH/create-open-datum.bundle --receipt $SCRATCH/create-open-datum.receipt.json --trace how --trace-to file:create-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "insert-open-datum-payload-refused",
     "exit": 10,
     "wall_ms": 89,
     "outcome": "client-refusal",
-    "reason": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON",
+    "reason": "$SCRATCH/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON",
     "evidence": "staged/insert.payload-refused.out",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
-    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "command": "open-datum insert --state-dir $SCRATCH/state-insert --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key smoke-389 --payload $SCRATCH/payload.json --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2 --bundle $SCRATCH/insert-open-datum.bundle --receipt $SCRATCH/insert-open-datum.receipt.json --trace how --trace-to file:insert-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "update-open-datum-payload-refused",
     "exit": 10,
     "wall_ms": 98,
     "outcome": "client-refusal",
-    "reason": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON",
+    "reason": "$SCRATCH/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON",
     "evidence": "staged/update.payload-refused.out",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
-    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "command": "open-datum update --state-dir $SCRATCH/state-update --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --payload $SCRATCH/payload.json --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/update-open-datum.bundle --receipt $SCRATCH/update-open-datum.receipt.json --trace how --trace-to file:update-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "terminate-open-datum",
@@ -350,7 +353,8 @@
         "max_ms": 58.802
       }
     },
-    "trace": "staged/terminate.trace.jsonl"
+    "trace": "staged/terminate.trace.jsonl",
+    "command": "open-datum terminate --state-dir $SCRATCH/state-terminate --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/terminate-open-datum.bundle --receipt $SCRATCH/terminate-open-datum.receipt.json --trace how --trace-to file:terminate-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "insert-open-datum-deposit-refused",
@@ -361,7 +365,8 @@
     "evidence": "staged/insert.deposit-refused.out",
     "koios_url": "https://preprod.koios.rest/api/v1",
     "schema_revision": "v1.4.2",
-    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "command": "open-datum insert --state-dir $SCRATCH/state-insert --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key smoke-389 --payload $SCRATCH/payload-plain.json --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2 --bundle $SCRATCH/insert-open-datum.bundle --receipt $SCRATCH/insert-open-datum.receipt.json --trace how --trace-to file:insert-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "update-open-datum",
@@ -415,7 +420,8 @@
         "max_ms": 59.745
       }
     },
-    "trace": "staged/update.trace.jsonl"
+    "trace": "staged/update.trace.jsonl",
+    "command": "open-datum update --state-dir $SCRATCH/state-update --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --payload $SCRATCH/payload-plain.json --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/update-open-datum.bundle --receipt $SCRATCH/update-open-datum.receipt.json --trace how --trace-to file:update-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "insert-open-datum",
@@ -484,7 +490,8 @@
         "max_ms": 116.886
       }
     },
-    "trace": "staged/insert.trace.jsonl"
+    "trace": "staged/insert.trace.jsonl",
+    "command": "open-datum insert --state-dir $SCRATCH/state-insert --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key smoke-389 --payload $SCRATCH/payload-plain.json --deposit 3000000 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2 --bundle $SCRATCH/insert-open-datum.bundle --receipt $SCRATCH/insert-open-datum.receipt.json --trace how --trace-to file:insert-open-datum.trace.jsonl --trace-format json"
   },
   {
     "name": "insert-open-datum-with-phase-log",
@@ -578,6 +585,7 @@
         "max_ms": 60.813
       }
     },
-    "phase_log": "staged/insert.phase.jsonl"
+    "phase_log": "staged/insert.phase.jsonl",
+    "command": "SINGULAR_LOG=$SCRATCH/insert.phase.jsonl open-datum insert --state-dir $SCRATCH/state-insert-phase --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key smoke-389 --payload $SCRATCH/payload-plain.json --deposit 3000000 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2 --bundle $SCRATCH/insert-phase.bundle --receipt $SCRATCH/insert-phase.receipt.json"
   }
 ]

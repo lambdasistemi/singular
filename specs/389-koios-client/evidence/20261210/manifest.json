@@ -151,8 +151,8 @@
   },
   {
     "file": "results.json",
-    "raw_sha256": "3b6d437647f99d8612688872da488ac2a58482426c2dcf2d48a58d2654116977",
-    "raw_bytes": 19674
+    "raw_sha256": "2eca87c6cfc3245be2e50beb4d70dadf201e5cfa614b6728084ea5a7f077a2d1",
+    "raw_bytes": 22800
   },
   {
     "file": "schema-receipt.json",
@@ -191,13 +191,13 @@
   },
   {
     "file": "staged/create.out",
-    "raw_sha256": "c2e9536e78e8137f03380e09bfd6a561e88840e82786633c985810aa473d60af",
-    "raw_bytes": 3794
+    "raw_sha256": "65ed7da49acbd8986a6e8bb8b18b9e22dbc65a9fa8fdb7ac1c7d64270f4b8af7",
+    "raw_bytes": 3650
   },
   {
     "file": "staged/create.receipt.json",
-    "raw_sha256": "c2e9536e78e8137f03380e09bfd6a561e88840e82786633c985810aa473d60af",
-    "raw_bytes": 3794
+    "raw_sha256": "65ed7da49acbd8986a6e8bb8b18b9e22dbc65a9fa8fdb7ac1c7d64270f4b8af7",
+    "raw_bytes": 3650
   },
   {
     "file": "staged/create.trace.jsonl",
@@ -211,13 +211,13 @@
   },
   {
     "file": "staged/insert.out",
-    "raw_sha256": "00a85b823788eaa987e8ff99cc27f6f6e865a21d8824458b3370c31701d92f59",
-    "raw_bytes": 2248
+    "raw_sha256": "9c580c3550db7e064fb11eebd538d1a6961d5a8238a416043d792daf58281687",
+    "raw_bytes": 2104
   },
   {
     "file": "staged/insert.payload-refused.out",
-    "raw_sha256": "1c5b42979e0e9535c22426bb8fd057a6b91d53b7ccb17959082a56d679df13e2",
-    "raw_bytes": 352
+    "raw_sha256": "61d20b9131ba9a14feea8637a1eb56955f7283a7a9eeddedd9ba1826f0320b54",
+    "raw_bytes": 280
   },
   {
     "file": "staged/insert.phase.jsonl",
@@ -226,13 +226,13 @@
   },
   {
     "file": "staged/insert.phase-run.out",
-    "raw_sha256": "16a270d94e370043dde8cea3496cee842c4caaf9d989d80d972969a299ef5df8",
-    "raw_bytes": 2249
+    "raw_sha256": "f8ea23399e6aa2408a2bc8312c15409948002d1a89220e7404d44d4788f4623a",
+    "raw_bytes": 2105
   },
   {
     "file": "staged/insert.receipt.json",
-    "raw_sha256": "00a85b823788eaa987e8ff99cc27f6f6e865a21d8824458b3370c31701d92f59",
-    "raw_bytes": 2248
+    "raw_sha256": "9c580c3550db7e064fb11eebd538d1a6961d5a8238a416043d792daf58281687",
+    "raw_bytes": 2104
   },
   {
     "file": "staged/insert.trace.jsonl",
@@ -291,8 +291,8 @@
   },
   {
     "file": "staged/update.payload-refused.out",
-    "raw_sha256": "84119602b3a117a5dc5593d478d240204423a7ff1a3b94849dede48d48dac863",
-    "raw_bytes": 352
+    "raw_sha256": "1a886e187090775b375951df2729cff4c39dbda2c02f39e7cd48dee3ee47573c",
+    "raw_bytes": 280
   },
   {
     "file": "staged/update.receipt.json",

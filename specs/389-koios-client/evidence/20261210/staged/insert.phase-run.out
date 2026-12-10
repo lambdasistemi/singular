@@ -1,7 +1,7 @@
 {
     "bundle": {
         "hash": "70780eccd7c2d534d6462559d58ce4e63046baa7ab51326fd0d79fcafee297f3",
-        "saved": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/state-insert-phase/net-1/499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679-f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2/wallets/bf89785239f56e659bcaeb70d3a64ad1817980e80d4031a7ae87317b/submissions/bundle-70780eccd7c2d534d6462559d58ce4e63046baa7ab51326fd0d79fcafee297f3.bundle",
+        "saved": "$SCRATCH/state-insert-phase/net-1/499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679-f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2/wallets/bf89785239f56e659bcaeb70d3a64ad1817980e80d4031a7ae87317b/submissions/bundle-70780eccd7c2d534d6462559d58ce4e63046baa7ab51326fd0d79fcafee297f3.bundle",
         "signers": [
             "addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2"
         ],
@@ -15,7 +15,7 @@
                 "step": "book"
             }
         ],
-        "written": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/insert-phase.bundle"
+        "written": "$SCRATCH/insert-phase.bundle"
     },
     "command": "insert",
     "expected": {

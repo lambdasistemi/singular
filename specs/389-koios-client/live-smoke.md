@@ -12,6 +12,16 @@ Every command, its exit status and its wall time are in
 [results.json](evidence/20261210/results.json); the files named below are in
 [evidence/20261210](evidence/20261210/manifest.json), each bound by SHA-256.
 
+The executables were built from that commit: `singular` with `cd offchain && nix build .#singular`, `open-datum` with
+`cd applications/open-datum/offchain && nix build .#open-datum`, and the read-only probe `singular-koios` with
+`cd offchain && nix develop -c cabal build singular-koios -O0` (the flake does not expose it as a package). The commands in
+`results.json` are written as run with those executables on the path. `$SCRATCH` is an empty directory, the working directory of the
+write runs, with a fresh state directory below it for each run; `$BLUEPRINT` is `onchain/plutus.json` of the version 1.0.0 release
+(SHA-256 `70633945a082f16be144ea25a60788710165b569f890c18d047880386908b694`). Two payload files were used: `payload.json`
+containing `{"int":389}` and `payload-plain.json` containing `{"smoke":389}`. In the committed outputs the absolute locations of the
+scratch directory, the executables and the blueprint were replaced by these names, and `results.json` carries the commands of the
+write runs; values, timings and outcomes are as recorded.
+
 ## What the client reads
 
 `singular-koios probe`, one invocation per call. Wall time includes the process start.
