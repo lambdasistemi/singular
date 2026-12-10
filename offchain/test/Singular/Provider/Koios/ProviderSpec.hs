@@ -47,14 +47,22 @@ import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Concurrent
-    ( newEmptyMVar
+    ( forkIO
+    , newEmptyMVar
     , putMVar
     , readMVar
+    , takeMVar
     , threadDelay
     , tryPutMVar
     )
-import Control.Exception (IOException, finally, throwIO, try)
-import Control.Monad (forM_, void)
+import Control.Exception
+    ( IOException
+    , SomeException
+    , finally
+    , throwIO
+    , try
+    )
+import Control.Monad (forM_, void, when)
 import Control.Monad.State.Strict
     ( State
     , execState
@@ -80,7 +88,13 @@ import Data.ByteString.Char8 qualified as BS8
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (fold, toList)
 import Data.Functor.Identity (runIdentity)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef
+    ( atomicModifyIORef'
+    , modifyIORef'
+    , newIORef
+    , readIORef
+    , writeIORef
+    )
 import Data.List (isInfixOf, permutations, sort, sortOn, subsequences)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
@@ -2345,6 +2359,84 @@ spec = describe "Koios ledger provider constructor" $ do
                     , Just (Object result) <- [KM.lookup "result" event]
                     ]
             map (KM.member "bodyHex") results `shouldBe` [False, True]
+            LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf text
+
+    it
+        "publishes nothing of a refused submission that overlaps an accepted one, whichever of them ends last"
+        $ do
+            source <- timeSource
+            let submitted = keyOf (signedTx signedTransaction)
+                text = "SYNTHETIC-SUBMISSION-MARKER-overlap-5e83" :: BS.ByteString
+                awaiting counter wanted = do
+                    reached <- timeout 10000000 (waitFor counter wanted)
+                    maybe
+                        (expectationFailure "the overlapping submissions never met")
+                        pure
+                        reached
+                waitFor counter wanted = do
+                    now <- readIORef counter
+                    if now >= wanted
+                        then pure ()
+                        else threadDelay 1000 >> waitFor counter wanted
+            events <- newIORef []
+            entered <- newIORef (0 :: Int)
+            exchanged <- newIORef (0 :: Int)
+            acceptedSettled <- newEmptyMVar
+            let sink event = do
+                    case event of
+                        SubmissionSettled _ -> do
+                            -- both exchanges are recorded before either submission ends,
+                            -- and the refused one is the last to end
+                            awaiting exchanged 2
+                            when (isRefusal event) (readMVar acceptedSettled)
+                        _ -> pure ()
+                    modifyIORef' events (event :)
+                    case event of
+                        SubmissionExchange{} -> modifyIORef' exchanged (+ 1)
+                        SubmissionSettled ReadAnswered -> void (tryPutMVar acceptedSettled ())
+                        _ -> pure ()
+                isRefusal = \case
+                    SubmissionSettled ReadRefused -> True
+                    _ -> False
+                transport _ = do
+                    ticket <- atomicModifyIORef' entered (\n -> (n + 1, n + 1))
+                    -- both submissions have begun before either node answers
+                    awaiting entered 2
+                    pure $
+                        if ticket == 1
+                            then Client.singleExchange (Right (Client.Answer 400 [] text))
+                            else okJson [] (LBS.toStrict (encode (Wire.txIdHex submitted)))
+            runtime <- newIORuntime nullTracer sink
+            let provider =
+                    koiosProvider
+                        runtime
+                        (Network 1)
+                        (pure (Right source))
+                        (Client.Koios recordedConfig (Client.Transport transport))
+                submit = do
+                    done <- newEmptyMVar
+                    _ <-
+                        forkIO
+                            ( caught (submitTx provider (Network 1) signedTransaction)
+                                >>= putMVar done
+                            )
+                    pure done
+                caught :: IO a -> IO (Either SomeException a)
+                caught = try
+            first <- submit
+            second <- submit
+            answers <-
+                mapM takeMVar [first, second] >>= mapM (either (fail . show) pure)
+            length [() | SubmitAccepted _ <- answers] `shouldBe` 1
+            published <- publicEvidence . reverse <$> readIORef events
+            let results =
+                    [ result
+                    | Object event <- published
+                    , Just (String "submission-exchange") <- [KM.lookup "kind" event]
+                    , Just (Object result) <- [KM.lookup "result" event]
+                    ]
+            length results `shouldBe` 2
+            length (filter (KM.member "bodyHex") results) `shouldBe` 1
             LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf text
 
     it
