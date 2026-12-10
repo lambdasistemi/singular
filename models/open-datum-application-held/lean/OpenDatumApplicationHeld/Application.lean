@@ -7,10 +7,20 @@ open Singular Lean SingularApplicationHeld
 
 def configurationAsset (hash : Hash) (code : Codec) (release : PublishedRelease)
     (registry : TokenId) : TokenId :=
-  ⟨release.applicationPolicy, hash (code (.applicationConfiguration registry))⟩
+  configurationToken hash code release.applicationPolicy registry
+
+/-- The registry an application's creation opens: the state token under the state script
+hash this application is parameterised with, named from the spent seed and this application's
+own policy. The creation redeemer does not supply it. -/
+def openedRegistry (hash : Hash) (code : Codec) (release : PublishedRelease) (seed : OutRef) : TokenId :=
+  stateAsset hash code release seed release.applicationPolicy
+
+/-- A configuration record, by its datum category. -/
+def configurationRecord (output : ObservedOutput) : Bool :=
+  match output.datum with | .configuration _ => true | _ => false
 
 inductive ApplicationAction where
-  | configurationCreate (registry : TokenId) (seed : OutRef) (outputIndex : Nat)
+  | configurationCreate (seed : OutRef) (outputIndex : Nat)
   | bookRegistration (outputIndex : Nat)
   | bookTermination (inputReference : OutRef) (outputIndex : Nat)
   | registrationFold (inputReference : OutRef) (holdingIndex : Nat)
@@ -37,7 +47,7 @@ structure ApplicationObservation where
 def configurationShape (mutation : AppMutation) (hash : Hash) (code : Codec)
     (release : PublishedRelease) (registry : TokenId) (output : ObservedOutput) : Bool :=
   appGuard mutation .configurationShape
-    (output.credential == release.applicationCredential &&
+    (output.credential == release.applicationPolicy && output.stakingCredential == none &&
       (match output.datum with | .configuration _ => true | _ => false) &&
       exactAssets output [(configurationAsset hash code release registry, 1)])
 
@@ -63,7 +73,7 @@ def ApplicationAction.inputReference : ApplicationAction → Option OutRef
   | _ => none
 
 def ApplicationAction.birthIndex : ApplicationAction → Option Nat
-  | .configurationCreate _ _ index | .bookRegistration index | .bookTermination _ index => some index
+  | .configurationCreate _ index | .bookRegistration index | .bookTermination _ index => some index
   | _ => none
 
 def requestInput (mutation : AppMutation) (observation : ApplicationObservation)
@@ -97,7 +107,7 @@ def birth (hash : Hash) (code : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (observation : ApplicationObservation)
     (action : ApplicationAction) : Option TokenId := do
   match action with
-  | .configurationCreate registry _ _ => return configurationAsset hash code release registry
+  | .configurationCreate seed _ => return configurationAsset hash code release (openedRegistry hash code release seed)
   | .bookRegistration index =>
     let output ← observation.outputs[index]?
     let .registration data ← decoded decode output | none
@@ -114,14 +124,21 @@ def freshAsset (mutation : AppMutation) (hash : Hash) (code : Codec) (decode : D
   appGuard mutation .freshApproval (SingularApplicationHeld.Assets.mintQty observation.assets asset == Int.ofNat (births.count asset) &&
     births.count asset > 0)
 
+/-- Creation: the seed is spent, the state token is minted once under exactly the state script
+hash this application is parameterised with, named from the seed and this application's own
+policy, and the configuration token is minted once into an output holding only it, at this
+application, with no stake credential and an inline datum. -/
 def configurationCreate (mutation : AppMutation) (hash : Hash) (code : Codec)
-    (decode : DecodeApplication) (release : PublishedRelease) (registry : TokenId) (seed : OutRef)
+    (decode : DecodeApplication) (release : PublishedRelease) (seed : OutRef)
     (output : ObservedOutput) (observation : ApplicationObservation) : Bool :=
+  let registry := openedRegistry hash code release seed
   configurationShape mutation hash code release registry output &&
-  appGuard mutation .configurationGenesis
-    (registry.name == hash (code (.state seed)) && observation.assets.spent.count seed == 1 &&
-      observation.assets.invoked.contains registry.policy && SingularApplicationHeld.Assets.mintQty observation.assets registry == 1 &&
-      SingularApplicationHeld.Assets.mintQty observation.assets (configurationAsset hash code release registry) == 1) &&
+  appGuard mutation .configurationSeed (observation.assets.spent.count seed == 1) &&
+  appGuard mutation .configurationStateMint
+    (observation.assets.invoked.contains release.statePolicy &&
+      SingularApplicationHeld.Assets.mintQty observation.assets registry == 1) &&
+  appGuard mutation .configurationMint
+    (SingularApplicationHeld.Assets.mintQty observation.assets (configurationAsset hash code release registry) == 1) &&
   freshAsset mutation hash code decode release observation (configurationAsset hash code release registry)
 
 def registrationBook (mutation : AppMutation) (hash : Hash) (code : Codec)
@@ -192,9 +209,9 @@ def applicationAction (mutation : AppMutation) (hash : Hash) (code : Codec)
     (decode : DecodeApplication) (release : PublishedRelease) (observation : ApplicationObservation)
     (action : ApplicationAction) : Bool := Id.run do
   match action with
-  | .configurationCreate registry seed index =>
+  | .configurationCreate seed index =>
     return match observation.outputs[index]? with
-      | some output => configurationCreate mutation hash code decode release registry seed output observation
+      | some output => configurationCreate mutation hash code decode release seed output observation
       | none => false
   | .bookRegistration index =>
     return match observation.outputs[index]? with

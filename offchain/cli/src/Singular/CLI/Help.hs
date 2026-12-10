@@ -110,7 +110,14 @@ stateCreateLeaf =
             { leafName = "create"
             , leafSummary = "Create the registry of an application"
             , leafDescription =
-                [ "Creates one registry of the application whose policy is given, by \
+                [ "A registry is created by an application: the state validator \
+                  \refuses a creation that does not mint the application's \
+                  \configuration token, and only the application's own program \
+                  \adds that step. This program composes no application and \
+                  \refuses to create a registry before it publishes or sends \
+                  \anything; create it with the application's own command, which takes the \
+                  \same arguments."
+                , "Creates one registry of the application whose policy is given, by \
                   \spending a seed output of your wallet, and prints the registry's \
                   \address, its state token and the transactions it sent. The first \
                   \registry of an application publishes the state validator as a \

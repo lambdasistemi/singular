@@ -63,7 +63,7 @@ import Singular.Application.OpenDatum.Requests.Records
     , RegistrationData (..)
     , RequestParameters (..)
     , approvalNameOf
-    , decodeConfiguration
+    , decodeConfigurationTerms
     , liveDatum
     , mintRedeemer
     , registrationDatum
@@ -229,17 +229,22 @@ configurationRecord session script registry = do
     found <-
         readOutputs session (HoldingAsset (policy, name))
             >>= either throwIO pure
-    let records =
-            [ (ref, output, parameters')
+    let decoded =
+            [ (ref, output, terms)
             | (ref, output) <- found
             , atScript output
             , holdsOnly policy name output
-            , Just parameters' <- [inlineDatumOf output >>= decodeConfiguration]
+            , Just terms <- [inlineDatumOf output >>= decodeConfigurationTerms]
             ]
-    pure $ case records of
-        [] -> Left NoConfiguration
-        [record] -> Right record
-        several -> Left (AmbiguousConfiguration (length several))
+        records =
+            [ (ref, output, parameters')
+            | (ref, output, Right parameters') <- decoded
+            ]
+    pure $ case ([term | (_, _, Left term) <- decoded], records) of
+        (term : _, _) -> Left (NegativeConfigurationTerm term)
+        ([], []) -> Left NoConfiguration
+        ([], [record]) -> Right record
+        ([], several) -> Left (AmbiguousConfiguration (length several))
   where
     atScript output = case output ^. addrTxOutL of
         Addr _ (ScriptHashObj h) _ -> h == requestScriptHash script

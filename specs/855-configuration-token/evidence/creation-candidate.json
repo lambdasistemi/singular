@@ -1,0 +1,124 @@
+{
+ "application": "open datum",
+ "design": "candidate",
+ "first": {
+  "liveReferenceScriptsBefore": [],
+  "totals": {
+   "feesLovelace": 2242237,
+   "outputsCreated": 8,
+   "referenceAdaLockedLovelace": 80937490,
+   "referenceOutputsCreated": 2,
+   "referenceScriptsBytes": 18359,
+   "transactionBytes": 20052,
+   "transactionCount": 3,
+   "witnessPublicationAdaLockedLovelace": 0,
+   "witnessPublicationFeesLovelace": 0,
+   "witnessPublicationTransactions": 0
+  },
+  "transactions": [
+   {
+    "outputs": [
+     {
+      "referenceScript": {
+       "hash": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+       "language": 3,
+       "sizeBytes": 8281
+      }
+     },
+     {
+      "referenceScript": null
+     }
+    ],
+    "step": "publish-state-script"
+   },
+   {
+    "outputs": [
+     {
+      "referenceScript": {
+       "hash": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
+       "language": 3,
+       "sizeBytes": 10078
+      }
+     },
+     {
+      "referenceScript": null
+     }
+    ],
+    "step": "publish-application-script"
+   },
+   {
+    "outputs": [
+     {
+      "referenceScript": null
+     },
+     {
+      "referenceScript": null
+     },
+     {
+      "referenceScript": null
+     },
+     {
+      "referenceScript": null
+     }
+    ],
+    "step": "create"
+   }
+  ]
+ },
+ "later": {
+  "liveReferenceScriptsBefore": [
+   {
+    "lovelace": 36596210,
+    "reference": "f7648fd3b747b49802d8cf6a2a327f28467fbd790e49104c8024b65783f8d99c#0",
+    "referenceScript": {
+     "hash": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+     "language": 3,
+     "sizeBytes": 8281
+    }
+   },
+   {
+    "lovelace": 44341280,
+    "reference": "a36604cc81e93293089a18e58a79328511f17cc9b29398d5907c0b1459e4c569#0",
+    "referenceScript": {
+     "hash": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
+     "language": 3,
+     "sizeBytes": 10078
+    }
+   }
+  ],
+  "totals": {
+   "feesLovelace": 1101366,
+   "outputsCreated": 4,
+   "referenceAdaLockedLovelace": 0,
+   "referenceOutputsCreated": 0,
+   "referenceScriptsBytes": 0,
+   "transactionBytes": 1191,
+   "transactionCount": 1,
+   "witnessPublicationAdaLockedLovelace": 0,
+   "witnessPublicationFeesLovelace": 0,
+   "witnessPublicationTransactions": 0
+  },
+  "transactions": [
+   {
+    "outputs": [
+     {
+      "referenceScript": null
+     },
+     {
+      "referenceScript": null
+     },
+     {
+      "referenceScript": null
+     },
+     {
+      "referenceScript": null
+     }
+    ],
+    "step": "create"
+   }
+  ]
+ },
+ "note": "The creation of a registry of the configuration token design on a development network: the transaction count and the reference scripts each creation carries and reuses, read from chain bytes by tools/creation-cost.py. The registration journey compares its own creations with these.",
+ "revision": "f9563d2b67f7a87375c8d9f2ca519e772c6c2719",
+ "schema": "creation-cost-v1"
+}

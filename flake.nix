@@ -492,7 +492,7 @@
                   export RELEASE_BUNDLE_DEVNET=required
                   # the table a bundle carries is the one this tree holds, and the
                   # scope job builds a bundle for a change to it
-                  export RELEASE_BUNDLE_SOURCE_TABLE=${./offchain/data/contracts/state-contracts.json}
+                  export RELEASE_BUNDLE_SOURCE_TABLE=${./offchain/singular-ledger-provider/data/contracts/state-contracts.json}
                   export RELEASE_BUNDLES_WORKFLOW=${./.github/workflows/release-bundles.yml}
                   bash ${./tools/release_bundle_smoke.sh} "$@"
                   bash ${./tools/release_bundle_smoke_controls.sh} "$@"
@@ -550,6 +550,8 @@
           cp ${./tools/managed_state.sh} $out/managed_state.sh
           cp ${./tools/shared_publication_checks.sh} $out/shared_publication_checks.sh
           cp ${./tools/no_pin_chain_view.py} $out/no_pin_chain_view.py
+          cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
+          cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/cli_recovery_receipt_cap.test.sh} $out/cli_recovery_receipt_cap.test.sh
         '';
       commandControls =
@@ -780,12 +782,14 @@
           cp ${./tools/no_pin_termination_refusals.sh} $out/no_pin_termination_refusals.sh
           cp ${./tools/no_pin_hand_built_refusals.sh} $out/no_pin_hand_built_refusals.sh
           cp ${./tools/no_pin_chain_view.py} $out/no_pin_chain_view.py
+          cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
+          cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/shared_publication_checks.sh} $out/shared_publication_checks.sh
           cp ${./tools/no_pin_termination_observations.py} $out/no_pin_termination_observations.py
           cp ${./tools/shared_registration_observations.py} $out/shared_registration_observations.py
           cp ${./tools/no_pin_reading_checks.py} $out/no_pin_reading_checks.py
           cp ${./tools/creation-cost.py} $out/creation-cost.py
-          cp ${./specs/745-shared-publications/evidence/candidate.json} $out/creation-candidate.json
+          cp ${./specs/855-configuration-token/evidence/creation-candidate.json} $out/creation-candidate.json
         '';
       # Release checks remain available independently of the command journeys.
       releaseVerification =
@@ -1069,7 +1073,7 @@
                 programs = [ (pkgs.lib.getExe (stampedOpenDatum system)) ];
                 extra = [
                   "${open-datum.packages.${system}.no-pin-refusals}/bin/no-pin-refusals"
-                  "${./offchain/data/contracts/state-contracts.json}"
+                  "${./offchain/singular-ledger-provider/data/contracts/state-contracts.json}"
                 ];
               };
               noPinTerminationRefusals = noPinJourney {
@@ -1098,7 +1102,7 @@
                   "${
                     ./test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json
                   }"
-                  "${./offchain/data/network/preprod/evaluation/protocol-parameters.cbor}"
+                  "${./offchain/singular-ledger-provider/data/network/preprod/evaluation/protocol-parameters.cbor}"
                   "${self}/test/fixtures/batch-measurement"
                   (pkgs.lib.getExe offchain.packages.${system}.cardano-node)
                 ];
@@ -1156,6 +1160,7 @@
                   python3 ${./tools/script_hash_comparison.py} \
                     --base "$root/specs/743-update-terminate-no-pin/evidence/onchain-removal-base.json" \
                     --record "$root/specs/743-update-terminate-no-pin/evidence/onchain-removals.json" \
+                    --record "$root/specs/855-configuration-token/evidence/declared-changes.json" \
                     --registry "$work/registry" --application "$work/application" \
                     --merged "$work/merged" \
                     --registry-manifest "$root/onchain/script-identity.json" \

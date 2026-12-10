@@ -12,6 +12,7 @@ module Singular.Registry.StubSession
     , withAddressOutputs
     , withResolvedOutputs
     , withTip
+    , referencedFromExactReads
     ) where
 
 import Cardano.Ledger.Api.PParams (emptyPParams)
@@ -21,6 +22,7 @@ import Control.Exception (finally)
 import Control.Tracer (nullTracer)
 import Data.Bifunctor qualified
 import Data.ByteString qualified as BS
+import Data.Either (lefts, rights)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
@@ -70,7 +72,54 @@ stubSession =
                 )
         , inclusion = \_ ->
             fail "not implemented: the fixture's inclusion read"
+        , referencedOutputs =
+            const
+                ( pure
+                    (Left (BackendReadFailure "fixture supplies no referenced outputs"))
+                )
         }
+
+{- | The several-reference read defined by the exact read it must agree
+with: one @outputs (AtTxIn r)@ per distinct reference, in this session's own
+exact read. A reference the exact read refuses as missing is missing; any
+other refusal refuses the whole read by the exact read's own name; an exact
+answer that is not the one asked output is a backend failure.
+-}
+referencedFromExactReads
+    :: (Monad m)
+    => (OutputQuery -> m (Either ReadFailure (Evidenced w Outputs)))
+    -> NE.NonEmpty TxIn
+    -> m (Either ReadFailure (Evidenced w ReferencedOutputs))
+referencedFromExactReads exact references =
+    fmap (fmap settled . sequence) (traverse ask distinct)
+  where
+    distinct = Set.toAscList (Set.fromList (NE.toList references))
+    ask reference = do
+        answer <- exact (AtTxIn reference)
+        pure $ case answer of
+            Left (MissingOutput missing)
+                | missing == reference -> Right (Left reference)
+            Left failure -> Left failure
+            Right found -> case value found of
+                [(answered, output)]
+                    | answered == reference -> Right (Right (reference, output))
+                other ->
+                    Left
+                        ( BackendReadFailure
+                            ( "the exact read of "
+                                <> Text.pack (show reference)
+                                <> " answered "
+                                <> Text.pack (show (length other))
+                                <> " outputs"
+                            )
+                        )
+    settled answers =
+        Evidenced
+            ReferencedOutputs
+                { liveOutputs = rights answers
+                , missingReferences = lefts answers
+                }
+            Nothing
 
 withParameters
     :: PParams ConwayEra -> Session NoWitness IO -> Session NoWitness IO
@@ -90,7 +139,11 @@ withTip supplied session = session{tipObservation = pure (Right (Evidenced suppl
 
 withAddressOutputs
     :: (Addr -> IO Outputs) -> Session NoWitness IO -> Session NoWitness IO
-withAddressOutputs supplied session = session{outputs = query}
+withAddressOutputs supplied session =
+    session
+        { outputs = query
+        , referencedOutputs = referencedFromExactReads query
+        }
   where
     query (AtAddress address) = fmap (Right . (`Evidenced` Nothing)) (supplied address)
     query (AnyOf queries) = joinQueries False query queries
@@ -101,7 +154,11 @@ withResolvedOutputs
     :: (Set.Set TxIn -> IO Outputs)
     -> Session NoWitness IO
     -> Session NoWitness IO
-withResolvedOutputs supplied session = session{outputs = query}
+withResolvedOutputs supplied session =
+    session
+        { outputs = query
+        , referencedOutputs = referencedFromExactReads query
+        }
   where
     query requested | Just wanted <- references requested = do
         found <- supplied wanted
@@ -183,6 +240,7 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 { sessionId = identity
                                 , servedNetwork = guarded (servedNetwork supplied)
                                 , outputs = guarded . outputs supplied
+                                , referencedOutputs = guarded . referencedOutputs supplied
                                 , protocolParameters = guarded (protocolParameters supplied)
                                 , tipObservation = guarded (tipObservation supplied)
                                 , networkTime = guarded (networkTime supplied)

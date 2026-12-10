@@ -50,6 +50,10 @@ import Singular.Application.OpenDatum.Value
     , applicationIn
     , openDatumApplication
     )
+import Singular.Application.OpenDatum.WorldAgreement
+    ( agreesOnHeldAndAbsent
+    , neighbourAbsent
+    )
 import Singular.CLI.Command qualified as RegistryCLI ()
 import Singular.Registry.Application (Application (appPin))
 import Singular.Registry.Blueprint
@@ -76,7 +80,13 @@ import Singular.Registry.LedgerProvider qualified as LP
         , HoldingPolicy
         )
     , ReadFailure (MissingOutput)
-    , Session (mintRecord, networkTime, outputs, sessionNetwork)
+    , Session
+        ( mintRecord
+        , networkTime
+        , outputs
+        , referencedOutputs
+        , sessionNetwork
+        )
     )
 import Singular.Registry.StateToken
     ( IdentityRefusal (..)
@@ -85,7 +95,10 @@ import Singular.Registry.StateToken
     , resolveRegistry
     , resolveRegistryAmong
     )
-import Singular.Registry.StubSession (stubSession)
+import Singular.Registry.StubSession
+    ( referencedFromExactReads
+    , stubSession
+    )
 import Singular.Registry.SyntheticTime (syntheticTime)
 import Singular.Registry.TxBuilder.BookingFixture qualified as Booking
     ( program
@@ -111,6 +124,7 @@ spec = do
     modeReadFromChain
     unreadableNotGuessed
     loaderDecidesCode
+    worldAgreement
 
 -- ---------------------------------------------------------
 -- Shared pieces
@@ -226,6 +240,15 @@ modeReadFromChain = describe "the mode selected by the gate" $ do
         "selects the open derivation for an open registry with an older blueprint"
         $ gateSelects False stateOpen `shouldReturn` Right Open
 
+worldAgreement :: Spec
+worldAgreement =
+    describe "the closed-mode world" $
+        it "answers several references as its exact reads do" $
+            agreesOnHeldAndAbsent
+                (sessionFor (chainWith stateClosed))
+                Fixture.stateIn
+                (neighbourAbsent Fixture.stateIn)
+
 unreadableNotGuessed :: Spec
 unreadableNotGuessed = describe "an unreadable mode is not guessed" $ do
     it "refuses a neither-hash, naming the application" $
@@ -257,13 +280,15 @@ stubSessionFor :: Fixture.Chain -> LP.Session NoWitness IO
 stubSessionFor chain =
     stubSession
         { LP.sessionNetwork = Fixture.chainNetwork chain
-        , LP.outputs = pure . fmap (`Evidenced` Nothing) . select
+        , LP.outputs = exact
+        , LP.referencedOutputs = referencedFromExactReads exact
         , LP.mintRecord = \a ->
             pure
                 (Right (Evidenced (Map.lookup a (Fixture.chainMints chain)) Nothing))
         , LP.networkTime = pure (Right (Evidenced syntheticTime Nothing))
         }
   where
+    exact = pure . fmap (`Evidenced` Nothing) . select
     live = Fixture.chainOutputs chain
     select = \case
         LP.AtAddress addr ->

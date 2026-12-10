@@ -30,14 +30,14 @@ theorem change_target (h : Hash) (c : Codec) (r : PublishedRelease)
 
 /-- Proof helper: finite structural and hash separation distinguish roles. -/
 theorem active_not_state (h : Hash) (c : Codec) (q : Query) (p : RolePremises h c q) :
-    recognizeState .none h c q.release q.seed q.output = false := by
+    recognizeState .none h c q.release q.seed q.application q.output = false := by
   rcases p with ⟨encoding, collision, output⟩
-  have different : h (c (.active q.observation.before.identity q.action.key)) ≠ h (c (.state q.seed)) := by
+  have different : h (c (.active q.observation.before.identity q.action.key)) ≠ h (c (.state q.seed q.application)) := by
     intro same
     have encoded := collision (.active q.observation.before.identity q.action.key)
-      (by simp [roleDomain]) (.state q.seed) (by simp [roleDomain]) same
+      (by simp [roleDomain]) (.state q.seed q.application) (by simp [roleDomain]) same
     have impossible := encoding (.active q.observation.before.identity q.action.key)
-      (by simp [roleDomain]) (.state q.seed) (by simp [roleDomain]) encoded
+      (by simp [roleDomain]) (.state q.seed q.application) (by simp [roleDomain]) encoded
     cases impossible
   simp [recognizeState, output, activeAsset, stateAsset, different]
 
@@ -71,12 +71,12 @@ theorem batch_success (h : Hash) (c : Codec) (r : PublishedRelease) (o : FoldObs
 /-- Proof helper: acceptance exposes the result and continuing root. -/
 theorem fold_result (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
     (o : FoldObservation) (accepted : fold .none h c t r o = true) :
-    changeBatch .none h c r o = .ok o.after.trie ∧
+    changeBatch .none h c (withApplication r o.before.application) o = .ok o.after.trie ∧
     o.after.state.datum = .root (t o.after.trie) := by
   have conditions := accepted
   simp only [fold, applyGuard_none, Bool.and_eq_true] at conditions
   have result := conditions.1.1.1.1.1.2
-  cases actual : changeBatch .none h c r o with
+  cases actual : changeBatch .none h c (withApplication r o.before.application) o with
   | error why => simp [actual] at result
   | ok trie =>
     simp [actual] at result
@@ -88,7 +88,7 @@ theorem fold_result (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedReleas
 theorem fold_effect (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRelease)
     (o : FoldObservation) (accepted : fold .none h c t r o = true) : batchEffects t o := by
   obtain ⟨result, root⟩ := fold_result h c t r o accepted
-  have same := batch_success h c r o o.changes o.before.trie o.after.trie result
+  have same := batch_success h c (withApplication r o.before.application) o o.changes o.before.trie o.after.trie result
   exact ⟨same, by simpa [same] using root⟩
 
 /-- Proof helper: independent updates retain keys outside the batch. -/

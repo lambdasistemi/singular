@@ -24,11 +24,7 @@ import Singular.CLI.SubmitSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VaultSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
-import Singular.Provider.Koios.ClientSpec qualified (spec)
-import Singular.Provider.Koios.HttpSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
-import Singular.Provider.Koios.RecordedSpec qualified (spec)
-import Singular.Provider.Koios.RecorderSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified
     ( spec
     )
@@ -53,7 +49,9 @@ import Singular.Registry.Private.ArchiveSpec qualified (spec)
 import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
+import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
+import Singular.Registry.SessionSitesSpec qualified (spec)
 import Singular.Registry.SubmitSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
 import Singular.Registry.TrieStateSpec qualified (spec)
@@ -71,6 +69,7 @@ import Singular.State.PreimageSpec qualified (spec)
 import Singular.State.StateFoldSpec qualified (spec)
 import Singular.State.StateGenesisSpec qualified (spec)
 import Singular.State.StateLineageSpec qualified (spec)
+import Singular.State.StateMeasurementSpec qualified (spec)
 import Singular.State.StatePublicationSpec qualified (spec)
 import Singular.State.StateRecordsSpec qualified (spec)
 import Singular.State.StateWindowSpec qualified (spec)
@@ -145,6 +144,12 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.Provider" [Provider])
         Singular.Registry.ProviderSpec.spec
+    describe
+        (tagged "Singular.Registry.ReferencedOutputs" [Provider])
+        Singular.Registry.ReferencedOutputsSpec.spec
+    describe
+        (tagged "Singular.Registry.SessionSites" [Provider])
+        Singular.Registry.SessionSitesSpec.spec
     describe
         (tagged "Singular.Registry.Private.Archive" [History, Recovery])
         Singular.Registry.Private.ArchiveSpec.spec
@@ -248,20 +253,8 @@ main = hspec $ do
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec
     describe
-        (tagged "Singular.Provider.Koios.Client" [Provider])
-        Singular.Provider.Koios.ClientSpec.spec
-    describe
         (tagged "Singular.Provider.Koios.Provider" [Provider])
         Singular.Provider.Koios.ProviderSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Http" [Provider])
-        Singular.Provider.Koios.HttpSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Recorder" [Provider, History])
-        Singular.Provider.Koios.RecorderSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Recorded" [Provider, History])
-        Singular.Provider.Koios.RecordedSpec.spec
     describe
         (tagged "Singular.Provider.Koios.ReferenceScripts" [Provider])
         Singular.Provider.Koios.ReferenceScriptsSpec.spec
@@ -274,6 +267,9 @@ main = hspec $ do
     describe
         (tagged "Singular.State.StateGenesis" [Builders, Evaluation])
         Singular.State.StateGenesisSpec.spec
+    describe
+        (tagged "Singular.State.StateMeasurement" [Builders, Evaluation])
+        Singular.State.StateMeasurementSpec.spec
     describe
         (tagged "Singular.State.StatePublication" [Builders])
         Singular.State.StatePublicationSpec.spec

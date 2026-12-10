@@ -39,14 +39,14 @@ caller import path: a caller compiles against the facades' exports, not
 against these modules. `Singular.Registry.Ledger`,
 `Singular.Registry.LedgerProvider`, `Singular.Registry.Evidence` and
 `Singular.Registry.Signing` are the
-re-exports: their implementations are owned by the public `local-services`
-component (`offchain/local-services/`) and the main library exposes their
+re-exports: their implementations are owned by the public `singular-ledger-provider`
+component (`offchain/singular-ledger-provider/`) and the main library exposes their
 stable import paths. The generic provider interface and evidence types let a
 caller supply capabilities without selecting a node runtime; the Koios
 constructor supplies unbound, unverified HTTP facts through that interface.
 The runtime service modules outside this extent — the terminal composition
 and its transport in `koios-http`, and the remaining service modules of
-`local-services` — are documented with source links in
+`singular-ledger-provider` — are documented with source links in
 [Runtime service ownership](offchain-node-ownership.md). The extent below is
 the complete documented module surface — exposed, re-exported and
 package-internal alike; the site check fails until it and this list
@@ -55,14 +55,6 @@ agree.
 MkDocs environment ready!
 Run: mkdocs serve
 - <a href="../offchain/lib/Singular/Reader.hs" data-api="module">Singular.Reader</a> — <a href="../offchain/lib/Singular/Reader.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/Client.hs" data-api="module">Singular.Provider.Koios.Client</a> — <a href="../offchain/lib/Singular/Provider/Koios/Client.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/Evidence.hs" data-api="module">Singular.Provider.Koios.Evidence</a> — <a href="../offchain/lib/Singular/Provider/Koios/Evidence.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/History.hs" data-api="module">Singular.Provider.Koios.History</a> — <a href="../offchain/lib/Singular/Provider/Koios/History.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/Provider.hs" data-api="module">Singular.Provider.Koios.Provider</a> — <a href="../offchain/lib/Singular/Provider/Koios/Provider.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/Recorded.hs" data-api="module">Singular.Provider.Koios.Recorded</a> — <a href="../offchain/lib/Singular/Provider/Koios/Recorded.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/Runtime.hs" data-api="module">Singular.Provider.Koios.Runtime</a> — <a href="../offchain/lib/Singular/Provider/Koios/Runtime.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/State.hs" data-api="module">Singular.Provider.Koios.State</a> — <a href="../offchain/lib/Singular/Provider/Koios/State.hs" data-api="source">source</a>
-- <a href="../offchain/lib/Singular/Provider/Koios/Wire.hs" data-api="module">Singular.Provider.Koios.Wire</a> — <a href="../offchain/lib/Singular/Provider/Koios/Wire.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Address.hs" data-api="module">Singular.Registry.Address</a> — <a href="../offchain/lib/Singular/Registry/Address.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Application.hs" data-api="module">Singular.Registry.Application</a> — <a href="../offchain/lib/Singular/Registry/Application.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/AssetName.hs" data-api="module">Singular.Registry.AssetName</a> — <a href="../offchain/lib/Singular/Registry/AssetName.hs" data-api="source">source</a>
@@ -79,15 +71,15 @@ Run: mkdocs serve
 - <a href="../offchain/lib/Singular/Registry/Deployment/Attach.hs" data-api="module">Singular.Registry.Deployment.Attach</a> — <a href="../offchain/lib/Singular/Registry/Deployment/Attach.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Deployment/Manifest.hs" data-api="module">Singular.Registry.Deployment.Manifest</a> — <a href="../offchain/lib/Singular/Registry/Deployment/Manifest.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Deployment/Mirror.hs" data-api="module">Singular.Registry.Deployment.Mirror</a> — <a href="../offchain/lib/Singular/Registry/Deployment/Mirror.hs" data-api="source">source</a>
-- <a href="../offchain/local-services/Singular/Registry/Evidence.hs" data-api="module">Singular.Registry.Evidence</a> — <a href="../offchain/local-services/Singular/Registry/Evidence.hs" data-api="source">source</a>
+- <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Evidence.hs" data-api="module">Singular.Registry.Evidence</a> — <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Evidence.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/FoldAdmission.hs" data-api="module">Singular.Registry.FoldAdmission</a> — <a href="../offchain/lib/Singular/Registry/FoldAdmission.hs" data-api="source">source</a>
-- <a href="../offchain/local-services/Singular/Registry/Ledger.hs" data-api="module">Singular.Registry.Ledger</a> — <a href="../offchain/local-services/Singular/Registry/Ledger.hs" data-api="source">source</a>
-- <a href="../offchain/local-services/Singular/Registry/LedgerProvider.hs" data-api="module">Singular.Registry.LedgerProvider</a> — <a href="../offchain/local-services/Singular/Registry/LedgerProvider.hs" data-api="source">source</a>
+- <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Ledger.hs" data-api="module">Singular.Registry.Ledger</a> — <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Ledger.hs" data-api="source">source</a>
+- <a href="../offchain/singular-ledger-provider/src/Singular/Registry/LedgerProvider.hs" data-api="module">Singular.Registry.LedgerProvider</a> — <a href="../offchain/singular-ledger-provider/src/Singular/Registry/LedgerProvider.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Lifecycle.hs" data-api="module">Singular.Registry.Lifecycle</a> — <a href="../offchain/lib/Singular/Registry/Lifecycle.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/PlainJson.hs" data-api="module">Singular.Registry.PlainJson</a> — <a href="../offchain/lib/Singular/Registry/PlainJson.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Proof.hs" data-api="module">Singular.Registry.Proof</a> — <a href="../offchain/lib/Singular/Registry/Proof.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Replay.hs" data-api="module">Singular.Registry.Replay</a> — <a href="../offchain/lib/Singular/Registry/Replay.hs" data-api="source">source</a>
-- <a href="../offchain/local-services/Singular/Registry/Signing.hs" data-api="module">Singular.Registry.Signing</a> — <a href="../offchain/local-services/Singular/Registry/Signing.hs" data-api="source">source</a>
+- <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Signing.hs" data-api="module">Singular.Registry.Signing</a> — <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Signing.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/StateToken.hs" data-api="module">Singular.Registry.StateToken</a> — <a href="../offchain/lib/Singular/Registry/StateToken.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Trie.hs" data-api="module">Singular.Registry.Trie</a> — <a href="../offchain/lib/Singular/Registry/Trie.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Trie/Pure.hs" data-api="module">Singular.Registry.Trie.Pure</a> — <a href="../offchain/lib/Singular/Registry/Trie/Pure.hs" data-api="source">source</a>
@@ -355,11 +347,11 @@ main library's, with the runtime service modules staying outside it in
 [Runtime service ownership](offchain-node-ownership.md), and
 the conformance reference's extent is the conformance library's. The
 executables and the on-chain Aiken validators remain outside the
-generated references. The public `local-services` component also exposes
+generated references. The public `singular-ledger-provider` component also exposes
 `LocalEvaluation`, `NetworkTime`, `ProviderSettings`, `ProviderTrace`,
 `SessionEvidence`, `SessionIO`, `SessionServices`,
 `TimeSource`, `Trace`, `TraceRender`, `WaitTypes` and `Wallet`; their sources live under
-`offchain/local-services/Singular/Registry/`. Their generated pages are not
+`offchain/singular-ledger-provider/src/Singular/Registry/`. Their generated pages are not
 in this main-library reference. The public `open-datum-application`
 component (`applications/open-datum/offchain/`) carries the open-datum
 application the command line composes — command groups, envelope and release rules —

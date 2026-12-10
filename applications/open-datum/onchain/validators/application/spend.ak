@@ -34,6 +34,7 @@
 
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
+use application/configuration.{configuration_unspendable}
 use application/held.{Live, Registration, RegistrationData, TokenId, held_datum}
 use application/live.{live_update}
 use application/payments.{Payment, payments_covered}
@@ -283,6 +284,7 @@ pub fn application_spend(
     Some(input) ->
       when input.address.payment_credential is {
         Script(application_policy) -> and {
+            configuration_unspendable(application_policy, tx.inputs),
             donation_matches(application_policy, tx),
             when held_datum(input) is {
               Some(Registration { registration }) -> and {

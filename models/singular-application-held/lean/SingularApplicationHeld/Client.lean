@@ -49,8 +49,9 @@ def prepareChanges (hash : Hash) (code : Codec) (requests : List PendingRequest)
          [(activeAsset hash code data.registry data.key, 1)], data.holdingAddress.stakingCredential⟩])
     | .termination output _ key => (changes ++ [.terminate output.reference key], holdings)) ([], [])
 /-- a constructive transaction, with public premise checks later. -/
-def buildFold (hash : Hash) (code : Codec) (commit : TrieCommit) (release : PublishedRelease)
+def buildFold (hash : Hash) (code : Codec) (commit : TrieCommit) (published : PublishedRelease)
     (registry : PublicRegistry) (requests : List PendingRequest) (funding : FoldFunding) : FoldObservation := Id.run do
+  let release := withApplication published registry.application
   let (changes, holdings) := prepareChanges hash code requests
   let processorValue := (requests.map PendingRequest.bid).sum + funding.ordinaryInput.lovelace - funding.fee
   let processor : ObservedOutput := ⟨⟨0, 0⟩, funding.processorAddress, processorValue, .empty, [], none⟩
@@ -80,12 +81,13 @@ def observedBalance (inputs outputs : List ObservedOutput) (fee donation : Nat) 
   (inputs.map (·.lovelace)).sum == (outputs.map (·.lovelace)).sum + fee + donation
 /-- public-input preconditions, no success judgement hidden here. -/
 def PublicFoldPremises (hash : Hash) (code : Codec) (commit : TrieCommit) (decode : DecodeApplication)
-    (release : PublishedRelease) (registry : PublicRegistry) (requests : List PendingRequest)
+    (published : PublishedRelease) (registry : PublicRegistry) (requests : List PendingRequest)
     (funding : FoldFunding) : Prop :=
+  let release := withApplication published registry.application
   requests ≠ [] ∧ (requests.map (·.output.reference)).Nodup ∧
   (requests.map PendingRequest.key).Nodup ∧
-  recognizeState .none hash code release registry.seed registry.state = true ∧
-  registry.identity = stateAsset hash code release registry.seed ∧
+  recognizeState .none hash code release registry.seed registry.application registry.state = true ∧
+  registry.identity = stateAsset hash code release registry.seed registry.application ∧
   registry.state.datum = .root (commit registry.trie) ∧
   funding.fee ≤ funding.ordinaryInput.lovelace ∧ funding.ordinaryInput.assets = [] ∧
   funding.ordinaryInput.credential ≠ release.applicationCredential ∧
@@ -93,11 +95,12 @@ def PublicFoldPremises (hash : Hash) (code : Codec) (commit : TrieCommit) (decod
   (registry.state.reference :: requests.map (·.output.reference) ++ [funding.ordinaryInput.reference]).Nodup ∧
   (∀ output ∈ registry.state :: requests.map PendingRequest.output ++ [funding.ordinaryInput],
     output.reference.tx ≠ funding.transactionId) ∧
-  ∀ request ∈ requests, request.registry = registry.identity ∧
+  (∀ request ∈ requests, request.registry = registry.identity ∧
     pendingAuthentic hash code decode release request = true ∧
     match request with
     | .registration _ data => trieGet registry.trie data.key = .unknown ∧
         classifyPhase data funding.interval = .processing
-    | .termination _ _ key => trieGet registry.trie key = .known .active
+    | .termination _ _ key => trieGet registry.trie key = .known .active) ∧
+  funding.ordinaryInput.credential ≠ release.statePolicy ∧ release.applicationCredential ≠ release.statePolicy
 
 end SingularApplicationHeld

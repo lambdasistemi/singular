@@ -22,11 +22,10 @@ use singular_state/fold.{Fold, Register, StateSpend, Terminate}
 use singular_state/genesis.{Folded}
 use singular_state/preimage.{
   active_token_name, approval_name, initial_datum_hash, registration_preimage,
-  state_token_name,
 }
 use singular_state_fixtures.{
   application_policy, ordinary_output, other_policy, other_script, root_datum,
-  seed_a, seed_b, seed_fuzzer, seeds, spent, state_policy,
+  seed_a, seed_b, seed_fuzzer, seeds, spent, state_name, state_policy,
 }
 use singular_state_fold_fixtures.{
   Registration, Scenario, approval_of, changes_of, first_registration,
@@ -38,7 +37,6 @@ use singular_state_fold_fixtures.{
 
 fn spend(redeemer: StateSpend, tx: Transaction) -> Bool {
   singular_state.singular_state.spend(
-    application_policy,
     Some(builtin.i_data(0)),
     redeemer,
     state_reference,
@@ -173,7 +171,10 @@ test a_fold_with_no_change_is_refused() {
       outputs: [state_output(seed_a, [key_d])],
       mint: zero,
     }
-  !spend(Fold { seed: seed_a, changes: [] }, tx)
+  !spend(
+    Fold { seed: seed_a, application: application_policy, changes: [] },
+    tx,
+  )
 }
 
 test a_fold_without_the_approval_is_refused() {
@@ -387,7 +388,7 @@ test a_state_output_that_holds_less_ada_is_refused() {
       Output {
         ..output_at(tx, 1),
         value: from_lovelace(4_999_999)
-          |> add(state_policy, state_token_name(seed_a), 1),
+          |> add(state_policy, state_name(seed_a), 1),
       },
     ),
   )
@@ -419,8 +420,8 @@ test a_fold_that_mints_another_token_of_the_state_policy_is_refused() {
   let tx = valid()
   list.all(
     [
-      state_token_name(seed_b),
-      state_token_name(seed_a),
+      state_name(seed_b),
+      state_name(seed_a),
       active_token_name(registry_of(seed_a), key_d),
       active_token_name(registry_of(seed_b), key_a),
       #"",
@@ -517,17 +518,25 @@ test a_termination_that_the_transaction_does_not_fit_is_refused() {
   !spend(
     Fold {
       seed: seed_a,
+      application: application_policy,
       changes: list.concat(changes_of(scenario()), [terminate]),
     },
     tx,
-  ) && !spend(Fold { seed: seed_a, changes: [terminate] }, tx)
+  ) && !spend(
+    Fold { seed: seed_a, application: application_policy, changes: [terminate] },
+    tx,
+  )
 }
 
 test a_fold_that_names_a_request_twice_is_refused() {
   let tx = valid()
   expect Some(first) = list.head(changes_of(scenario()))
   !spend(
-    Fold { seed: seed_a, changes: list.concat(changes_of(scenario()), [first]) },
+    Fold {
+      seed: seed_a,
+      application: application_policy,
+      changes: list.concat(changes_of(scenario()), [first]),
+    },
     tx,
   )
 }
@@ -536,7 +545,16 @@ test a_state_of_another_registry_is_refused() {
   let tx = valid()
   list.all(
     [seed_b, singular_state_fixtures.seed_c],
-    fn(seed) { !spend(Fold { seed, changes: changes_of(scenario()) }, tx) },
+    fn(seed) {
+      !spend(
+        Fold {
+          seed,
+          application: application_policy,
+          changes: changes_of(scenario()),
+        },
+        tx,
+      )
+    },
   )
 }
 
@@ -554,7 +572,11 @@ test a_token_parked_at_the_state_address_is_refused_as_a_state() {
     seeds,
     fn(seed) {
       !spend(
-        Fold { seed, changes: changes_of(scenario()) },
+        Fold {
+          seed,
+          application: application_policy,
+          changes: changes_of(scenario()),
+        },
         Transaction {
           ..tx,
           inputs: list.map(
@@ -608,12 +630,7 @@ test a_state_whose_datum_is_not_the_root_of_the_trie_is_refused() {
 // ---------------------------------------------------------------------------
 
 fn mint_folded(tx: Transaction) -> Bool {
-  singular_state.singular_state.mint(
-    application_policy,
-    Folded,
-    state_policy,
-    tx,
-  )
+  singular_state.singular_state.mint(Folded, state_policy, tx)
 }
 
 test the_mint_of_a_fold_is_allowed_when_a_state_input_is_spent() {
@@ -676,7 +693,11 @@ test prop_a_fold_of_one_registry_is_refused_under_the_seed_of_another(
 ) {
   let (seed, other) = pair
   seed == other || !spend(
-    Fold { seed: other, changes: changes_of(Scenario { ..scenario(), seed }) },
+    Fold {
+      seed: other,
+      application: application_policy,
+      changes: changes_of(Scenario { ..scenario(), seed }),
+    },
     transaction_of(Scenario { ..scenario(), seed }),
   )
 }
@@ -737,6 +758,7 @@ test a_fold_whose_change_points_at_the_continuing_state_output_is_refused() {
   !spend(
     Fold {
       seed: seed_a,
+      application: application_policy,
       changes: [
         Register {
           request: registration.request,

@@ -31,6 +31,10 @@ here=$(CDPATH='' cd -- "$directory/.." && pwd -P)
 
 singular_registry_datadir=$here/share/singular-registry
 export singular_registry_datadir
+# The ledger-provider interface package owns the packaged network data and
+# reads its own data-directory variable; both name the one data tree.
+singular_ledger_provider_datadir=$here/share/singular-registry
+export singular_ledger_provider_datadir
 
 # @PRELUDE@
 exec @LOADER@ "$here/libexec/@PROGRAM@" "$@"

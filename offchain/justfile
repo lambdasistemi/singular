@@ -7,8 +7,33 @@ haskell-build:
     nix develop --command cabal build -O0 all
 
 # Focused provider development loop; final evidence uses the frozen Nix gate.
+# The backend suite runs from its own package directory, where its recorded
+# answers live; the registry's provider specs read the same answers beside the
+
+# other fixtures, so they run from a staged copy, as the packaged wrapper does.
 provider-tests:
-    nix develop --quiet --command cabal test -O0 cage-tests --test-option=--match=Koios
+    #!/usr/bin/env bash
+    set -euo pipefail
+    nix develop --quiet --command bash -euo pipefail -c '
+        cabal test -O0 koios-ledger-provider:koios-tests
+        cabal build -O0 cage-tests --enable-tests
+        bin=$(cabal list-bin -O0 cage-tests --enable-tests)
+        root=$PWD
+        stage=$(mktemp -d)
+        cleanup() { rm -rf -- "$stage"; }
+        trap cleanup EXIT
+        mkdir -p "$stage/test"
+        cp -R test/fixtures "$stage/test/fixtures"
+        chmod -R u+w "$stage/test/fixtures"
+        cp -R koios-ledger-provider/test/fixtures/. "$stage/test/fixtures/"
+        chmod -R u+w "$stage/test/fixtures"
+        export SINGULAR_READER_CORPUS="$root/../models/singular-application-held/reader-corpus.json"
+        export SINGULAR_RELEASE_HISTORY="$root/../CHANGELOG.md"
+        export SINGULAR_COMPATIBILITY_ROWS="$root/../docs/compatibility.rows.json"
+        export singular_ledger_provider_datadir="$root/singular-ledger-provider"
+        cd "$stage"
+        "$bin" --match Koios
+    '
 
 # Run the generic node, wallet and submission suite with the pinned node.
 haskell-e2e:
@@ -31,7 +56,7 @@ vectors-check:
 
 # #389: record the public preprod Koios fixtures the recorded-answer tests
 # replay, with read calls only (the recorder cannot submit). The arguments
-# select what is recorded and match test/Singular/Provider/Koios/RecordedSpec.hs;
+# select what is recorded and match koios-ledger-provider/test/Singular/Provider/Koios/RecordedSpec.hs;
 # every producing transaction of a recorded output is recorded with
 # tx_cbor, one per request, so each output can be compared with its
 # producer. Page size 20 makes the reference address span several pages.
@@ -40,8 +65,8 @@ vectors-check:
 koios-fixtures:
     #!/usr/bin/env bash
     set -euo pipefail
-    url=https://preprod.koios.rest/api/v1
-    out=test/fixtures/koios/preprod
+    url=${KOIOS_URL:-https://preprod.koios.rest/api/v1}
+    out=koios-ledger-provider/test/fixtures/koios/preprod
     reference=addr_test1vp9nyjxd4pg6u5me3n379yu5kqy723uu5g5n96edt8m66ugf49x2v
     hashed=addr_test1wzzgcnajyue9szkgn73z5h2emj3c67p09msxx9anyumwcfg9479va
     empty=addr_test1vrm7e5nmgm9yul7dsl7l6v6ate6lpjjjnq6wqvkz0tpcweghrtrk6

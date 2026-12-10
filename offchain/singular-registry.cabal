@@ -15,15 +15,6 @@ author:        Paolo Veronelli
 maintainer:    paolo.veronelli@gmail.com
 category:      Cardano
 build-type:    Simple
-data-files:
-  data/contracts/*.json
-  data/network/devnet/*.cbor
-  data/network/devnet/*.json
-  data/network/preprod/*.cbor
-  data/network/preprod/*.json
-  data/network/preprod/evaluation/*.cbor
-  data/network/preprod/evaluation/*.json
-
 -- Explicit test composition only; automatic solver selection is forbidden.
 flag test-harness
   description: Compile recovery fault injection and independent trie diagnostics
@@ -67,7 +58,6 @@ library
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
     , containers                        >=0.6  && <0.8
-    , contra-tracer
     , crypton
     , directory
     , filepath
@@ -80,21 +70,13 @@ library
     , plutus-tx
     , scientific
     , serialise
-    , singular-registry:local-services
+    , singular-ledger-provider
     , text                              >=2.0  && <2.2
     , time
     , unix
 
   exposed-modules:
     Singular.Reader
-    Singular.Provider.Koios.Client
-    Singular.Provider.Koios.Evidence
-    Singular.Provider.Koios.History
-    Singular.Provider.Koios.Provider
-    Singular.Provider.Koios.Recorded
-    Singular.Provider.Koios.Runtime
-    Singular.Provider.Koios.State
-    Singular.Provider.Koios.Wire
     Singular.Registry.Address
     Singular.Registry.Application
     Singular.Registry.AssetName
@@ -249,70 +231,11 @@ library registry-cli
     , safe-coloured-text
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , text
     , transformers
     , time
-    , unix
-
--- Common derived services are public and independent of node transport.
-library local-services
-  import:           warnings
-  visibility:       public
-  default-language: GHC2021
-  hs-source-dirs:   local-services
-  autogen-modules:  Paths_singular_registry
-  other-modules:    Paths_singular_registry
-  exposed-modules:
-    Singular.Registry.Bundle
-    Singular.Registry.ChainedView
-    Singular.Registry.ContractTable
-    Singular.Registry.Evidence
-    Singular.Registry.Ledger
-    Singular.Registry.LedgerProvider
-    Singular.Registry.LocalEvaluation
-    Singular.Registry.NetworkTime
-    Singular.Registry.ProviderSettings
-    Singular.Registry.ProviderTrace
-    Singular.Registry.SessionEvidence
-    Singular.Registry.SessionIO
-    Singular.Registry.SessionServices
-    Singular.Registry.Signing
-    Singular.Registry.Submit
-    Singular.Registry.TimeSource
-    Singular.Registry.Trace
-    Singular.Registry.TraceRender
-    Singular.Registry.WaitTypes
-    Singular.Registry.Wallet
-
-  build-depends:
-    , aeson
-    , base                       >=4.14 && <5
-    , base16-bytestring
-    , bech32
-    , bytestring
-    , cardano-crypto-class
-    , cardano-ledger-alonzo
-    , cardano-ledger-api
-    , cardano-ledger-binary
-    , cardano-ledger-conway
-    , cardano-ledger-core
-    , cardano-ledger-mary
-    , cardano-slotting
-    , cardano-tx-tools:tx-build
-    , containers
-    , contra-tracer
-    , crypton
-    , directory
-    , file-embed                  >=0.0.16.0 && <0.1
-    , filepath
-    , memory
-    , microlens
-    , ouroboros-consensus
-    , serialise
-    , text
-    , time
-    , transformers
     , unix
 
 -- Read-only capture plus explicit private generated-fixture confirmation smoke.
@@ -374,27 +297,13 @@ executable local-services-record
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , text
     , time
     , unix
     , wai
     , warp
-
--- #389: the read-only Koios probe and fixture recorder over koios-http.
-executable singular-koios
-  import:           warnings
-  default-language: GHC2021
-  hs-source-dirs:   koios-http/app
-  main-is:          Main.hs
-  build-depends:
-    , base                          >=4.14 && <5
-    , optparse-applicative
-    , singular-registry
-    , singular-registry:koios-http
-    , text
-
-  ghc-options:      -threaded
 
 -- #389: the live Koios transport and the read-only fixture recorder.
 -- Public so the Koios ledger-provider instance and the commands that select
@@ -405,36 +314,19 @@ library koios-http
   visibility:       public
   hs-source-dirs:   koios-http/src
   exposed-modules:
-    Singular.Provider.Koios.Http
-    Singular.Provider.Koios.Recorder
     Singular.Registry.Runner
     Singular.Registry.Terminal
 
   build-depends:
     , aeson
     , base                              >=4.14 && <5
-    , base16-bytestring
     , bytestring
-    , cardano-crypto-class
-    , cardano-ledger-api
-    , cardano-ledger-conway
-    , cardano-ledger-core
-    , cardano-ledger-mary
-    , cardano-slotting
     , cardano-tx-tools:tx-build
-    , case-insensitive
     , contra-tracer
-    , directory
-    , filepath
-    , http-client
-    , http-client-tls
-    , http-types
-    , microlens
-    , random
     , singular-registry
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , text
-    , time
 
 executable devnet
   import:           warnings
@@ -489,7 +381,8 @@ executable devnet
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , temporary
     , text
     , time
@@ -541,14 +434,8 @@ test-suite cage-tests
     Singular.CLI.VaultSpec
     Singular.CLI.VersionSpec
     Singular.PhaseLogFixture
-    Singular.Provider.Koios.ClientSpec
-    Singular.Provider.Koios.FakeServer
-    Singular.Provider.Koios.HttpSpec
     Singular.Provider.Koios.ProviderSpec
-    Singular.Provider.Koios.RecordedSpec
-    Singular.Provider.Koios.RecorderSpec
     Singular.Provider.Koios.ReferenceScriptsSpec
-    Singular.Provider.Koios.Scripted
     Singular.Registry.AddressOracle
     Singular.Registry.AddressVectors
     Singular.Registry.AddressSpec
@@ -578,8 +465,11 @@ test-suite cage-tests
     Singular.Registry.Private.SmokeObserverSpec
     Singular.Registry.ProviderSpec
     Singular.Registry.RawChainFixture
+    Singular.Registry.ReferencedOutputsSpec
     Singular.Registry.RunStreams
     Singular.Registry.SessionServicesSpec
+    Singular.Registry.SessionSites
+    Singular.Registry.SessionSitesSpec
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger
     Singular.Registry.SyntheticTime
@@ -596,6 +486,7 @@ test-suite cage-tests
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec
     Singular.State.StateGenesisSpec
+    Singular.State.StateMeasurementSpec
     Singular.State.StateLineageSpec
     Singular.State.StatePublicationSpec
     Singular.State.StateRecordsSpec
@@ -626,7 +517,6 @@ test-suite cage-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
-    , case-insensitive
     , cborg
     , containers
     , contra-tracer
@@ -634,12 +524,10 @@ test-suite cage-tests
     , directory
     , filepath
     , hspec
-    , http-types
     , memory
     , microlens
     , mtl
     , mts:mpf-write
-    , network
     , ouroboros-consensus
     , ouroboros-network:api
     , plutus-core
@@ -652,14 +540,14 @@ test-suite cage-tests
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , koios-ledger-provider:test-support
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , temporary
     , text
     , time
     , unix
-    , wai
-    , warp
 
   -- #389: the loopback Koios server (warp) needs the threaded runtime.
   ghc-options:      -threaded "-with-rtsopts=-T"
@@ -729,7 +617,8 @@ test-suite contract-tests
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , temporary
     , text
     , time
@@ -797,7 +686,8 @@ test-suite e2e-tests
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , temporary
     , text
@@ -838,7 +728,7 @@ executable vault-seal
   build-depends:
     , base                              >=4.14 && <5
     , bytestring
-    , singular-registry:local-services
+    , singular-ledger-provider
     , singular-registry:registry-cli
 
   ghc-options:      -threaded -with-rtsopts=-N

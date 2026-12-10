@@ -1,39 +1,44 @@
 //// ## Responsibility
-//// The Singular state script of one application: it creates a registry state,
-//// recognises it from the seed supplied with each use, and folds registrations
-//// into it.
+//// The one Singular state script, shared by every registry and application:
+//// it creates a registry with its state and its locator, recognises the state
+//// from the seed and application supplied with each use, and folds
+//// registrations into it.
 ////
 //// ## Dependencies
 //// `singular_state/genesis` decides the creation of a registry;
 //// `singular_state/fold` decides the registration fold.
 ////
 //// ## Assumptions
-//// The application policy applied to the script makes the state policy of one
-//// application distinct from that of every other.
+//// The script takes no parameter: its hash is the one release constant, and
+//// the state name of a registry commits to its application.
 ////
 //// ## Invariants
 //// A state token is minted only by genesis; the tokens of registered keys are
-//// minted only by a fold that spends the state; a state output is spent only
-//// by a fold.
+//// minted only by a fold that spends the state; only the state output of a
+//// registry is spent, and only by a fold under the application its name
+//// opens; a locator is never spent.
 
 use cardano/assets.{PolicyId}
 use cardano/transaction.{OutputReference, Transaction}
 use singular_state/fold.{Fold, StateSpend, fold, fold_spends_state_script}
 use singular_state/genesis.{Folded, Genesis, StateMint, genesis}
 
-/// The state validator of an application.
+/// The state validator.
 ///
-/// - `mint`: `Genesis(seed)` creates the registry state of `seed` under the
-///   rule of `singular_state/genesis`; `Folded` is a mint that belongs to a
-///   fold, which requires a state input to be spent and leaves the decision
-///   to its spend handler.
-/// - `spend`: `Fold(seed, changes)` folds the changes into the registry state
-///   of `seed` under the rule of `singular_state/fold`.
+/// - `mint`: `Genesis(seed, application)` creates the registry state of `seed`
+///   opened with `application`, and its locator, under the rule of
+///   `singular_state/genesis`; `Folded` is a mint that belongs to a fold, which
+///   requires a state input to be spent and leaves the decision to its spend
+///   handler.
+/// - `spend`: `Fold(seed, application, changes)` folds the changes into the
+///   registry state of `seed` opened with `application` under the rule of
+///   `singular_state/fold`; an input that is not that state, a locator among
+///   them, is refused.
 /// - `else`: every other purpose fails.
-validator singular_state(application_policy: PolicyId) {
+validator singular_state {
   mint(redeemer: StateMint, policy_id: PolicyId, tx: Transaction) {
     when redeemer is {
-      Genesis { seed } -> genesis(seed, policy_id, tx)
+      Genesis { seed, application } -> genesis(seed, application, policy_id, tx)
       Folded -> fold_spends_state_script(policy_id, tx.inputs)
     }
   }
@@ -44,8 +49,8 @@ validator singular_state(application_policy: PolicyId) {
     own_reference: OutputReference,
     tx: Transaction,
   ) {
-    let Fold { seed, changes } = redeemer
-    fold(application_policy, seed, changes, own_reference, tx)
+    let Fold { seed, application, changes } = redeemer
+    fold(seed, application, changes, own_reference, tx)
   }
 
   else(_) {

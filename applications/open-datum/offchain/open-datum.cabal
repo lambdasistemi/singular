@@ -80,7 +80,7 @@ library
     , plutus-tx
     , serialise
     , singular-registry
-    , singular-registry:local-services
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
     , transformers
@@ -130,7 +130,7 @@ executable no-pin-refusals
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
 
@@ -172,6 +172,8 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.StateTokenSpec
     Singular.Application.OpenDatum.TraceSpec
     Singular.Application.OpenDatum.WriteSpec
+    Singular.Application.OpenDatum.WorldAgreement
+    Singular.Application.OpenDatum.WorldAgreementSpec
     Singular.Application.OpenDatum.CLISpec
     Singular.Application.OpenDatum.LibraryStateSpec
     Singular.Application.OpenDatum.WalletAdmissionSpec
@@ -186,11 +188,11 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.StateTokenFixture
     Singular.Application.OpenDatum.RegistryStateTokenSpec
     Singular.Application.OpenDatum.RegistryAddressSpec
+    Singular.Application.OpenDatum.SessionSitesSpec
     Singular.Registry.AddressOracle
     Singular.PhaseLogFixture
-    Singular.Provider.Koios.FakeServer
-    Singular.Provider.Koios.Scripted
     Singular.Registry.RawChainFixture
+    Singular.Registry.SessionSites
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger
     Singular.Registry.SyntheticTime
@@ -215,14 +217,12 @@ test-suite open-datum-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
-    , case-insensitive
     , containers
     , contra-tracer
     , crypton
     , directory
     , filepath
     , hspec
-    , http-types
     , memory
     , microlens
     , mtl
@@ -235,12 +235,12 @@ test-suite open-datum-tests
     , QuickCheck
     , serialise
     , singular-registry
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , koios-ledger-provider:test-support
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , singular-registry:koios-http
     , temporary
-    , wai
-    , warp
     , text
     , time
     , unix

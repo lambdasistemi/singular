@@ -1211,8 +1211,8 @@ blueprintWith further program =
                  , validator "open_datum.open_datum" 2
                  , validator "witness.witness" 3
                  , validator "witness.witness" 3
-                 , validator "singular_state.singular_state.spend" 2
-                 , validator "open_datum_requests.open_datum_requests.spend" 1
+                 , validator "singular_state.singular_state.spend" 1
+                 , validator "open_datum_requests.open_datum_requests.spend" 2
                  ]
                     <> [validator title arity | (title, arity) <- further]
                )

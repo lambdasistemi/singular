@@ -71,6 +71,7 @@ import Singular.State.Preimage
     , approvalName
     , configurationTokenName
     , encodePreimage
+    , locatorTokenName
     , registrationPreimage
     , roleName
     , stateTokenName
@@ -116,10 +117,13 @@ inputOf :: Text -> Value -> Parser Preimage
 inputOf role = withObject (T.unpack role) $ \o -> case role of
     "state" -> do
         seed <- o .: "seed"
-        State <$> seedOf seed
+        State
+            <$> seedOf seed
+            <*> (o .: "application" >>= hexBytes)
     "active" -> Active <$> (o .: "registry" >>= registryOf) <*> keyOf o
     "configuration" ->
         ApplicationConfiguration <$> (o .: "registry" >>= registryOf)
+    "locator" -> Locator <$> (o .: "registry" >>= registryOf)
     "registration-approval" ->
         RegistrationApproval
             <$> (o .: "registry" >>= registryOf)
@@ -213,13 +217,15 @@ constructorIndex = \case
     ApplicationConfiguration{} -> 2
     RegistrationApproval{} -> 3
     TerminationApproval{} -> 4
+    Locator{} -> 5
 
 {- | The name of a vector as the codec makes it, by the function the model
 names for the role.
 -}
 nameByFunction :: Preimage -> AssetName
 nameByFunction = \case
-    State seed -> stateTokenName seed
+    State seed application -> stateTokenName seed application
+    Locator registry -> locatorTokenName registry
     Active registry key -> activeTokenName registry key
     ApplicationConfiguration registry -> configurationTokenName registry
     RegistrationApproval registry key holding datumHash deposit ->
@@ -412,20 +418,24 @@ separationRows vectors = describe "the roles are separated" $ do
             (vectorId v, blake2b withoutConstructor)
                 `shouldNotBe` (vectorId v, name)
 
-    it "names another token for the bare seed of a state" $
-        forM_ [seed | Vector{vectorInput = State seed} <- vectors] $
-            \seed@(TxIn (TxId hash) (TxIx index)) -> do
-                let bareSeed =
-                        BL.toStrict . serialise $
-                            Constr
-                                0
-                                [ B (hashToBytes (extractHash hash))
-                                , I (fromIntegral index)
-                                ]
-                    name = nameBytes (stateTokenName seed)
-                -- the control: the name is the hash of the state preimage
-                blake2b (encodePreimage (State seed)) `shouldBe` name
-                blake2b bareSeed `shouldNotBe` name
+    it "names another token for the bare seed of a state"
+        $ forM_
+            [ (seed, application)
+            | Vector{vectorInput = State seed application} <- vectors
+            ]
+        $ \(seed@(TxIn (TxId hash) (TxIx index)), application) -> do
+            let bareSeed =
+                    BL.toStrict . serialise $
+                        Constr
+                            0
+                            [ B (hashToBytes (extractHash hash))
+                            , I (fromIntegral index)
+                            ]
+                name = nameBytes (stateTokenName seed application)
+            -- the control: the name is the hash of the state preimage
+            blake2b (encodePreimage (State seed application)) `shouldBe` name
+            blake2b (bareSeed <> application) `shouldNotBe` name
+            blake2b bareSeed `shouldNotBe` name
 
 distinct :: (Ord a) => [a] -> Bool
 distinct xs = Set.size (Set.fromList xs) == length xs

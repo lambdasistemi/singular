@@ -26,7 +26,6 @@ journey.
 -}
 module Singular.CLI.StateCommandSpec (spec) where
 
-import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Api.Tx (bodyTxL, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( inputsTxBodyL
@@ -78,7 +77,7 @@ import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.Map.Strict qualified as Map (singleton)
+import Data.Map.Strict qualified as Map (keys, singleton)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T (isInfixOf, pack, unpack)
@@ -96,6 +95,8 @@ import Singular.CLI.CommandRunSpec
     , policyArgs
     , readWallet
     , runVia
+    , runViaHost
+    , standInScript
     , submissionsOf
     , textAt
     , valueAt
@@ -105,6 +106,7 @@ import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session (Env (..), txIdHex)
+import Singular.CLI.State (neutralHost)
 import Singular.CLI.Trace qualified as Trace
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Bundle (Bundle (..), decodeBundle)
@@ -301,7 +303,7 @@ parserRows = describe "the command line" $ do
 -- ---------------------------------------------------------
 
 {- | The validator of the registry the commands name, as an accept-all program:
-the state validator takes the application policy and then its context. The
+the state validator takes its context alone. The
 commands of the registry read no other validator of the blueprint.
 -}
 stateBlueprint :: Aeson.Value
@@ -313,7 +315,7 @@ stateBlueprint =
                 , "plutusVersion" Aeson..= ("v3" :: Text)
                 ]
         , "validators"
-            Aeson..= [validator "singular_state.singular_state.spend" 2]
+            Aeson..= [validator "singular_state.singular_state.spend" 1]
         , "definitions" Aeson..= Aeson.object []
         ]
   where
@@ -334,13 +336,11 @@ stateBlueprint =
 withStateRig :: (Rig -> IO a) -> IO a
 withStateRig = withRigOf stateBlueprint pure
 
--- | The policy of the application the rows pin: 28 bytes of 7.
+-- | The policy of the application the rows pin: the stand-in script of the rows.
 applicationPolicy :: PolicyID
-applicationPolicy =
-    PolicyID . ScriptHash $
-        fromMaybe (error "28 bytes") (hashFromBytes (BS.replicate 28 7))
+applicationPolicy = PolicyID (hashScript standInScript)
 
--- | The state validator the rig's blueprint yields for that application.
+-- | The state validator the rig's blueprint yields: the same for every application.
 stateScriptOf :: Rig -> IO StateScript
 stateScriptOf rig = do
     blueprint <- loadBlueprint (rigBlueprint rig) >>= either fail pure
@@ -348,7 +348,7 @@ stateScriptOf rig = do
         either
             fail
             pure
-            (stateScriptFromBlueprint blueprint applicationPolicy)
+            (stateScriptFromBlueprint blueprint)
     pure (StateScript script Attached)
 
 -- | A view of the chain as it stands.
@@ -447,7 +447,12 @@ creationJournal rig dir script =
 
 -- | The registry a seed creates, as a state token.
 tokenOfSeed :: StateScript -> TxIn -> (PolicyID, AssetName)
-tokenOfSeed script seed = (statePolicy script, stateTokenName seed)
+tokenOfSeed script seed =
+    ( statePolicy script
+    , stateTokenName seed (applicationBytes applicationPolicy)
+    )
+  where
+    applicationBytes (PolicyID hash) = scriptHashBytes hash
 
 hexOf :: BS.ByteString -> Text
 hexOf = TE.decodeUtf8 . B16.encode
@@ -497,6 +502,30 @@ lyingAbout rig hash extra =
 
 creationRows :: Spec
 creationRows = describe "creating a registry" $ do
+    it
+        "refuses in the program that composes no application, before it publishes or sends anything, and says what creates a registry"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, sent) <- recordingEnv rig
+            r <-
+                runViaHost
+                    neutralHost
+                    rig
+                    env
+                    "alice"
+                    "neutral"
+                    ( ["registry", "create"]
+                        <> policyArgs
+                        <> ["--seed", T.unpack (renderOutRef seed)]
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` T.isInfixOf "registry creation needs an application"
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` T.isInfixOf "nothing was published or sent"
+            sent `shouldReturn` []
+
     it
         "publishes the state script and creates the state from a seed of the wallet, in two transactions"
         $ withStateRig
@@ -562,7 +591,9 @@ creationRows = describe "creating a registry" $ do
                     toList (creation ^. bodyTxL . referenceInputsTxBodyL)
                         `shouldContain` [copy]
                     toList (creation ^. bodyTxL . inputsTxBodyL) `shouldContain` [seed]
-                    null (creation ^. witsTxL . scriptTxWitsL) `shouldBe` True
+                    -- only the application stand-in travels in the witness set
+                    Map.keys (creation ^. witsTxL . scriptTxWitsL)
+                        `shouldBe` [hashScript standInScript]
                 _ -> expectationFailure "no single live copy, or not two transactions"
             -- the journal says each transaction was prepared, confirmed and observed
             entries <- creationJournal rig "alice" script
@@ -633,7 +664,9 @@ creationRows = describe "creating a registry" $ do
                                    ]
                     toList (creation ^. bodyTxL . referenceInputsTxBodyL)
                         `shouldContain` [copy]
-                    null (creation ^. witsTxL . scriptTxWitsL) `shouldBe` True
+                    -- only the application stand-in travels in the witness set
+                    Map.keys (creation ^. witsTxL . scriptTxWitsL)
+                        `shouldBe` [hashScript standInScript]
                 _ -> expectationFailure "not one live copy and one transaction"
 
     it
@@ -763,67 +796,6 @@ creationRows = describe "creating a registry" $ do
                                     [ candidate foreignAt (Just found) hash "foreign"
                                     , candidate copy (Just hash) hash "genuine"
                                     ]
-                                )
-                           ]
-
-    it
-        "publishes its own state script when the provider offers another application's"
-        $ withStateRig
-        $ \rig -> do
-            previous <- stateScriptOf rig
-            first : second : _ <- spareSeeds rig
-            r1 <-
-                runState
-                    rig
-                    (envOf rig)
-                    "alice"
-                    "first policy"
-                    ["--seed", T.unpack (renderOutRef first)]
-            outcomeOf (runReceipt r1) `shouldBe` Just "success"
-            [(copy, out)] <-
-                outputsFor
-                    rig
-                    (CarryingReferenceScript (hashScript (ssScript previous)))
-            blueprint <- loadBlueprint (rigBlueprint rig) >>= either fail pure
-            let nextPolicy = computeScriptHash (unitProgram 5)
-            current <-
-                either
-                    fail
-                    pure
-                    (stateScriptFromBlueprint blueprint (PolicyID nextPolicy))
-            let caps = lyingAbout rig (hashScript current) (copy, out)
-                env = (envOf rig){envWrites = \_ k -> k caps, envReads = \_ k -> k caps}
-                expected = hexOf (scriptHashBytes (hashScript current))
-                found = hexOf (scriptHashBytes (hashScript (ssScript previous)))
-            expected `shouldNotBe` found
-            r2 <-
-                runVia
-                    rig
-                    env
-                    "different-application"
-                    "other policy"
-                    [ "registry"
-                    , "create"
-                    , "--application-policy"
-                    , T.unpack (hexOf (scriptHashBytes nextPolicy))
-                    , "--seed"
-                    , T.unpack (renderOutRef second)
-                    ]
-            outcomeOf (runReceipt r2) `shouldBe` Just "success"
-            [step | (step, _, _, _) <- submissionsOf (runReceipt r2)]
-                `shouldBe` ["publish-scripts", "create"]
-            rows <-
-                maybe
-                    (fail "no scripts receipt")
-                    pure
-                    (elementsAt "scripts" (runReceipt r2))
-            map (textAt "hash") rows `shouldBe` [Just expected]
-            map (textAt "outcome") rows `shouldBe` [Just "published"]
-            map (valueAt "discovery") rows
-                `shouldBe` [ Just
-                                ( discovery
-                                    "no live copy"
-                                    [candidate copy (Just found) expected "foreign"]
                                 )
                            ]
 

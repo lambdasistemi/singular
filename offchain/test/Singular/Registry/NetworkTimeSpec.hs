@@ -50,7 +50,6 @@ import Ouroboros.Consensus.HardFork.History.Summary
     ( Bound (..)
     , EraSummary (..)
     )
-import Paths_singular_registry (getDataFileName)
 import Singular.Registry.NetworkTime
     ( NetworkTime
     , NetworkTimeFailure
@@ -82,6 +81,7 @@ import Singular.Registry.NetworkTime
     , slotStartMs
     , validateNetworkTime
     )
+import Singular.Registry.TimeSource (networkDataFile)
 import Test.Hspec
     ( Spec
     , describe
@@ -173,7 +173,7 @@ instance FromJSON Fixture where
 
 readFixture :: FilePath -> FilePath -> IO ByteString
 readFixture network name =
-    getDataFileName ("data/network/" <> network <> "/" <> name)
+    networkDataFile (network <> "/" <> name)
         >>= BS.readFile
 
 loadFixture

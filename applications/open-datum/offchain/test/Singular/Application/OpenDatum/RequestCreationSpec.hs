@@ -23,13 +23,17 @@ import Lens.Micro ((&), (.~))
 import PlutusCore.Data qualified as PLC
 import Test.Hspec
 
+import Cardano.Ledger.Api.Tx (txIdTx)
 import Cardano.Ledger.Api.Tx.Out (addrTxOutL)
-import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Ledger.BaseTypes (TxIx (..))
+import Cardano.Ledger.Core (hashScript)
+import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 
 import Singular.Application.OpenDatum.CreationWorld
 import Singular.Application.OpenDatum.RequestWorld
     ( assetsOf
+    , compiledUnapplied
     , inlineDatum
     , keyAddress
     , mapOutput
@@ -51,7 +55,11 @@ import Singular.Application.OpenDatum.Requests.Script
     )
 import Singular.Registry.TrieState (RegistryIdentity (..))
 import Singular.State.Genesis (buildGenesis)
-import Singular.State.Preimage (configurationTokenName, seedData)
+import Singular.State.Preimage
+    ( configurationTokenName
+    , locatorTokenName
+    , seedData
+    )
 import Singular.State.Refusal (CapacityLimit (..), Refusal (..))
 import Singular.State.Script (statePolicy)
 
@@ -81,13 +89,14 @@ spec = do
                 purposesRun judged `shouldBe` [(Mint, 2)]
 
             it
-                "mints the state token and the configuration token once each, and nothing else"
+                "mints the state token, its locator and the configuration token once each, and nothing else"
                 $ do
                     world <- newCreation >>= withPublicScripts
                     (tx, registry@(RegistryIdentity _ stateName)) <-
                         createRegistry world >>= either (fail . show) pure
                     mintedOf tx
                         `shouldMatchList` [ (statePolicy (crState world), stateName, 1)
+                                          , (statePolicy (crState world), locatorTokenName registry, 1)
                                           , (requestPolicy (crRequest world), configurationTokenName registry, 1)
                                           ]
 
@@ -133,6 +142,73 @@ spec = do
                 refused world (moveRecord world registry tx)
 
         it
+            "the request validator refuses a creation whose state token is minted under another state validator than the one it is applied to"
+            $ do
+                genuine <- newCreation >>= withPublicScripts
+                (control, _) <- createRegistry genuine >>= either (fail . show) pure
+                judge genuine control >>= (`shouldSatisfy` everyScriptAccepts)
+                other <- compiledUnapplied
+                world <- newCreationAppliedOn (hashScript other) >>= withPublicScripts
+                outcome <- createRegistry world
+                case outcome of
+                    Left refusal ->
+                        T.pack (show refusal) `shouldSatisfy` T.isInfixOf "EvalFailure"
+                    Right _ -> expectationFailure "the request validator accepted the creation"
+
+        it
+            "the request validator refuses a transaction that spends a configuration record beside an otherwise valid creation"
+            $ do
+                world <- newCreation >>= withPublicScripts
+                (first, registry) <-
+                    createRegistry world >>= either (fail . show) pure
+                applyTx world first
+                let policy = requestPolicy (crRequest world)
+                    name = configurationTokenName registry
+                    recordRef =
+                        TxIn
+                            (txIdTx first)
+                            ( TxIx
+                                ( fromIntegral
+                                    (holderIndex policy name first)
+                                )
+                            )
+                second <- withFreshSeed world 'f'
+                (control, _) <- createRegistry second >>= either (fail . show) pure
+                judge second control >>= (`shouldSatisfy` everyScriptAccepts)
+                -- the spend of the configuration input is itself the purpose
+                -- that is refused, whatever the mints say
+                spent <- judge second (withSpentOutput recordRef control)
+                spent `shouldSatisfy` refusedAt Spend
+
+        it
+            "the request validator refuses the spend of a configuration record in a transaction that mints nothing under the application"
+            $ do
+                world <- newCreation >>= withPublicScripts
+                (first, registry) <-
+                    createRegistry world >>= either (fail . show) pure
+                applyTx world first
+                let policy = requestPolicy (crRequest world)
+                    name = configurationTokenName registry
+                    recordRef =
+                        TxIn
+                            (txIdTx first)
+                            ( TxIx
+                                ( fromIntegral
+                                    (holderIndex policy name first)
+                                )
+                            )
+                second <- withFreshSeed world 'f'
+                (control, _) <- createRegistry second >>= either (fail . show) pure
+                -- the control: the creation itself is accepted by every script
+                judge second control >>= (`shouldSatisfy` everyScriptAccepts)
+                -- the spend alone: no mint, so no application mint can be the
+                -- refusal, and only the spend purpose of the record is judged
+                alone <-
+                    judge second (withSpentOutput recordRef (withoutMint control))
+                purposesRun alone `shouldBe` [(Spend, 1)]
+                alone `shouldSatisfy` refusedAt Spend
+
+        it
             "the request validator refuses once its redeemer names another seed"
             $ do
                 world <- newCreation >>= withPublicScripts
@@ -153,6 +229,7 @@ spec = do
                             session
                             (crState world)
                             (crSeed world)
+                            (requestPolicy (crRequest world))
                             (crBooker world)
                             references
                             ( \registry -> do
@@ -195,6 +272,6 @@ state policy's redeemer as it is.
 -}
 otherSeed :: TxIn -> a -> PLC.Data -> PLC.Data
 otherSeed seed _ = \case
-    PLC.List [PLC.Constr 0 [policy, name, _, output]] ->
-        PLC.List [PLC.Constr 0 [policy, name, seedData seed, output]]
+    PLC.List [PLC.Constr 0 [_, output]] ->
+        PLC.List [PLC.Constr 0 [seedData seed, output]]
     other -> other

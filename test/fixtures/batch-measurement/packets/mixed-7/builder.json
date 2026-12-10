@@ -1,7 +1,0 @@
-{
-  "command": "fold",
-  "folded": [],
-  "left": 7,
-  "outcome": "client-refusal",
-  "reason": "the execution memory 23813291 exceeds the limit 17500000"
-}

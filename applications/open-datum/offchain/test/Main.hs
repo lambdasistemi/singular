@@ -33,10 +33,12 @@ import Singular.Application.OpenDatum.RequestPublicationSpec qualified
 import Singular.Application.OpenDatum.RequestRecordsSpec qualified
 import Singular.Application.OpenDatum.RequestScriptSpec qualified
 import Singular.Application.OpenDatum.RequestTerminationFoldSpec qualified
+import Singular.Application.OpenDatum.SessionSitesSpec qualified
 import Singular.Application.OpenDatum.SourcesSpec qualified
 import Singular.Application.OpenDatum.StateTokenSpec qualified
 import Singular.Application.OpenDatum.TraceSpec qualified
 import Singular.Application.OpenDatum.WalletAdmissionSpec qualified
+import Singular.Application.OpenDatum.WorldAgreementSpec qualified
 import Singular.Application.OpenDatum.WriteSpec qualified
 import Test.Hspec (describe, hspec)
 import Test.Tags (Area (..), tagged)
@@ -46,6 +48,15 @@ main = hspec $ do
     describe
         (tagged "Singular.Application.OpenDatum.Application" [Application])
         Singular.Application.OpenDatum.ApplicationSpec.spec
+    describe
+        ( tagged
+            "Singular.Application.OpenDatum.SessionSites"
+            [Application, Provider]
+        )
+        Singular.Application.OpenDatum.SessionSitesSpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.WorldAgreement" [Provider])
+        Singular.Application.OpenDatum.WorldAgreementSpec.spec
     describe
         (tagged "Singular.Application.OpenDatum.NeutralValue" [Application])
         Singular.Application.OpenDatum.NeutralValueSpec.spec

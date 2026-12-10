@@ -4,7 +4,7 @@ Sources: `docs/registry-commands.md` (cited by section), `docs/folding-requests.
 
 | journey | command | who | signs and spends |
 |---|---|---|---|
-| create a registry ("Create a registry") | `open-datum create --blueprint plutus.json --koios-url URL --network-magic 1 --vault alice.vault`; or for any application's policy `singular registry create --blueprint plutus.json --application-policy POLICY --koios-url URL --network-magic 1 --vault alice.vault` | Carol | publishes missing validators (one transaction each) and creates the registry: spends |
+| create a registry ("Create a registry") | `open-datum create --blueprint plutus.json --koios-url URL --network-magic 1 --vault alice.vault`; `singular registry create` alone composes no application and refuses before it sends anything | Carol | publishes missing validators (one transaction each) and creates the registry: spends |
 | book a registration ("Book a registration") | `open-datum insert --blueprint plutus.json --registry ADDRESS --key my-key --payload payload.json --koios-url URL --vault alice.vault`; optional `--deposit`, `--tip`, `--refund-address`, `--payload-schema` | Alice | locks the deposit and the tip in a pending registration |
 | fold ("Fold registrations …") | `open-datum fold --blueprint plutus.json --registry ADDRESS --limit 20 --koios-url URL --vault bob.vault`, or `--pending REF` repeated to choose the batch | Bob | one transaction; Bob's wallet pays the fee and keeps what each request holds above its deposit |
 | update a live holding | `open-datum update --blueprint plutus.json --state-token POLICY.NAME --holding TXID#IX --koios-url URL --network-magic 1 --vault alice.vault --payload new.json` | Alice | replaces the payload; no registry state is spent |

@@ -26,8 +26,8 @@ use aiken/primitive/bytearray
 use aiken/primitive/string
 use cardano/address.{Script, from_script}
 use cardano/assets.{
-  AssetName, Value, add, flatten, from_asset, from_lovelace, merge, policies,
-  quantity_of, without_lovelace, zero,
+  AssetName, Value, add, flatten, from_lovelace, merge, policies, quantity_of,
+  without_lovelace, zero,
 }
 use cardano/transaction.{
   Input, NoDatum, Output, OutputReference, Transaction, TransactionId,
@@ -36,12 +36,10 @@ use singular_state/fold.{
   Change, Fold, Register, StateSpend, Terminate, application_datum, leaf_active,
 }
 use singular_state/genesis.{Folded, Genesis, StateMint}
-use singular_state/preimage.{
-  RegistryIdentity, active_token_name, state_token_name,
-}
+use singular_state/preimage.{RegistryIdentity, active_token_name}
 use singular_state_fixtures.{
-  application_policy, genuine_output, ordinary_output, root_datum, spent,
-  state_policy,
+  application_policy, configuration_output, genesis_mint_value, genuine_output,
+  locator_output, ordinary_output, root_datum, spent, state_name, state_policy,
 }
 use singular_state_fold_fixtures.{
   Registration, approval_of, holding_output, holding_script_b, key_a, key_b,
@@ -850,10 +848,14 @@ fn create_registry(world: World) -> Proposal {
       ..transaction.placeholder,
       id: fresh_id(world),
       inputs: [seed_input],
-      outputs: [genuine_output(state_policy, seed)],
-      mint: from_asset(state_policy, state_token_name(seed), 1),
+      outputs: [
+        genuine_output(state_policy, seed),
+        locator_output(state_policy, seed),
+        configuration_output(state_policy, seed),
+      ],
+      mint: genesis_mint_value(state_policy, seed),
     },
-    mint_redeemer: Some(Genesis { seed }),
+    mint_redeemer: Some(Genesis { seed, application: application_policy }),
     state_spends: [],
     effect: Created(
       Registry {
@@ -930,7 +932,7 @@ fn state_output(seed: OutputReference, held: List<Held>) -> Output {
   Output {
     address: from_script(state_policy),
     value: from_lovelace(state_lovelace)
-      |> add(state_policy, state_token_name(seed), 1),
+      |> add(state_policy, state_name(seed), 1),
     datum: root_datum(built_root_of(held)),
     reference_script: None,
   }
@@ -1480,7 +1482,7 @@ pub fn live_supply(world: World, registry: Registry, key: ByteArray) -> Int {
 }
 
 /// Every quantity of the state policy over every unspent output: the state
-/// tokens and the tokens of keys.
+/// tokens, the locators and the tokens of keys.
 fn state_policy_supply(tokens: List<(AssetName, Int, Input)>) -> Int {
   list.foldl(tokens, 0, fn(entry, total) { total + entry.2nd })
 }
@@ -1506,7 +1508,7 @@ fn commits_to_its_leaves(world: World, registry: Registry) -> Bool {
   is {
     Some(Input { output, .. }) -> and {
         output.datum == root_datum(root_of_held(registry.held)),
-        quantity_of(output.value, state_policy, state_token_name(registry.seed)) == 1,
+        quantity_of(output.value, state_policy, state_name(registry.seed)) == 1,
       }
     None -> False
   }
@@ -1532,8 +1534,9 @@ pub fn runs_end_committed(outcomes: List<Outcome>) -> Bool {
 
 /// History statement `supply_in_step`: after an accepted step, for every
 /// registry and key, the live supply of the key's token is one when its leaf is
-/// active and zero otherwise. The tokens of the whole policy are counted too, so
-/// a token of a key the world does not know is a violation.
+/// active and zero otherwise. The tokens of the whole policy are counted too (one state token and one
+/// locator for each registry), so a token of a key the world does not know is a
+/// violation.
 pub fn supply_follows_leaves(outcome: Outcome) -> Bool {
   let world = outcome.after
   let tokens = state_tokens(world)
@@ -1554,7 +1557,7 @@ pub fn supply_follows_leaves(outcome: Outcome) -> Bool {
           )
         },
       ),
-      state_policy_supply(tokens) == list.length(world.registries) + active_keys(
+      state_policy_supply(tokens) == 2 * list.length(world.registries) + active_keys(
         world,
       ),
     }

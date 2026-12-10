@@ -120,7 +120,7 @@ run out [parametersPath, packet] = do
         Coin fee = tx ^. bodyTxL . feeTxBodyL
         Redeemers redeemers = tx ^. witsTxL . rdmrsTxWitsL
         changes =
-            concatMap snd $
+            concatMap (\(_, _, cs) -> cs) $
                 mapMaybe
                     (decodeFoldRedeemer . getPlutusData . fst)
                     (Map.elems redeemers)

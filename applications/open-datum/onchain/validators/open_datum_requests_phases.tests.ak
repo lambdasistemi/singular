@@ -20,7 +20,7 @@ use application/phases.{
 use application/spend.{ExpiredCleanup, OwnerReclaim, SpendAction}
 use cardano/transaction.{OutputReference, Transaction}
 use open_datum_requests
-use open_datum_requests_fixtures.{registration_a}
+use open_datum_requests_fixtures.{registration_a, state_policy}
 use open_datum_requests_pending_fixtures.{
   Case, bounded, case_range, cases, cleanup_transaction, fold_action,
   fold_transaction, pending_reference, reclaim_transaction,
@@ -307,7 +307,13 @@ fn run_at(
   reference: OutputReference,
   tx: Transaction,
 ) -> Bool {
-  open_datum_requests.open_datum_requests.spend(None, action, reference, tx)
+  open_datum_requests.open_datum_requests.spend(
+    state_policy,
+    None,
+    action,
+    reference,
+    tx,
+  )
 }
 
 /// The spend handler for the single pending registration of the one-spend

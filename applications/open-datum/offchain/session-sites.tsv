@@ -1,0 +1,21 @@
+# Every place in this package that sets the exact read of a ledger session,
+# and what a reviewer decided about it. The census of the registry discovers the places
+# from the sources and requires this table to agree. Tab-separated columns:
+# file (relative to this directory), top-level binding, update or construction,
+# number of sites, decision, and the reason for a decision that withholds the
+# several-reference read. The decisions are described in
+# Singular.Registry.SessionSites.
+
+test/Singular/Application/OpenDatum/ClosedModeSpec.hs	stubSessionFor	update	1	carries
+test/Singular/Application/OpenDatum/ReaderSpec.hs	historySpec	update	1	double	records which exact reads the reader makes
+test/Singular/Application/OpenDatum/ReaderSpec.hs	inspectPolicy	update	1	world	its exact read answers no output reference
+test/Singular/Application/OpenDatum/RecoverySpec.hs	withSyntheticSavedRegistry	update	1	answers-alike	only the holder of one asset answers differently
+test/Singular/Application/OpenDatum/RequestCommandSpec.hs	holdersAnswering	update	1	answers-alike	only the holders of one policy answer differently
+test/Singular/Application/OpenDatum/RequestTerminationFoldSpec.hs	publicOnly	update	1	answers-alike	only address queries are checked
+test/Singular/Application/OpenDatum/RequestWorld.hs	chainSession	update	1	carries
+test/Singular/Application/OpenDatum/StateTokenFixture.hs	chainSession	update	1	carries
+test/Singular/Registry/RawChainFixture.hs	rawChainProvider	update	1	carries
+test/Singular/Registry/StubSession.hs	servingSessionWithId	update	1	carries
+test/Singular/Registry/StubSession.hs	stubSession	construction	1	builds
+test/Singular/Registry/StubSession.hs	withAddressOutputs	update	1	carries
+test/Singular/Registry/StubSession.hs	withResolvedOutputs	update	1	carries

@@ -2,6 +2,10 @@
   CHaP,
   pkgs,
   testHarness ? false,
+  # The interface package alone: a source tree that holds only its directory
+  # and the licence, and a project file naming only it, so the build proves the
+  # package needs neither the Koios backend nor the registry library.
+  standalone ? false,
   ...
 }:
 
@@ -44,27 +48,53 @@ let
       ];
     };
 
+  standaloneProject =
+    pkgs.lib.replaceStrings
+      [ "packages:\n  .\n  singular-ledger-provider\n  koios-ledger-provider\n" ]
+      [ "packages:\n  singular-ledger-provider\n" ]
+      (builtins.readFile ../cabal.project);
+
   project = pkgs.haskell-nix.cabalProject' (
     { pkgs, ... }:
     {
-      name = "singular-registry";
-      src = ./..;
+      name = if standalone then "singular-ledger-provider-standalone" else "singular-registry";
+      src =
+        if standalone then
+          pkgs.lib.fileset.toSource {
+            root = ./..;
+            fileset = pkgs.lib.fileset.unions [
+              ../singular-ledger-provider
+              ../LICENSE
+            ];
+          }
+        else
+          ./..;
       compiler-nix-name = "ghc9123";
       shell = shell { inherit pkgs; };
-      # One explicit flag controls the whole registry package in this
-      # project, including every executable's registry-cli dependency.
-      cabalProjectLocal = ''
-        package singular-registry
-          flags: ${if testHarness then "+" else "-"}test-harness
-      '';
-      modules = [
-        fix-libs
-        { packages.singular-registry.flags.test-harness = testHarness; }
-      ];
       inputMap = {
         "https://chap.intersectmbo.org/" = CHaP;
       };
     }
+    // (
+      if standalone then
+        {
+          cabalProject = standaloneProject;
+          modules = [ fix-libs ];
+        }
+      else
+        {
+          # One explicit flag controls the whole registry package in this
+          # project, including every executable's registry-cli dependency.
+          cabalProjectLocal = ''
+            package singular-registry
+              flags: ${if testHarness then "+" else "-"}test-harness
+          '';
+          modules = [
+            fix-libs
+            { packages.singular-registry.flags.test-harness = testHarness; }
+          ];
+        }
+    )
   );
 
 in

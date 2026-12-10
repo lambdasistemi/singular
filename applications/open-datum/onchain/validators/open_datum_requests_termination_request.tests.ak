@@ -35,7 +35,13 @@ fn run(tx: Transaction) -> Bool {
     )
   when spend_action_of(raw) is {
     Some(action) ->
-      open_datum_requests.open_datum_requests.spend(None, action, f.seed_c, tx)
+      open_datum_requests.open_datum_requests.spend(
+        f.state_policy,
+        None,
+        action,
+        f.seed_c,
+        tx,
+      )
     None -> False
   }
 }
