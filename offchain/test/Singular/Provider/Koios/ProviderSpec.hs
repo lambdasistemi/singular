@@ -1540,8 +1540,7 @@ spec = describe "Koios ledger provider constructor" $ do
                             Right (Left (IdentityUnreadable (BackendReadFailure reason))) -> do
                                 reason `shouldSatisfy` Text.isInfixOf "CallAssetUtxos"
                                 reason
-                                    `shouldSatisfy` Text.isInfixOf
-                                        (Wire.txIdHex (let TxIn key _ = stateReference in key) <> "#0")
+                                    `shouldSatisfy` Text.isInfixOf "Undecodable at $[0]['asset_list'][0].quantity"
                             other ->
                                 expectationFailure
                                     ( "not an unreadable identity naming the call: "
@@ -2317,13 +2316,11 @@ spec = describe "Koios ledger provider constructor" $ do
                 case result of
                     Right (Left (BackendReadFailure reason)) ->
                         reason
-                            `shouldBe` Text.pack
-                                ( show
-                                    ( Client.ClientFailure
-                                        Wire.CallTxInfo
-                                        1
-                                        (Client.NotRecorded "missing-query")
-                                    )
+                            `shouldBe` Client.publicFailure
+                                ( Client.ClientFailure
+                                    Wire.CallTxInfo
+                                    1
+                                    (Client.NotRecorded "missing-query")
                                 )
                     _ ->
                         expectationFailure "missing recorded answer became an output success"

@@ -431,7 +431,7 @@ spec = describe "inspect a registry key without a signer" $ do
                             journey (\held -> [withQuantity quantity (servedRow held)])
                         code `shouldBe` ExitFailure 1
                         field "answer" document `shouldBe` Just (String "unavailable")
-                        forM_ ["CallAssetUtxos", T.replicate 64 "a" <> "#0"] $ \named ->
+                        forM_ ["CallAssetUtxos", "$[0]['asset_list'][0].quantity"] $ \named ->
                             field "reason" document
                                 `shouldSatisfy` maybe False (\v -> named `T.isInfixOf` T.pack (show v))
     describe

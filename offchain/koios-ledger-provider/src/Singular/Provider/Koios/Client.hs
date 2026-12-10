@@ -368,7 +368,7 @@ publicReason = \case
     ServerFailing status _ -> "ServerFailing " <> T.pack (show status)
     RefusedByServer status _ -> "RefusedByServer " <> T.pack (show status)
     IncompletePage page -> "IncompletePage " <> pageRefusalName page
-    UnknownFact fact -> "UnknownFact " <> unknownFactName fact
+    UnknownFact fact -> "UnknownFact " <> unknownFactText fact
     Undecodable decoding ->
         T.unwords
             ( "Undecodable"
@@ -396,10 +396,10 @@ publicReason = \case
         RangeMismatch{} -> "RangeMismatch"
         RowsMissing{} -> "RowsMissing"
         PageCeilingReached{} -> "PageCeilingReached"
-    unknownFactName = \case
+    unknownFactText = \case
         UnknownTip -> "UnknownTip"
-        UnknownEpoch{} -> "UnknownEpoch"
-        UnknownTransaction{} -> "UnknownTransaction"
+        UnknownEpoch epoch -> "UnknownEpoch " <> T.pack (show epoch)
+        UnknownTransaction identity -> "UnknownTransaction " <> T.pack (show identity)
         UnknownRegistration{} -> "UnknownRegistration"
 
 {- | A transport that had no answer, named by its constructor alone: the text
