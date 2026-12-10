@@ -8,6 +8,7 @@ module Singular.Provider.Koios.Evidence (providerEventJson) where
 
 import Data.Aeson (Value, object, (.=))
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8)
@@ -69,13 +70,21 @@ providerEventJson = \case
             , "attempts" .= Client.exchangeAttempts exchange
             , "work" .= Client.exchangeWork exchange
             , "result" .= case Client.exchangeResult exchange of
-                Left refusal -> object ["noAnswer" .= show refusal]
-                Right answer ->
-                    object
-                        [ "status" .= Client.answerStatus answer
-                        , "headers" .= Client.answerHeaders answer
-                        , "bodyHex" .= hex (Client.answerBody answer)
-                        ]
+                Left refusal -> object ["noAnswer" .= Client.publicNoAnswer refusal]
+                Right answer
+                    | Client.answerStatus answer < 300 ->
+                        object
+                            [ "status" .= Client.answerStatus answer
+                            , "headers" .= Client.answerHeaders answer
+                            , "bodyHex" .= hex (Client.answerBody answer)
+                            ]
+                    | otherwise ->
+                        -- the bytes of a refusal are the service's text, not evidence of a read
+                        object
+                            [ "status" .= Client.answerStatus answer
+                            , "bodyOmitted" .= True
+                            , "bodyBytes" .= BS.length (Client.answerBody answer)
+                            ]
             ]
   where
     bodyJson Wire.NoBody = object ["kind" .= ("none" :: Text)]

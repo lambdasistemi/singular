@@ -25,7 +25,6 @@ import Data.List (sortOn)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Text qualified as Text
 import Data.Word (Word64)
 import Lens.Micro ((^.))
 import Singular.Provider.Koios.Client qualified as Client
@@ -97,7 +96,7 @@ assetHistory client asset range = do
                     Just (nextRows, nextMore) -> whole height acc' (NE.toList nextRows) nextMore
 
 readFailure :: Client.ClientFailure -> HistoryFailure
-readFailure = HistoryReadFailure . BackendReadFailure . Text.pack . show
+readFailure = HistoryReadFailure . BackendReadFailure . Client.publicFailure
 
 foldInputs
     :: Set.Set TxIn -> [TxIn] -> Either HistoryFailure (Set.Set TxIn)

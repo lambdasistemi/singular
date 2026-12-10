@@ -219,7 +219,7 @@ koiosProvider runtime configured loadSource client =
             else pure (Left (HistoryReadFailure (ReleasedSession identity)))
 
 backendFailure :: Client.ClientFailure -> ReadFailure
-backendFailure = BackendReadFailure . Text.pack . show
+backendFailure = BackendReadFailure . Client.publicFailure
 
 observation :: Wire.Tip -> TipObservation
 observation tip =

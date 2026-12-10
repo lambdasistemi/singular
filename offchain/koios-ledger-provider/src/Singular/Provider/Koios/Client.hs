@@ -70,6 +70,8 @@ module Singular.Provider.Koios.Client
     , FailureReason (..)
     , PageRefusal (..)
     , UnknownFact (..)
+    , publicFailure
+    , publicNoAnswer
 
       -- * Calls
     , tip
@@ -99,6 +101,7 @@ import Data.Aeson (Value (..), decodeStrict')
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Foldable (toList)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
@@ -124,7 +127,7 @@ import Singular.Provider.Koios.Wire
     , AssetTx
     , Body (..)
     , Call (..)
-    , DecodeFailure
+    , DecodeFailure (..)
     , Method
     , Request (..)
     , Tip
@@ -137,6 +140,7 @@ import Singular.Provider.Koios.Wire
     , assetInfoRequest
     , assetTxsRequest
     , assetUtxosRequest
+    , callName
     , cliProtocolParamsRequest
     , decodeAccountStatuses
     , decodeAssetInfos
@@ -336,6 +340,78 @@ data FailureReason
     | -- | A recorded transport holds no answer for the request
       NotRecorded Text
     deriving stock (Eq, Show)
+
+{- | A failure as any public surface may state it: the failure, the call it
+belongs to, the attempts made, and the reason's constructor with only the
+fields known to be safe to publish: a status, the seconds a rate limit asked,
+the position of a decoding failure when it is short and made of the characters
+of a JSON path. A reason that carries text from the service, the parser, the
+connection or the file system is named by its constructor alone, and a field
+that is not safe is omitted, never shortened. This is the one rendering of a
+client failure that a trace, a receipt or a command's reason shows.
+-}
+publicFailure :: ClientFailure -> Text
+publicFailure failure =
+    T.unwords
+        [ "ClientFailure"
+        , "call=" <> callName (failureCall failure)
+        , "attempts=" <> T.pack (show (failureAttempts failure))
+        , "reason=" <> publicReason (failureReason failure)
+        ]
+
+publicReason :: FailureReason -> Text
+publicReason = \case
+    Unreachable _ -> "Unreachable"
+    TimedOut -> "TimedOut"
+    RateLimited waited ->
+        T.unwords
+            ("RateLimited" : [T.pack (show seconds) | Just seconds <- [waited]])
+    ServerFailing status _ -> "ServerFailing " <> T.pack (show status)
+    RefusedByServer status _ -> "RefusedByServer " <> T.pack (show status)
+    IncompletePage page -> "IncompletePage " <> pageRefusalName page
+    UnknownFact fact -> "UnknownFact " <> unknownFactName fact
+    Undecodable decoding ->
+        T.unwords
+            ( "Undecodable"
+                : [ "at " <> position
+                  | let position = decodePosition decoding
+                  , safePosition position
+                  ]
+            )
+    TokenFileUnreadable _ _ -> "TokenFileUnreadable"
+    TokenFileInvalid _ _ -> "TokenFileInvalid"
+    NotRecorded _ -> "NotRecorded"
+  where
+    safePosition position =
+        T.length position <= 80 && T.all pathCharacter position
+    pathCharacter c =
+        isAsciiLower c
+            || isAsciiUpper c
+            || isDigit c
+            || c `elem` ("$._[]" :: String)
+    pageRefusalName = \case
+        PageCutOff{} -> "PageCutOff"
+        PageOverLimit{} -> "PageOverLimit"
+        TotalChanged{} -> "TotalChanged"
+        TotalMissing{} -> "TotalMissing"
+        RangeMismatch{} -> "RangeMismatch"
+        RowsMissing{} -> "RowsMissing"
+        PageCeilingReached{} -> "PageCeilingReached"
+    unknownFactName = \case
+        UnknownTip -> "UnknownTip"
+        UnknownEpoch{} -> "UnknownEpoch"
+        UnknownTransaction{} -> "UnknownTransaction"
+        UnknownRegistration{} -> "UnknownRegistration"
+
+{- | A transport that had no answer, named by its constructor alone: the text
+it carries describes the connection, not the service'"'"'s answer.
+-}
+publicNoAnswer :: NoAnswer -> Text
+publicNoAnswer = \case
+    NoConnection _ -> "NoConnection"
+    NoAnswerInTime -> "NoAnswerInTime"
+    BodyCutOff _ -> "BodyCutOff"
+    NoRecording _ -> "NoRecording"
 
 -- | Why a page cannot be part of a whole answer.
 data PageRefusal
