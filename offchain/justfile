@@ -9,6 +9,7 @@ haskell-build:
 # Focused provider development loop; final evidence uses the frozen Nix gate.
 # The backend suite runs from its own package directory, where its recorded
 # answers live; the registry's provider specs read the same answers beside the
+
 # other fixtures, so they run from a staged copy, as the packaged wrapper does.
 provider-tests:
     #!/usr/bin/env bash

@@ -48,7 +48,11 @@ let
       ];
     };
 
-  standaloneProject = pkgs.lib.replaceStrings [ "packages:\n  .\n  singular-ledger-provider\n  koios-ledger-provider\n" ] [ "packages:\n  singular-ledger-provider\n" ] (builtins.readFile ../cabal.project);
+  standaloneProject =
+    pkgs.lib.replaceStrings
+      [ "packages:\n  .\n  singular-ledger-provider\n  koios-ledger-provider\n" ]
+      [ "packages:\n  singular-ledger-provider\n" ]
+      (builtins.readFile ../cabal.project);
 
   project = pkgs.haskell-nix.cabalProject' (
     { pkgs, ... }:
