@@ -65,12 +65,19 @@ import Control.Concurrent
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
 import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..))
+import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
     ( KeyValue ((.=))
-    , Value (Array, Bool, Null)
+    , Value (Array, Bool, Null, Object, String)
     , decodeStrict
+    , encode
     , object
     , toJSON
+    )
+import Data.Aeson.KeyMap qualified as KeyMap (insert)
+import Data.ByteArray.Encoding qualified as Encoding
+    ( Base (Base64)
+    , convertToBase
     )
 import Data.ByteString qualified as BS
     ( ByteString
@@ -82,11 +89,12 @@ import Data.ByteString qualified as BS
     , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
+import Data.ByteString.Lazy qualified as LBS (toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (singleton)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
     ( isInfixOf
@@ -125,10 +133,13 @@ import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session (Env (..), koiosEnv, txIdHex)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.Provider.Koios.FakeServer
-    ( Seen (..)
+    ( Scene
+    , Seen (..)
+    , replayFixtures
     , respond
     , withFakeKoios
     )
+import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Blueprint (loadBlueprint)
@@ -163,6 +174,7 @@ import Singular.Registry.SessionIO qualified as SessionIO
     )
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
+import Singular.Registry.TimeSource (networkDataFile)
 import Singular.Registry.TxBuilder.Internal
     ( addrFromKeyHashBytes
     , computeScriptHash
@@ -195,6 +207,7 @@ import Test.Hspec
     , shouldContain
     , shouldNotBe
     , shouldNotContain
+    , shouldNotSatisfy
     , shouldReturn
     , shouldSatisfy
     )
@@ -1489,6 +1502,55 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                     refusals `shouldSatisfy` ((== 1) . length)
                     forM_ refusals $ \refusal ->
                         refusal `shouldSatisfy` T.isPrefixOf "NetworkTimeRefusal"
+    describe
+        "after a protocol parameters read that succeeds and a time source that is read and then refused"
+        $ do
+            forM_ rejectedSources $ \(title, rejection) ->
+                it title $ withStateRig $ \rig -> do
+                    packaged <- networkDataFile "preprod"
+                    let directory = rigDir rig </> "time-rejected"
+                    createDirectoryIfMissing True directory
+                    forM_ timeFiles $ \name ->
+                        BS.readFile (packaged </> name)
+                            >>= BS.writeFile (directory </> name)
+                    rejected <- rejection directory
+                    startup <- startedOverRecording rig ["--network-time", directory]
+                    startupExit startup `shouldBe` ExitFailure 12
+                    outcomeOf (startupReceipt startup)
+                        `shouldBe` Just "node-unavailable"
+                    -- nothing of the rejected files, in any form the evidence
+                    -- could take, is in the receipt as printed or in any trace line
+                    forM_ rejected $ \bytes -> do
+                        absentFromPublic startup bytes
+                        absentFromPublic startup (base64 bytes)
+                    -- the read of the protocol parameters did succeed, and its
+                    -- answer is still evidence
+                    sources <- allRawSources startup
+                    [ source
+                      | source <- sources
+                      , textAt "call" source == Just "cli_protocol_params"
+                      ]
+                        `shouldSatisfy` all
+                            (\source -> isJust (valueAt "result" source >>= textAt "bodyHex"))
+                    sources
+                        `shouldSatisfy` any ((== Just "cli_protocol_params") . textAt "call")
+                    -- the refusal is the class, and the source is not published
+                    [textAt "kind" source | source <- sources]
+                        `shouldNotSatisfy` elem (Just "raw-time")
+                    timeSourceRefusals startup `shouldReturn` ["NetworkTimeRefusal"]
+            it "keeps the raw time of a source that validates" $ withStateRig $ \rig -> do
+                packaged <- networkDataFile "preprod"
+                startup <- startedOverRecording rig ["--network-time", packaged]
+                sources <- allRawSources startup
+                genesis <- BS.readFile (packaged </> "shelley-genesis.json")
+                eras <- BS.readFile (packaged </> "era-history.cbor")
+                case [source | source <- sources, textAt "kind" source == Just "raw-time"] of
+                    source : _ -> do
+                        textAt "genesisHex" source
+                            `shouldBe` Just (TE.decodeUtf8 (B16.encode genesis))
+                        textAt "eraHistoryCbor" source
+                            `shouldBe` Just (TE.decodeUtf8 (B16.encode eras))
+                    [] -> expectationFailure "a source that validates published no raw time"
 
 {- | How the service answers the startup read of the protocol parameters: a
 well-formed answer of another shape, and an error body. They leave different
@@ -1589,22 +1651,29 @@ refusedAtStartup rig = refusedAtStartupWith rig []
 -- | The same, with more flags for the command.
 refusedAtStartupWith
     :: Rig -> [String] -> (Int, BS.ByteString) -> IO Startup
-refusedAtStartupWith rig extra (status, body) = do
-    traced <- newIORef []
-    let scene seen _ = case seenPath seen of
-            "/genesis" ->
-                respond
-                    200
-                    []
-                    ( TE.encodeUtf8
-                        ( "[{\"networkmagic\":"
-                            <> T.pack (show servedMagic)
-                            <> "}]"
-                        )
+refusedAtStartupWith rig extra (status, body) = startedOver rig scene servedMagic extra
+  where
+    scene seen _ = case seenPath seen of
+        "/genesis" ->
+            respond
+                200
+                []
+                ( TE.encodeUtf8
+                    ( "[{\"networkmagic\":"
+                        <> T.pack (show servedMagic)
+                        <> "}]"
                     )
-            "/cli_protocol_params" -> respond status [] body
-            _ -> respond 404 [] "none"
-        env = koiosEnv (Tracer (\event -> modifyIORef' traced (event :)))
+                )
+        "/cli_protocol_params" -> respond status [] body
+        _ -> respond 404 [] "none"
+
+{- | The ordinary staged create over the shipping Koios environment and a
+loopback service with this script, on this network, with more flags.
+-}
+startedOver :: Rig -> Scene -> Int -> [String] -> IO Startup
+startedOver rig scene magic extra = do
+    traced <- newIORef []
+    let env = koiosEnv (Tracer (\event -> modifyIORef' traced (event :)))
     withFakeKoios scene $ \url served -> do
         command <-
             either (fail . show) pure . parseCommand $
@@ -1618,7 +1687,7 @@ refusedAtStartupWith rig extra (status, body) = do
                        , "--koios-url"
                        , T.unpack url
                        , "--network-magic"
-                       , show servedMagic
+                       , show magic
                        ]
                     <> extra
         (code, out, _) <- captured (runCommand neutralApplication env command)
@@ -1648,6 +1717,90 @@ absentFromPublic startup text =
             forM_ [text, B16.encode text] $ \needle ->
                 (surface, needle `BS.isInfixOf` bytes)
                     `shouldBe` (surface :: String, False)
+
+-- | The three files of a pinned time source.
+timeFiles :: [FilePath]
+timeFiles = ["time-manifest.json", "shelley-genesis.json", "era-history.cbor"]
+
+{- | Sources that are read and fail validation, each with the bytes it replaces
+and that must not be published: a genesis that is no document under a manifest
+that names its digest, a genesis the manifest does not name, an era history
+the manifest does not name.
+-}
+rejectedSources
+    :: [(String, FilePath -> IO [BS.ByteString])]
+rejectedSources =
+    [
+        ( "a genesis that is no document, under a manifest that names its digest"
+        , \directory -> do
+            let genesis = "SYNTHETIC-GENESIS-DOCUMENT-0b7e41 is no genesis"
+            pinGenesis directory genesis
+            pure [genesis]
+        )
+    ,
+        ( "a genesis whose digest the manifest does not name"
+        , \directory -> do
+            let genesis = "SYNTHETIC-GENESIS-DIGEST-5c92d8 is not the pinned genesis"
+            BS.writeFile (directory </> "shelley-genesis.json") genesis
+            pure [genesis]
+        )
+    ,
+        ( "an era history whose digest the manifest does not name"
+        , \directory -> do
+            let history = "SYNTHETIC-ERA-HISTORY-a31f6e is not the pinned history"
+            BS.writeFile (directory </> "era-history.cbor") history
+            pure [history]
+        )
+    ]
+  where
+    -- the genesis file replaced, and its digest named by the manifest
+    pinGenesis directory genesis = do
+        BS.writeFile (directory </> "shelley-genesis.json") genesis
+        manifest <- BS.readFile (directory </> "time-manifest.json")
+        case Aeson.decodeStrict manifest of
+            Just (Aeson.Object fields) ->
+                BS.writeFile
+                    (directory </> "time-manifest.json")
+                    ( LBS.toStrict
+                        ( Aeson.encode
+                            ( Aeson.Object
+                                ( KeyMap.insert
+                                    "genesisSha256"
+                                    ( Aeson.String
+                                        (T.pack (show (Hash.hash genesis :: Hash.Digest Hash.SHA256)))
+                                    )
+                                    fields
+                                )
+                            )
+                        )
+                    )
+            _ -> fail "the packaged time manifest is not an object"
+
+-- | The base64 of bytes: a form a public output could take.
+base64 :: BS.ByteString -> BS.ByteString
+base64 = Encoding.convertToBase Encoding.Base64
+
+{- | The staged create over the replayed preprod answers of the recorded
+service, on preprod: its startup read of the protocol parameters succeeds.
+-}
+startedOverRecording :: Rig -> [String] -> IO Startup
+startedOverRecording rig extra = do
+    set <-
+        loadFixtureSet "test/fixtures/koios/preprod"
+            >>= either (fail . show) pure
+    startedOver rig (replayFixtures set) 1 extra
+
+-- | The raw sources of every session of evidence a command's receipt carries.
+allRawSources :: Startup -> IO [Aeson.Value]
+allRawSources startup = case valueAt "sessionEvidence" (startupReceipt startup) of
+    Just (Aeson.Array sessions) ->
+        pure
+            ( concat
+                [ fromMaybe [] (elementsAt "rawSources" session)
+                | session <- toList sessions
+                ]
+            )
+    other -> fail ("no sessions of evidence: " <> take 200 (show other))
 
 -- | What the receipt's raw sources say of each time source that failed.
 timeSourceRefusals :: Startup -> IO [Text]
