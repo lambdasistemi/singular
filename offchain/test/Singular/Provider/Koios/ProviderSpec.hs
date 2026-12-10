@@ -3,7 +3,11 @@
 module Singular.Provider.Koios.ProviderSpec (spec) where
 
 import Cardano.Crypto.Hash (hashFromBytes)
-import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
+import Cardano.Ledger.Address
+    ( AccountAddress (..)
+    , AccountId (..)
+    , Addr (..)
+    )
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Api.PParams (emptyPParams)
@@ -28,7 +32,10 @@ import Cardano.Ledger.Core
     , mkBasicTxBody
     , txIdTxBody
     )
-import Cardano.Ledger.Credential (Credential (ScriptHashObj))
+import Cardano.Ledger.Credential
+    ( Credential (ScriptHashObj)
+    , StakeReference (StakeRefNull)
+    )
 import Cardano.Ledger.Hashes (unsafeMakeSafeHash)
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
@@ -82,6 +89,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((%~), (&), (.~), (^.))
+import PlutusTx.Builtins.Internal (BuiltinByteString (..))
 import Singular.Provider.Koios.Client qualified as Client
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
@@ -168,6 +176,12 @@ import Singular.Registry.Trace
     )
 import Singular.Registry.TraceRender (backendPhaseLog)
 import Singular.Registry.TxBuilder.BookingFixture (payer)
+import Singular.Registry.TxBuilder.Internal (mkInlineDatum, toPlcData)
+import Singular.Registry.Types
+    ( CageDatum (..)
+    , OnChainRoot (..)
+    , OnChainTokenState (..)
+    )
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
 import Singular.State.Lineage (registryAsset)
 import Singular.State.Preimage (activeTokenName)
@@ -1391,53 +1405,148 @@ spec = describe "Koios ledger provider constructor" $ do
                         `shouldSatisfy` Text.isInfixOf (Wire.txIdHex (keyOf funding) <> "#0")
                 other -> expectationFailure ("not refused by name: " <> show other)
 
-    it
-        "over the loopback Koios server, the state read reports a refused asset read as an unreadable identity and keeps the session evidence of a whole one"
-        $ do
-            source <- timeSource
-            let (parent, _, tokenOutput) = dependentPair True
-                (funding, _, plainOutput) = dependentPair False
-                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
-                bad = (TxIn (keyOf funding) (TxIx 0), plainOutput)
-                rowOf pair = case outputRow pair of
-                    Object row ->
-                        Object (KM.insert "address" (String (Wire.renderAddress payer)) row)
-                    _ -> error "output row is not an object"
-                scene rows seen _ = case seenPath seen of
-                    "/genesis" -> respond 200 [] (jsonBytes [object ["networkmagic" .= (1 :: Int)]])
-                    "/asset_utxos" -> case pageAnswer (map rowOf rows) 0 20 of
-                        Client.Exchange _ (Right a) _ -> respond 200 (Client.answerHeaders a) (Client.answerBody a)
-                        _ -> respond 500 [] "no answer"
-                    _ -> respond 404 [] "none"
-                readOver rows =
-                    withFakeKoios (scene rows) $ \url _ -> do
-                        transport <- newHttpTransport (defaultHttpConfig url) >>= requireRight
-                        runtime <- newIORuntime nullTracer (const (pure ()))
-                        facts <- newIORef []
-                        let provider =
-                                observeProvider
-                                    unverifiedVerifier
-                                    (\fact -> modifyIORef' facts (<> [fact]))
-                                    $ koiosProvider
-                                        runtime
-                                        (Network 1)
-                                        (pure (Right source))
-                                        (Client.Koios recordedConfig transport)
-                        answer <-
-                            acquire provider (Latest (Network 1)) (findStateOutput asset)
-                        (,) answer <$> readIORef facts
-            (refused, _) <- readOver [token, bad]
-            case refused of
-                Right (Left (IdentityUnreadable (BackendReadFailure reason))) -> reason `shouldSatisfy` Text.isInfixOf "asset_utxos"
-                other ->
-                    expectationFailure
-                        ( "the refusal did not reach the state read as a provider failure: "
-                            <> either show (const "a value") other
+    describe "the state read over the loopback Koios server" $ do
+        let genuineState =
+                OnChainTokenState
+                    { stateRoot = OnChainRoot "state-root-32-bytes"
+                    , stateMaxFee = 2000000
+                    , stateProcessTime = 300000
+                    , stateRetractTime = 600000
+                    , stateAppPolicy = BuiltinByteString "app-policy-bytes"
+                    , stateActivePolicy = BuiltinByteString "active-policy-bytes"
+                    }
+            stateAddress =
+                Addr
+                    Ledger.Testnet
+                    (ScriptHashObj (let PolicyID hash = fst asset in hash))
+                    StakeRefNull
+            heldToken =
+                MaryValue
+                    (Coin 2_000_000)
+                    (MultiAsset (Map.singleton (fst asset) (Map.singleton (snd asset) 1)))
+            stateOutput =
+                mkBasicTxOut stateAddress heldToken
+                    & Out.datumTxOutL .~ mkInlineDatum (toPlcData (StateDatum genuineState))
+            stateReference =
+                TxIn
+                    (keyOf (let (parent, _, _) = dependentPair True in parent))
+                    (TxIx 0)
+            servedRow pair@(_, output) = case outputRow pair of
+                Object fields ->
+                    Object
+                        $ KM.insert
+                            "address"
+                            (String (Wire.renderAddress (output ^. Out.addrTxOutL)))
+                        $ case output ^. Out.datumTxOutL of
+                            Datum binary ->
+                                KM.insert
+                                    "inline_datum"
+                                    ( object
+                                        [ "bytes"
+                                            .= TE.decodeUtf8
+                                                ( B16.encode
+                                                    (serialize' (eraProtVerHigh @ConwayEra) (binaryDataToData binary))
+                                                )
+                                        ]
+                                    )
+                                    fields
+                            _ -> fields
+                _ -> error "output row is not an object"
+            withQuantity quantity = \case
+                Object fields ->
+                    Object
+                        ( KM.insert
+                            "asset_list"
+                            ( toJSON
+                                [ object
+                                    [ "policy_id" .= Wire.policyHex (fst asset)
+                                    , "asset_name" .= Wire.assetNameHex (snd asset)
+                                    , "quantity" .= (quantity :: Text)
+                                    ]
+                                ]
+                            )
+                            fields
                         )
-            (_, facts) <- readOver [token]
-            facts `shouldSatisfy` (not . null)
-            map factVerdict facts `shouldBe` replicate (length facts) "Unverified"
-            map factBinding facts `shouldBe` replicate (length facts) Unbound
+                other -> other
+            readOver rows = do
+                source <- timeSource
+                let scene seen _ = case seenPath seen of
+                        "/genesis" -> respond 200 [] (jsonBytes [object ["networkmagic" .= (1 :: Int)]])
+                        "/asset_utxos" -> case pageAnswer rows 0 20 of
+                            Client.Exchange _ (Right a) _ -> respond 200 (Client.answerHeaders a) (Client.answerBody a)
+                            _ -> respond 500 [] "no answer"
+                        _ -> respond 404 [] "none"
+                withFakeKoios scene $ \url _ -> do
+                    transport <- newHttpTransport (defaultHttpConfig url) >>= requireRight
+                    runtime <- newIORuntime nullTracer (const (pure ()))
+                    facts <- newIORef []
+                    let provider =
+                            observeProvider
+                                unverifiedVerifier
+                                (\fact -> modifyIORef' facts (<> [fact]))
+                                $ koiosProvider
+                                    runtime
+                                    (Network 1)
+                                    (pure (Right source))
+                                    (Client.Koios recordedConfig transport)
+                    answer <-
+                        acquire provider (Latest (Network 1)) (findStateOutput asset)
+                    (,) answer <$> readIORef facts
+        it
+            "identifies a genuine state output by its address, token and datum, with Unverified and Unbound evidence"
+            $ do
+                (answer, facts) <- readOver [servedRow (stateReference, stateOutput)]
+                case answer of
+                    Right (Right (found, output, state)) -> do
+                        found `shouldBe` stateReference
+                        output ^. Out.addrTxOutL `shouldBe` stateAddress
+                        output ^. valueTxOutL `shouldBe` heldToken
+                        state `shouldBe` genuineState
+                    other ->
+                        expectationFailure
+                            ( "the state output was not identified: "
+                                <> either show (const "a refusal") other
+                            )
+                facts `shouldSatisfy` (not . null)
+                map factVerdict facts `shouldBe` replicate (length facts) "Unverified"
+                map factBinding facts `shouldBe` replicate (length facts) Unbound
+        it
+            "does not identify the token held at another address without a state datum, so the control above can fail"
+            $ do
+                let (parent, _, plainToken) = dependentPair True
+                (answer, _) <-
+                    readOver [servedRow (TxIn (keyOf parent) (TxIx 0), plainToken)]
+                case answer of
+                    Right (Left StateOutputMissing) -> pure ()
+                    other ->
+                        expectationFailure
+                            ( "not the missing-state refusal: "
+                                <> either show (const "another outcome") other
+                            )
+        forM_
+            [ ("-1", "a negative quantity")
+            , (Text.pack (show (2 ^ (64 :: Int) :: Integer)), "a quantity of 2^64")
+            ]
+            $ \(quantity, what) ->
+                it
+                    ( "ends the state read as an unreadable identity naming the call and the output when the row carries "
+                        <> what
+                    )
+                    $ do
+                        (answer, _) <-
+                            readOver
+                                [withQuantity quantity (servedRow (stateReference, stateOutput))]
+                        case answer of
+                            Right (Left (IdentityUnreadable (BackendReadFailure reason))) -> do
+                                reason `shouldSatisfy` Text.isInfixOf "CallAssetUtxos"
+                                reason
+                                    `shouldSatisfy` Text.isInfixOf
+                                        (Wire.txIdHex (let TxIn key _ = stateReference in key) <> "#0")
+                            other ->
+                                expectationFailure
+                                    ( "not an unreadable identity naming the call: "
+                                        <> either show (const "another outcome") other
+                                    )
 
     it "keeps policy identity when asset names are equal" $ do
         source <- timeSource

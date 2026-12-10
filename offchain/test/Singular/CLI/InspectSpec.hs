@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -12,9 +13,19 @@ module Singular.CLI.InspectSpec (spec) where
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.Api.Tx.Out (datumTxOutL, mkBasicTxOut)
-import Cardano.Ledger.BaseTypes (Network (Testnet))
+import Cardano.Ledger.Api.Scripts.Data (Datum (..), binaryDataToData)
+import Cardano.Ledger.Api.Tx.Out
+    ( TxOut
+    , addrTxOutL
+    , datumTxOutL
+    , mkBasicTxOut
+    , valueTxOutL
+    )
+import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (..))
+import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Coin (Coin (..))
+import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Credential
     ( Credential (..)
     , StakeReference (..)
@@ -24,25 +35,30 @@ import Cardano.Ledger.Mary.Value
     ( MaryValue (..)
     , MultiAsset (..)
     )
+import Cardano.Ledger.TxIn (TxIn (..))
 import Control.Monad (forM_)
-import Control.Tracer (Tracer)
+import Control.Tracer (Tracer, nullTracer)
 import Data.Aeson
     ( Value (..)
     , eitherDecodeStrict'
+    , encode
     , object
     , toJSON
     , (.=)
     )
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
+import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as LBS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Version (versionBranch)
-import Lens.Micro ((&), (.~))
+import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import Singular.CLI.Command (parseCommand)
 import Singular.CLI.CommandRunSpec
@@ -56,6 +72,20 @@ import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Trace (Trace)
 import Singular.CLI.Version (releaseTag)
+import Singular.Provider.Koios.Client qualified as Client
+import Singular.Provider.Koios.FakeServer
+    ( Seen (..)
+    , respond
+    , withFakeKoios
+    )
+import Singular.Provider.Koios.Http
+    ( defaultHttpConfig
+    , newHttpTransport
+    )
+import Singular.Provider.Koios.Provider (koiosProvider)
+import Singular.Provider.Koios.Runtime (newIORuntime)
+import Singular.Provider.Koios.Scripted (pageAnswer)
+import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Address (renderRegistryAddress)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.ContractTable
@@ -75,7 +105,9 @@ import Singular.Registry.ContractTable
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence (Evidenced (..))
 import Singular.Registry.LedgerProvider qualified as LP
+import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.StubSession (stubSession)
+import Singular.Registry.TimeSource (TimeSource (..))
 import Singular.Registry.TrieState
     ( RegistryIdentity (..)
     , StatePolicyId (..)
@@ -253,6 +285,80 @@ spec = describe "inspect a registry key without a signer" $ do
             code `shouldBe` ExitSuccess
             document <- either fail pure (eitherDecodeStrict' out)
             field "guidance" document `shouldBe` Nothing
+    describe "inspect over the Koios provider on a loopback server" $ do
+        let journey rowsOf = withReaderHolding $ \line provider identity _ genuine -> do
+                (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
+                let source = TimeSource manifest genesis eras
+                    scene seen _ = case seenPath seen of
+                        "/genesis" ->
+                            respond
+                                200
+                                []
+                                (LBS.toStrict (encode [object ["networkmagic" .= (42 :: Int)]]))
+                        "/asset_utxos" -> case pageAnswer (rowsOf genuine) 0 20 of
+                            Client.Exchange _ (Right a) _ ->
+                                respond 200 (Client.answerHeaders a) (Client.answerBody a)
+                            _ -> respond 500 [] "no answer"
+                        _ -> respond 404 [] "none"
+                withFakeKoios scene $ \url _ -> do
+                    transport <-
+                        newHttpTransport (defaultHttpConfig url) >>= either (fail . show) pure
+                    runtime <- newIORuntime nullTracer (const (pure ()))
+                    let koios =
+                            koiosProvider
+                                runtime
+                                (LP.Network 42)
+                                (pure (Right source))
+                                (Client.Koios (Client.ClientConfig 20 10) transport)
+                        overKoios tracer =
+                            let env = provider tracer
+                            in  env
+                                    { envReaderReads = \t k ->
+                                        envReaderReads env t $ \caps ->
+                                            k caps{capReads = (LP.Network 42, koios)}
+                                    }
+                    (code, out, _) <-
+                        captured
+                            ( runPackagedVia
+                                overKoios
+                                neutralPackaged
+                                (pure Nothing)
+                                (line <> ["--json"])
+                                []
+                            )
+                    document <- either fail pure (eitherDecodeStrict' out)
+                    pure (code, document, identity)
+        it
+            "identifies a genuine active holding served over HTTP, as the control for the refusals below"
+            $ do
+                (code, document, identity) <- journey (\held -> [servedRow held])
+                code `shouldBe` ExitSuccess
+                field "answer" document `shouldBe` Just (String "active")
+                field "application" document `shouldBe` Just (toJSON identity)
+                field "datum" document `shouldBe` Just (object ["int" .= (7 :: Int)])
+        it
+            "does not identify the registry when the service holds no output for the token"
+            $ do
+                (code, document, _) <- journey (const [])
+                code `shouldNotBe` ExitSuccess
+                field "answer" document `shouldNotBe` Just (String "active")
+        forM_
+            [ ("-1", "a negative quantity")
+            , (T.pack (show (2 ^ (64 :: Int) :: Integer)), "a quantity of 2^64")
+            ]
+            $ \(quantity, what) ->
+                it
+                    ( "answers unavailable with the provider's refusal, naming the call and the output, when the row carries "
+                        <> what
+                    )
+                    $ do
+                        (code, document, _) <-
+                            journey (\held -> [withQuantity quantity (servedRow held)])
+                        code `shouldBe` ExitFailure 1
+                        field "answer" document `shouldBe` Just (String "unavailable")
+                        forM_ ["CallAssetUtxos", T.replicate 64 "a" <> "#0"] $ \named ->
+                            field "reason" document
+                                `shouldSatisfy` maybe False (\v -> named `T.isInfixOf` T.pack (show v))
   where
     field key (Object o) = KM.lookup key o
     field _ _ = Nothing
@@ -338,7 +444,21 @@ withReader
          -> IO a
        )
     -> IO a
-withReader use = withRig $ \rig -> do
+withReader use =
+    withReaderHolding
+        (\line provider identity seen _ -> use line provider identity seen)
+
+-- | 'withReader' that also hands over the active holding its provider serves.
+withReaderHolding
+    :: ( [String]
+         -> (Tracer IO Trace -> Env)
+         -> ApplicationIdentity
+         -> IORef [Text]
+         -> (TxIn, TxOut ConwayEra)
+         -> IO a
+       )
+    -> IO a
+withReaderHolding use = withRig $ \rig -> do
     table <- loadContractTable >>= either (fail . T.unpack) pure
     identity <- case applicationRows table of
         one : _ -> pure one
@@ -420,7 +540,7 @@ withReader use = withRig $ \rig -> do
             , "--key"
             , "my-key"
             ]
-    use line provider identity seen
+    use line provider identity seen (reference, holding)
   where
     exchange session call calls rows bytes =
         object
@@ -434,3 +554,59 @@ withReader use = withRig $ \rig -> do
                     , "bytes" .= (bytes :: Int)
                     ]
             ]
+
+{- | The wire form of an output, as the service sends it: its own address,
+amounts as strings, assets and the inline datum.
+-}
+servedRow :: (TxIn, TxOut ConwayEra) -> Value
+servedRow (TxIn key (TxIx index), output) =
+    let MaryValue (Coin lovelace) (MultiAsset assets) = output ^. valueTxOutL
+        base =
+            [ "tx_hash" .= Wire.txIdHex key
+            , "tx_index" .= index
+            , "address" .= Wire.renderAddress (output ^. addrTxOutL)
+            , "value" .= show lovelace
+            , "asset_list"
+                .= [ object
+                        [ "policy_id" .= Wire.policyHex policy
+                        , "asset_name" .= Wire.assetNameHex name
+                        , "quantity" .= show quantity
+                        ]
+                   | (policy, names) <- Map.toList assets
+                   , (name, quantity) <- Map.toList names
+                   ]
+            ]
+    in  object $ case output ^. datumTxOutL of
+            Datum binary ->
+                ( "inline_datum"
+                    .= object
+                        [ "bytes"
+                            .= TE.decodeUtf8
+                                ( B16.encode
+                                    (serialize' (eraProtVerHigh @ConwayEra) (binaryDataToData binary))
+                                )
+                        ]
+                )
+                    : base
+            _ -> base
+
+-- | The same row with its one asset at another quantity on the wire.
+withQuantity :: Text -> Value -> Value
+withQuantity quantity = \case
+    Object fields
+        | Just (Array entries) <- KM.lookup "asset_list" fields ->
+            Object
+                ( KM.insert
+                    "asset_list"
+                    ( Array
+                        ( fmap
+                            ( \case
+                                Object entry -> Object (KM.insert "quantity" (String quantity) entry)
+                                other -> other
+                            )
+                            entries
+                        )
+                    )
+                    fields
+                )
+    other -> other
