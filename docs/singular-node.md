@@ -642,8 +642,10 @@ the outcome class of its receipt and its elapsed time. No event carries a signin
 exception: such a failure names only its type. A read the provider refuses by returning a refusal also carries, in a
 `refusal` field beside its class, the public rendering of that refusal, the same text the receipt's session evidence and the
 command's reason give: the failure, the call, the attempts and, when the service answered, its status. A message or body
-the service, the parser or the connection produced is never part of it, and the raw exchange a receipt keeps for an
-answer that refused names its status and the size of its body but not its bytes.
+the service, the parser or the connection produced is never part of it. The raw exchange a receipt keeps holds an
+answer's headers and bytes only when the read that made it ended answered; for an answer the client refused, whatever its
+status, it names the status and the size of the body and nothing else. A failure of the machine's own files, an unreadable
+token file or time source, is named by its class, never by a path or by what the file held.
 
 ```sh
 open-datum fold --pending "$pending" --state-dir ./reg --blueprint onchain/plutus.json \

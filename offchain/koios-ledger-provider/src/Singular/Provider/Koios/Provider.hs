@@ -8,6 +8,7 @@ module Singular.Provider.Koios.Provider
     ( koiosProvider
     , ProviderRuntime (..)
     , ProviderEvent (..)
+    , ReadEnd (..)
     , TimeSource (..)
     ) where
 
@@ -55,6 +56,18 @@ data ProviderEvent
     | RawExchange SessionId Client.RawRequest Client.Exchange
     | RawTime SessionId TimeSource
     | RawTimeFailure SessionId ReadFailure
+    | -- | A read of this session begins: the exchanges until its end are its own.
+      ReadStarted SessionId
+    | -- | The read that began last in this session ends.
+      ReadSettled SessionId ReadEnd
+
+{- | How a read ended. The client goes on only past an answer it took as the
+whole of what it asked, so a read that returned a value took every answer it
+made, and a read that returned a failure refused one or refused for its own
+reasons. Only an answered read has published answers.
+-}
+data ReadEnd = ReadAnswered | ReadRefused
+    deriving stock (Eq, Show)
 
 {- | Scope effects are explicit. Pure State implementations keep their open
 session set and events in State; IO implementations release on exceptions.
@@ -164,7 +177,7 @@ koiosProvider runtime configured loadSource client =
                     else
                         fmap
                             (fmap (guardStream identity))
-                            (assetHistory scopedClient asset range)
+                            (settled identity (assetHistory scopedClient asset range))
         in  Session
                 { sessionNetwork = configured
                 , sessionId = identity
@@ -204,7 +217,22 @@ koiosProvider runtime configured loadSource client =
                 }
     guarded identity action = do
         open <- sessionOpen runtime identity
-        if open then action else pure (Left (ReleasedSession identity))
+        if open
+            then settled identity action
+            else pure (Left (ReleasedSession identity))
+    -- The exchanges a read made are recorded as they happen, before the client
+    -- has taken their answers; the read's end is what says whether it did, and
+    -- an exchange outside a read that began and ended has no say.
+    settled identity action = do
+        recordEvent runtime (ReadStarted identity)
+        result <- action
+        recordEvent
+            runtime
+            ( ReadSettled
+                identity
+                (either (const ReadRefused) (const ReadAnswered) result)
+            )
+        pure result
     guardStream identity stream = HistoryStream $ do
         open <- sessionOpen runtime identity
         if open
@@ -215,7 +243,7 @@ koiosProvider runtime configured loadSource client =
                             (\pair -> pair `seq` Data.Bifunctor.second (guardStream identity) pair)
                         )
                     )
-                    (nextBlock stream)
+                    (settled identity (nextBlock stream))
             else pure (Left (HistoryReadFailure (ReleasedSession identity)))
 
 backendFailure :: Client.ClientFailure -> ReadFailure

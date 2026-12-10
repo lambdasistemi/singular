@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -8,9 +9,10 @@ License     : Apache-2.0
 A refusal of a Koios call is published, in a trace, a receipt or a command's
 reason, as the failure, the call, the attempts and a status or a short decoding
 position, and nothing the service, the parser, the connection or the file
-system wrote. The raw exchange a receipt keeps holds the bytes of an answer the
-service gave, and for an answer that refused only its status and the size of its
-body.
+system wrote. The raw exchange a receipt keeps holds the bytes of an answer a
+read took, and for an answer the client refused, or that no read end settles,
+only its status and the size of its body. A time source that could not be read
+is named by the class of its failure.
 -}
 module Singular.Provider.Koios.PublicEvidenceSpec (spec) where
 
@@ -24,10 +26,15 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Singular.Provider.Koios.Client qualified as Client
-import Singular.Provider.Koios.Evidence (providerEventJson)
-import Singular.Provider.Koios.Provider (ProviderEvent (..))
+import Singular.Provider.Koios.Evidence (publicEvidence)
+import Singular.Provider.Koios.Provider
+    ( ProviderEvent (..)
+    , ReadEnd (..)
+    )
 import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Evidence (SessionId (..))
+import Singular.Registry.LedgerProvider (ReadFailure (..))
+import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
 import Test.Hspec
 
 spec :: Spec
@@ -43,6 +50,9 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
                     "ClientFailure call=CallCliProtocolParams attempts=3 reason="
             shown `shouldSatisfy` T.isInfixOf safe
             shown `shouldNotSatisfy` T.isInfixOf text
+            -- a failure with no call to make is stated by its reason alone
+            Client.publicReason reason `shouldSatisfy` T.isInfixOf safe
+            Client.publicReason reason `shouldNotSatisfy` T.isInfixOf text
     it
         "keeps a decoding position that is a short JSON path, and omits any other, never shortening it"
         $ do
@@ -59,18 +69,22 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
                 `shouldSatisfy` T.isSuffixOf "reason=Undecodable"
             position (T.replicate 81 "a")
                 `shouldSatisfy` T.isSuffixOf "reason=Undecodable"
-    it "keeps the bytes of an answer the service gave" $ do
+    it "keeps the bytes of an answer a read took" $ do
         let body = "{\"tip\":1}"
-            published = rawExchange (Right (Client.Answer 200 [("x-served", "yes")] body))
+            published =
+                rawExchange
+                    ReadAnswered
+                    (Right (Client.Answer 200 [("x-served", "yes")] body))
         result published
             `shouldSatisfy` (KeyMap.lookup "bodyHex" >>> (== Just (String (hex body))))
     it
-        "names an answer that refused by its status and the size of its body, and keeps neither its bytes nor its headers"
-        $ forM' [403, 429, 500, 503]
+        "names an answer the read refused by its status and the size of its body, and keeps neither its bytes nor its headers, whatever its status"
+        $ forM' [200, 206, 403, 429, 500, 503]
         $ \status -> do
             let body = marker <> " and more"
                 published =
                     rawExchange
+                        ReadRefused
                         ( Right
                             ( Client.Answer
                                 status
@@ -95,9 +109,58 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
             , (Client.NoRecording text, "NoRecording")
             ]
         $ \(noAnswer, name) -> do
-            let published = rawExchange (Left noAnswer)
+            let published = rawExchange ReadAnswered (Left noAnswer)
             KeyMap.lookup "noAnswer" (result published)
                 `shouldBe` Just (String name)
+            LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf marker
+    it
+        "keeps the answers of a read that began and ended answered and no other: not a refused read, not one that never ended, not one of another session"
+        $ do
+            let exchange identity body =
+                    RawExchange
+                        (SessionId identity)
+                        (Client.rawRequest Wire.tipRequest)
+                        (Client.singleExchange (Right (Client.Answer 200 [] body)))
+                a = SessionId "a"
+                published =
+                    publicEvidence
+                        [ ReadStarted a
+                        , exchange "a" "first"
+                        , exchange "b" "other session"
+                        , ReadSettled a ReadAnswered
+                        , ReadStarted a
+                        , exchange "a" "refused"
+                        , ReadSettled a ReadRefused
+                        , ReadStarted a
+                        , exchange "a" "aborted"
+                        , ReadStarted a
+                        , exchange "a" "later"
+                        , ReadSettled a ReadAnswered
+                        , exchange "a" "outside any read"
+                        ]
+                kept = [bytes | Object o <- published, Just (String bytes) <- [bodyOf o]]
+                bodyOf o =
+                    KeyMap.lookup "result" o >>= \case
+                        Object r -> KeyMap.lookup "bodyHex" r
+                        _ -> Nothing
+            length published `shouldBe` 6
+            kept `shouldBe` [hex "first", hex "later"]
+    it
+        "names a time source that could not be read by the class of its failure, whatever text its failure carries"
+        $ forM'
+            [ (BackendReadFailure text, "BackendReadFailure")
+            , (NetworkTimeRefusal (TimeSourceMismatch text), "NetworkTimeRefusal")
+            , (NetworkTimeRefusal (InvalidTimeGenesis text), "NetworkTimeRefusal")
+            , (NetworkTimeRefusal (InvalidEraHistory text), "NetworkTimeRefusal")
+            ]
+        $ \(failure, class') -> do
+            let published =
+                    single (publicEvidence [RawTimeFailure (SessionId "session") failure])
+            case published of
+                Object o -> do
+                    KeyMap.lookup "kind" o `shouldBe` Just (String "time-source-refusal")
+                    KeyMap.lookup "refusal" o `shouldBe` Just (String class')
+                _ -> expectationFailure "no object"
             LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf marker
   where
     text = TE.decodeUtf8 marker
@@ -106,12 +169,18 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
     result published = case published of
         Object o | Just (Object r) <- KeyMap.lookup "result" o -> r
         _ -> KeyMap.empty
-    rawExchange outcome =
-        providerEventJson
-            ( RawExchange
-                (SessionId "session")
-                (Client.rawRequest Wire.tipRequest)
-                (Client.singleExchange outcome)
+    single = \case
+        [one] -> one
+        _ -> Null
+    rawExchange end outcome =
+        single
+            ( publicEvidence
+                [ RawExchange
+                    (SessionId "session")
+                    (Client.rawRequest Wire.tipRequest)
+                    (Client.singleExchange outcome)
+                , ReadSettled (SessionId "session") end
+                ]
             )
 
 -- | Harmless synthetic text a service, a parser or a connection might write.

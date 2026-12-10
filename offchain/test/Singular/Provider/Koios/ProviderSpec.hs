@@ -53,9 +53,15 @@ import Control.Concurrent
     , threadDelay
     , tryPutMVar
     )
-import Control.Exception (finally, try)
+import Control.Exception (IOException, finally, throwIO, try)
 import Control.Monad (forM_, void)
-import Control.Monad.State.Strict (State, gets, modify', runState)
+import Control.Monad.State.Strict
+    ( State
+    , execState
+    , gets
+    , modify'
+    , runState
+    )
 import Control.Tracer (Tracer (..), nullTracer, traceWith)
 import Data.Aeson
     ( Value (..)
@@ -91,6 +97,7 @@ import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((%~), (&), (.~), (^.))
 import PlutusTx.Builtins.Internal (BuiltinByteString (..))
 import Singular.Provider.Koios.Client qualified as Client
+import Singular.Provider.Koios.Evidence (publicEvidence)
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
     , countAt
@@ -420,6 +427,66 @@ spec = describe "Koios ledger provider constructor" $ do
         map (fmap workRows . queryWork) queries
             `shouldBe` [Just (toInteger finalRows + 2)]
     it
+        "publishes the bytes of an answer a read took and the status and size alone of one it refused"
+        $ do
+            source <- timeSource
+            let published body =
+                    exchangeResults . publicEvidence . providerEvents $
+                        execState
+                            ( acquire
+                                ( koiosProvider
+                                    stateRuntime
+                                    (Network 1)
+                                    (pure (Right source))
+                                    ( Client.Koios
+                                        recordedConfig
+                                        (Client.Transport (const (pure (okJson [] body))))
+                                    )
+                                )
+                                (Latest (Network 1))
+                                servedNetwork
+                            )
+                            initialProviderState
+            map (KM.member "bodyHex") (published "[{\"networkmagic\":\"42\"}]")
+                `shouldBe` [True]
+            let refused = published "[{\"networkmagic\":\"not a number\"}]"
+            map (KM.member "bodyHex") refused `shouldBe` [False]
+            map (KM.lookup "bodyOmitted") refused `shouldBe` [Just (Bool True)]
+    it
+        "publishes nothing of a read that never ended, whatever answers it took, and keeps the answers of the next read that did"
+        $ do
+            source <- timeSource
+            let (parent, _, _) = dependentPair True
+                statuses =
+                    TE.encodeUtf8
+                        ( "[{\"tx_hash\":\""
+                            <> Wire.txIdHex (keyOf parent)
+                            <> "\",\"num_confirmations\":3}]"
+                        )
+                transport raw = case Client.rawCall raw of
+                    Wire.CallTxStatus -> pure (okJson [] statuses)
+                    Wire.CallTxInfo -> throwIO (userError "the connection broke")
+                    _ -> pure (okJson [] "[{\"networkmagic\":\"42\"}]")
+            events <- newIORef []
+            runtime <-
+                newIORuntime
+                    (Tracer (const (pure ())))
+                    (\event -> modifyIORef' events (event :))
+            let provider =
+                    koiosProvider
+                        runtime
+                        (Network 1)
+                        (pure (Right source))
+                        (Client.Koios recordedConfig (Client.Transport transport))
+            result <- acquire provider (Latest (Network 1)) $ \session -> do
+                aborted <- raises (inclusion session [keyOf parent])
+                served <- servedNetwork session
+                pure (aborted, fmap value served)
+            result `shouldBe` Right (True, Right (Network 42))
+            published <-
+                exchangeResults . publicEvidence . reverse <$> readIORef events
+            map (KM.member "bodyHex") published `shouldBe` [False, True]
+    it
         "reads the network even when local time material is unavailable, and refuses after release"
         $ do
             let client =
@@ -633,6 +700,23 @@ spec = describe "Koios ledger provider constructor" $ do
               ]
                 `shouldSatisfy` ( \calls -> Wire.CallTxStatus `elem` calls && Wire.CallTxInfo `elem` calls
                                 )
+
+    it
+        "publishes the bytes of every answer a complete history read took, page by page"
+        $ do
+            source <- timeSource
+            let (parent, child, output) = dependentPair True
+                p = keyOf parent
+                r = keyOf child
+                client =
+                    synthetic [(parent, []), (child, [(TxIn p (TxIx 0), output)])] [r, p]
+                (result, state) = runHistory source client
+                published = exchangeResults (publicEvidence (providerEvents state))
+            result `shouldSatisfy` either (const False) (not . null)
+            length published
+                `shouldBe` length [() | RawExchange{} <- providerEvents state]
+            published `shouldSatisfy` (not . null)
+            published `shouldSatisfy` all (KM.member "bodyHex")
 
     it
         "orders a complete block by asset spends across a page despite opposite hash order"
@@ -1201,6 +1285,25 @@ spec = describe "Koios ledger provider constructor" $ do
             absent <- loadPinnedSource 42 Nothing
             void absent
                 `shouldBe` Left (NetworkTimeRefusal (UnknownTimeNetwork 42))
+
+    it
+        "names a pinned source that cannot be read by the class of its failure, never by a path or a file's content"
+        $ withSystemTempDirectory "time-source"
+        $ \directory -> do
+            missing <- loadPinnedSource 42 (Just (directory </> "absent"))
+            void missing
+                `shouldBe` Left (BackendReadFailure "time source unreadable: does not exist")
+            let garbled = directory </> "garbled"
+            createDirectoryIfMissing True garbled
+            forM_
+                ["time-manifest.json", "shelley-genesis.json", "era-history.cbor"]
+                $ \name ->
+                    BS.writeFile
+                        (garbled </> name)
+                        "SYNTHETIC-MANIFEST-d57a30 is no document"
+            unreadable <- loadPinnedSource 42 (Just garbled)
+            void unreadable
+                `shouldBe` Left (NetworkTimeRefusal (TimeSourceMismatch "time manifest"))
 
     it
         "uses the same constructor in pure State, refuses released reads and binds raw time and parameters"
@@ -2470,6 +2573,14 @@ eventJson = \case
             , "session" .= identity
             , "refusal" .= show failure
             ]
+    ReadStarted (SessionId identity) ->
+        object ["kind" .= ("read-started" :: Text), "session" .= identity]
+    ReadSettled (SessionId identity) end ->
+        object
+            [ "kind" .= ("read-settled" :: Text)
+            , "session" .= identity
+            , "end" .= show end
+            ]
     RawExchange (SessionId identity) request exchange ->
         let response = case Client.exchangeResult exchange of
                 Left failure -> object ["no_answer" .= show failure]
@@ -2495,6 +2606,22 @@ eventJson = \case
                 , "attempts" .= Client.exchangeAttempts exchange
                 , "fixture" .= response
                 ]
+
+-- | Whether an action ends by an IO exception.
+raises :: IO a -> IO Bool
+raises action = either handled (const False) <$> try action
+  where
+    handled :: IOException -> Bool
+    handled _ = True
+
+-- | The result of each raw exchange of a public evidence.
+exchangeResults :: [Value] -> [KM.KeyMap Value]
+exchangeResults evidence =
+    [ result
+    | Object event <- evidence
+    , Just (String "raw-exchange") <- [KM.lookup "kind" event]
+    , Just (Object result) <- [KM.lookup "result" event]
+    ]
 
 seenJson :: Seen -> Value
 seenJson seen =

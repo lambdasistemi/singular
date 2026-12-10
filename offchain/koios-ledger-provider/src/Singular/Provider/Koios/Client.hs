@@ -71,6 +71,7 @@ module Singular.Provider.Koios.Client
     , PageRefusal (..)
     , UnknownFact (..)
     , publicFailure
+    , publicReason
     , publicNoAnswer
 
       -- * Calls
@@ -358,6 +359,10 @@ publicFailure failure =
         , "reason=" <> publicReason (failureReason failure)
         ]
 
+{- | The reason of a failure on its own, as 'publicFailure' states it. A
+failure that had no call to make, such as a token file that cannot be read,
+is stated by this alone.
+-}
 publicReason :: FailureReason -> Text
 publicReason = \case
     Unreachable _ -> "Unreachable"
@@ -403,7 +408,7 @@ publicReason = \case
         UnknownRegistration{} -> "UnknownRegistration"
 
 {- | A transport that had no answer, named by its constructor alone: the text
-it carries describes the connection, not the service'"'"'s answer.
+it carries describes the connection, not the service's answer.
 -}
 publicNoAnswer :: NoAnswer -> Text
 publicNoAnswer = \case

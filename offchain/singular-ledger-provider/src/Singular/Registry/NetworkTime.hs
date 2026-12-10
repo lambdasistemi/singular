@@ -163,6 +163,16 @@ instance FromJSON GenesisIdentity where
                 )
             <*> value .: "epochLength"
 
+{- | The genesis, or its refusal by name: the parser's text carries the file's
+own content, and a failure is published.
+-}
+decodeGenesis
+    :: ByteString -> Either NetworkTimeFailure GenesisIdentity
+decodeGenesis =
+    first
+        (const (InvalidTimeGenesis "genesis is not a document of this network"))
+        . eitherDecodeStrict'
+
 {- | Bind exact generated genesis and the held node's raw history. This
 factory is solely for magic 42; public preprod uses its reviewed package.
 The source determines the recorded finite end and protocol major. Conversion
@@ -178,7 +188,7 @@ generatedNetworkTime
 generatedNetworkTime requested major source genesis history = do
     unless (requested == 42) (Left (UnknownTimeNetwork requested))
     GenesisIdentity actual (SystemStart start) _ _ _ <-
-        first (InvalidTimeGenesis . Text.pack) (eitherDecodeStrict' genesis)
+        decodeGenesis genesis
     summary <-
         first
             (InvalidEraHistory . Text.pack . show)
@@ -221,7 +231,7 @@ validateNetworkTime requested manifest genesis history = do
     checkHash "genesis" (timeGenesisSha256 manifest) genesis
     checkHash "era history" (timeEraHistorySha256 manifest) history
     GenesisIdentity actual start@(SystemStart utcStart) k f epochLength <-
-        first (InvalidTimeGenesis . Text.pack) (eitherDecodeStrict' genesis)
+        decodeGenesis genesis
     unless
         (k > 0 && f > 0 && f <= 1 && epochLength > 0)
         (Left (InvalidTimeGenesis "invalid ledger horizon parameters"))

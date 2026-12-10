@@ -1513,7 +1513,7 @@ refusedTwoXx :: [((Int, BS.ByteString), Text, BS.ByteString)]
 refusedTwoXx =
     [
         ( (200, "<html>" <> marker200 <> "</html>")
-        , "IncompletePage PageCutOff"
+        , "Undecodable"
         , marker200
         )
     ,

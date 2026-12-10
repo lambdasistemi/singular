@@ -24,7 +24,7 @@ import Control.Tracer (Tracer)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Text qualified as Text
 import Singular.Provider.Koios.Client qualified as Client
-import Singular.Provider.Koios.Evidence (providerEventJson)
+import Singular.Provider.Koios.Evidence (publicEvidence)
 import Singular.Provider.Koios.Http
     ( HttpConfig (..)
     , defaultHttpConfig
@@ -77,14 +77,14 @@ newCapabilities backend settings = do
             ( \event ->
                 atomicModifyIORef'
                     rawRev
-                    (\previous -> (providerEventJson event : previous, ()))
+                    (\previous -> (event : previous, ()))
             )
     transport <-
         newHttpTransport
             (defaultHttpConfig (Text.pack (providerUrl settings)))
                 { httpTokenFile = providerTokenFile settings
                 }
-            >>= either (throwIO . ErrorCall . show) pure
+            >>= either (throwIO . ErrorCall . Text.unpack . Client.publicReason) pure
     let network = Network (providerMagic settings)
         provider =
             observeProvider
@@ -106,7 +106,7 @@ newCapabilities backend settings = do
             , capSubmit = boundedSignedSubmission 300 (submitTx provider network)
             , capConfirm = awaitTransaction provider network
             , capFacts = reverse <$> readIORef factsRev
-            , capTrace = reverse <$> readIORef rawRev
+            , capTrace = publicEvidence . reverse <$> readIORef rawRev
             }
 
 {- | The capabilities for the named provider, its own mechanics traced into the
