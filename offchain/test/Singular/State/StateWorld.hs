@@ -33,7 +33,9 @@ module Singular.State.StateWorld
     , standIn
     , standInHash
     , standInPolicy
+    , standInBytes
     , standInAddress
+    , standInCreation
     , standInApplication
     , Booked (..)
     , bookedKey
@@ -108,6 +110,7 @@ module Singular.State.StateWorld
     , withMint
     , withoutMintOf
     , mapRedeemers
+    , withAlsoSpent
     ) where
 
 import Control.Monad.State.Strict (evalState)
@@ -253,7 +256,9 @@ import Singular.Registry.TxBuilder.BookingFixture (preprodParams)
 import Singular.Registry.TxBuilder.Internal
     ( mkInlineDatum
     , scriptFromBytes
+    , scriptHashBytes
     )
+import Singular.State.Assemble (Program)
 import Singular.State.Fold
     ( Application (..)
     , Folded (..)
@@ -262,12 +267,15 @@ import Singular.State.Fold
     )
 import Singular.State.Preimage
     ( approvalName
+    , configurationTokenName
     , initialDatumHash
+    , locatorTokenName
     , registrationPreimage
     , stateTokenName
     )
 import Singular.State.Records
     ( genesisRedeemer
+    , locatorDatum
     , stateDatum
     )
 import Singular.State.Script
@@ -339,15 +347,13 @@ required name =
         Just value | not (null value) -> pure value
         _ -> fail (name <> " is not set: the rows need the compiled validator")
 
-{- | The state validator of the application with this policy, carried in the
-witness set.
--}
-stateScriptFor :: PolicyID -> IO StateScript
-stateScriptFor application = do
+-- | The state validator, which takes no parameter, carried in the witness set.
+stateScriptFor :: IO StateScript
+stateScriptFor = do
     blueprint <- compiledBlueprint
     script <-
         either (fail . ("state script: " <>)) pure $
-            stateScriptFromBlueprint blueprint application
+            stateScriptFromBlueprint blueprint
     pure (StateScript script Attached)
 
 -- ---------------------------------------------------------
@@ -368,6 +374,34 @@ standInPolicy = PolicyID standInHash
 
 standInAddress :: Addr
 standInAddress = Addr network (ScriptHashObj standInHash) StakeRefNull
+
+-- | The 28 bytes of the stand-in's hash: the application a registry is opened with.
+standInBytes :: ByteString
+standInBytes = scriptHashBytes standInHash
+
+{- | The steps of the stand-in application in the transaction that creates a
+registry: it mints the configuration token of the registry once and holds it
+at its address.
+-}
+standInCreation :: RegistryIdentity -> Program ()
+standInCreation registry = do
+    _ <-
+        Tx.payTo'
+            standInAddress
+            ( MaryValue
+                (Coin 0)
+                ( MultiAsset
+                    (Map.singleton standInPolicy (Map.singleton name 1))
+                )
+            )
+            (BuiltinData (PLC.Constr 0 []))
+    Tx.mint
+        standInPolicy
+        (Map.singleton name 1)
+        (BuiltinData (PLC.List []))
+    Tx.attachScript standIn
+  where
+    name = configurationTokenName registry
 
 -- | A booked registration of the stand-in application.
 data Booked = Booked
@@ -442,7 +476,11 @@ standInApplication =
     Application
         { appPolicy = standInPolicy
         , appDecode = \_ _ output -> RegistrationRequest <$> decode output
-        , appIsConfiguration = const False
+        , appIsConfiguration = \output -> case output ^. datumTxOutL of
+            Datum binary ->
+                let Data d = binaryDataToData binary
+                in  d == PLC.Constr 0 []
+            _ -> False
         , appReferences = []
         , appFold = \folded -> do
             mapM_
@@ -612,7 +650,7 @@ registryOf :: StateScript -> TxIn -> RegistryIdentity
 registryOf script seed =
     RegistryIdentity
         (StatePolicyId (hashToBytes (extractHash' (stateScriptHash script))))
-        (stateTokenName seed)
+        (stateTokenName seed standInBytes)
   where
     extractHash' (ScriptHash h) = h
 
@@ -629,40 +667,74 @@ handGenesis :: StateScript -> TxIn -> Coin -> ConwayTx
 handGenesis script seed funding =
     mkBasicTx body
         & witsTxL . scriptTxWitsL
-            .~ Map.singleton (stateScriptHash script) (ssScript script)
+            .~ Map.fromList
+                [ (stateScriptHash script, ssScript script)
+                , (standInHash, standIn)
+                ]
         & witsTxL . rdmrsTxWitsL
             .~ Redeemers
-                ( Map.singleton
-                    (ConwayMinting (AsIx 0))
-                    ( Data (genesisRedeemer seed)
-                    , ExUnits 5_000_000 5_000_000_000
-                    )
+                ( Map.fromList
+                    [
+                        ( ConwayMinting
+                            (AsIx (fromIntegral (indexOf (PolicyID (stateScriptHash script)))))
+                        ,
+                            ( Data (genesisRedeemer seed standInBytes)
+                            , ExUnits 5_000_000 5_000_000_000
+                            )
+                        )
+                    ,
+                        ( ConwayMinting (AsIx (fromIntegral (indexOf standInPolicy)))
+                        , (Data (PLC.List []), ExUnits 5_000_000 5_000_000_000)
+                        )
+                    ]
                 )
   where
     registry = registryOf script seed
     RegistryIdentity _ name = registry
-    tokens =
+    locatorName = locatorTokenName registry
+    configurationName = configurationTokenName registry
+    statePolicyId = PolicyID (stateScriptHash script)
+    minted =
         MultiAsset
-            ( Map.singleton
-                (PolicyID (stateScriptHash script))
-                (Map.singleton name 1)
+            ( Map.fromList
+                [ (statePolicyId, Map.fromList [(name, 1), (locatorName, 1)])
+                , (standInPolicy, Map.singleton configurationName 1)
+                ]
             )
+    indexOf policy = length (takeWhile (< policy) (Map.keys (unMultiAsset minted)))
+    unMultiAsset (MultiAsset m) = m
     Coin kept = ada 3
     Coin total = funding
     stateAddr = Addr network (ScriptHashObj (stateScriptHash script)) StakeRefNull
+    held assetName =
+        MultiAsset (Map.singleton statePolicyId (Map.singleton assetName 1))
     stateOut =
-        mkBasicTxOut stateAddr (MaryValue (Coin kept) tokens)
+        mkBasicTxOut stateAddr (MaryValue (Coin kept) (held name))
             & datumTxOutL .~ mkInlineDatum (stateDatum (BS.replicate 32 0))
+    locatorOut =
+        mkBasicTxOut stateAddr (MaryValue (Coin kept) (held locatorName))
+            & datumTxOutL .~ mkInlineDatum (locatorDatum seed standInBytes)
+    configurationOut =
+        mkBasicTxOut
+            standInAddress
+            ( MaryValue
+                (Coin kept)
+                ( MultiAsset
+                    (Map.singleton standInPolicy (Map.singleton configurationName 1))
+                )
+            )
+            & datumTxOutL .~ mkInlineDatum (PLC.Constr 0 [])
     change =
         mkBasicTxOut
             (keyAddress 0x41)
-            (inject (Coin (total - kept - 2_000_000)))
+            (inject (Coin (total - 3 * kept - 2_000_000)))
     body =
         mkBasicTxBody
             & inputsTxBodyL .~ Set.singleton seed
             & collateralInputsTxBodyL .~ Set.singleton seed
-            & outputsTxBodyL .~ StrictSeq.fromList [stateOut, change]
-            & mintTxBodyL .~ tokens
+            & outputsTxBodyL
+                .~ StrictSeq.fromList [stateOut, locatorOut, configurationOut, change]
+            & mintTxBodyL .~ minted
             & feeTxBodyL .~ Coin 2_000_000
 
 -- ---------------------------------------------------------
@@ -956,7 +1028,7 @@ the seed and whose folder holds a wallet of its own.
 -}
 newRegistered :: IO Registered
 newRegistered = do
-    script <- stateScriptFor standInPolicy
+    script <- stateScriptFor
     let booker = keyAddress 0x41
         folder = keyAddress 0x42
     world <-
@@ -1013,3 +1085,41 @@ holderIndex policy name tx =
          ] of
         ix : _ -> ix
         [] -> error "no output holds the token"
+
+{- | The transaction that also spends one more output and pays one more output
+at the end: the inputs stay in the ledger's order, so the redeemers of the
+spent inputs are re-indexed, and the new input gets the redeemer of the first
+spend, as a fold that names the same state script for each input would.
+-}
+withAlsoSpent :: TxIn -> TxOut ConwayEra -> ConwayTx -> ConwayTx
+withAlsoSpent ref recreated tx =
+    tx
+        & bodyTxL . inputsTxBodyL .~ newInputs
+        & bodyTxL . outputsTxBodyL
+            .~ StrictSeq.fromList (outputsOf tx <> [recreated])
+        & witsTxL . rdmrsTxWitsL .~ Redeemers remapped
+  where
+    oldList = toList (tx ^. bodyTxL . inputsTxBodyL)
+    newInputs = Set.insert ref (tx ^. bodyTxL . inputsTxBodyL)
+    newList = toList newInputs
+    Redeemers declared = tx ^. witsTxL . rdmrsTxWitsL
+    positionIn list x = fromIntegral (length (takeWhile (/= x) list))
+    shifted =
+        Map.fromList
+            [ ( case purpose of
+                    ConwaySpending (AsIx i) ->
+                        ConwaySpending
+                            (AsIx (positionIn newList (oldList !! fromIntegral i)))
+                    other -> other
+              , entry
+              )
+            | (purpose, entry) <- Map.toList declared
+            ]
+    template = case [entry | (ConwaySpending _, entry) <- Map.toList declared] of
+        entry : _ -> entry
+        [] -> error "the transaction spends no script input"
+    remapped =
+        Map.insert
+            (ConwaySpending (AsIx (positionIn newList ref)))
+            template
+            shifted

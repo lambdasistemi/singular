@@ -1,8 +1,11 @@
 # What creating a registry costs
 
+!!! warning "Historical comparison"
+    These figures were measured for the #745 work: the previous design is open-datum 0.16.0 (commit 0c0ab880df982a728b6b89a1e80fc1308144d616), and the application-held design is that work's candidate at commit ede9f799, the design before the configuration token. They are not the fees, sizes or transaction counts of the current design. The two-leg comparison is to be run again on one network ([issue 869](https://github.com/lambdasistemi/singular/issues/869)); the current design's genesis and fold are measured in [the measurements of the configuration token](https://github.com/lambdasistemi/singular/blob/main/specs/855-configuration-token/evidence/measurements.md).
+
 As a registry creator, you can compare what the first and a later registry cost under the previous design and the application-held design. The figures below are measured from transactions included on a development network; fees are spent ADA, while ADA locked in reference outputs remains in those outputs.
 
-The two legs run the previous design's last release and this line's release of open datum. Their validators differ: this compares two creation workflows, rather than one release run twice. Within each design, both creations use the same executable and deployment blueprint.
+The two legs run the previous design's last release and the release of the application-held candidate of that work. Their validators differ: this compares two creation workflows, rather than one release run twice. Within each design, both creations use the same executable and deployment blueprint.
 
 ## Finding a shared script
 

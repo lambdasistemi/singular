@@ -1,0 +1,13 @@
+# origin/main at 1475d69c1: the measurement rows, raw output of one run
+# commands (see measurements.md):
+#   PATCH="$PWD/specs/855-configuration-token/evidence/main-measurement.patch"; git worktree add --detach <dir> 1475d69c1 && git -C <dir> apply "$PATCH"   (from the branch checkout)
+#   nix build ./onchain#plutus-blueprint   (in <dir>; the state blueprint of main)
+#   cd <dir>/offchain && SINGULAR_STATE_BLUEPRINT=<that blueprint> SINGULAR_STATE_SCRIPT_IDENTITY=<dir>/onchain/script-identity.json SINGULAR_READER_CORPUS=<dir>/models/singular-application-held/reader-corpus.json nix develop --command cabal test -O0 cage-tests --test-options='--match "measured transactions"'
+measurement: genesis size=8286 bytes
+measurement: genesis script 0 Mint memory=237006 steps=90653710
+measurement: fold size=8653 bytes
+measurement: fold script 0 Spend memory=500 steps=64100
+measurement: fold script 1 Spend memory=1098816 steps=441165127
+measurement: fold script 2 Mint memory=500 steps=64100
+measurement: fold script 3 Mint memory=45919 steps=17019773
+2 examples, 0 failures

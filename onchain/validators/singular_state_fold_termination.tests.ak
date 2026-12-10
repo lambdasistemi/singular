@@ -167,7 +167,6 @@ fn burning(tokens: List<(PolicyId, AssetName, Int)>) -> Value {
 
 fn spend(redeemer: StateSpend, tx: Transaction) -> Bool {
   singular_state.singular_state.spend(
-    application_policy,
     Some(builtin.i_data(0)),
     redeemer,
     state_reference,
@@ -519,7 +518,7 @@ test a_fold_with_one_termination_is_accepted() {
 test a_termination_naming_a_request_twice_is_refused() {
   let twice = [the_change(), the_change()]
   spend(redeemer_mixed(scenario()), valid()) && !spend(
-    Fold { seed: seed_a, changes: twice },
+    Fold { seed: seed_a, application: application_policy, changes: twice },
     valid(),
   )
 }

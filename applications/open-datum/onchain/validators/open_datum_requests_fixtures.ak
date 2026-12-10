@@ -22,9 +22,8 @@ use cardano/assets.{PolicyId, Value, add, from_asset, from_lovelace, merge}
 use cardano/transaction.{
   Datum, InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
 }
-use singular_state/preimage.{
-  RegistryIdentity, active_token_name, state_token_name,
-}
+use singular_state/genesis.{registry_identity}
+use singular_state/preimage.{RegistryIdentity, active_token_name}
 
 /// The hash of the validator under test: its policy and its credential.
 pub const application_policy: PolicyId =
@@ -80,7 +79,7 @@ pub const keys: List<ByteArray> = [key_a, key_b, key_c]
 
 /// The registry created by spending `seed`.
 pub fn registry_of(seed: OutputReference) -> RegistryIdentity {
-  RegistryIdentity { policy: state_policy, name: state_token_name(seed) }
+  registry_identity(state_policy, seed, application_policy)
 }
 
 pub fn registry_a() -> RegistryIdentity {
@@ -224,14 +223,7 @@ pub fn creation_transaction(seed: OutputReference) -> Transaction {
 }
 
 pub fn creation_actions(seed: OutputReference) -> List<ApplicationAction> {
-  [
-    ConfigurationCreate {
-      state_policy: registry_of(seed).policy,
-      state_name: registry_of(seed).name,
-      seed,
-      output_index: 1,
-    },
-  ]
+  [ConfigurationCreate { seed, output_index: 1 }]
 }
 
 // ---------------------------------------------------------------------------

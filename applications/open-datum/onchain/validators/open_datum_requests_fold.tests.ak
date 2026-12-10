@@ -1095,7 +1095,13 @@ fn run_at(
   reference: OutputReference,
   tx: Transaction,
 ) -> Bool {
-  open_datum_requests.open_datum_requests.spend(None, action, reference, tx)
+  open_datum_requests.open_datum_requests.spend(
+    state_policy,
+    None,
+    action,
+    reference,
+    tx,
+  )
 }
 
 /// The spend handler for the single pending registration of the one-spend

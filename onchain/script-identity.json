@@ -7,18 +7,18 @@
   "validators": [
     {
       "title": "singular_state.singular_state.mint",
-      "hash": "503f97525d523cffcca969d2f3913471050c72c74d03610633d22a6f",
-      "parameters": 1
+      "hash": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+      "parameters": 0
     },
     {
       "title": "singular_state.singular_state.spend",
-      "hash": "503f97525d523cffcca969d2f3913471050c72c74d03610633d22a6f",
-      "parameters": 1
+      "hash": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+      "parameters": 0
     },
     {
       "title": "singular_state.singular_state.else",
-      "hash": "503f97525d523cffcca969d2f3913471050c72c74d03610633d22a6f",
-      "parameters": 1
+      "hash": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+      "parameters": 0
     }
   ]
 }

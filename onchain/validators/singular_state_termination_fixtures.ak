@@ -22,11 +22,11 @@ use singular_state/fold.{
   Change, Fold, Register, StateSpend, Terminate, leaf_active,
 }
 use singular_state/preimage.{
-  RegistryIdentity, active_token_name, approval_name, state_token_name,
-  termination_preimage,
+  RegistryIdentity, active_token_name, approval_name, termination_preimage,
 }
 use singular_state_fixtures.{
-  application_policy, ordinary_output, root_datum, spent, state_policy,
+  application_policy, ordinary_output, root_datum, spent, state_name,
+  state_policy,
 }
 use singular_state_fold_fixtures.{
   Registration, approval_of, fold_transaction_id, funding_reference,
@@ -450,7 +450,7 @@ pub fn state_output_of(seed: OutputReference, held: List<Held>) -> Output {
   Output {
     address: from_script(state_policy),
     value: from_lovelace(state_lovelace)
-      |> add(state_policy, state_token_name(seed), 1),
+      |> add(state_policy, state_name(seed), 1),
     datum: root_datum(root_of_held(held)),
     reference_script: None,
   }
@@ -541,5 +541,9 @@ pub fn transaction_mixed(mixed: Mixed) -> Transaction {
 
 /// The redeemer of the fold.
 pub fn redeemer_mixed(mixed: Mixed) -> StateSpend {
-  Fold { seed: mixed.seed, changes: changes_of_mixed(mixed) }
+  Fold {
+    seed: mixed.seed,
+    application: application_policy,
+    changes: changes_of_mixed(mixed),
+  }
 }

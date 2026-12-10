@@ -9,9 +9,9 @@ use aiken/collection/list
 use cardano/address.{Address, Inline, Script, VerificationKey}
 use cardano/transaction.{OutputReference}
 use singular_state/preimage.{
-  Active, ApplicationConfiguration, RegistryIdentity, State, active_token_name,
-  approval_name, configuration_token_name, registration_preimage,
-  state_token_name, termination_preimage,
+  Active, ApplicationConfiguration, Locator, RegistryIdentity, State,
+  active_token_name, approval_name, configuration_token_name, locator_token_name,
+  registration_preimage, state_token_name, termination_preimage,
 }
 
 test vector_state_output_index_zero() {
@@ -20,9 +20,10 @@ test vector_state_output_index_zero() {
       transaction_id: #"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       output_index: 0,
     }
+  let application = #"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babb"
   and {
-    cbor.serialise(State { seed }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ffff",
-    state_token_name(seed) == #"f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139daf",
+    cbor.serialise(State { seed, application }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+    state_token_name(seed, application) == #"5a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9",
   }
 }
 
@@ -32,9 +33,10 @@ test vector_state_output_index_24() {
       transaction_id: #"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       output_index: 24,
     }
+  let application = #"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babb"
   and {
-    cbor.serialise(State { seed }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1818ffff",
-    state_token_name(seed) == #"9d417daf68fb27a72855350afe1b3720d6f1fe33a72f470a3c6d422e84d2230d",
+    cbor.serialise(State { seed, application }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1818ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+    state_token_name(seed, application) == #"2eefeae31e5982524149497851a0f5084f37eaa84a7458b3004a6da5ee0d29a6",
   }
 }
 
@@ -44,9 +46,36 @@ test vector_state_output_index_256() {
       transaction_id: #"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       output_index: 256,
     }
+  let application = #"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babb"
   and {
-    cbor.serialise(State { seed }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f190100ffff",
-    state_token_name(seed) == #"dc4d6b04df49082c68c31bee1f1c79f1d50bd845678b3db5c311da83a45a38f0",
+    cbor.serialise(State { seed, application }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f190100ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+    state_token_name(seed, application) == #"da9256f8569977e8965f345cfa50408509b5bedb9d81efda96e3a01300a5085f",
+  }
+}
+
+test vector_state_application_of_ff_bytes() {
+  let seed =
+    OutputReference {
+      transaction_id: #"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      output_index: 0,
+    }
+  let application = #"ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  and {
+    cbor.serialise(State { seed, application }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581cffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    state_token_name(seed, application) == #"0d06ac3b8cc5cbc4c1f218a2a07780dabdc896ddccd45cdb14eb3131d8d989d5",
+  }
+}
+
+test vector_state_application_of_zero_bytes() {
+  let seed =
+    OutputReference {
+      transaction_id: #"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      output_index: 0,
+    }
+  let application = #"00000000000000000000000000000000000000000000000000000000"
+  and {
+    cbor.serialise(State { seed, application }) == #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581c00000000000000000000000000000000000000000000000000000000ff",
+    state_token_name(seed, application) == #"a7f7962d26be882d93a8cc21c30b20c8db4b1a0cb9354e5c9673ed99a31f58f0",
   }
 }
 
@@ -496,12 +525,50 @@ test vector_termination_registry_differing_only_in_name() {
   }
 }
 
+test vector_locator_registry_of_the_other_roles() {
+  let registry =
+    RegistryIdentity {
+      policy: #"70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f7",
+      name: #"5a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9",
+    }
+  and {
+    cbor.serialise(Locator { registry }) == #"d87e9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f758205a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9ffff",
+    locator_token_name(registry) == #"a468235d358f5a9b588645bb3dcdef3be39b9005e0c023b776bca269a16c17a9",
+  }
+}
+
+test vector_locator_registry_of_ff_bytes() {
+  let registry =
+    RegistryIdentity {
+      policy: #"ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      name: #"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    }
+  and {
+    cbor.serialise(Locator { registry }) == #"d87e9fd8799f581cffffffffffffffffffffffffffffffffffffffffffffffffffffffff5820ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    locator_token_name(registry) == #"f2924085aec57a845ba8ff559ec39f833d0364301355253de42460c237f01af7",
+  }
+}
+
+test vector_locator_registry_with_an_empty_name() {
+  let registry =
+    RegistryIdentity {
+      policy: #"00000000000000000000000000000000000000000000000000000000",
+      name: #"",
+    }
+  and {
+    cbor.serialise(Locator { registry }) == #"d87e9fd8799f581c0000000000000000000000000000000000000000000000000000000040ffff",
+    locator_token_name(registry) == #"2c72696babf331c99a76b0e76c78b70e143f6a8bace4052adeafe3e6d10b7097",
+  }
+}
+
 test the_preimages_of_the_vectors_are_pairwise_distinct() {
   let preimages =
     [
-      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ffff",
-      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1818ffff",
-      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f190100ffff",
+      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1818ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f190100ff581ca0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbff",
+      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581cffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      #"d8799fd8799f5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00ff581c00000000000000000000000000000000000000000000000000000000ff",
       #"d87a9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f75820f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff58200104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5eff",
       #"d87a9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f75820f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff40ff",
       #"d87a9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f75820f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff58400104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbeff",
@@ -526,6 +593,9 @@ test the_preimages_of_the_vectors_are_pairwise_distinct() {
       #"d87d9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f75820f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff5f58400104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbe5840c1c4c7cacdd0d3d6d9dcdfe2e5e8ebeef1f4f7fafd000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c6f7275787b7e4181ffff",
       #"d87d9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f65820f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff58200104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5eff",
       #"d87d9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f75820f99522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139dafff58200104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5eff",
+      #"d87e9fd8799f581c70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f758205a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9ffff",
+      #"d87e9fd8799f581cffffffffffffffffffffffffffffffffffffffffffffffffffffffff5820ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      #"d87e9fd8799f581c0000000000000000000000000000000000000000000000000000000040ffff",
     ]
   list.length(list.unique(preimages)) == list.length(preimages)
 }
@@ -533,9 +603,11 @@ test the_preimages_of_the_vectors_are_pairwise_distinct() {
 test the_names_of_the_vectors_are_pairwise_distinct() {
   let names =
     [
-      #"f89522d53ec5d471859825a00c59836263130e8cc4a59015a944371049139daf",
-      #"9d417daf68fb27a72855350afe1b3720d6f1fe33a72f470a3c6d422e84d2230d",
-      #"dc4d6b04df49082c68c31bee1f1c79f1d50bd845678b3db5c311da83a45a38f0",
+      #"5a58f81d377d02eb85c10a94002eedbc37471406e29bfd445433370b28044bb9",
+      #"2eefeae31e5982524149497851a0f5084f37eaa84a7458b3004a6da5ee0d29a6",
+      #"da9256f8569977e8965f345cfa50408509b5bedb9d81efda96e3a01300a5085f",
+      #"0d06ac3b8cc5cbc4c1f218a2a07780dabdc896ddccd45cdb14eb3131d8d989d5",
+      #"a7f7962d26be882d93a8cc21c30b20c8db4b1a0cb9354e5c9673ed99a31f58f0",
       #"7bb99a3ed884c2143636542734ff8987649b8deb960ba4b787bf1ab40f35fecb",
       #"255fa9d4839d21127407a54e791da515053e3145348eea7330be2509032619f6",
       #"ef4d54968e89f53065fb10f327baa1d5e53675992a6e140aed21e9eb78715de9",
@@ -560,6 +632,9 @@ test the_names_of_the_vectors_are_pairwise_distinct() {
       #"af470aef0d3ceb3df6ecd1fdcd4f399fe9e43b9be4b34879694dd85b13dc401e",
       #"10d4af76a83606b336243396aabd907b353756a124684654aa2de8f69704502e",
       #"d4d93933baa26f8e29f8f53ab62777345a2b7cd22651d8fd407608c6c1f91d02",
+      #"a468235d358f5a9b588645bb3dcdef3be39b9005e0c023b776bca269a16c17a9",
+      #"f2924085aec57a845ba8ff559ec39f833d0364301355253de42460c237f01af7",
+      #"2c72696babf331c99a76b0e76c78b70e143f6a8bace4052adeafe3e6d10b7097",
     ]
   list.length(list.unique(names)) == list.length(names)
 }

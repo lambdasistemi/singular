@@ -278,7 +278,7 @@ inspectPolicy json policy = withRig $ \rig -> do
     let registry =
             RegistryIdentity
                 (StatePolicyId policy)
-                (stateTokenName reference)
+                (stateTokenName reference (BS.replicate 28 0x11))
     asset <-
         maybe
             (fail "registry asset is malformed")
@@ -348,7 +348,7 @@ withReader use = withRig $ \rig -> do
     let registry =
             RegistryIdentity
                 (StatePolicyId (appliedStatePolicy identity))
-                (stateTokenName reference)
+                (stateTokenName reference (applicationPolicy identity))
     asset <-
         maybe
             (fail "registry asset is malformed")

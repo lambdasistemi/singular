@@ -25,10 +25,11 @@ use cardano/transaction.{
 use singular_state/fold.{Change, Fold, Register, StateSpend, leaf_active}
 use singular_state/preimage.{
   RegistryIdentity, active_token_name, approval_name, initial_datum_hash,
-  registration_preimage, state_token_name,
+  registration_preimage,
 }
 use singular_state_fixtures.{
-  application_policy, ordinary_output, root_datum, seed_a, spent, state_policy,
+  application_policy, ordinary_output, root_datum, seed_a, spent, state_name,
+  state_policy,
 }
 use singular_state_proof_fixtures.{branchStep, leafStep, slotOf}
 
@@ -197,7 +198,7 @@ pub fn registration_d() -> Registration {
 
 /// The registry created by spending `seed`.
 pub fn registry_of(seed: OutputReference) -> RegistryIdentity {
-  RegistryIdentity { policy: state_policy, name: state_token_name(seed) }
+  RegistryIdentity { policy: state_policy, name: state_name(seed) }
 }
 
 /// The approval name the booker commits for `registration` in `registry`.
@@ -273,7 +274,7 @@ pub fn state_output(seed: OutputReference, keys: List<ByteArray>) -> Output {
   Output {
     address: from_script(state_policy),
     value: from_lovelace(state_lovelace)
-      |> add(state_policy, state_token_name(seed), 1),
+      |> add(state_policy, state_name(seed), 1),
     datum: root_datum(root_of(keys)),
     reference_script: None,
   }
@@ -400,5 +401,9 @@ pub fn transaction_of(scenario: Scenario) -> Transaction {
 
 /// The redeemer of the fold.
 pub fn redeemer_of(scenario: Scenario) -> StateSpend {
-  Fold { seed: scenario.seed, changes: changes_of(scenario) }
+  Fold {
+    seed: scenario.seed,
+    application: application_policy,
+    changes: changes_of(scenario),
+  }
 }

@@ -212,12 +212,24 @@ def controls(inputs):
         ("unknown removal", "removed", ["unknown.unknown.mint"], "removed before"),
         ("duplicate removal", "removed", [title, title], "declared more than once"),
         ("unknown change", "changed", ["unknown.unknown.mint"], "changed before"),
-        ("over-declared change", "changed", [title], "over-declared"),
         ("base added again", "added", [title], "equals a base"),
         ("undeclared addition", "added", ["unknown.unknown.mint"], "no hash"),
     ):
         record = {**empty, kind: value}
         refuse(name, lambda xs, r=record: xs[1].append(r), reason)
+
+    def over_declared(xs):
+        built = next(
+            row["hash"]
+            for row in xs[2]["validators"] + xs[3]["validators"]
+            if row["title"] == title
+        )
+        for row in xs[0]["validators"]:
+            if row["title"] == title:
+                row["hash"] = built
+        xs[1].append({**empty, "changed": [title]})
+
+    refuse("over-declared change", over_declared, "over-declared")
     removed = next(t for r in records for t in r["removed"])
     refuse(
         "removed twice",

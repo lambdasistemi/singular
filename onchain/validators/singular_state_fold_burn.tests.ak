@@ -47,7 +47,6 @@ fn spend(
   tx: Transaction,
 ) -> Bool {
   singular_state.singular_state.spend(
-    application_policy,
     Some(builtin.i_data(0)),
     redeemer,
     own_reference,
@@ -56,12 +55,7 @@ fn spend(
 }
 
 fn mint(redeemer: StateMint, tx: Transaction) -> Bool {
-  singular_state.singular_state.mint(
-    application_policy,
-    redeemer,
-    state_policy,
-    tx,
-  )
+  singular_state.singular_state.mint(redeemer, state_policy, tx)
 }
 
 /// The verdict of the ledger on a transaction that mints under the state
@@ -138,8 +132,11 @@ fn genesis_that_burns() -> Transaction {
 }
 
 test a_burn_in_a_genesis_transaction_is_refused() {
-  mint(Genesis { seed: seed_a }, genesis_transaction(state_policy, seed_a)) && !mint(
-    Genesis { seed: seed_a },
+  mint(
+    Genesis { seed: seed_a, application: application_policy },
+    genesis_transaction(state_policy, seed_a),
+  ) && !mint(
+    Genesis { seed: seed_a, application: application_policy },
     genesis_that_burns(),
   ) && !mint(Folded, genesis_that_burns())
 }

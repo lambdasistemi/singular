@@ -40,7 +40,7 @@ use open_datum_requests_fixtures.{
   key_a, key_b, key_c, keys, live_datum, other_key, other_policy, other_script,
   parameters, payload, pending_output, range, refund_key, registration_a,
   registration_of, registries, registry_a, registry_of, seed_a, seed_b, seed_c,
-  seed_d, spent, token_value,
+  seed_d, spent, state_policy, token_value,
 }
 use singular_state/preimage.{
   approval_name, initial_datum_hash, registration_preimage,
@@ -992,7 +992,12 @@ test the_booking_refuses_the_mint_of_another_approval() {
 // ---------------------------------------------------------------------------
 
 fn mint(actions: List<ApplicationAction>, tx: Transaction) -> Bool {
-  open_datum_requests.open_datum_requests.mint(actions, application_policy, tx)
+  open_datum_requests.open_datum_requests.mint(
+    state_policy,
+    actions,
+    application_policy,
+    tx,
+  )
 }
 
 test the_validator_accepts_the_booking_of_every_registration() {

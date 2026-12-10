@@ -9,6 +9,7 @@ import copy
 import json
 from pathlib import Path
 import re
+import runpy
 import sys
 
 
@@ -77,12 +78,11 @@ def journey(work):
     outputs = reader_outputs(work)
     creation = load(work / "receipts/create-first.json")
     policy, state_name = creation["stateToken"].split(".")
-    blueprint = load(work / "release/plutus.json")
-    application = next(
-        v["hash"]
-        for v in blueprint["validators"]
-        if v["title"] == "open_datum_requests.open_datum_requests.spend"
-    )
+    # The application is the request validator with the state validator's hash
+    # applied, not the hash the blueprint states for the unapplied validator.
+    application = runpy.run_path(
+        str(Path(__file__).with_name("compatibility_record.py"))
+    )["read_packaged_policy"](str(work / "release/plutus.json"))
     fold = load(work / "chain/fold.tx.json")
     holding = next(
         o

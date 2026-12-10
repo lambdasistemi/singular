@@ -64,7 +64,7 @@ def bookingEffects (h : Hash) (c : Codec) (decode : DecodeApplication)
     | some output => match decoded decode output with
       | some (.registration r) => o.signers.contains r.controller &&
           o.referenceOutputs.any (fun config =>
-            config.credential == release.applicationCredential &&
+            config.credential == release.applicationPolicy && config.stakingCredential == none &&
             exactAssets config [(configurationAsset h c release r.registry, 1)] &&
             o.referenceInputs.contains config.reference && match config.datum with
             | .configuration p => o.interval.lower < o.interval.upper && r.bookedAt == o.interval.upper &&
@@ -128,8 +128,10 @@ def folderProtection (h : Hash) (c : Codec) (decode : DecodeApplication)
 def TerminationPremises (h : Hash) (c : Codec) (t : TrieCommit) (q : Input) : Prop :=
   PublicFoldPremises h c t (queryDecode q.query) q.query.release q.query.observation.before
     q.query.requests q.query.funding ∧
+  q.query.observation.before.application = q.query.release.applicationPolicy ∧
   q.query.release.applicationPolicy ≠ q.query.release.statePolicy ∧
   q.query.release.applicationCredential ≠ q.query.release.statePolicy ∧
+  q.query.release.applicationPolicy = q.query.release.applicationCredential ∧
   FiniteEncoding c (publicDomain q.query) ∧ FiniteCollisionFree h c (publicDomain q.query) ∧
   ∃ output registry key, q.query.requests = [.termination output registry key]
 

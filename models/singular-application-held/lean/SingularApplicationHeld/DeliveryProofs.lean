@@ -51,6 +51,6 @@ theorem fold_delivery (h : Hash) (c : Codec) (t : TrieCommit) (r : PublishedRele
     (o : FoldObservation) (accepted : fold .none h c t r o = true) :
     holdingDelivery h c o = true := by
   obtain ⟨result, _⟩ := fold_result h c t r o accepted
-  exact batch_delivery h c r o o.changes o.before.trie o.after.trie result
+  exact batch_delivery h c (withApplication r o.before.application) o o.changes o.before.trie o.after.trie result
 
 end SingularApplicationHeld.Proofs

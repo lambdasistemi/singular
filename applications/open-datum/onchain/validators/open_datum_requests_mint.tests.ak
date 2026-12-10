@@ -30,7 +30,7 @@ use open_datum_requests_fixtures.{
   burn_transaction, configuration_output, configuration_reference,
   creation_actions, creation_transaction, key_b, other_policy, other_script,
   pending_output, registration_a, registration_of, registries, registry_a,
-  registry_of, seed_a, seed_b, seed_c, spent,
+  registry_of, seed_a, seed_b, seed_c, spent, state_policy,
 }
 
 fn approval_a() -> TokenId {
@@ -54,12 +54,7 @@ fn minted(asset: TokenId, quantity: Int) -> assets.Value {
 // ---------------------------------------------------------------------------
 
 fn create_at(seed: OutputReference, index: Int) -> ApplicationAction {
-  ConfigurationCreate {
-    state_policy: registry_of(seed).policy,
-    state_name: registry_of(seed).name,
-    seed,
-    output_index: index,
-  }
+  ConfigurationCreate { seed, output_index: index }
 }
 
 fn outputs_of_booking() -> List<Output> {
@@ -67,13 +62,14 @@ fn outputs_of_booking() -> List<Output> {
 }
 
 test a_configuration_creation_brings_its_token_into_being() {
-  birth(application_policy, [], [], create_at(seed_a, 1)) == Some(
+  birth(state_policy, application_policy, [], [], create_at(seed_a, 1)) == Some(
     configuration_asset(application_policy, registry_of(seed_a)),
   )
 }
 
 test a_booking_brings_the_approval_of_its_output_into_being() {
   birth(
+    state_policy,
     application_policy,
     [],
     outputs_of_booking(),
@@ -84,18 +80,21 @@ test a_booking_brings_the_approval_of_its_output_into_being() {
 test a_booking_of_an_output_that_is_not_a_registration_brings_nothing_into_being() {
   and {
     birth(
+      state_policy,
       application_policy,
       [],
       outputs_of_booking(),
       BookRegistration { output_index: 1 },
     ) == None,
     birth(
+      state_policy,
       application_policy,
       [],
       [spent(seed_c).output],
       BookRegistration { output_index: 0 },
     ) == None,
     birth(
+      state_policy,
       application_policy,
       [],
       [configuration_output(registry_a(), booking_parameters())],
@@ -109,12 +108,19 @@ fn booking_parameters() -> held.ApplicationParameters {
 }
 
 test a_burn_brings_nothing_into_being() {
-  birth(application_policy, [], outputs_of_booking(), ApprovalBurn) == None
+  birth(
+    state_policy,
+    application_policy,
+    [],
+    outputs_of_booking(),
+    ApprovalBurn,
+  ) == None
 }
 
 test the_births_follow_the_actions_in_order() {
   let outputs = outputs_of_booking()
   births_of(
+    state_policy,
     application_policy,
     [],
     outputs,
@@ -310,7 +316,9 @@ test the_burn_action_is_accepted_whatever_the_transaction_burns() {
       burn_transaction(configuration_a(), 1),
       Transaction { ..transaction.placeholder, mint: zero },
     ],
-    fn(tx) { action_accepted(application_policy, tx, [], ApprovalBurn) },
+    fn(tx) {
+      action_accepted(state_policy, application_policy, tx, [], ApprovalBurn)
+    },
   )
 }
 
@@ -319,7 +327,12 @@ test the_burn_action_is_accepted_whatever_the_transaction_burns() {
 // ---------------------------------------------------------------------------
 
 fn mint(actions: List<ApplicationAction>, tx: Transaction) -> Bool {
-  open_datum_requests.open_datum_requests.mint(actions, application_policy, tx)
+  open_datum_requests.open_datum_requests.mint(
+    state_policy,
+    actions,
+    application_policy,
+    tx,
+  )
 }
 
 test the_validator_lets_anyone_burn_an_approval_with_no_signature() {
@@ -482,6 +495,7 @@ test the_validator_refuses_a_booking_that_donates_to_the_treasury() {
 fn spend_with(datum: Data, action: SpendAction) -> Bool {
   let burning = burn_transaction(approval_a(), 1)
   open_datum_requests.open_datum_requests.spend(
+    state_policy,
     Some(datum),
     action,
     configuration_reference,
@@ -514,5 +528,5 @@ test the_validator_refuses_every_other_purpose() fail {
       redeemer: 0,
       info: Withdrawing(Script(application_policy)),
     }
-  open_datum_requests.open_datum_requests.else(context)
+  open_datum_requests.open_datum_requests.else(state_policy, context)
 }

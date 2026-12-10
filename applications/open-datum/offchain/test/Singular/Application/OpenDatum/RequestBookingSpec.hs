@@ -19,6 +19,7 @@ import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Maybe (listToMaybe)
+import Data.Text qualified as T
 import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import Test.Hspec
@@ -304,6 +305,42 @@ spec = do
                     )
                 ]
             book sc first `shouldReturn` Left (AmbiguousConfiguration 2)
+        describe "when a term of the configuration record is negative" $ do
+            let names =
+                    [ "registration cost"
+                    , "minimum tip"
+                    , "process time"
+                    , "retract time"
+                    , "booking width"
+                    ]
+                with sc terms = do
+                    removeOutputs (scChain sc) [scRecord sc]
+                    addOutputs
+                        (scChain sc)
+                        [
+                            ( scRecord sc
+                            , configurationOutput (scHash sc) (scRegistry sc) terms
+                            )
+                        ]
+            forM_ (zip [0 ..] names) $ \(index, name) ->
+                it ("refuses the " <> T.unpack name <> " of minus one, by name") $ do
+                    sc <- newScenario tipSlot
+                    with sc (replaceAt index (-1) configuredParameters)
+                    book sc first `shouldReturn` Left (NegativeConfigurationTerm name)
+            it "refuses a process time of minus one beside valid terms, by name" $ do
+                sc <- newScenario tipSlot
+                with sc (replaceAt 2 (-1) configuredParameters)
+                book sc first
+                    `shouldReturn` Left (NegativeConfigurationTerm "process time")
+            it "reads every term at zero, and positive terms (the controls)" $ do
+                forM_ [replicate 5 0, configuredParameters] $ \terms -> do
+                    sc <- newScenario tipSlot
+                    with sc terms
+                    result <- book sc first
+                    case result of
+                        Left (NegativeConfigurationTerm name) ->
+                            expectationFailure ("a natural term was refused: " <> T.unpack name)
+                        _ -> pure ()
         it "when the payer has no ADA-only output" $ do
             sc <- newScenario tipSlot
             removeOutputs (scChain sc) [scFunding sc, txInOf '4' 0]
@@ -334,3 +371,7 @@ spec = do
                 Left (BookingWidthTooNarrow width) -> width `shouldBe` 500
                 other ->
                     expectationFailure ("expected the width refusal, got " <> show other)
+
+-- | The list with the element at the index replaced.
+replaceAt :: Int -> a -> [a] -> [a]
+replaceAt index value xs = take index xs <> [value] <> drop (index + 1) xs

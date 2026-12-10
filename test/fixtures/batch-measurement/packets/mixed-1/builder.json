@@ -1,13 +1,13 @@
 {
   "bundle": {
-    "hash": "60a9ddeb517c94e095d5d543916140a6206c9faf800c55b7a321fe7f3dcc6a1d",
+    "hash": "318f63514d70ac7c97af564160fbb55a5dcd3d850a30c4e636cd9ddaa54e061c",
     "transactions": [
       {
-        "deadline": 13570,
+        "deadline": 14401,
         "effects": [
           "the first output is live holding the token alone"
         ],
-        "identity": "3320c5544769bb9da4eee029b287939fa4f8d2d2db524bebf42eb08c64ac1190",
+        "identity": "f190fb5402fdb437d626b17cacf37d6c13e1be01cd1f6d462c9e43d6aa7c34c1",
         "step": "fold"
       }
     ]
@@ -17,7 +17,7 @@
     {
       "key": "6d6561737572652d3031",
       "kind": "registration",
-      "pending": "9794b2a80988aab84544f7f4c012959c42146da6b6cab38e23c48ae4c122a8ba#0"
+      "pending": "0e8503c45a66ef68755064fe0bc93f75d78d31af979599fd8798a6ec36372b8e#0"
     }
   ],
   "outcome": "waiting-for-signatures"

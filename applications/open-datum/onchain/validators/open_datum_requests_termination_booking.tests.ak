@@ -243,6 +243,7 @@ fn mint_actions(tx: Transaction, raw_actions: List<Data>) -> Bool {
   let raw: Data = raw_actions
   if raw is actions: List<ApplicationAction> {
     open_datum_requests.open_datum_requests.mint(
+      f.state_policy,
       actions,
       f.application_policy,
       tx,
@@ -255,7 +256,13 @@ fn mint_actions(tx: Transaction, raw_actions: List<Data>) -> Bool {
 fn spend_at(tx: Transaction, reference: OutputReference, index: Int) -> Bool {
   when spend_action_of(t.spend_action(index)) is {
     Some(action) ->
-      open_datum_requests.open_datum_requests.spend(None, action, reference, tx)
+      open_datum_requests.open_datum_requests.spend(
+        f.state_policy,
+        None,
+        action,
+        reference,
+        tx,
+      )
     None -> False
   }
 }

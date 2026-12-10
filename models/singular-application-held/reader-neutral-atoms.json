@@ -68,6 +68,41 @@
       "proofStatus": "PROVED"
     },
     {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.configuration_ambiguous",
+      "proposedFault": "pick the first of two configuration outputs",
+      "proposedWitness": "two configuration outputs",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.configuration_not_found",
+      "proposedFault": "answer an absence without a configuration",
+      "proposedWitness": "empty configuration answer",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.configuration_not_recognized",
+      "proposedFault": "accept a configuration of another shape",
+      "proposedWitness": "malformed configuration output",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.configuration_other_transaction",
+      "proposedFault": "skip the creation transaction comparison",
+      "proposedWitness": "configuration created in another transaction",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.configuration_unavailable",
+      "proposedFault": "treat a failed configuration read as an absence",
+      "proposedWitness": "failed configuration read",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
       "theorem": "SingularApplicationHeld.NeutralReaderStatements.conflicting_outputs",
       "proposedFault": "truncate asset answers to their first output",
       "proposedWitness": "two outputs",
@@ -89,9 +124,9 @@
       "proofStatus": "PROVED"
     },
     {
-      "theorem": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_state",
-      "proposedFault": "require an available state for active custody",
-      "proposedWitness": "live",
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_registry_reads",
+      "proposedFault": "require registry evidence for an active answer",
+      "proposedWitness": "live or pending holding with arbitrary registry reads",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
     },
@@ -99,6 +134,48 @@
       "theorem": "SingularApplicationHeld.NeutralReaderStatements.known_nonterminal_leaf_without_token",
       "proposedFault": "answer never registered for a known nonterminal leaf",
       "proposedWitness": "active leaf without token",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.locator_ambiguous",
+      "proposedFault": "pick the first of two locator outputs",
+      "proposedWitness": "two locator outputs",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.locator_foreign_application",
+      "proposedFault": "ignore the application the locator names",
+      "proposedWitness": "locator naming another application",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.locator_not_found",
+      "proposedFault": "answer an absence when no locator exists",
+      "proposedWitness": "empty locator answer",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.locator_not_recognized",
+      "proposedFault": "accept a locator of another shape",
+      "proposedWitness": "malformed locator output",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.locator_opening_mismatch",
+      "proposedFault": "skip the registry derivation from the opening",
+      "proposedWitness": "locator of another registry",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.locator_unavailable",
+      "proposedFault": "treat a failed locator read as an absence",
+      "proposedWitness": "failed locator read",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
     },
@@ -127,6 +204,13 @@
       "theorem": "SingularApplicationHeld.NeutralReaderStatements.no_absence_from_missing_evidence",
       "proposedFault": "answer never registered for missing state",
       "proposedWitness": "empty asset answer without state",
+      "mutantStatus": "NOT-RUN",
+      "proofStatus": "PROVED"
+    },
+    {
+      "theorem": "SingularApplicationHeld.NeutralReaderStatements.state_ambiguous",
+      "proposedFault": "pick the first of two state outputs",
+      "proposedWitness": "two state outputs",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
     },
@@ -199,6 +283,20 @@
       "proposedWitness": "wrong network",
       "mutantStatus": "NOT-RUN",
       "proofStatus": "PROVED"
+    }
+  ],
+  "exempt": [
+    {
+      "theorem": "OpenDatumApplicationHeld.ReaderFixtures.stories_reachable",
+      "reason": "fixture evidence that the stories are reachable worlds; no fault of its own"
+    },
+    {
+      "theorem": "OpenDatumApplicationHeld.ReaderFixtures.story_answers",
+      "reason": "fixture evidence of the application reader on the stories; faults are listed on neutral_story_answers"
+    },
+    {
+      "theorem": "OpenDatumApplicationHeld.ReaderFixtures.story_antecedents",
+      "reason": "fixture evidence that the story antecedents hold; no fault of its own"
     }
   ]
 }

@@ -345,8 +345,7 @@ if part state-line || part holding-update || part holding-terminate || part term
   mkdir -p "$sl_root"
   sl_base=(--blueprint "$blueprint" "${node[@]}")
   sl_params=(--process-time 60000 --reclaim-time 300000 --booking-width 60000)
-  sl_app_policy="$(jq -r '.validators[] | select(.title == "open_datum_requests.open_datum_requests.spend") | .hash' "$blueprint")"
-  [[ "$sl_app_policy" =~ ^[0-9a-f]{56}$ ]] || setup_fail "the blueprint carries no request validator hash"
+  sl_app_policy="$(python3 -I "$(dirname "$0")/applied_application_hash.py" "$blueprint" 2>/dev/null)" || sl_app_policy=""
   sl_run() { run "$@"; }
   sl_wallet_identity() {
     local identities
@@ -378,13 +377,13 @@ if part state-line || part holding-update || part holding-terminate || part term
   sl_state_policy="${sl_token%%.*}"
   clause "the node holds the registry's state output unspent" \
     jq -e --arg o "$(field sl-create .stateOutput)" '.live | index($o) != null' <(probe_ins "$(field sl-create .stateOutput)")
-  # A later registry of the application, made by singular, reuses the live copy of the state script.
-  sl_run sl-singular-create singular registry create --application-policy "$sl_app_policy" \
+  # A later registry of the application, made by another wallet, reuses the live copies of both scripts.
+  sl_run sl-later-create create "${sl_params[@]}" \
     --state-dir "$sl_root/singular" "${sl_base[@]}" "${bob[@]}"
-  clause "singular creates a registry of the same application" outcome_is sl-singular-create success
-  clause "from the live copy of the state script: one transaction" \
-    is_equal "$(field sl-singular-create '[.submissions[].step] | tojson')" '["create"]'
-  clause "its registry is another registry" bash -c '[ "$1" != "$2" ]' _ "$(field sl-singular-create .stateToken)" "$sl_token"
+  clause "a second wallet creates a registry of the same application" outcome_is sl-later-create success
+  clause "from the live copies of the scripts: one transaction" \
+    is_equal "$(field sl-later-create '[.submissions[].step] | tojson')" '["create"]'
+  clause "its registry is another registry" bash -c '[ "$1" != "$2" ]' _ "$(field sl-later-create .stateToken)" "$sl_token"
 
   bobkey="$(sl_wallet_identity "$sl_root/singular")"
 

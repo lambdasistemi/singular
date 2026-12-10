@@ -44,7 +44,7 @@ use cardano/transaction.{
   Datum, InlineDatum, Input, Output, OutputReference, Transaction, TransactionId,
   find_input,
 }
-use singular_state/genesis.{state_candidates}
+use singular_state/genesis.{registry_identity, state_candidates}
 use singular_state/preimage.{
   RegistryIdentity, active_token_name, approval_name, initial_datum_hash,
   registration_preimage, state_token_name, termination_preimage,
@@ -71,10 +71,10 @@ pub type Change {
   Terminate { request: OutputReference, key: ByteArray, proof: Proof }
 }
 
-/// The redeemer of a state output: the seed that names the registry, and the
-/// changes folded into it.
+/// The redeemer of a state output: the seed and the application that open the
+/// state name of the registry, and the changes folded into it.
 pub type StateSpend {
-  Fold { seed: OutputReference, changes: List<Change> }
+  Fold { seed: OutputReference, application: PolicyId, changes: List<Change> }
 }
 
 /// The request input a change consumes.
@@ -93,14 +93,6 @@ pub fn key_of(change: Change) -> ByteArray {
   }
 }
 
-/// The registry created by spending `seed` under `state_policy`.
-pub fn registry_identity(
-  state_policy: PolicyId,
-  seed: OutputReference,
-) -> RegistryIdentity {
-  RegistryIdentity { policy: state_policy, name: state_token_name(seed) }
-}
-
 /// The datum an application output carries, when it carries one: the data of an
 /// inline datum, whatever its shape. The category of an output is its role in
 /// the fold, not the shape of its datum.
@@ -111,17 +103,19 @@ pub fn application_datum(datum: Datum) -> Option<Data> {
   }
 }
 
-/// Model guard `foldBefore`: the spent state is recognised from the supplied
-/// seed, its datum is the root of the trie before, and it is spent once.
+/// Model guard `foldBefore` (with `foldIdentity`): the spent state is recognised
+/// from the supplied seed and application, so the name of its token is the one
+/// they open, its datum is the root of the trie before, and it is spent once.
 pub fn fold_before(
   state_policy: PolicyId,
   seed: OutputReference,
+  application: PolicyId,
   own_reference: OutputReference,
   inputs: List<Input>,
 ) -> Bool {
   when find_input(inputs, own_reference) is {
     Some(Input { output, .. }) -> and {
-        recognize_state(state_policy, seed, output),
+        recognize_state(state_policy, seed, application, output),
         has_trie_root(output),
         list.count(
           inputs,
@@ -130,6 +124,22 @@ pub fn fold_before(
       }
     None -> False
   }
+}
+
+/// Model guard `foldSpendsOnlyState`: every input at the state script is the
+/// state being folded; a locator, or the state of another registry, is not
+/// spent beside it.
+pub fn fold_spends_only_state(
+  state_policy: PolicyId,
+  own_reference: OutputReference,
+  inputs: List<Input>,
+) -> Bool {
+  list.all(
+    inputs,
+    fn(input) {
+      input.output.address.payment_credential != Script(state_policy) || input.output_reference == own_reference
+    },
+  )
 }
 
 // `from_root` stops the script on a root that is not 32 bytes.
@@ -508,21 +518,22 @@ pub fn fold_trie(result: Option<MerklePatriciaForestry>, after: Output) -> Bool 
 pub fn fold_continuation(
   state_policy: PolicyId,
   seed: OutputReference,
+  application: PolicyId,
   outputs: List<Output>,
 ) -> Bool {
-  when state_candidates(state_policy, seed, outputs) is {
+  when state_candidates(state_policy, seed, application, outputs) is {
     [after] ->
       flatten(without_lovelace(after.value)) == [
-        (state_policy, state_token_name(seed), 1),
+        (state_policy, state_token_name(seed, application), 1),
       ]
     _ -> False
   }
 }
 
-/// Model guard `foldAddress`: the continuing state is at the same payment
-/// credential.
+/// Model guard `foldAddress`: the continuing state is at the same full address.
+/// The spent state has no stake credential, so neither has the continuation.
 pub fn fold_address(before: Output, after: Output) -> Bool {
-  after.address.payment_credential == before.address.payment_credential
+  after.address == before.address
 }
 
 /// Model guard `foldValue`: the continuing state holds at least the ADA the
@@ -596,11 +607,12 @@ pub fn fold_spends_state_script(
   )
 }
 
-/// The model's `fold` for the state script of `application_policy`, spending
-/// the state output `own_reference` of the registry created from `seed`.
+/// The model's `fold` for the state script, spending the state output
+/// `own_reference` of the registry created from `seed` and opened with
+/// `application`. Approvals are accepted only under `application`.
 pub fn fold(
-  application_policy: PolicyId,
   seed: OutputReference,
+  application: PolicyId,
   changes: List<Change>,
   own_reference: OutputReference,
   tx: Transaction,
@@ -610,9 +622,9 @@ pub fn fold(
       when before.address.payment_credential is {
         Script(state_policy) ->
           fold_state(
-            application_policy,
             state_policy,
             seed,
+            application,
             changes,
             own_reference,
             before,
@@ -625,36 +637,34 @@ pub fn fold(
 }
 
 fn fold_state(
-  application_policy: PolicyId,
   state_policy: PolicyId,
   seed: OutputReference,
+  application: PolicyId,
   changes: List<Change>,
   own_reference: OutputReference,
   before: Output,
   tx: Transaction,
 ) -> Bool {
-  let registry = registry_identity(state_policy, seed)
+  let registry = registry_identity(state_policy, seed, application)
   when
-    (state_root(before.datum), state_candidates(state_policy, seed, tx.outputs))
+    (
+      state_root(before.datum),
+      state_candidates(state_policy, seed, application, tx.outputs),
+    )
   is {
     (Some(root), [after]) -> and {
-        fold_before(state_policy, seed, own_reference, tx.inputs),
+        fold_before(state_policy, seed, application, own_reference, tx.inputs),
+        fold_spends_only_state(state_policy, own_reference, tx.inputs),
         fold_nonempty(changes),
         fold_distinct(changes),
-        fold_pairing(application_policy, changes, tx.inputs),
-        fold_continuation(state_policy, seed, tx.outputs),
+        fold_pairing(application, changes, tx.inputs),
+        fold_continuation(state_policy, seed, application, tx.outputs),
         fold_address(before, after),
         fold_value(before, after),
         fold_whole_policy(registry, changes, tx.mint),
         fold_no_new_consumed(tx.id, changes, tx.inputs),
         fold_trie(
-          change_batch(
-            application_policy,
-            registry,
-            tx,
-            mpf.from_root(root),
-            changes,
-          ),
+          change_batch(application, registry, tx, mpf.from_root(root), changes),
           after,
         ),
       }

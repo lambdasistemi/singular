@@ -104,6 +104,13 @@
         "v1.0.0",
         "v1.1.0"
       ]
+    },
+    {
+      "state-policy": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+      "application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
+      "application-script": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
+      "singular-releases": [],
+      "application-releases": []
     }
   ]
 }

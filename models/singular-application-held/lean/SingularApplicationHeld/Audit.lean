@@ -1,5 +1,6 @@
 import SingularApplicationHeld.HistoryClaims
 import SingularApplicationHeld.Statements
+import SingularApplicationHeld.StateApplicationStatements
 import ReaderAuditCore
 import Lean
 
@@ -122,5 +123,18 @@ elab "#history_types" : command => do
       ("axioms", toJson ((← collectAxioms name).toList.map toString)),
       ("closure", toJson (reached env info.type.getUsedConstants.toList true))]).compress
 #history_types
+
+/-- The statements about the state datum's application, with their compiled types and axioms. -/
+elab "#state_application_statements" : command => do
+  let env ← getEnv
+  for (name, info) in env.constants.toList do
+    if name.getPrefix != `SingularApplicationHeld.StateApplicationStatements then continue
+    let .thmInfo _ := info | continue
+    let field := if info.type.isAppOf ``LawfulBEq then "stateApplicationSupport" else "stateApplicationStatement"
+    IO.println (Json.mkObj [(field, toJson name.toString),
+      ("type", toJson (reprStr info.type)),
+      ("axioms", toJson ((← collectAxioms name).toList.map toString))]).compress
+
+#state_application_statements
 
 #reader_audit_shared

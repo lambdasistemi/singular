@@ -58,7 +58,7 @@ def updateEffect (decode : DecodeApplication) (o : ApplicationObservation) : Boo
   | _ => true
 
 abbrev CreatePremise (h : Hash) (c : Codec) (t : TrieCommit) (q : Input) : Prop :=
-  genesisConditions h c t q.lifecycle.query.release q.lifecycle.query.seed
+  genesisConditions h c t q.lifecycle.query.release q.lifecycle.query.seed q.lifecycle.query.application
     q.lifecycle.observation.assets q.lifecycle.observation.outputs = true ∧
   ∀ output ∈ q.lifecycle.observation.outputs,
     (∃ p, output.datum = .configuration p) → output.datum = .configuration (parametersOf q.baseline)
@@ -120,7 +120,7 @@ abbrev NewClaim (m : Mutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode :
   AllDifferences m journey q ∧
   (if journey == .registrationFold || journey == .terminationFold then FoldOutcome m h c t journey q else True) ∧
   (if journey == .create then Singular.Reachable (oldGenesis q.baseline) ∧
-      genesis .none h c t release q.lifecycle.query.seed
+      genesis .none h c t release q.lifecycle.query.seed q.lifecycle.query.application
         q.lifecycle.observation.assets q.lifecycle.observation.outputs = true else True) ∧
   (if journey == .reclaim then q.lifecycle.observation.signers.contains
       q.baseline.registration.request.refundAddress = true else True)

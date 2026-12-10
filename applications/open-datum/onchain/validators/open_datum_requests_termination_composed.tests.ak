@@ -92,35 +92,33 @@ test application_held_no_stuck_termination_from_a_booked_request() {
   when held_spend.spend_action_of(fold_raw) is {
     Some(fold_action) -> and {
         held_requests.open_datum_requests.mint(
+          held_fx.state_policy,
           [mint_action],
           held_fx.application_policy,
           booking,
         ),
         held_requests.open_datum_requests.spend(
+          held_fx.state_policy,
           None,
           booking_action,
           held_fx.seed_a,
           booking,
         ),
-        held_state.singular_state.mint(
-          held_fx.application_policy,
-          Folded,
-          held_fx.state_policy,
-          tx,
-        ),
+        held_state.singular_state.mint(Folded, held_fx.state_policy, tx),
         held_state.singular_state.spend(
-          held_fx.application_policy,
           None,
           termination_fold_fx.redeemer_mixed(public),
           fold_fx.state_reference,
           tx,
         ),
         held_requests.open_datum_requests.mint(
+          held_fx.state_policy,
           [held_mint.ApprovalBurn],
           held_fx.application_policy,
           tx,
         ),
         held_requests.open_datum_requests.spend(
+          held_fx.state_policy,
           None,
           fold_action,
           pending.request,
