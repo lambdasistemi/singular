@@ -130,7 +130,6 @@ executable no-pin-refusals
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
     , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
