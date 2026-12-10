@@ -1,0 +1,32 @@
+[
+  {
+    "name": "inspect-alice",
+    "exit": 0,
+    "wall_ms": 5276,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "create",
+    "exit": 19,
+    "wall_ms": 21464,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "insert",
+    "exit": 19,
+    "wall_ms": 21959,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "update",
+    "exit": 10,
+    "wall_ms": 2720,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "terminate",
+    "exit": 10,
+    "wall_ms": 3518,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  }
+]

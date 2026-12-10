@@ -1,0 +1,11 @@
+control	case	verifier_exit	failed_checks
+untouched-copy	create	0	
+session-id-rewritten-consistently	create	1	every-evidence-session-is-one-the-provider-opened|receipt-binding-is-the-binding-the-trace-names|the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced|a-session-without-evidence-made-no-http-exchange
+refusal-flipped-to-unverified	update	1	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor
+refusal-constructor-changed	update	1	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor
+a-fact-dropped	create	1	every-read-the-provider-traced-has-a-fact
+a-raw-exchange-dropped	create	1	the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced
+binding-changed	create	1	every-session-is-unbound-in-the-observations-and-in-the-receipt|receipt-binding-is-the-binding-the-trace-names|facts-belong-to-their-session-network-and-binding
+network-changed	create	1	facts-belong-to-their-session-network-and-binding
+evidence-absent	inspect-alice	1	evidence-present|a-session-without-evidence-made-no-http-exchange
+a-verdict-invented	insert	1	every-fact-is-unverified-with-its-reason-or-refused-with-its-refusal

@@ -1,0 +1,8 @@
+{"command":"registry inspect","event":"command-started","level":"what","scope":[]}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:36:27.574Z-0","view":"session"}
+{"elapsedMs":0.186,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:36:27.574Z-0","size":null,"source":"Koios"}
+{"elapsedMs":711.821,"event":"exchange","level":"how","name":"genesis","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:36:27.574Z-0","size":1,"source":"Koios","work":{"bytes":7598,"calls":1,"rows":1}}
+{"elapsedMs":71.826,"event":"exchange","level":"how","name":"asset_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:36:27.574Z-0","size":0,"source":"Koios","work":{"bytes":2,"calls":1,"rows":0}}
+{"elapsedMs":139.674,"event":"exchange","level":"how","name":"asset_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:36:27.574Z-0","size":0,"source":"Koios","work":{"bytes":2,"calls":1,"rows":0}}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:36:27.574Z-0","view":"session"}
+{"command":"registry inspect","elapsedMs":925.681,"event":"command-ended","level":"what","outcome":"unavailable","scope":[]}

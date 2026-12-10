@@ -1,0 +1,3 @@
+{"command":"insert","event":"command-started","level":"what","scope":[]}
+{"errorClass":null,"event":"refused","kind":"client","level":"what","scope":[]}
+{"command":"insert","elapsedMs":10.109,"event":"command-ended","level":"what","outcome":"client-refusal","scope":[]}
