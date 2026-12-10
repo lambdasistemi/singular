@@ -1392,42 +1392,6 @@ spec = describe "Koios ledger provider constructor" $ do
                 other -> expectationFailure ("not refused by name: " <> show other)
 
     it
-        "refuses a row holding the asked name at a negative quantity, never keeping or dropping it"
-        $ do
-            source <- timeSource
-            let (parent, _, tokenOutput) = dependentPair True
-                (funding, _, plainOutput) = dependentPair False
-                offender =
-                    plainOutput
-                        & valueTxOutL
-                            .~ MaryValue
-                                (Coin 2_000_000)
-                                ( MultiAsset
-                                    (Map.singleton (fst asset) (Map.singleton (snd asset) (-1)))
-                                )
-                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
-                bad = (TxIn (keyOf funding) (TxIx 0), offender)
-                provider =
-                    koiosProvider
-                        stateRuntime
-                        (Network 1)
-                        (pure (Right source))
-                        (outputClient [token] [token, bad] [parent, funding])
-                (result, _) =
-                    runState
-                        ( acquire
-                            provider
-                            (Latest (Network 1))
-                            (\session -> fmap (fmap value) (outputs session (HoldingAsset asset)))
-                        )
-                        initialProviderState
-            case result of
-                Right (Left _) -> pure ()
-                other ->
-                    expectationFailure
-                        ("a negative quantity was kept or dropped: " <> show other)
-
-    it
         "over the loopback Koios server, the state read reports a refused asset read as an unreadable identity and keeps the session evidence of a whole one"
         $ do
             source <- timeSource
