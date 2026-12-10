@@ -112,7 +112,7 @@ scan_token "word OpenDatum" "OpenDatum"
 # applications/ needs the plural), so it gets its own token and plant.
 scan_token "Aiken module application/envelope" "application/envelope"
 # Existing release metadata is generic data, with a narrow parsed allowance.
-release_table="$root/offchain/data/contracts/state-contracts.json"
+release_table="$root/offchain/singular-ledger-provider/data/contracts/state-contracts.json"
 if [ -f "$release_table" ]; then
   if ! invalid=$(jq -r --arg hash "$app_hash" '
     paths(scalars) as $path | getpath($path) as $value

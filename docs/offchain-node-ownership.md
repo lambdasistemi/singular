@@ -20,7 +20,7 @@ describes what replaced it.
 
 ## One owner per runtime concern
 
-The runtime's owners are three public components. `local-services` owns
+The runtime's owners are three public components. `singular-ledger-provider` owns
 the generic session and the fixed services computed from it; the main
 library owns the registry's application services and the bounds a
 command runs under; and `koios-http` owns the one live terminal
@@ -64,22 +64,22 @@ flowchart TD
 | `Singular.Provider.Koios.Http` and `Singular.Provider.Koios.Recorder` | The HTTP transport, and the read-only fixture recorder over it. |
 | `Singular.CLI.Session` | The environment a write command runs with and its journalled submissions: every transaction prepared, answered, confirmed and observed in synchronized phases, so a process killed anywhere leaves the journal saying how far it got. |
 
-The first twelve rows live in `local-services`, the next three in the main
+The first twelve rows live in `singular-ledger-provider`, the next three in the main
 library, the following three in `koios-http`, and the last in the command
 line. The trie's own owners — `TrieState` and its instances — are a
 separate capability documented with the library's modules in the
 [off-chain API reference](offchain-api-reference.md); the main library's
 re-exports of `Ledger`, `LedgerProvider`, `Evidence` and `Signing` keep
 their stable import paths, and their generated pages come from
-`local-services`' own Haddock tree.
+`singular-ledger-provider`' own Haddock tree.
 
 ## Where common changes land
 
 - A provider transport, its HTTP behaviour or the terminal composition:
-  `koios-http` — `Terminal`, `Provider.Koios.Http` — with
+  `koios-http` — `Terminal`, and `Provider.Koios.Http` in `koios-ledger-provider` — with
   `ProviderSettings` parsing what the operator supplies.
 - A read, its evidence or its verdict: `LedgerProvider`, `Evidence` or
-  `SessionEvidence` in `local-services`. The witness type stays a
+  `SessionEvidence` in `singular-ledger-provider`. The witness type stays a
   parameter; Demo 1 ships the uninhabited one and the unverified verifier.
 - Local evaluation or time conversion: `SessionServices`,
   `LocalEvaluation`, `NetworkTime` or `TimeMaterial`. An adapter supplies
@@ -120,7 +120,7 @@ and verifies nothing of that transport's production behaviour.
 
 | Decision | Chosen | Considered and not taken |
 | --- | --- | --- |
-| Where the retired node runtime's survivors went | The generic services moved to public components — `local-services`, `koios-http` and the main library — each under its original import path where callers had one. | Keeping a node path beside the provider: the operator's October 2–4 rulings retire it, because a runnable terminal must not need a node or a socket. |
+| Where the retired node runtime's survivors went | The generic services moved to public components — `singular-ledger-provider`, `koios-http` and the main library — each under its original import path where callers had one. | Keeping a node path beside the provider: the operator's October 2–4 rulings retire it, because a runnable terminal must not need a node or a socket. |
 | Who composes the terminal | One live composition, `Terminal`, over the generic Koios constructor with pinned time input. | Adapter-selected evaluation or time hooks: evaluation and time conversion are fixed local services, so a provider cannot choose them. |
 | What a command holds | One `Capabilities` record per scope, carrying the provider, the signed-only submission, confirmation, and that scope's facts and trace. | Handing commands raw transport handles, which would let a later scope's confirmation enter an earlier body's evidence. |
 | How waiting is owned | One wait owner bounds the common submission and confirmation waits, with a stable failure identity shared with the journals. | Provider-owned confirmation awaits; a transport's per-request bound is its own concern, but never an await of the chain the model of confirmation does not give it. |

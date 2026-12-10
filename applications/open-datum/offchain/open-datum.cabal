@@ -80,7 +80,7 @@ library
     , plutus-tx
     , serialise
     , singular-registry
-    , singular-registry:local-services
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
     , transformers
@@ -130,7 +130,7 @@ executable no-pin-refusals
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , singular-registry:local-services
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
 
@@ -191,8 +191,6 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.SessionSitesSpec
     Singular.Registry.AddressOracle
     Singular.PhaseLogFixture
-    Singular.Provider.Koios.FakeServer
-    Singular.Provider.Koios.Scripted
     Singular.Registry.RawChainFixture
     Singular.Registry.SessionSites
     Singular.Registry.StubSession
@@ -219,14 +217,12 @@ test-suite open-datum-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
-    , case-insensitive
     , containers
     , contra-tracer
     , crypton
     , directory
     , filepath
     , hspec
-    , http-types
     , memory
     , microlens
     , mtl
@@ -239,12 +235,12 @@ test-suite open-datum-tests
     , QuickCheck
     , serialise
     , singular-registry
-    , singular-registry:local-services
+    , koios-ledger-provider
+    , koios-ledger-provider:test-support
+    , singular-ledger-provider
     , singular-registry:registry-cli
     , singular-registry:koios-http
     , temporary
-    , wai
-    , warp
     , text
     , time
     , unix

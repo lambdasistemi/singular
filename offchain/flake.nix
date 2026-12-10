@@ -84,6 +84,8 @@
         };
 
         inherit (project.project.hsPkgs.singular-registry) components;
+        ledgerComponents = project.project.hsPkgs.singular-ledger-provider.components;
+        koiosComponents = project.project.hsPkgs.koios-ledger-provider.components;
 
         # Recovery controllers run a separately configured whole package.
         # No ordinary package or released executable consumes this project.
@@ -92,6 +94,12 @@
           testHarness = true;
         };
         harnessComponents = harnessProject.project.hsPkgs.singular-registry.components;
+
+        # The interface package built alone, from a tree that holds only it.
+        interfaceProject = import ./nix/project.nix {
+          inherit CHaP pkgs;
+          standalone = true;
+        };
 
         # #264 T264-05 (epic answers A-005 and A-008/A-009/A-010): the
         # classified supported component carrier. EVERY declared Cabal
@@ -112,7 +120,12 @@
         componentBuild =
           let
             inventory = import ./nix/component-inventory.nix {
-              inherit pkgs components;
+              inherit
+                pkgs
+                components
+                ledgerComponents
+                koiosComponents
+                ;
             };
           in
           pkgs.symlinkJoin {
@@ -123,7 +136,12 @@
         cardanoNode = cardano-node.packages.${system}.cardano-node;
 
         haskellChecks = import ./nix/checks.nix {
-          inherit pkgs components;
+          inherit
+            pkgs
+            components
+            ledgerComponents
+            koiosComponents
+            ;
           inherit (project.project) shell;
           inherit cardanoNode;
           ghc = project.project.pkg-set.config.ghc.package;
@@ -426,7 +444,7 @@
             }).hsPkgs.singular-registry.components.library.haddock;
           # The root reference takes only Ledger/Provider page pairs from
           # their public local-services owner; private Node pages stay out.
-          local-services-haddock = components.sublibs.local-services.haddock;
+          local-services-haddock = ledgerComponents.library.haddock;
           # The generic development node remains available to command journeys.
           inherit devnet;
           # #326: the contract suite and its external leg.
@@ -448,6 +466,9 @@
           singular-test-harness = harnessComponents.exes.singular;
           # #326 R4: a SignedTx is constructible only through signTx.
           inherit (haskellChecks) signed-tx-control;
+          inherit (haskellChecks) network-data-packaged-lookup registry-core-without-backend;
+          singular-ledger-provider-standalone =
+            interfaceProject.project.hsPkgs.singular-ledger-provider.components.library;
           # #278 terminal-attestation-permanent: the pinned house formatter, for the root format
           # recipes and controls (same locked tool as the lint check).
           fourmolu = fourmoluTool;

@@ -1,6 +1,6 @@
 {
   "table": {
-    "file": "offchain/data/contracts/state-contracts.json",
+    "file": "offchain/singular-ledger-provider/data/contracts/state-contracts.json",
     "sha256": "e451ee737500fb25ab92a2eafd05db68c619ea48ffd8ac8459c8e1e8473e8ac9"
   },
   "last-release-without-the-table": "v0.15.0",

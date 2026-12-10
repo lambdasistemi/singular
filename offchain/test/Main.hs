@@ -24,11 +24,7 @@ import Singular.CLI.SubmitSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VaultSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
-import Singular.Provider.Koios.ClientSpec qualified (spec)
-import Singular.Provider.Koios.HttpSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
-import Singular.Provider.Koios.RecordedSpec qualified (spec)
-import Singular.Provider.Koios.RecorderSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified
     ( spec
     )
@@ -257,20 +253,8 @@ main = hspec $ do
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec
     describe
-        (tagged "Singular.Provider.Koios.Client" [Provider])
-        Singular.Provider.Koios.ClientSpec.spec
-    describe
         (tagged "Singular.Provider.Koios.Provider" [Provider])
         Singular.Provider.Koios.ProviderSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Http" [Provider])
-        Singular.Provider.Koios.HttpSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Recorder" [Provider, History])
-        Singular.Provider.Koios.RecorderSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Recorded" [Provider, History])
-        Singular.Provider.Koios.RecordedSpec.spec
     describe
         (tagged "Singular.Provider.Koios.ReferenceScripts" [Provider])
         Singular.Provider.Koios.ReferenceScriptsSpec.spec

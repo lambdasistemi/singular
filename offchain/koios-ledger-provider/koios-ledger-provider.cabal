@@ -1,0 +1,168 @@
+cabal-version: 3.4
+name:          koios-ledger-provider
+version:       0.1.0.0
+synopsis:      A Koios-backed ledger provider for Singular
+description:
+  The concrete Koios backend of Singular's ledger-provider interface: the
+  typed Koios client, its wire decoders, the provider and its evidence, the
+  live HTTP transport, the recorded-answer transport and the read-only fixture
+  recorder. It depends on the interface package and on Hackage and CHaP only;
+  it names neither the registry library nor the command line.
+
+license:       Apache-2.0
+license-file:  ../LICENSE
+author:        Paolo Veronelli
+maintainer:    paolo.veronelli@gmail.com
+category:      Cardano
+build-type:    Simple
+
+common warnings
+  ghc-options:
+    -Wall -Werror -Wunused-imports -Wunused-packages
+    -Wmissing-export-lists -Wname-shadowing
+    -Wdeferred-out-of-scope-variables -Wpartial-type-signatures
+    -Wredundant-constraints
+
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+
+
+library
+  import:           warnings
+  default-language: GHC2021
+  hs-source-dirs:   src
+  exposed-modules:
+    Singular.Provider.Koios.Client
+    Singular.Provider.Koios.Evidence
+    Singular.Provider.Koios.History
+    Singular.Provider.Koios.Http
+    Singular.Provider.Koios.Provider
+    Singular.Provider.Koios.Recorded
+    Singular.Provider.Koios.Recorder
+    Singular.Provider.Koios.Runtime
+    Singular.Provider.Koios.State
+    Singular.Provider.Koios.Wire
+
+  build-depends:
+    , aeson
+    , aeson-pretty
+    , base                      >=4.14 && <5
+    , base16-bytestring
+    , bech32
+    , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-alonzo
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
+    , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-slotting
+    , cardano-strict-containers
+    , cardano-tx-tools:tx-build
+    , case-insensitive
+    , containers
+    , contra-tracer
+    , crypton
+    , directory
+    , filepath
+    , http-client
+    , http-client-tls
+    , http-types
+    , memory
+    , microlens
+    , mtl
+    , random
+    , scientific
+    , singular-ledger-provider
+    , text
+    , time
+
+-- The loopback Koios server and the scripted transport that the backend's own
+-- specs and the registry's command specs use.
+library test-support
+  import:           warnings
+  default-language: GHC2021
+  visibility:       public
+  hs-source-dirs:   test-support
+  exposed-modules:
+    Singular.Provider.Koios.FakeServer
+    Singular.Provider.Koios.Scripted
+
+  build-depends:
+    , aeson
+    , base                      >=4.14 && <5
+    , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-core
+    , case-insensitive
+    , koios-ledger-provider
+    , http-types
+    , singular-ledger-provider
+    , text
+    , time
+    , wai
+    , warp
+
+-- The read-only Koios probe and fixture recorder.
+executable singular-koios
+  import:           warnings
+  default-language: GHC2021
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  build-depends:
+    , base                      >=4.14 && <5
+    , koios-ledger-provider
+    , optparse-applicative
+    , text
+
+  ghc-options:      -threaded
+
+test-suite koios-tests
+  import:           warnings
+  type:             exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs:   test ../test-tags
+  main-is:          Main.hs
+  other-modules:
+    Singular.Provider.Koios.ClientSpec
+    Singular.Provider.Koios.HttpSpec
+    Singular.Provider.Koios.RecordedSpec
+    Singular.Provider.Koios.RecorderSpec
+    Test.Tags
+
+  build-depends:
+    , aeson
+    , base                      >=4.14 && <5
+    , base16-bytestring
+    , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-alonzo
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
+    , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-strict-containers
+    , cardano-tx-tools:tx-build
+    , containers
+    , directory
+    , filepath
+    , hspec
+    , koios-ledger-provider
+    , koios-ledger-provider:test-support
+    , microlens
+    , network
+    , QuickCheck
+    , scientific
+    , singular-ledger-provider
+    , temporary
+    , text
+    , time
+    , wai
+
+  ghc-options:      -threaded "-with-rtsopts=-T"

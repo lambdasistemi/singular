@@ -41,9 +41,14 @@ an empty answer, not a failure.
 
 ## The modules
 
-The client is three modules of the public off-chain library and one
-public sublibrary, `koios-http`, that holds everything touching the
-network. The main library gains no network dependency.
+The client is the `koios-ledger-provider` package: its typed calls, wire
+decoders, provider, recorded transport, HTTP transport and fixture recorder.
+It depends on the `singular-ledger-provider` interface package and on Hackage
+and CHaP only, never on the registry library or the command line. The
+registry library has no network dependency; the command line and the
+executables depend on both packages and build the provider where they start.
+The recorded Koios answers live in the backend package and the specs that
+read them run in its own suite.
 
 ```mermaid
 flowchart TD
@@ -63,29 +68,27 @@ flowchart TD
   Recorder -->|writes every raw answer| Fixtures
 ```
 
-- <a href="../offchain/lib/Singular/Provider/Koios/Wire.hs" data-api="module">Singular.Provider.Koios.Wire</a>
+- <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Wire.hs">Singular.Provider.Koios.Wire</a>
   describes one request per Koios call and decodes each answer into Conway
   ledger types. It performs no request.
-- <a href="../offchain/lib/Singular/Provider/Koios/Client.hs" data-api="module">Singular.Provider.Koios.Client</a>
+- <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Client.hs">Singular.Provider.Koios.Client</a>
   defines the transport — one request in, one raw answer and its attempt
   count out — and builds every typed call on it: it pages, classifies the
   status and decodes, once, for every transport.
-- <a href="../offchain/lib/Singular/Provider/Koios/Recorded.hs" data-api="module">Singular.Provider.Koios.Recorded</a>
+- <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorded.hs">Singular.Provider.Koios.Recorded</a>
   answers from a fixture directory. A request with no fixture is named as
   not recorded.
-- The HTTP transport, `Singular.Provider.Koios.Http` in the `koios-http`
-  sublibrary
-  (<a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-http/src/Singular/Provider/Koios/Http.hs">source</a>),
+- The HTTP transport, `Singular.Provider.Koios.Http`
+  (<a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Http.hs">source</a>),
   sends requests to a base URL with an optional bearer token, a timeout on
   every attempt and bounded retries.
-- The recorder and probe, `Singular.Provider.Koios.Recorder` in the same
-  sublibrary
-  (<a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-http/src/Singular/Provider/Koios/Recorder.hs">source</a>),
+- The recorder and probe, `Singular.Provider.Koios.Recorder`
+  (<a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorder.hs">source</a>),
   run read requests named on the command line and either print their
   decoded facts or write every raw answer as a fixture.
 
-The two `koios-http` modules are documented here by their source, because
-the generated reference covers the main library only.
+The modules of the Koios backend package are documented here by their source,
+because the generated reference covers the main library only.
 
 ## What each call returns
 
@@ -207,8 +210,9 @@ refuses a fixture whose body does not match its hash, fixtures recorded
 under different schema revisions, two fixtures for one request, and an
 empty directory.
 
-The preprod set under `offchain/test/fixtures/koios/preprod/` is recorded
-by `just koios-fixtures` from `https://preprod.koios.rest/api/v1` with read
+The preprod set under `offchain/koios-ledger-provider/test/fixtures/koios/preprod/` is recorded
+by `just koios-fixtures` from `https://preprod.koios.rest/api/v1` (another
+base URL through `KOIOS_URL`) with read
 calls only. The tests replay it through the recorded transport and through
 the HTTP transport pointed at a loopback server serving the same answers,
 and both must decode identically. A loopback server in the test suite also

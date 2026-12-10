@@ -86,7 +86,7 @@ The receipt measured 2026-10-29T17:06:36Z under parameters recorded Sun, 04 Oct 
 | [`test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json`](https://github.com/lambdasistemi/singular/blob/main/test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json) | `1211aa0b6219e5ba4248580882ff06fb60802b2b727a172ab8e5f288ad74e217` |
 | [`test/fixtures/batch-measurement/previous/receipt.json`](https://github.com/lambdasistemi/singular/blob/main/test/fixtures/batch-measurement/previous/receipt.json) | `271153081b482f31a243cab692a1fa31b793a7c596c569218a4f01cc15e052fc` |
 | [`test/fixtures/batch-measurement/history/preprod-2026-10-04/receipt.json`](https://github.com/lambdasistemi/singular/blob/main/test/fixtures/batch-measurement/history/preprod-2026-10-04/receipt.json) | `488ed245c81ad8cdfd0824358e9ea5d288de6a86e4ca9f77367a02562da1c25b` |
-| [`offchain/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json`](https://github.com/lambdasistemi/singular/blob/main/offchain/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json) | `9df0ddb2f85a7fae3df18039bdd476d911605a680299e4d9228d59f232cb5276` |
+| [`offchain/koios-ledger-provider/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json`](https://github.com/lambdasistemi/singular/blob/main/offchain/koios-ledger-provider/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json) | `9df0ddb2f85a7fae3df18039bdd476d911605a680299e4d9228d59f232cb5276` |
 
 ## Regenerate this page
 

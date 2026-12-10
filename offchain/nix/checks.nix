@@ -1,6 +1,8 @@
 {
   pkgs,
   components,
+  ledgerComponents,
+  koiosComponents,
   shell,
   cardanoNode,
   ghc,
@@ -29,6 +31,8 @@ let
       mkdir -p "$fixture_dir/test"
       cp -R ${../test/fixtures} "$fixture_dir/test/fixtures"
       chmod -R u+w "$fixture_dir/test/fixtures"
+      cp -R ${../koios-ledger-provider/test/fixtures}/. "$fixture_dir/test/fixtures/"
+      chmod -R u+w "$fixture_dir/test/fixtures"
       export SINGULAR_READER_CORPUS=${../../models/singular-application-held/reader-corpus.json}
       export SINGULAR_RELEASE_HISTORY=${../../CHANGELOG.md}
       export SINGULAR_COMPATIBILITY_ROWS=${../../docs/compatibility.rows.json}
@@ -37,6 +41,21 @@ let
       export SINGULAR_HASKELL_SOURCES=${haskellSources}
       cd "$fixture_dir"
       ${pkgs.lib.getExe components.tests.cage-tests} "$@"
+    '';
+  };
+  # The backend's own suite reads its recorded answers relative to cwd, as
+  # cage-tests does, from a writable staged copy.
+  koiosTestsWrapped = pkgs.writeShellApplication {
+    name = "koios-tests";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      fixture_dir=$(mktemp -d)
+      trap 'rm -rf "$fixture_dir"' EXIT
+      mkdir -p "$fixture_dir/test"
+      cp -R ${../koios-ledger-provider/test/fixtures} "$fixture_dir/test/fixtures"
+      chmod -R u+w "$fixture_dir/test/fixtures"
+      cd "$fixture_dir"
+      ${pkgs.lib.getExe koiosComponents.tests.koios-tests} "$@"
     '';
   };
   # The devnet end-to-end spawns cardano-node as a subprocess via
@@ -73,7 +92,7 @@ let
       '';
   # #326 R4: a SignedTx is constructible only by signing. The project's
   # GHC type-checks the fixtures under signed-tx-control against the
-  # defining Signing module, with local-services'
+  # defining Signing module, with the interface package's
   # compiled dependencies: no cabal, no package index (D-011).
   signedTxControl =
     pkgs.runCommand "signed-tx-control"
@@ -85,16 +104,16 @@ let
             ../../tools/signed_tx_control.sh
             ../../tools/signing-exports.allow
             ../signed-tx-control
-            ../local-services/Singular/Registry/Signing.hs
+            ../singular-ledger-provider/src/Singular/Registry/Signing.hs
           ];
         };
       }
       ''
-        # Every library local-services was built against: its propagated
+        # Every library the interface package was built against: its propagated
         # build inputs, followed transitively.
         dbs=()
         declare -A seen=()
-        queue=(${components.sublibs.local-services})
+        queue=(${ledgerComponents.library})
         while [ ''${#queue[@]} -gt 0 ]; do
           p=''${queue[0]}
           queue=("''${queue[@]:1}")
@@ -106,14 +125,83 @@ let
             queue+=("''${next[@]}")
           fi
         done
-        # Expose exactly local-services's own dependencies, as Cabal does
+        # Expose exactly the interface package's own dependencies, as Cabal does
         # when it compiles Signing.hs.
         for id in $(sed -n '/^depends:/,/^[a-z-]*:/p' \
-            ${components.sublibs.local-services}/package.conf.d/*-local-services.conf \
+            ${ledgerComponents.library}/package.conf.d/singular-ledger-provider-*.conf \
             | grep -v '^[a-z-]*:' ); do
           dbs+=(-package-id "$id")
         done
         bash $src/tools/signed_tx_control.sh "$src" -- -hide-all-packages "''${dbs[@]}" | tee $out
+      '';
+  # The shipped network data is found through the built package: the test runs
+  # from an empty directory with an empty environment, so the only way to the
+  # files is the lookup the package compiles in. The control points the same
+  # lookup at an empty directory and requires the test to fail.
+  packagedLookup = pkgs.runCommand "network-data-packaged-lookup" { } ''
+    exe=${pkgs.lib.getExe ledgerComponents.tests.packaged-lookup}
+    empty=$(mktemp -d)
+    cd "$empty"
+    env -i "$exe" > "$out"
+    cat "$out"
+    if env -i singular_ledger_provider_datadir="$empty" "$exe" > control.log 2>&1; then
+      echo "packaged lookup control: the test passed against an empty data directory" >&2
+      exit 1
+    fi
+    grep -q "not found" control.log
+  '';
+  # The primary registry library builds without the Koios backend: its sources
+  # are compiled by the project's GHC against exactly the packages the library
+  # declares, which include the interface package and not the backend. The
+  # control plants an import of a backend module in a primary-library module
+  # and requires the same compilation to fail on that module.
+  registryCoreWithoutBackend =
+    pkgs.runCommand "registry-core-without-backend"
+      {
+        nativeBuildInputs = [ ghc ];
+        src = pkgs.lib.fileset.toSource {
+          root = ../..;
+          fileset = pkgs.lib.fileset.unions [ ../lib ];
+        };
+      }
+      ''
+        dbs=()
+        declare -A seen=()
+        queue=(${components.library})
+        while [ ''${#queue[@]} -gt 0 ]; do
+          p=''${queue[0]}
+          queue=("''${queue[@]:1}")
+          [ -n "''${seen[$p]:-}" ] && continue
+          seen[$p]=1
+          [ -d "$p/package.conf.d" ] && dbs+=(-package-db "$p/package.conf.d")
+          if [ -f "$p/nix-support/propagated-build-inputs" ]; then
+            read -r -a next < "$p/nix-support/propagated-build-inputs" || true
+            queue+=("''${next[@]}")
+          fi
+        done
+        for id in $(sed -n '/^depends:/,/^[a-z-]*:/p' \
+            ${components.library}/package.conf.d/singular-registry-*.conf \
+            | grep -v '^[a-z-]*:' ); do
+          dbs+=(-package-id "$id")
+        done
+        compile() {
+          ghc -O0 -w -XGHC2021 -XDerivingStrategies -XDuplicateRecordFields \
+            -XOverloadedStrings -XRecordWildCards -XStrictData \
+            -i"$1" -outputdir "$2" --make $(find "$1" -name '*.hs') \
+            -hide-all-packages "''${dbs[@]}"
+        }
+        work=$(mktemp -d)
+        compile "$src/offchain/lib" "$work/plain" > "$out"
+        cp -r "$src/offchain/lib" "$work/planted-lib"
+        chmod -R u+w "$work/planted-lib"
+        sed -i '0,/^import /s//import Singular.Provider.Koios.Client ()\nimport /' "$work/planted-lib/Singular/Reader.hs"
+        grep -q '^import Singular.Provider.Koios.Client ()' "$work/planted-lib/Singular/Reader.hs"
+        if compile "$work/planted-lib" "$work/planted" > "$work/planted.log" 2>&1; then
+          echo "control: a backend import in the primary library compiled" >&2
+          exit 1
+        fi
+        grep -q "Singular.Provider.Koios.Client" "$work/planted.log"
+        echo "control: the planted backend import fails the build" >> "$out"
       '';
   # #528 slice 4 retired the application-boundary pair (the temporary
   # application sublibrary no longer exists); the root
@@ -122,10 +210,14 @@ in
 {
   inherit (components) library;
   signed-tx-control = signedTxControl;
+  network-data-packaged-lookup = packagedLookup;
+  registry-core-without-backend = registryCoreWithoutBackend;
   apps = {
     cage-tests = cageTestsWrapped;
+    koios-tests = koiosTestsWrapped;
   };
   cage-tests = unitCheck "cage-tests" cageTestsWrapped;
+  koios-tests = unitCheck "koios-tests" koiosTestsWrapped;
   cage-tests-e2e = e2eTestsWrapped;
   lint = pkgs.writeShellApplication {
     name = "lint";
@@ -163,10 +255,13 @@ in
       # Empty discovery is refused directly too: a Cabal parse miss must not
       # degrade to the literal control directory.
       cabal_dirs=$(
-        awk '/^[ \t]*hs-source-dirs:/ {
-          sub(/^[ \t]*hs-source-dirs:[ \t]*/, "")
-          for (i = 1; i <= NF; i++) print $i
-        }' singular-registry.cabal
+        for cabal in singular-registry.cabal singular-ledger-provider/singular-ledger-provider.cabal koios-ledger-provider/koios-ledger-provider.cabal; do
+          base=$(dirname "$cabal")
+          awk -v base="$base" '/^[ \t]*hs-source-dirs:/ {
+            sub(/^[ \t]*hs-source-dirs:[ \t]*/, "")
+            for (i = 1; i <= NF; i++) print (base == "." ? $i : base "/" $i)
+          }' "$cabal"
+        done
       ) || { echo "lint: source discovery failed: cannot read singular-registry.cabal (awk exit $?)" >&2; exit 1; }
       [ -n "$cabal_dirs" ] || { echo "lint: source discovery found no hs-source-dirs in singular-registry.cabal" >&2; exit 1; }
       dirs=$(

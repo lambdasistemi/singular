@@ -79,7 +79,7 @@
           mkdir -p $out/applications/open-datum
           cp -r ${openDatumSrc}/. $out/applications/open-datum/offchain
           # derive the merged cabal.project from offchain's own, so it cannot drift
-          sed 's|^  \.$|  offchain\n  conformance\n  applications/open-datum/offchain|' ${offchainSrc}/cabal.project > $out/cabal.project
+          sed -e 's|^  \.$|  offchain\n  conformance\n  applications/open-datum/offchain|' -e 's#^  \(singular-ledger-provider\|koios-ledger-provider\)$#  offchain/\1#' ${offchainSrc}/cabal.project > $out/cabal.project
         '';
 
         # -------------------------------------------------------
