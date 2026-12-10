@@ -1,0 +1,137 @@
+diff --git a/offchain/singular-registry.cabal b/offchain/singular-registry.cabal
+index 286463bf2..f85c51422 100644
+--- a/offchain/singular-registry.cabal
++++ b/offchain/singular-registry.cabal
+@@ -596,6 +596,7 @@ test-suite cage-tests
+     Singular.State.PreimageSpec
+     Singular.State.StateFoldSpec
+     Singular.State.StateGenesisSpec
++    Singular.State.StateMeasurementSpec
+     Singular.State.StateLineageSpec
+     Singular.State.StatePublicationSpec
+     Singular.State.StateRecordsSpec
+diff --git a/offchain/test/Main.hs b/offchain/test/Main.hs
+index bf2d421a7..596f8f239 100644
+--- a/offchain/test/Main.hs
++++ b/offchain/test/Main.hs
+@@ -71,6 +71,7 @@ import Singular.State.PreimageSpec qualified (spec)
+ import Singular.State.StateFoldSpec qualified (spec)
+ import Singular.State.StateGenesisSpec qualified (spec)
+ import Singular.State.StateLineageSpec qualified (spec)
++import Singular.State.StateMeasurementSpec qualified (spec)
+ import Singular.State.StatePublicationSpec qualified (spec)
+ import Singular.State.StateRecordsSpec qualified (spec)
+ import Singular.State.StateWindowSpec qualified (spec)
+@@ -274,6 +275,9 @@ main = hspec $ do
+     describe
+         (tagged "Singular.State.StateGenesis" [Builders, Evaluation])
+         Singular.State.StateGenesisSpec.spec
++    describe
++        (tagged "Singular.State.StateMeasurement" [Builders, Evaluation])
++        Singular.State.StateMeasurementSpec.spec
+     describe
+         (tagged "Singular.State.StatePublication" [Builders])
+         Singular.State.StatePublicationSpec.spec
+diff --git a/offchain/test/Singular/State/StateMeasurementSpec.hs b/offchain/test/Singular/State/StateMeasurementSpec.hs
+new file mode 100644
+index 000000000..3d26dda5a
+--- /dev/null
++++ b/offchain/test/Singular/State/StateMeasurementSpec.hs
+@@ -0,0 +1,97 @@
++{- |
++Module      : Singular.State.StateMeasurementSpec
++Description : The serialized size and the execution units of a genesis and of a fold
++License     : Apache-2.0
++
++The cost of the transactions the state script judges, measured through the
++ledger's own script evaluator on the compiled validator: the serialized size of
++the transaction and, for every script the transaction runs, its memory and steps.
++The genesis is the builder's, with the stand-in application that mints the
++configuration token; the fold is the builder's fold of one booked registration.
++Each row prints its numbers as lines starting with @measurement:@ and fails when
++a script is refused or reports no cost, so a run that measured nothing does not
++pass. The numbers are recorded in
++the origin/main baseline of specs/855-configuration-token/evidence.
++-}
++module Singular.State.StateMeasurementSpec (spec) where
++
++import Lens.Micro ((^.))
++import Test.Hspec
++
++import Cardano.Ledger.Api.Tx (sizeTxF)
++import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut)
++import Cardano.Ledger.BaseTypes (Inject (..))
++import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
++import Cardano.Tx.Ledger (ConwayTx)
++
++import Singular.State.Fold (buildRegistrationFold)
++import Singular.State.Genesis (buildGenesis)
++import Singular.State.StateWorld
++
++spec :: Spec
++spec = describe "the measured transactions" $ do
++    it "measures a genesis: size and the cost of every script it runs" $ do
++        script <- stateScriptFor standInPolicy
++        let payer = keyAddress 0x41
++        world <-
++            newWorld
++                [ (seedOf, mkBasicTxOut payer (inject (ada 100)))
++                , (txInOf '2' 0, mkBasicTxOut payer (inject (ada 10)))
++                ]
++        (tx, _) <-
++            withSession world $ \session ->
++                buildGenesis
++                    session
++                    script
++                    seedOf
++                    payer
++                    []
++                    (\_ -> pure ())
++                    >>= expectBuilt
++        report world "genesis" tx
++    it
++        "measures a fold of one booked registration: size and the cost of every script it runs"
++        $ do
++            rg <- newRegistered
++            refs <- book rg 'm' [bookedKey "one" processingDeadline]
++            tx <-
++                withSession (rgWorld rg) $ \session ->
++                    buildRegistrationFold
++                        session
++                        (rgScript rg)
++                        standInApplication
++                        (rgRegistry rg)
++                        refs
++                        (rgFolder rg)
++                        >>= expectBuilt
++            report (rgWorld rg) "fold" tx
++
++report :: World -> String -> ConwayTx -> Expectation
++report world label tx = do
++    judged <- judge world tx
++    putStrLn
++        ( "measurement: "
++            <> label
++            <> " size="
++            <> show (tx ^. sizeTxF)
++            <> " bytes"
++        )
++    mapM_
++        ( \(index, (purpose, verdict)) -> case verdict of
++            Right (ExUnits memory steps) ->
++                putStrLn
++                    ( "measurement: "
++                        <> label
++                        <> " script "
++                        <> show (index :: Int)
++                        <> " "
++                        <> show purpose
++                        <> " memory="
++                        <> show memory
++                        <> " steps="
++                        <> show steps
++                    )
++            Left why -> expectationFailure (label <> ": a script was refused: " <> why)
++        )
++        (zip [0 ..] judged)
++    judged `shouldSatisfy` everyScriptAccepts

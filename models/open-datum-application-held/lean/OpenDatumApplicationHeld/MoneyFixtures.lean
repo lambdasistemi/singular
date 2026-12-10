@@ -55,11 +55,12 @@ def oldSuccessor : OpenDatumApplication.Successor := {
 
 def createObservation : ApplicationObservation :=
   let state := { OpenDatumApplicationHeld.Fixtures.registry.state with datum := .root (commit []) }
-  let metadata := { RefundLifecycle.Fixtures.configuration with datum := .configuration (parametersOf baseline) }
-  let ordinary : ObservedOutput := ⟨seed, 60, state.lovelace + metadata.lovelace, .empty, [], none⟩
-  RefundLifecycle.Fixtures.observation [ordinary] [state, metadata]
-    [(registryId, 1), (configurationAsset hash code release registryId, 1)]
-    [.configurationCreate registryId seed 1]
+  let metadata := { genesisConfiguration with datum := .configuration (parametersOf baseline) }
+  let ordinary : ObservedOutput :=
+    ⟨seed, 60, state.lovelace + genesisLocator.lovelace + metadata.lovelace, .empty, [], none⟩
+  RefundLifecycle.Fixtures.observation [ordinary] [state, genesisLocator, metadata]
+    [(registryId, 1), (locatorAsset hash code registryId, 1), (configurationAsset hash code release registryId, 1)]
+    [.configurationCreate seed 2]
 
 def input (journey : Journey) : Input :=
   let name := match journey with

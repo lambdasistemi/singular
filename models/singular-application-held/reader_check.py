@@ -12,7 +12,7 @@ REPOSITORY = PROJECT.parent.parent
 APPLICATION = REPOSITORY / "models/open-datum-application-held"
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 FROZEN_TYPES = {
-    "shared": "91fa63dfab2f9ce28ce8882a8679700e6fcc2cf8167bf16194708ec894aa2a16",
+    "shared": "9619d0641d283e54bd3454abeafad09e0341df8285ab4717b49919979a6fcc5b",
     "application": "53a6816d6995b73784703cc1641ffe94eacbe3b2e9036ca2c933576ad0c63ca7",
 }
 
@@ -39,10 +39,112 @@ def manifests(scope):
     ]
 
 
+INVENTORIES = (
+    (
+        "reader-atoms.json",
+        "atoms",
+        "SingularApplicationHeld.ReaderStatements.",
+        ".ReaderStatements.",
+    ),
+    (
+        "reader-branches.json",
+        "branches",
+        "SingularApplicationHeld.ReaderStatements.",
+        None,
+    ),
+    (
+        "reader-neutral-atoms.json",
+        "atoms",
+        "SingularApplicationHeld.NeutralReaderStatements.",
+        ".ReaderFixtures.",
+    ),
+    (
+        "reader-neutral-branches.json",
+        "branches",
+        "SingularApplicationHeld.NeutralReaderStatements.",
+        None,
+    ),
+)
+
+
+def inventories():
+    """The atom and branch inventories follow the reader statements exactly.
+
+    Each inventory names only statements that exist, names each at most with
+    its recorded proof status, and either lists or explicitly exempts, with a
+    reason, every statement of its own namespace."""
+    shared = {
+        row["name"]: row
+        for row in json.loads((PROJECT / "reader-statements.json").read_text())[
+            "statements"
+        ]
+    }
+    # The open-datum model is absent from the single-model scratch copies the
+    # controls make; its statements are checked whenever it is present.
+    ledger = APPLICATION / "reader-statements.json"
+    application = (
+        {row["name"]: row for row in json.loads(ledger.read_text())["statements"]}
+        if ledger.exists()
+        else {}
+    )
+    present = bool(application)
+    everything = {**shared, **application}
+    for file, field, prefix, extra in INVENTORIES:
+        inventory = json.loads((PROJECT / file).read_text())
+        universe = {name for name in shared if name.startswith(prefix)}
+        if extra:
+            universe |= {name for name in application if extra in name}
+        rows = inventory[field]
+        require(rows, f"reader inventory {file} is empty")
+        named = set()
+        for row in rows:
+            name = row["theorem"]
+            if not present and name.startswith("OpenDatumApplicationHeld."):
+                continue
+            require(
+                name in everything,
+                f"reader inventory names a statement that does not exist: {name}",
+            )
+            require(
+                name in universe,
+                f"reader inventory names a statement of another reader: {name}",
+            )
+            require(
+                row["proofStatus"] == everything[name]["proofStatus"] == "PROVED",
+                f"reader inventory proof status differs: {name}",
+            )
+            named.add(name)
+        exempt = {}
+        for row in inventory["exempt"]:
+            name = row["theorem"]
+            if not present and name.startswith("OpenDatumApplicationHeld."):
+                continue
+            require(
+                name in universe,
+                f"reader inventory exempts an unknown statement: {name}",
+            )
+            require(
+                row["reason"].strip(),
+                f"reader inventory exemption without a reason: {name}",
+            )
+            require(name not in exempt, f"reader inventory exempts twice: {name}")
+            exempt[name] = row["reason"]
+        require(
+            not named & set(exempt),
+            f"reader inventory both lists and exempts a statement in {file}",
+        )
+        missing = universe - named - set(exempt)
+        require(
+            not missing,
+            f"reader inventory omits a statement: {sorted(missing)[:1]} in {file}",
+        )
+
+
 def preflight(scope="shared"):
+    inventories()
     for (kind, project), ledger in zip(projects(scope), manifests(scope), strict=True):
         rows = ledger["statements"]
-        count = 55 if kind == "shared" else 6
+        count = 79 if kind == "shared" else 6
         require(len(rows) == count, f"expected {count} reader statements in {kind}")
         types = {row["name"]: row["typeSha256"] for row in rows}
         require(len(types) == count, "duplicate reader statement")
@@ -216,6 +318,8 @@ def driver_probe(driver):
             "network": {"complete": {"value": 9007199254740993}},
             "release": None,
             "activeOutputs": "missing",
+            "locator": "missing",
+            "configuration": "missing",
             "state": "missing",
             "trie": "missing",
         },
@@ -258,7 +362,7 @@ def corpus(report, driver, neutral_driver):
         json.loads(line) for line in report.read_text().splitlines() if line.strip()
     ]
     require(
-        len(expected) == 37 and len({row["name"] for row in expected}) == 37,
+        len(expected) == 51 and len({row["name"] for row in expected}) == 51,
         "reader corpus extent differs",
     )
     require(observed == expected, "reader corpus is stale")
@@ -324,7 +428,7 @@ def generate_corpus(report):
         for line in report.read_text().splitlines()
         if line.startswith("{")
     ]
-    require(len(rows) == 37, "reader generated corpus extent differs")
+    require(len(rows) == 51, "reader generated corpus extent differs")
     target = APPLICATION / "reader-corpus.json"
     target.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
     (PROJECT / "reader-corpus.json").write_text(

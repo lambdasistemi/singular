@@ -33,6 +33,7 @@ module Singular.CLI.State
     , runStateFold
     ) where
 
+import Control.Monad (unless)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
@@ -120,14 +121,21 @@ import Singular.State.Script
 
 -- | What a program that hosts the commands knows of its application.
 data Host = Host
-    { hostScripts
+    { hostCreates :: Bool
+    {- ^ Whether the program composes an application whose step makes the
+    creation of a registry valid: the state validator requires the
+    application's configuration token in every genesis, so a program without
+    one cannot create a registry
+    -}
+    , hostScripts
         :: Blueprint
+        -> ScriptHash
         -> Maybe ApplicationPolicy
         -> Either String (PolicyID, [Script ConwayEra])
-    {- ^ The policy of the application, which is the state validator's one
-    parameter, and the validators the application owns, from the release's
-    blueprint and the policy the caller gave, when the program lets the
-    caller give it
+    {- ^ The policy of the application, which a registry is opened with, and
+    the validators the application owns, from the release's blueprint, the hash
+    of the state validator the application is parameterised with and the policy
+    the caller gave, when the program lets the caller give it
     -}
     , hostCreation
         :: [(Script ConwayEra, ScriptSource)]
@@ -154,7 +162,8 @@ creates a registry with no step of its own and folds nothing.
 neutralHost :: Host
 neutralHost =
     Host
-        { hostScripts = \_ given -> case given of
+        { hostCreates = False
+        , hostScripts = \_ _ given -> case given of
             Nothing -> Left "no application policy is given"
             Just (ApplicationPolicy bytes) -> case hashFromBytes (SBS.fromShort bytes) of
                 Just hash -> Right (PolicyID (ScriptHash hash), [])
@@ -174,13 +183,19 @@ the seed.
 -}
 runStateCreate :: Text -> Env -> Host -> StateCreateArgs -> IO Value
 runStateCreate command env host a = do
+    unless (hostCreates host) $
+        failWith ClientRefusal creationNeedsAnApplication
     blueprint <- loadReleaseBlueprint (stateCreateBlueprint a)
-    (application, own) <-
-        either (failWith ClientRefusal) pure $
-            hostScripts host blueprint (stateCreatePolicy a)
     stateScript <-
         either (failWith ClientRefusal . ("the state validator: " <>)) pure $
-            stateScriptFromBlueprint blueprint application
+            stateScriptFromBlueprint blueprint
+    (application, own) <-
+        either (failWith ClientRefusal) pure $
+            hostScripts
+                host
+                blueprint
+                (hashScript stateScript)
+                (stateCreatePolicy a)
     let ws = stateCreateWrite a
         magic = providerMagic (writeProvider ws)
         scripts = stateScript : own
@@ -219,6 +234,7 @@ runStateCreate command env host a = do
                                 view
                                 (StateScript stateScript stateSource)
                                 seed
+                                application
                                 payer
                                 carriers
                                 (hostCreation host ownSources seed)
@@ -383,12 +399,12 @@ from the chain alone.
 runStateFold :: Env -> Host -> StateFoldArgs -> IO Value
 runStateFold env host a = do
     blueprint <- loadReleaseBlueprint (stateFoldBlueprint a)
-    (application, own) <-
-        either (failWith ClientRefusal) pure $
-            hostScripts host blueprint Nothing
     stateScript <-
         either (failWith ClientRefusal . ("the state validator: " <>)) pure $
-            stateScriptFromBlueprint blueprint application
+            stateScriptFromBlueprint blueprint
+    (_, own) <-
+        either (failWith ClientRefusal) pure $
+            hostScripts host blueprint (hashScript stateScript) Nothing
     let token@(policy, name) = accessToken (stateFoldAccess a)
         ws = stateFoldWrite a
         magic = providerMagic (writeProvider ws)
@@ -476,3 +492,15 @@ runStateFold env host a = do
     skipReason (Fold.UnfoldableRequest (DuplicateKey key)) =
         "another foldable request has already taken the key " <> hexOf key
     skipReason (Fold.UnfoldableRequest reason) = T.pack (renderRefusal reason)
+
+{- | Why a program that composes no application cannot create a registry. The
+state validator requires the application's configuration token in every
+genesis, which only the application's own builder adds, so the command stops
+before it publishes or sends anything.
+-}
+creationNeedsAnApplication :: String
+creationNeedsAnApplication =
+    "registry creation needs an application: this program composes none, and the \
+    \state validator refuses a registry whose creation does not mint its \
+    \application's configuration token. Create the registry with the \
+    \application's own command; nothing was published or sent."

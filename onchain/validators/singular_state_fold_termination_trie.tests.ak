@@ -215,7 +215,6 @@ test an_empty_proof_is_refused_beside_the_proof_that_shows_the_key() {
 
 fn spend(redeemer: StateSpend, tx: Transaction) -> Bool {
   singular_state.singular_state.spend(
-    application_policy,
     Some(builtin.i_data(0)),
     redeemer,
     state_reference,
@@ -353,7 +352,6 @@ test every_key_of_a_deep_trie_that_is_active_is_terminated_with_its_honest_proof
                 redeemer_mixed(mixed),
                 transaction_mixed(mixed),
               ) && singular_state.singular_state.mint(
-                application_policy,
                 Folded,
                 state_policy,
                 transaction_mixed(mixed),

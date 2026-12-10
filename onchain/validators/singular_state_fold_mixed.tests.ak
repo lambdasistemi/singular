@@ -41,7 +41,6 @@ fn registry() -> RegistryIdentity {
 
 fn spend(redeemer: StateSpend, tx: Transaction) -> Bool {
   singular_state.singular_state.spend(
-    application_policy,
     Some(builtin.i_data(0)),
     redeemer,
     state_reference,
@@ -53,7 +52,6 @@ fn spend(redeemer: StateSpend, tx: Transaction) -> Bool {
 /// mint and the spend handler accepts the fold.
 fn folds(mixed: Mixed) -> Bool {
   singular_state.singular_state.mint(
-    application_policy,
     Folded,
     state_policy,
     transaction_mixed(mixed),

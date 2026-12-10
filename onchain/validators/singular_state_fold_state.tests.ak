@@ -19,15 +19,14 @@ use cardano/transaction.{
 use singular_state/fold.{
   Change, Register, Terminate, fold_address, fold_before, fold_continuation,
   fold_distinct, fold_no_new_consumed, fold_nonempty, fold_value,
-  fold_whole_policy, registry_identity,
+  fold_whole_policy,
 }
-use singular_state/preimage.{
-  RegistryIdentity, active_token_name, state_token_name,
-}
+use singular_state/genesis.{registry_identity}
+use singular_state/preimage.{RegistryIdentity, active_token_name}
 use singular_state/state.{state_root}
 use singular_state_fixtures.{
-  other_policy, other_script, root_datum, seed_a, seed_b, seed_c, seed_d, seeds,
-  spent, state_policy, token_value,
+  application_policy, other_policy, other_script, root_datum, seed_a, seed_b,
+  seed_c, seed_d, seeds, spent, state_name, state_policy, token_value,
 }
 use singular_state_fold_fixtures.{
   Scenario, changes_of, first_registration, fold_transaction_id,
@@ -53,9 +52,9 @@ test the_registry_is_named_from_the_supplied_seed() {
   list.all(
     seeds,
     fn(seed) {
-      registry_identity(state_policy, seed) == RegistryIdentity {
+      registry_identity(state_policy, seed, application_policy) == RegistryIdentity {
         policy: state_policy,
-        name: state_token_name(seed),
+        name: state_name(seed),
       }
     },
   )
@@ -68,10 +67,11 @@ test registries_of_different_seeds_are_different() {
       list.all(
         seeds,
         fn(other) {
-          seed == other || registry_identity(state_policy, seed) != registry_identity(
+          seed == other || registry_identity(
             state_policy,
-            other,
-          )
+            seed,
+            application_policy,
+          ) != registry_identity(state_policy, other, application_policy)
         },
       )
     },
@@ -79,9 +79,10 @@ test registries_of_different_seeds_are_different() {
 }
 
 test registries_of_different_policies_are_different() {
-  registry_identity(state_policy, seed_a) != registry_identity(
+  registry_identity(state_policy, seed_a, application_policy) != registry_identity(
     other_policy,
     seed_a,
+    application_policy,
   )
 }
 
@@ -105,14 +106,20 @@ fn before_with(output: Output) -> List<Input> {
 }
 
 fn is_before(inputs: List<Input>) -> Bool {
-  fold_before(state_policy, seed_a, state_reference, inputs)
+  fold_before(state_policy, seed_a, application_policy, state_reference, inputs)
 }
 
 test the_genuine_state_is_the_state_before_for_every_seed() {
   list.all(
     seeds,
     fn(seed) {
-      fold_before(state_policy, seed, state_reference, before_inputs(seed))
+      fold_before(
+        state_policy,
+        seed,
+        application_policy,
+        state_reference,
+        before_inputs(seed),
+      )
     },
   )
 }
@@ -136,7 +143,7 @@ test the_state_before_may_hold_any_ada() {
           Output {
             ..output,
             value: from_lovelace(lovelace)
-              |> add(state_policy, state_token_name(seed_a), 1),
+              |> add(state_policy, state_name(seed_a), 1),
           },
         ),
       )
@@ -177,6 +184,7 @@ test a_state_of_another_seed_is_not_the_state_before() {
           seed == supplied || !fold_before(
             state_policy,
             supplied,
+            application_policy,
             state_reference,
             before_inputs(seed),
           )
@@ -187,7 +195,13 @@ test a_state_of_another_seed_is_not_the_state_before() {
 }
 
 test a_state_is_not_the_state_before_under_another_policy() {
-  !fold_before(other_policy, seed_a, state_reference, before_inputs(seed_a))
+  !fold_before(
+    other_policy,
+    seed_a,
+    application_policy,
+    state_reference,
+    before_inputs(seed_a),
+  )
 }
 
 test a_state_at_another_script_is_not_the_state_before() {
@@ -216,7 +230,7 @@ test a_state_with_an_extra_token_is_not_the_state_before() {
     before_with(
       Output {
         ..genuine_output(),
-        value: token_value(state_policy, state_token_name(seed_a), 1)
+        value: token_value(state_policy, state_name(seed_a), 1)
           |> add(other_policy, #"01", 1),
       },
     ),
@@ -231,7 +245,7 @@ test a_state_token_of_another_quantity_is_not_the_state_before() {
         before_with(
           Output {
             ..genuine_output(),
-            value: token_value(state_policy, state_token_name(seed_a), quantity),
+            value: token_value(state_policy, state_name(seed_a), quantity),
           },
         ),
       )
@@ -376,6 +390,7 @@ test the_continuing_state_is_the_one_output_that_carries_the_token() {
       fold_continuation(
         state_policy,
         seed,
+        application_policy,
         [
           singular_state_fixtures.ordinary_output,
           state_output(seed, [key_a, key_b]),
@@ -393,11 +408,12 @@ test the_continuing_state_may_hold_any_ada() {
       fold_continuation(
         state_policy,
         seed_a,
+        application_policy,
         [
           Output {
             ..genuine_output(),
             value: from_lovelace(lovelace)
-              |> add(state_policy, state_token_name(seed_a), 1),
+              |> add(state_policy, state_name(seed_a), 1),
           },
         ],
       )
@@ -409,14 +425,16 @@ test no_output_that_carries_the_token_is_not_a_continuation() {
   !fold_continuation(
     state_policy,
     seed_a,
+    application_policy,
     [singular_state_fixtures.ordinary_output],
-  ) && !fold_continuation(state_policy, seed_a, [])
+  ) && !fold_continuation(state_policy, seed_a, application_policy, [])
 }
 
 test two_outputs_that_carry_the_token_are_not_a_continuation() {
   !fold_continuation(
     state_policy,
     seed_a,
+    application_policy,
     [
       genuine_output(),
       singular_state_fixtures.ordinary_output,
@@ -435,6 +453,7 @@ test the_token_of_another_seed_is_not_the_continuation() {
           seed == supplied || !fold_continuation(
             state_policy,
             supplied,
+            application_policy,
             [state_output(seed, [])],
           )
         },
@@ -450,10 +469,11 @@ test a_state_token_of_another_quantity_is_not_a_continuation() {
       !fold_continuation(
         state_policy,
         seed_a,
+        application_policy,
         [
           Output {
             ..genuine_output(),
-            value: token_value(state_policy, state_token_name(seed_a), quantity),
+            value: token_value(state_policy, state_name(seed_a), quantity),
           },
         ],
       )
@@ -462,19 +482,20 @@ test a_state_token_of_another_quantity_is_not_a_continuation() {
 }
 
 test a_continuation_with_another_token_is_not_bare() {
-  let name = state_token_name(seed_a)
+  let name = state_name(seed_a)
   list.all(
     [
       token_value(state_policy, name, 1) |> add(other_policy, #"01", 1),
       token_value(state_policy, name, 1) |> add(state_policy, #"", 1),
       token_value(state_policy, name, 1)
-        |> add(state_policy, state_token_name(seed_b), 1),
+        |> add(state_policy, state_name(seed_b), 1),
       token_value(state_policy, name, 1) |> add(other_policy, name, 4),
     ],
     fn(value) {
       !fold_continuation(
         state_policy,
         seed_a,
+        application_policy,
         [Output { ..genuine_output(), value }],
       )
     },
@@ -489,26 +510,32 @@ test the_continuing_state_may_carry_any_datum() {
       fold_continuation(
         state_policy,
         seed_a,
+        application_policy,
         [Output { ..genuine_output(), datum }],
       )
     },
   )
 }
 
-test the_continuing_state_at_the_same_payment_credential_keeps_the_address() {
+test the_continuing_state_at_the_same_address_keeps_the_address() {
+  let before = genuine_output()
+  fold_address(before, before)
+}
+
+test the_continuing_state_with_a_stake_credential_moves_the_address() {
   let before = genuine_output()
   list.all(
     [
-      before,
-      Output {
-        ..before,
-        address: Address {
-          payment_credential: Script(state_policy),
-          stake_credential: Some(address.Inline(Script(other_script))),
-        },
+      Address {
+        payment_credential: Script(state_policy),
+        stake_credential: Some(address.Inline(Script(other_script))),
+      },
+      Address {
+        payment_credential: Script(state_policy),
+        stake_credential: Some(address.Inline(Script(state_policy))),
       },
     ],
-    fn(after) { fold_address(before, after) },
+    fn(address) { !fold_address(before, Output { ..before, address }) },
   )
 }
 
@@ -529,7 +556,7 @@ fn with_lovelace(output: Output, lovelace: Int) -> Output {
   Output {
     ..output,
     value: from_lovelace(lovelace)
-      |> add(state_policy, state_token_name(seed_a), 1),
+      |> add(state_policy, state_name(seed_a), 1),
   }
 }
 
@@ -603,13 +630,13 @@ test the_state_policy_mint_carries_the_state_token() {
     registry(),
     changes(),
     actives([key_a, key_b, key_c], 1)
-      |> add(state_policy, state_token_name(seed_a), 1),
+      |> add(state_policy, state_name(seed_a), 1),
   )
 }
 
 test the_state_policy_mint_carries_another_name() {
   list.all(
-    [#"", state_token_name(seed_b), #"aa"],
+    [#"", state_name(seed_b), #"aa"],
     fn(name) {
       !fold_whole_policy(
         registry(),

@@ -94,12 +94,12 @@ run out flags = do
         (die "creation measurement requires the development network")
     wallet <- loadWallet magic key
     blueprint <- loadBlueprint blueprintFile >>= either die pure
-    application <- either die pure (requestScriptFromBlueprint blueprint)
-    state <-
+    state <- either die pure (stateScriptFromBlueprint blueprint)
+    application <-
         either
             die
             pure
-            (stateScriptFromBlueprint blueprint (PolicyID (hashScript application)))
+            (requestScriptFromBlueprint blueprint (hashScript state))
     let settings = ProviderSettings url magic Nothing (Just timeDirectory)
     withReads nullTracer nullTracer settings $ \caps -> do
         publications <- publishMissing caps wallet [state, application]
@@ -132,6 +132,7 @@ run out flags = do
                         session
                         (StateScript state stateSource)
                         seed
+                        (PolicyID (hashScript application))
                         (walletAddr wallet)
                         applicationReferences
                         ( \registry -> do

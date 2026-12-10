@@ -4,8 +4,8 @@
 # tool.
 #
 # Two modes, each reading one published on-chain archive. The applied mode adds
-# the row of an applied state policy (the state program applied to the
-# application's policy). The legacy mode (--legacy-state-title) adds a release to
+# the row of a state policy and its application (the application's validator with
+# the hash of the state validator applied). The legacy mode (--legacy-state-title) adds a release to
 # the row of the state contract its blueprint states, creating the row when none
 # holds it; it is for a release whose state program takes no application. Neither
 # mode edits a hash or removes a release.
@@ -119,12 +119,15 @@ if [ -n "$legacy_title" ]; then
   exit 0
 fi
 
-policy=$(hash_of "$application_blueprint" "$policy_title")
-script=$(hash_of "$application_blueprint" "$script_title")
-IFS=. read -r state_module state_validator state_purpose <<<"$state_title"
-[ -n "$state_purpose" ] || usage
-aiken blueprint apply -i "$state_blueprint" -m "$state_module" -v "$state_validator" "581c$policy" >"$scratch/applied.json"
-state=$(hash_of "$scratch/applied.json" "$state_title")
+# The state validator takes no parameter: its hash is the state policy of the row.
+# The application takes that hash as its one parameter, so its policy and its
+# script are the hashes of its validators with the state hash applied.
+state=$(hash_of "$state_blueprint" "$state_title")
+IFS=. read -r app_module app_validator app_purpose <<<"$policy_title"
+[ -n "$app_purpose" ] || usage
+aiken blueprint apply -i "$application_blueprint" -m "$app_module" -v "$app_validator" "581c$state" >"$scratch/applied.json"
+policy=$(hash_of "$scratch/applied.json" "$policy_title")
+script=$(hash_of "$scratch/applied.json" "$script_title")
 jq --arg state "$state" --arg policy "$policy" --arg script "$script" \
   --arg singular "$singular_release" --arg application "$application_release" \
   --arg archive "$archive_hash" '

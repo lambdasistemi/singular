@@ -116,6 +116,10 @@ import Singular.Application.OpenDatum.Requests.Script
     , requestPolicy
     , requestScriptFromBlueprint
     )
+import Singular.Application.OpenDatum.WorldAgreement
+    ( agreesOnHeldAndAbsent
+    , neighbourAbsent
+    )
 import Singular.CLI.Command (singularVersion)
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Options (commandPaths)
@@ -185,6 +189,7 @@ import Singular.State.Script
     , StateScript (..)
     , statePolicy
     , stateScriptFromBlueprint
+    , stateScriptHash
     )
 
 spec :: Spec
@@ -199,6 +204,7 @@ spec = describe "the registration commands" $ do
     deadBundleRows
     earlyRefusalRows
     evidenceRows
+    worldAgreementRow
 
 -- ---------------------------------------------------------
 -- The command lines
@@ -499,14 +505,13 @@ data Scripts = Scripts
 scriptsOf :: Rig -> IO Scripts
 scriptsOf rig = do
     blueprint <- loadBlueprint (rigBlueprint rig) >>= either fail pure
+    state <- either fail pure (stateScriptFromBlueprint blueprint)
+    let stateHash = stateScriptHash (StateScript state Attached)
     request <-
         either
             fail
             (\s -> pure (RequestScript s Attached))
-            (requestScriptFromBlueprint blueprint)
-    state <-
-        either fail pure $
-            stateScriptFromBlueprint blueprint (requestPolicy request)
+            (requestScriptFromBlueprint blueprint stateHash)
     pure (Scripts request (StateScript state Attached))
 
 viewing :: Rig -> (Session NoWitness IO -> IO a) -> IO a
@@ -1539,6 +1544,20 @@ holdersAnswering policy answer rig =
 {- | As Bob, when I book the registration of a key the registry state already
 rules out, the booking is refused before I am asked to sign anything.
 -}
+worldAgreementRow :: Spec
+worldAgreementRow =
+    describe
+        "the provider that answers the holders of one policy differently"
+        $ it "answers several references as its exact reads do"
+        $ withReleaseRig
+        $ \rig -> do
+            (token, held) <- reachedHolding rig
+            registry <- registryOf token
+            SessionIO.withLatest
+                (capReads (holdersAnswering (fst registry) cannotAnswer rig))
+                $ \session ->
+                    agreesOnHeldAndAbsent session held (neighbourAbsent held)
+
 earlyRefusalRows :: Spec
 earlyRefusalRows = describe "booking a key the registry state rules out" $ do
     it "refuses an active key: it is already registered, nothing is sent" $

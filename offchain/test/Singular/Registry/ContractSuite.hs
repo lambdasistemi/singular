@@ -34,13 +34,16 @@ import Control.Exception
     , throwIO
     , try
     )
-import Control.Monad (forM_, unless, void)
+import Control.Monad (forM, forM_, unless, void)
 import Data.Aeson (encode, object, (.=))
 import Data.Bits (xor)
 import Data.ByteString.Lazy qualified as BSL
 import Data.Char (isHexDigit, toLower)
+import Data.Either (lefts, rights)
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.List (sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
@@ -52,8 +55,10 @@ import System.Timeout (timeout)
 import Test.Hspec
 
 import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
+import Cardano.Ledger.TxIn (TxIn (..))
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -71,6 +76,7 @@ import Singular.Registry.LedgerProvider
     , OutputQuery (..)
     , Outputs
     , ReadFailure (..)
+    , ReferencedOutputs (..)
     , Session (..)
     )
 import Singular.Registry.SessionIO qualified as Services
@@ -96,6 +102,7 @@ data Case
     | SessionWrongNetwork
     | SessionPointUnsupported
     | SessionPolicyHoldings
+    | SessionReferencedOutputs
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 caseKind :: Case -> CaseKind
@@ -104,6 +111,7 @@ caseKind = \case
     SessionReadsAnswer -> Success
     SessionChangeObserved -> Consistency
     SessionPolicyHoldings -> Success
+    SessionReferencedOutputs -> Success
     _ -> Refusal
 
 caseText :: Case -> String
@@ -122,6 +130,8 @@ caseText = \case
         "an exact-point acquisition refuses as PointNotSupported before the session action"
     SessionPolicyHoldings ->
         "a policy query returns every full live output once across asset names and policies, against an independent source"
+    SessionReferencedOutputs ->
+        "several references answer as the exact read of each answers it: live with the identical full output, missing by name, without a witness, against an independent source"
 
 -- | Fresh source and independent observation for each executable case.
 data Chain = Chain
@@ -238,6 +248,45 @@ run c ch = case c of
                     (AnyOf (HoldingPolicy policy :| [HoldingPolicy policy]))
                     >>= either throwIO pure
             value composed `shouldBe` expected
+    SessionReferencedOutputs -> do
+        chChange ch
+        expected <- chIndependentOutputs ch
+        expected `shouldSatisfy` (not . null)
+        -- the references the source holds, and one it does not: the index past
+        -- the outputs of a transaction it holds
+        let held = map fst expected
+            absent =
+                [ TxIn producer (TxIx (index + 77))
+                | TxIn producer (TxIx index) <- take 1 held
+                ]
+            asked = held <> absent
+        inScope ch $ \session -> do
+            ask <- maybe (fail "no reference to ask") pure (NE.nonEmpty asked)
+            answer <- referencedOutputs session ask >>= either throwIO pure
+            void (witness answer) `shouldBe` Nothing
+            -- each reference answers as its exact read answers it
+            exactReads <- forM asked $ \reference -> do
+                exact <- outputs session (AtTxIn reference)
+                case exact of
+                    Left (MissingOutput missing)
+                        | missing == reference -> pure (Left reference)
+                    Left failure -> throwIO failure
+                    Right found -> case value found of
+                        [pair@(answered, _)] | answered == reference -> pure (Right pair)
+                        other ->
+                            fail
+                                ( "the exact read of one reference answered "
+                                    <> show (length other)
+                                    <> " outputs"
+                                )
+            value answer
+                `shouldBe` ReferencedOutputs
+                    { liveOutputs = sortOn fst (rights exactReads)
+                    , missingReferences = sort (lefts exactReads)
+                    }
+            -- and the independent source agrees on what is live and what is not
+            liveOutputs (value answer) `shouldBe` sortOn fst expected
+            missingReferences (value answer) `shouldBe` sort absent
     SessionNamesNetwork -> do
         first <- inScope ch $ \session -> do
             sessionNetwork session `shouldBe` chNetwork ch
@@ -303,6 +352,7 @@ run c ch = case c of
             , AllOf (address :| [AtTxIn reference])
             ]
             (refused . outputs escaped)
+        refused (referencedOutputs escaped (reference :| []))
         refused (protocolParameters escaped)
         refused (tipObservation escaped)
         refused (networkTime escaped)

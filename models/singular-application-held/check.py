@@ -28,6 +28,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# Investigation statements restated by design E, each declared in its row with the
+# frozen type digest it replaces, the current type, and the reason. No other row
+# may carry a restatement, and these two must.
+RESTATED = {
+    "NoPin.ApplicationRequests.Statements.active_role_never_state",
+    "NoPin.ApplicationRequests.Statements.minted_active_never_state",
+}
+
+
 def renamed(text):
     for old, new in RENAMES:
         text = text.replace(old, new)
@@ -119,6 +128,27 @@ def preflight(statement_stage=False):
             digest(row["investigationType"].encode()) == row["statementSha256"],
             f"recorded type digest differs: {row['investigationName']}; printer={PRINTER}",
         )
+        restated = row.get("restated")
+        if row["investigationName"] in RESTATED:
+            require(
+                restated is not None,
+                f"approved restatement not declared: {row['investigationName']}",
+            )
+            require(
+                digest(restated["currentType"].encode()) == restated["currentSha256"],
+                f"restated type digest differs: {row['investigationName']}",
+            )
+            require(
+                restated["previousSha256"] == row["statementSha256"]
+                and restated["currentSha256"] != row["statementSha256"],
+                f"restatement does not replace the frozen type: {row['investigationName']}",
+            )
+            require(restated["reason"].strip(), "restatement without a reason")
+        else:
+            require(
+                restated is None,
+                f"undeclared restatement: {row['investigationName']}",
+            )
     print(
         f"PASS source binding: {len(rows)} distinct compiled types; escape scan {len(sources)} files"
     )
@@ -128,6 +158,9 @@ def preflight(statement_stage=False):
     import reader_check
 
     reader_check.preflight()
+    import state_application_check
+
+    state_application_check.preflight()
     return rows
 
 
@@ -149,7 +182,8 @@ def compiled(report, statement_stage=False):
     )
     for row in rows:
         require(
-            observed[row["name"]] == row["investigationType"],
+            observed[row["name"]]
+            == row.get("restated", {}).get("currentType", row["investigationType"]),
             f"compiled statement differs: {row['name']}; printer={PRINTER}",
         )
     axioms = {}
@@ -170,10 +204,11 @@ def compiled(report, statement_stage=False):
     print("PASS compiled correspondence and standard-axiom audit: sixteen statements")
     import history_check
 
-    history_check.compiled(
-        [json.loads(line) for line in text.splitlines() if line.startswith("{")],
-        statement_stage,
-    )
+    records = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
+    history_check.compiled(records, statement_stage)
+    import state_application_check
+
+    state_application_check.compiled(records)
     import reader_check
 
     reader_check.compiled(report)
@@ -208,6 +243,14 @@ def controls():
             ("unreferenced-hole", "library escape"),
             ("history-definition", "frozen history closure changed"),
             ("history-row-dropped", "expected four history statements"),
+            ("state-application-type", "approved state application type map changed"),
+            ("restated-current-drift", "restated type digest differs"),
+            ("restated-previous-drift", "recorded type digest differs"),
+            (
+                "reader-inventory-stale-row",
+                "reader inventory names a statement that does not exist",
+            ),
+            ("reader-inventory-missing-branch", "reader inventory omits a statement"),
         ):
             scratch = Path(temporary) / label
             shutil.copytree(baseline, scratch)
@@ -251,6 +294,53 @@ def controls():
                 require(
                     path.read_text() != text, "history definition edit was not applied"
                 )
+            elif label == "state-application-type":
+                path = project / "state-application-statements.json"
+                record = json.loads(path.read_text())
+                record["statements"][0]["typeSha256"] = "0" * 64
+                path.write_text(json.dumps(record, indent=2) + "\n")
+                require(
+                    "0" * 64 in path.read_text(),
+                    "state application control was not applied",
+                )
+            elif label in {"restated-current-drift", "restated-previous-drift"}:
+                path = project / "correspondence.json"
+                record = json.loads(path.read_text())
+                restated = [row for row in record["statements"] if "restated" in row]
+                require(
+                    len(restated) == 2, "restatement control found no restated rows"
+                )
+                if label == "restated-current-drift":
+                    restated[0]["restated"]["currentType"] += " altered"
+                else:
+                    restated[0]["investigationType"] += " altered"
+                path.write_text(json.dumps(record, indent=2) + "\n")
+            elif label == "reader-inventory-stale-row":
+                path = project / "reader-branches.json"
+                record = json.loads(path.read_text())
+                record["branches"].append(
+                    {
+                        "branch": "no token; recognised state names another application than the published one",
+                        "theorem": "SingularApplicationHeld.ReaderStatements.foreign_application",
+                        "answer": "refused foreign application",
+                        "proofStatus": "PROVED",
+                    }
+                )
+                path.write_text(json.dumps(record, indent=2) + "\n")
+            elif label == "reader-inventory-missing-branch":
+                path = project / "reader-neutral-branches.json"
+                record = json.loads(path.read_text())
+                rows = record["branches"]
+                kept = [
+                    row
+                    for row in rows
+                    if not row["theorem"].endswith(".locator_opening_mismatch")
+                ]
+                require(
+                    len(kept) + 1 == len(rows), "inventory control found no branch row"
+                )
+                record["branches"] = kept
+                path.write_text(json.dumps(record, indent=2) + "\n")
             elif label == "history-row-dropped":
                 path = project / "correspondence.json"
                 record = json.loads(path.read_text())
@@ -288,6 +378,66 @@ def controls():
             )
 
 
+def codec_check():
+    """The model's byte codec of the state, locator and configuration preimages gives the
+    bytes of the shared table of vectors, and a table with one byte changed is refused."""
+    table = REPOSITORY / "offchain" / "test" / "fixtures" / "preimage-vectors.json"
+    source = PROJECT / "lean" / "PreimageCodecCheck.lean"
+
+    def run(path):
+        return subprocess.run(
+            [
+                "lake",
+                "--keep-toolchain",
+                "env",
+                "lean",
+                "--run",
+                str(source),
+                str(path),
+            ],
+            cwd=PROJECT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    result = run(table)
+    require(
+        result.returncode == 0,
+        "the model codec disagrees with the vector table:\n" + result.stdout,
+    )
+    for role in ("state", "locator", "configuration"):
+        require(
+            any(
+                f" {role}-" in f" {line.split(None, 1)[1]}"
+                for line in result.stdout.splitlines()
+                if line.startswith("ok   ")
+            ),
+            f"no {role} vector was checked",
+        )
+    print("PASS " + result.stdout.strip().splitlines()[-1])
+    data = json.loads(table.read_text())
+    changed = False
+    for vector in data["vectors"]:
+        if vector["role"] == "state":
+            text = vector["preimage"]
+            vector["preimage"] = text[:-1] + ("0" if text[-1] != "0" else "1")
+            changed = True
+            break
+    require(changed, "the table holds no state vector to plant a fault in")
+    with tempfile.TemporaryDirectory() as folder:
+        planted = Path(folder) / "planted.json"
+        planted.write_text(json.dumps(data))
+        refused = run(planted)
+    require(
+        refused.returncode != 0 and "BAD  state-" in refused.stdout,
+        "a state vector with one byte changed was not refused:\n" + refused.stdout,
+    )
+    print(
+        "PASS control: a state vector with one byte changed is refused by the model codec"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path)
@@ -298,6 +448,7 @@ def main():
         controls()
     elif args.report:
         compiled(args.report, args.statement_stage)
+        codec_check()
     else:
         preflight(args.statement_stage)
 

@@ -19,7 +19,8 @@ module Singular.State.StatePublicationSpec
 
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isNothing)
+import Data.Set qualified as Set
 import Lens.Micro ((^.))
 import Test.Hspec
 
@@ -37,7 +38,6 @@ import Cardano.Ledger.BaseTypes
     )
 import Cardano.Ledger.Core (Script, hashScript)
 import Cardano.Ledger.Hashes (ScriptHash)
-import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Ledger.Plutus.Language
     ( Language (PlutusV2)
     , Plutus (..)
@@ -185,50 +185,22 @@ spec = do
 
     describe "scripts of another application" $ do
         it
-            "publishes its own state script for another policy or application release"
+            "carries one state script for every application, so a published copy serves them all"
             $ do
                 sc <- publishing
                 References{referencesLive = _, referencesPublication = first} <-
                     planned sc id
-                Publication tx old <- expectPublication first
+                Publication tx _ <- expectPublication first
                 applyTx (scWorld sc) tx
-                mapM_
-                    ( \policy -> do
-                        own <- stateScriptFor policy
-                        hashScript (ssScript own) `shouldNotBe` stateHash sc
-                        References{referencesLive = live, referencesPublication = publication} <- withSession (scWorld sc) $ \session ->
-                            planReferences session (scPayer sc) [ssScript own, standIn]
-                                >>= expectBuilt
-                        map fst live `shouldBe` [standInHash]
-                        Publication _ new <- expectPublication publication
-                        map fst new `shouldBe` [hashScript (ssScript own)]
-                        map snd new `shouldNotContain` map snd old
-                        oldRef <-
-                            maybe
-                                (fail "the old state script has no publication")
-                                pure
-                                (lookup (stateHash sc) old)
-                        let expected = hashScript (ssScript own)
-                            lying session =
-                                session
-                                    { outputs = \query -> case query of
-                                        CarryingReferenceScript asked | asked == expected -> outputs session (AtTxIn oldRef)
-                                        _ -> outputs session query
-                                    }
-                        checked <- withSession (scWorld sc) $ \session ->
-                            planReferences (lying session) (scPayer sc) [ssScript own, standIn]
-                                >>= expectBuilt
-                        map fst (referencesLive checked) `shouldBe` [standInHash]
-                        lookup
-                            expected
-                            [ (discoveryHash entry, discoveryCandidates entry)
-                            | entry <- referencesDiscovery checked
-                            ]
-                            `shouldBe` Just [(oldRef, Just (stateHash sc))]
-                    )
-                    [ PolicyID (hashScript otherScript)
-                    , PolicyID (hashScript applicationCode)
-                    ]
+                own <- stateScriptFor
+                hashScript (ssScript own) `shouldBe` stateHash sc
+                References{referencesLive = live, referencesPublication = again} <-
+                    withSession (scWorld sc) $ \session ->
+                        planReferences session (scPayer sc) [ssScript own, standIn]
+                            >>= expectBuilt
+                Set.fromList (map fst live)
+                    `shouldBe` Set.fromList [stateHash sc, standInHash]
+                isNothing again `shouldBe` True
 
         it "does not reuse identical program bytes under another language" $ do
             sc <- publishing
@@ -359,7 +331,7 @@ data Scenario = Scenario
 
 publishing :: IO Scenario
 publishing = do
-    script <- stateScriptFor standInPolicy
+    script <- stateScriptFor
     let payer = keyAddress 0x41
     world <-
         newWorld

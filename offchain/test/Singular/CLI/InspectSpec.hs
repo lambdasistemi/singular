@@ -152,8 +152,17 @@ import Singular.Registry.TrieState
 import Singular.Registry.TxBuilder.BookingFixture (payer)
 import Singular.Registry.TxBuilder.Internal (emptyRoot, mkInlineDatum)
 import Singular.State.Lineage (registryAsset)
-import Singular.State.Preimage (activeTokenName, stateTokenName)
-import Singular.State.Records (genesisRedeemer, stateDatum)
+import Singular.State.Preimage
+    ( activeTokenName
+    , configurationTokenName
+    , locatorTokenName
+    , stateTokenName
+    )
+import Singular.State.Records
+    ( genesisRedeemer
+    , locatorDatum
+    , stateDatum
+    )
 import System.Exit (ExitCode (..))
 import Test.Hspec
 
@@ -479,19 +488,25 @@ spec = describe "inspect a registry key without a signer" $ do
                     askedNames served
                         `shouldBe` map
                             Wire.assetNameHex
-                            [createdActive created, createdStateName created]
-                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
+                            [ createdActive created
+                            , createdLocatorName created
+                            , createdConfigurationName created
+                            , createdStateName created
+                            ]
+                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (4 :: Int))
                     forM_ ["asset_txs", "tx_info", "tx_cbor"] $ \history ->
                         callsOf history document `shouldSatisfy` (/= Nothing)
                     sessionOf facts
                     case ( lookupsOf (createdActive created) facts
+                         , lookupsOf (createdLocatorName created) facts
+                         , lookupsOf (createdConfigurationName created) facts
                          , lookupsOf (createdStateName created) facts
                          ) of
-                        ([active], [state]) -> do
-                            map factVerdict [active, state]
-                                `shouldBe` ["Unverified", "Unverified"]
-                            map factReason [active, state]
-                                `shouldBe` replicate 2 (Just "NoVerifierConfigured")
+                        ([active], [locator], [configuration], [state]) -> do
+                            map factVerdict [active, locator, configuration, state]
+                                `shouldBe` replicate 4 "Unverified"
+                            map factReason [active, locator, configuration, state]
+                                `shouldBe` replicate 4 (Just "NoVerifierConfigured")
                             factValue active `shouldBe` toJSON ([] :: [Value])
                             T.pack (show (factValue state))
                                 `shouldSatisfy` T.isInfixOf
@@ -509,16 +524,22 @@ spec = describe "inspect a registry key without a signer" $ do
                     askedNames served
                         `shouldBe` map
                             Wire.assetNameHex
-                            [createdActive created, createdStateName created]
-                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
+                            [ createdActive created
+                            , createdLocatorName created
+                            , createdConfigurationName created
+                            , createdStateName created
+                            ]
+                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (4 :: Int))
                     callsOf "asset_txs" document `shouldBe` Nothing
                     sessionOf facts
                     case ( lookupsOf (createdActive created) facts
+                         , lookupsOf (createdLocatorName created) facts
+                         , lookupsOf (createdConfigurationName created) facts
                          , lookupsOf (createdStateName created) facts
                          ) of
-                        ([active], [state]) -> do
-                            map factVerdict [active, state]
-                                `shouldBe` ["Unverified", "Unverified"]
+                        ([active], [locator], [configuration], [state]) -> do
+                            map factVerdict [active, locator, configuration, state]
+                                `shouldBe` replicate 4 "Unverified"
                             map factValue [active, state]
                                 `shouldBe` replicate 2 (toJSON ([] :: [Value]))
                         other -> expectationFailure ("not one fact per token: " <> show other)
@@ -540,9 +561,11 @@ spec = describe "inspect a registry key without a signer" $ do
                     callsOf "asset_txs" document `shouldBe` Nothing
                     sessionOf facts
                     case ( lookupsOf (createdActive created) facts
+                         , lookupsOf (createdLocatorName created) facts
+                         , lookupsOf (createdConfigurationName created) facts
                          , lookupsOf (createdStateName created) facts
                          ) of
-                        ([active], [state]) -> do
+                        ([active], [_], [_], [state]) -> do
                             factVerdict active `shouldBe` "Unverified"
                             factVerdict state `shouldBe` "Refused"
                             factReason state `shouldBe` Nothing
@@ -660,7 +683,7 @@ inspectPolicy json policy = withRig $ \rig -> do
     let registry =
             RegistryIdentity
                 (StatePolicyId policy)
-                (stateTokenName reference)
+                (stateTokenName reference (BS.replicate 28 0x11))
     asset <-
         maybe
             (fail "registry asset is malformed")
@@ -744,7 +767,7 @@ withReaderHolding use = withRig $ \rig -> do
     let registry =
             RegistryIdentity
                 (StatePolicyId (appliedStatePolicy identity))
-                (stateTokenName reference)
+                (stateTokenName reference (applicationPolicy identity))
     asset <-
         maybe
             (fail "registry asset is malformed")
@@ -895,10 +918,14 @@ data Created = Created
     { createdAddress :: Text
     , createdActive :: AssetName
     -- ^ The active token's name for the key the command reads
+    , createdLocatorName :: AssetName
+    , createdConfigurationName :: AssetName
     , createdStateName :: AssetName
     , createdSeed :: (TxIn, TxOut ConwayEra)
     , createdGenesis :: ConwayTx
     , createdState :: (TxIn, TxOut ConwayEra)
+    , createdLocator :: (TxIn, TxOut ConwayEra)
+    , createdConfiguration :: (TxIn, TxOut ConwayEra)
     , createdForeign :: (TxIn, TxOut ConwayEra)
     {- ^ An output at the state address that holds the active token, not the
     state token
@@ -915,8 +942,10 @@ withCreated use = do
     let registry =
             RegistryIdentity
                 (StatePolicyId (appliedStatePolicy identity))
-                (stateTokenName seed)
+                (stateTokenName seed (applicationPolicy identity))
         active = activeTokenName registry "my-key"
+        locatorName = locatorTokenName registry
+        configurationName = configurationTokenName registry
     asset@(policy, stateName) <-
         maybe
             (fail "registry asset is malformed")
@@ -935,6 +964,31 @@ withCreated use = do
             mkBasicTxOut stateAddress (holding stateName)
                 & datumTxOutL
                     .~ mkInlineDatum (stateDatum emptyRoot)
+        locatorOut =
+            mkBasicTxOut stateAddress (holding locatorName)
+                & datumTxOutL
+                    .~ mkInlineDatum (locatorDatum seed (applicationPolicy identity))
+        applicationScript =
+            maybe
+                (error "the application policy is no script hash")
+                ScriptHash
+                (hashFromBytes (applicationPolicy identity))
+        applicationAddress = Addr Testnet (ScriptHashObj applicationScript) StakeRefNull
+        configurationOut =
+            mkBasicTxOut
+                applicationAddress
+                ( MaryValue
+                    (Coin 3000000)
+                    ( MultiAsset
+                        ( Map.singleton
+                            (PolicyID applicationScript)
+                            (Map.singleton configurationName 1)
+                        )
+                    )
+                )
+                & datumTxOutL
+                    .~ mkInlineDatum
+                        (PLC.Constr 0 [PLC.Constr 0 (map PLC.I [1, 2, 3, 4, 5])])
         foreignOut =
             mkBasicTxOut stateAddress (holding active)
                 & datumTxOutL
@@ -945,26 +999,45 @@ withCreated use = do
             mkBasicTx
                 ( mkBasicTxBody
                     & inputsTxBodyL .~ Set.singleton seed
-                    & outputsTxBodyL .~ StrictSeq.singleton stateOut
-                    & mintTxBodyL .~ tokens stateName
+                    & outputsTxBodyL
+                        .~ StrictSeq.fromList [stateOut, locatorOut, configurationOut]
+                    & mintTxBodyL
+                        .~ MultiAsset
+                            ( Map.fromList
+                                [
+                                    ( policy
+                                    , Map.fromList [(stateName, 1), (locatorName, 1)]
+                                    )
+                                ,
+                                    ( PolicyID applicationScript
+                                    , Map.singleton configurationName 1
+                                    )
+                                ]
+                            )
                     & feeTxBodyL .~ Coin 200000
                 )
                 & witsTxL . rdmrsTxWitsL
                     .~ Redeemers
                         ( Map.singleton
                             (ConwayMinting (AsIx 0))
-                            (Data (genesisRedeemer seed), ExUnits 1 1)
+                            ( Data (genesisRedeemer seed (applicationPolicy identity))
+                            , ExUnits 1 1
+                            )
                         )
         created = txIdTx genesis
     use
         Created
             { createdAddress = address
             , createdActive = active
+            , createdLocatorName = locatorName
+            , createdConfigurationName = configurationName
             , createdStateName = stateName
             , createdSeed = (seed, seedOut)
             , createdGenesis = genesis
             , createdState = (TxIn created (TxIx 0), stateOut)
-            , createdForeign = (TxIn created (TxIx 1), foreignOut)
+            , createdLocator = (TxIn created (TxIx 1), locatorOut)
+            , createdConfiguration = (TxIn created (TxIx 2), configurationOut)
+            , createdForeign = (TxIn created (TxIx 3), foreignOut)
             }
 
 {- | What the ordinary command did: its exit, its JSON document, the requests
@@ -1039,6 +1112,10 @@ inspectAfter followed served created stateRows = do
         "/asset_utxos" -> case map snd (askedAssets seen) of
             [name]
                 | name == Wire.assetNameHex (createdActive created) -> paged seen []
+                | name == Wire.assetNameHex (createdLocatorName created) ->
+                    paged seen [servedRow (createdLocator created)]
+                | name == Wire.assetNameHex (createdConfigurationName created) ->
+                    paged seen [servedRow (createdConfiguration created)]
                 | name == Wire.assetNameHex (createdStateName created) ->
                     paged seen stateRows
             _ -> respond 400 [] "an asset query this registry never makes"
@@ -1061,7 +1138,13 @@ inspectAfter followed served created stateRows = do
             , "block_height" .= (20 :: Int)
             , "inputs" .= [resolved (createdSeed created)]
             , "reference_inputs" .= ([] :: [Value])
-            , "outputs" .= [resolved (createdState created)]
+            , "outputs"
+                .= map
+                    resolved
+                    [ createdState created
+                    , createdLocator created
+                    , createdConfiguration created
+                    ]
             , "valid_contract" .= True
             ]
     serialized =

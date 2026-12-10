@@ -352,7 +352,7 @@ def controls():
             ("recorded-type", "recorded type digest differs"),
             ("unreferenced-hole", "library escape"),
             ("money-definition", "frozen money closure changed"),
-            ("dropped-genesis-mint", "omega could not prove the goal"),
+            ("dropped-genesis-mint", "mismatch"),
         ):
             scratch = Path(temporary) / label
             shutil.copytree(baseline, scratch)
@@ -390,13 +390,16 @@ def controls():
                 path.write_text(text.replace(before, before + " id"))
                 require(path.read_text() != text, "money control not applied")
             elif label == "dropped-genesis-mint":
-                guard = (
-                    " &&\n      SingularApplicationHeld.Assets.mintQty observation.assets "
-                    "(configurationAsset hash code release registry) == 1"
+                mint = (
+                    "(SingularApplicationHeld.Assets.mintQty observation.assets "
+                    "(configurationAsset hash code release registry) == 1) &&\n"
                 )
                 for name, spelling in (
-                    ("Application.lean", guard),
-                    ("RefundLifecycleConditions.lean", guard),
+                    (
+                        "Application.lean",
+                        "  appGuard mutation .configurationMint\n    " + mint,
+                    ),
+                    ("RefundLifecycleConditions.lean", "  " + mint),
                 ):
                     path = project / "lean/OpenDatumApplicationHeld" / name
                     text = path.read_text()
@@ -426,17 +429,39 @@ def controls():
                 f"control {label} failed for another reason or survived:\n{result.stdout}",
             )
             if label == "dropped-genesis-mint":
+                proofs = (
+                    project / "lean/OpenDatumApplicationHeld/RefundLifecycleProofs.lean"
+                )
+                source = proofs.read_text().splitlines()
+                broken = set()
+                for number in re.findall(
+                    r"error: \S*RefundLifecycleProofs\.lean:(\d+):\d+:", result.stdout
+                ):
+                    for index in range(int(number) - 1, -1, -1):
+                        found = re.match(r"theorem (\S+)", source[index])
+                        if found:
+                            broken.add(found.group(1))
+                            break
                 require(
-                    "RefundLifecycleProofs.lean" in result.stdout,
-                    "genesis mint control failed outside the statement proof",
+                    "configuration_minted_once" in broken,
+                    "genesis mint control failed outside the proof of "
+                    f"configuration_minted_once: {sorted(broken)}\n"
+                    + "\n".join(
+                        line for line in result.stdout.splitlines() if "error" in line
+                    )[:3000],
                 )
             if label in {"dropped-premise", "money-definition"}:
                 require(
                     "error: Lean exited" not in result.stdout,
                     "premise control did not compile",
                 )
+            detail = (
+                "; broken proof: configuration_minted_once"
+                if label == "dropped-genesis-mint"
+                else ""
+            )
             print(
-                f"PASS control {label}: exit={result.returncode}, diagnostic={diagnostic}"
+                f"PASS control {label}: exit={result.returncode}, diagnostic={diagnostic}{detail}"
             )
 
 

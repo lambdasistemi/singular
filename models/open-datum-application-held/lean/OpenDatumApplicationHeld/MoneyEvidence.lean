@@ -21,9 +21,11 @@ theorem create_journey_antecedent : NewPremise hash code commit decode release .
     intro output member hasConfiguration
     rcases List.mem_cons.mp member with rfl | member
     · rcases hasConfiguration with ⟨p, impossible⟩; cases impossible
-    · have equal := List.mem_singleton.mp member
-      subst output
-      rfl
+    · rcases List.mem_cons.mp member with rfl | member
+      · rcases hasConfiguration with ⟨p, impossible⟩; cases impossible
+      · have equal := List.mem_singleton.mp member
+        subst output
+        rfl
 
 
 theorem create_journey_positive : NewClaim .none hash code commit decode release .create (Fixtures.input .create) := by

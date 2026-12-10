@@ -35,6 +35,7 @@ import Data.Text qualified as T
 import Singular.Registry.Evidence (Evidenced (..), SessionId (..))
 import Singular.Registry.LedgerProvider
     ( LedgerProvider (..)
+    , ReferencedOutputs (..)
     , Session (..)
     )
 import Singular.Registry.Trace
@@ -81,9 +82,14 @@ tracedLedgerProvider source tracer inner =
             , scriptRegistered = call s "scriptRegistered" none . scriptRegistered s
             , mintRecord = call s "mintRecord" none . mintRecord s
             , inclusion = call s "inclusion" (Just . length . value) . inclusion s
+            , referencedOutputs =
+                call s "referencedOutputs" (Just . answered . value)
+                    . referencedOutputs s
             , history = \asset range -> call s "history" none (history s asset range)
             }
     none = const Nothing
+    answered answer =
+        length (liveOutputs answer) + length (missingReferences answer)
     call
         :: (Show f)
         => Session w IO

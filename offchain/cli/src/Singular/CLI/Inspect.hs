@@ -447,6 +447,8 @@ readNameText :: R.ReaderReadName -> Text
 readNameText = \case
     R.NetworkRead -> "network"
     R.ActiveOutputsRead -> "active outputs"
+    R.LocatorRead -> "locator"
+    R.ConfigurationRead -> "configuration"
     R.StateRead -> "state"
     R.TrieRead -> "trie"
 
@@ -455,7 +457,16 @@ unavailableReason = \case
     R.Missing -> "no answer was supplied"
     R.Failed why -> why
     R.Incomplete why -> "incomplete answer: " <> why
+    R.LocatorNotFound -> "the registry's locator was not found"
+    R.LocatorAmbiguous -> "several outputs hold the registry's locator"
+    R.LocatorNotRecognized -> "the output was not recognised as the registry's locator"
+    R.ConfigurationNotFound -> "the registry's configuration was not found"
+    R.ConfigurationAmbiguous -> "several outputs hold the registry's configuration"
+    R.ConfigurationNotRecognized -> "the output was not recognised as the registry's configuration"
+    R.ConfigurationNegativeTerm ->
+        "the registry's configuration record carries a negative term, which is no configuration: its terms are natural numbers"
     R.StateNotFound -> "the registry's state output was not found"
+    R.StateAmbiguous -> "several outputs hold the registry's state token"
     R.StateNotRecognized -> "the output was not recognised as the registry's state"
     R.TrieRootMismatch -> "the trie read does not match the recognised state's root"
 
@@ -475,6 +486,21 @@ refusalReason = \case
             <> hex requested
             <> ", published state policy "
             <> hex published
+        )
+    R.LocatorForeignApplication named published ->
+        ( "locator-foreign-application"
+        , "the locator names application "
+            <> hex named
+            <> ", published application "
+            <> hex published
+        )
+    R.LocatorOpeningMismatch _ ->
+        ( "locator-opening-mismatch"
+        , "the locator's seed and application do not hash to the requested registry"
+        )
+    R.ConfigurationOtherTransaction _ _ ->
+        ( "configuration-other-transaction"
+        , "the configuration was created in another transaction than the locator"
         )
     R.TokenOutsideApplicationCustody reference address ->
         ( "token-outside-application-custody"

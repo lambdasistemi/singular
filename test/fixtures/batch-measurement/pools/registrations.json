@@ -2,156 +2,156 @@
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "fc93981022ec383eac5a9c5ee9fa3c0526b0b958040cbb0e105d31eb51478b99#0",
+    "pending": "4ff82ee5b93b5b687e2b44075f2a0eecaab00397a2667b130a43b20360d08303#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "fc93981022ec383eac5a9c5ee9fa3c0526b0b958040cbb0e105d31eb51478b99"
+        "tx": "4ff82ee5b93b5b687e2b44075f2a0eecaab00397a2667b130a43b20360d08303"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "956b4b798f556aba5cf06312674711648b0f479657c48ebf5e1797715b988132#0",
+    "pending": "3f0a78b2dd37a2a25fdc5cd698d05b7d10caee3efc0dca4bd1fea1e4d6b1aa95#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "956b4b798f556aba5cf06312674711648b0f479657c48ebf5e1797715b988132"
+        "tx": "3f0a78b2dd37a2a25fdc5cd698d05b7d10caee3efc0dca4bd1fea1e4d6b1aa95"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "7f98b7c02265a3fc9d0ce407b227add834c16becb5c9ed87dc82beec87ed257c#0",
+    "pending": "605e680301e0cc4cf1d67bcb1fe3775757b0536304ca90ecb0ed1488f044dfd8#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "7f98b7c02265a3fc9d0ce407b227add834c16becb5c9ed87dc82beec87ed257c"
+        "tx": "605e680301e0cc4cf1d67bcb1fe3775757b0536304ca90ecb0ed1488f044dfd8"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "2779fbbda353056e089f3caffb391b6d1b4917c4b9eb51f5152f42a12cd8b641#0",
+    "pending": "f6641a8902242375f9c05d7d1afef5e9912a7f8e165f0e202c9273f78ff04a5a#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "2779fbbda353056e089f3caffb391b6d1b4917c4b9eb51f5152f42a12cd8b641"
+        "tx": "f6641a8902242375f9c05d7d1afef5e9912a7f8e165f0e202c9273f78ff04a5a"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "225e14a7c2477a0535b6a48f81f2ebb01de96343976a51b5a843734e398b959e#0",
+    "pending": "5db50bb1b1ed192d9f12bbeb609b7080c6795b91cd4620e733c732b2bcda4335#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "225e14a7c2477a0535b6a48f81f2ebb01de96343976a51b5a843734e398b959e"
+        "tx": "5db50bb1b1ed192d9f12bbeb609b7080c6795b91cd4620e733c732b2bcda4335"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "ead985cdfc39c1075721157ce590b0dc21c6d10a27029e20f4a055367ce7f3ea#0",
+    "pending": "a2d78ffbb44453bed24a659a4af4122a59ec71a4f2d5aac8000de7ebe252a577#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "ead985cdfc39c1075721157ce590b0dc21c6d10a27029e20f4a055367ce7f3ea"
+        "tx": "a2d78ffbb44453bed24a659a4af4122a59ec71a4f2d5aac8000de7ebe252a577"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "6cc8256e21132060126779a9e5fc936d40059e4a0ff472ddc9ff313728160ca4#0",
+    "pending": "1754a18f84a572343c5cd66a12bda67cc2e74229bf71bdcea33b086bc655d26f#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "6cc8256e21132060126779a9e5fc936d40059e4a0ff472ddc9ff313728160ca4"
+        "tx": "1754a18f84a572343c5cd66a12bda67cc2e74229bf71bdcea33b086bc655d26f"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "ea753d4ed11dc9a08385e76cc13df0dc044dd34e958a35667f6ba49846b31116#0",
+    "pending": "316ec70ef1d849537590a866ea155f7f3a31627b2cf6663ed0a7fb8fccece9a0#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "ea753d4ed11dc9a08385e76cc13df0dc044dd34e958a35667f6ba49846b31116"
+        "tx": "316ec70ef1d849537590a866ea155f7f3a31627b2cf6663ed0a7fb8fccece9a0"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "9f328a1c8169984bec101133e8b4fde9a771403e56ce6a87e50d3c4c9d17820b#0",
+    "pending": "aba744dc559d50e414c284b8b7ace323c7c0066b445479d6b8a4ec366d8ca651#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "9f328a1c8169984bec101133e8b4fde9a771403e56ce6a87e50d3c4c9d17820b"
+        "tx": "aba744dc559d50e414c284b8b7ace323c7c0066b445479d6b8a4ec366d8ca651"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "6d5fd526582c99f7e655aed9c49c3b3ecbc27454a28457430968c938ab0c2203#0",
+    "pending": "26acfa460a297b30ecf8f9bb2de2387b6d07485182e3c04d1fb9bc8f503a0f09#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "6d5fd526582c99f7e655aed9c49c3b3ecbc27454a28457430968c938ab0c2203"
+        "tx": "26acfa460a297b30ecf8f9bb2de2387b6d07485182e3c04d1fb9bc8f503a0f09"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "9a8bd60cffb649d8972a0a7c463809c8f02ce9a4bfe2f49dc46e113664a2d549#0",
+    "pending": "daa0945c6673198c69b52dce7c287b59fc86e16e6602c12245cf35c70797c531#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "9a8bd60cffb649d8972a0a7c463809c8f02ce9a4bfe2f49dc46e113664a2d549"
+        "tx": "daa0945c6673198c69b52dce7c287b59fc86e16e6602c12245cf35c70797c531"
       }
     ]
   },
   {
     "command": "insert",
     "outcome": "success",
-    "pending": "aea24f89ef2b59364939b258066eb2bae5e47343285e2a0ab37b17c5fd52f674#0",
+    "pending": "aa2e533ae30a8a3de3a0f6e7c97dc0caaef1c4d3264110bdfeb03dea57959356#0",
     "submissions": [
       {
         "case": "included",
         "observed": true,
         "step": "book",
-        "tx": "aea24f89ef2b59364939b258066eb2bae5e47343285e2a0ab37b17c5fd52f674"
+        "tx": "aa2e533ae30a8a3de3a0f6e7c97dc0caaef1c4d3264110bdfeb03dea57959356"
       }
     ]
   }

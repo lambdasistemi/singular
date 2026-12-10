@@ -24,11 +24,361 @@ TABLE = "offchain/singular-ledger-provider/data/contracts/state-contracts.json"
 ROWS = "docs/compatibility.rows.json"
 PAGE = "docs/compatibility.md"
 REQUEST_VALIDATOR = "open_datum_requests.open_datum_requests.spend"
+STATE_VALIDATOR = "singular_state.singular_state.spend"
 RELEASE_PAGE = "https://github.com/lambdasistemi/singular/releases/tag/"
 BUNDLE_RULES = "tools/release_bundles.sh"
 WITHOUT_TABLE = re.compile(r'^LAST_WITHOUT_CONTRACT_TABLE="(\d+\.\d+\.\d+)"$', re.M)
 HASH = re.compile(r"[0-9a-f]{56}")
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+
+
+# ---------------------------------------------------------------------------
+# Applying the hash of the state validator to the request validator.
+#
+# The state script takes no parameter and the request validator is parameterised
+# by its hash, so the policy of the application is the hash of the request
+# validator with that hash applied. The tool applies it the way the ledger
+# libraries do (decode, apply, encode again with the canonical encodings of
+# constants), and the off-chain tests compare the result with the library.
+# ---------------------------------------------------------------------------
+
+
+class Bits:
+    def __init__(self, data):
+        self.data = data
+        self.pos = 0
+
+    def bit(self):
+        byte = self.data[self.pos >> 3]
+        value = (byte >> (7 - (self.pos & 7))) & 1
+        self.pos += 1
+        return value
+
+    def bits(self, n):
+        v = 0
+        for _ in range(n):
+            v = (v << 1) | self.bit()
+        return v
+
+    def natural(self):
+        value, shift = 0, 0
+        while True:
+            chunk = self.bits(8)
+            value |= (chunk & 0x7F) << shift
+            shift += 7
+            if not chunk & 0x80:
+                return value
+
+    def filler(self):
+        while self.bit() == 0:
+            pass
+
+    def bytestring(self):
+        self.filler()
+        total = 0
+        while True:
+            n = self.bits(8)
+            if n == 0:
+                return
+            self.pos += 8 * n
+            total += n
+
+
+def type_tree(tags):
+    tag = tags.pop(0)
+    if tag == 7:
+        constructor = type_tree(tags)
+        argument = type_tree(tags)
+        return ("app", constructor, argument)
+    return ("base", tag)
+
+
+def cbor_bytes(raw):
+    n = len(raw)
+    if n < 24:
+        head = bytes([0x40 | n])
+    elif n < 256:
+        head = bytes([0x58, n])
+    elif n < 65536:
+        head = bytes([0x59]) + n.to_bytes(2, "big")
+    else:
+        head = bytes([0x5A]) + n.to_bytes(4, "big")
+    return head + raw
+
+
+def unwrap(wrapped):
+    first = wrapped[0]
+    if first >> 5 != 2:
+        raise ValueError("compiled code is not a CBOR byte string")
+    info = first & 0x1F
+    if info < 24:
+        return wrapped[1 : 1 + info]
+    width = {24: 1, 25: 2, 26: 4}[info]
+    n = int.from_bytes(wrapped[1 : 1 + width], "big")
+    return wrapped[1 + width : 1 + width + n]
+
+
+# ---- Plutus Data CBOR: decode any definite/indefinite form, encode as the ledger libraries do -----------------
+def cbor_read(data, pos):
+    first = data[pos]
+    major, info = first >> 5, first & 0x1F
+    pos += 1
+    if info < 24:
+        arg = info
+    elif info in (24, 25, 26, 27):
+        width = 1 << (info - 24)
+        arg = int.from_bytes(data[pos : pos + width], "big")
+        pos += width
+    elif info == 31:
+        arg = None
+    else:
+        raise ValueError("cbor additional information")
+    if major == 0:
+        return ("int", arg), pos
+    if major == 1:
+        return ("int", -1 - arg), pos
+    if major == 2:
+        if arg is None:
+            chunks = b""
+            while data[pos] != 0xFF:
+                chunk, pos = cbor_read(data, pos)
+                chunks += chunk[1]
+            return ("bytes", chunks), pos + 1
+        return ("bytes", data[pos : pos + arg]), pos + arg
+    if major in (4, 5):
+        items = []
+        if arg is None:
+            while data[pos] != 0xFF:
+                item, pos = cbor_read(data, pos)
+                items.append(item)
+            pos += 1
+        else:
+            count = arg * (2 if major == 5 else 1)
+            for _ in range(count):
+                item, pos = cbor_read(data, pos)
+                items.append(item)
+        if major == 5:
+            items = [(items[i], items[i + 1]) for i in range(0, len(items), 2)]
+            return ("map", items), pos
+        return ("list", items), pos
+    if major == 6:
+        item, pos = cbor_read(data, pos)
+        if arg in (2, 3) and item[0] == "bytes":
+            value = int.from_bytes(item[1], "big")
+            return ("int", value if arg == 2 else -1 - value), pos
+        if 121 <= arg <= 127:
+            return ("constr", arg - 121, item[1]), pos
+        if 1280 <= arg <= 1400:
+            return ("constr", arg - 1280 + 7, item[1]), pos
+        if arg == 102:
+            return ("constr", item[1][0][1], item[1][1][1]), pos
+        raise ValueError("cbor tag")
+    raise ValueError("cbor major")
+
+
+def head(major, n):
+    if n < 24:
+        return bytes([major << 5 | n])
+    if n < 256:
+        return bytes([major << 5 | 24, n])
+    if n < 65536:
+        return bytes([major << 5 | 25]) + n.to_bytes(2, "big")
+    if n < 2**32:
+        return bytes([major << 5 | 26]) + n.to_bytes(4, "big")
+    return bytes([major << 5 | 27]) + n.to_bytes(8, "big")
+
+
+def encode_bytes(b):
+    if len(b) <= 64:
+        return head(2, len(b)) + b
+    out = b"\x5f"
+    for i in range(0, len(b), 64):
+        c = b[i : i + 64]
+        out += head(2, len(c)) + c
+    return out + b"\xff"
+
+
+def encode_list(items):
+    if not items:
+        return b"\x80"
+    return b"\x9f" + b"".join(encode_data(i) for i in items) + b"\xff"
+
+
+def encode_data(d):
+    kind = d[0]
+    if kind == "int":
+        n = d[1]
+        if 0 <= n < 2**64:
+            return head(0, n)
+        if -(2**64) <= n < 0:
+            return head(1, -1 - n)
+        raw = n if n >= 0 else -1 - n
+        raw = raw.to_bytes(max(1, (raw.bit_length() + 7) // 8), "big")
+        return head(6, 2 if n >= 0 else 3) + encode_bytes(raw)
+    if kind == "bytes":
+        return encode_bytes(d[1])
+    if kind == "list":
+        return encode_list(d[1])
+    if kind == "map":
+        return head(5, len(d[1])) + b"".join(
+            encode_data(k) + encode_data(v) for k, v in d[1]
+        )
+    if kind == "constr":
+        index, fields = d[1], d[2]
+        if index < 7:
+            tag = head(6, 121 + index)
+        elif index < 128:
+            tag = head(6, 1280 + index - 7)
+        else:
+            return head(6, 102) + head(4, 2) + head(0, index) + encode_list(fields)
+        return tag + encode_list(fields)
+    raise ValueError(kind)
+
+
+def canonical_data(raw):
+    value, end = cbor_read(raw, 0)
+    if end != len(raw):
+        raise ValueError("trailing cbor")
+    return encode_data(value)
+
+
+# ---- the transcoder ---------------------------------------------------------------------------------------------
+class Out:
+    def __init__(self):
+        self.bits = []
+
+    def put(self, value, n):
+        for k in range(n - 1, -1, -1):
+            self.bits.append((value >> k) & 1)
+
+    def filler(self):
+        while (len(self.bits) + 1) % 8 != 0:
+            self.bits.append(0)
+        self.bits.append(1)
+
+    def bytestring(self, raw):
+        self.filler()
+        for i in range(0, len(raw), 255):
+            chunk = raw[i : i + 255]
+            self.put(len(chunk), 8)
+            for byte in chunk:
+                self.put(byte, 8)
+        self.put(0, 8)
+
+
+def read_bytes(bits):
+    bits.filler()
+    out = b""
+    while True:
+        n = bits.bits(8)
+        if n == 0:
+            return out
+        out += bytes(bits.bits(8) for _ in range(n))
+
+
+def copy_natural(bits, out):
+    while True:
+        chunk = bits.bits(8)
+        out.put(chunk, 8)
+        if not chunk & 0x80:
+            return
+
+
+def copy_value(bits, out, tree):
+    if tree[0] == "base":
+        tag = tree[1]
+        if tag == 0:
+            copy_natural(bits, out)
+        elif tag in (1, 2, 9, 10, 11):
+            out.bytestring(read_bytes(bits))
+        elif tag == 8:
+            out.bytestring(canonical_data(read_bytes(bits)))
+        elif tag == 3:
+            pass
+        elif tag == 4:
+            out.put(bits.bit(), 1)
+        else:
+            raise ValueError(tag)
+        return
+    constructor, argument = tree[1], tree[2]
+    if constructor == ("base", 5):
+        while True:
+            more = bits.bit()
+            out.put(more, 1)
+            if not more:
+                return
+            copy_value(bits, out, argument)
+    elif constructor[0] == "app" and constructor[1] == ("base", 6):
+        copy_value(bits, out, constructor[2])
+        copy_value(bits, out, argument)
+    else:
+        raise ValueError(tree)
+
+
+def copy_term(bits, out):
+    tag = bits.bits(4)
+    out.put(tag, 4)
+    if tag == 0:
+        copy_natural(bits, out)
+    elif tag in (1, 5, 2):
+        copy_term(bits, out)
+    elif tag == 3:
+        copy_term(bits, out)
+        copy_term(bits, out)
+    elif tag == 4:
+        tags = []
+        while bits.bit() == 1:
+            out.put(1, 1)
+            t = bits.bits(4)
+            out.put(t, 4)
+            tags.append(t)
+        out.put(0, 1)
+        copy_value(bits, out, type_tree(list(tags)))
+    elif tag == 6:
+        pass
+    elif tag == 7:
+        out.put(bits.bits(7), 7)
+    elif tag == 8:
+        copy_natural(bits, out)
+        copy_list(bits, out)
+    elif tag == 9:
+        copy_term(bits, out)
+        copy_list(bits, out)
+    else:
+        raise ValueError(tag)
+
+
+def copy_list(bits, out):
+    while True:
+        more = bits.bit()
+        out.put(more, 1)
+        if not more:
+            return
+        copy_term(bits, out)
+
+
+def apply_bytes(compiled_hex, parameter):
+    bits = Bits(unwrap(bytes.fromhex(compiled_hex)))
+    out = Out()
+    for _ in range(3):
+        copy_natural(bits, out)
+    out.put(3, 4)
+    copy_term(bits, out)
+    out.put(4, 4)
+    out.put(0b11000, 5)
+    out.put(0, 1)
+    out.bytestring(canonical_data(encode_bytes(parameter)))
+    out.filler()
+    packed = bytes(
+        int("".join(str(b) for b in out.bits[i : i + 8]), 2)
+        for i in range(0, len(out.bits), 8)
+    )
+    return cbor_bytes(packed)
+
+
+def script_hash_v3(wrapped):
+    """The hash of a Plutus V3 script given as its serialised bytes."""
+    return hashlib.blake2b(b"\x03" + wrapped, digest_size=28).hexdigest()
 
 
 class Refusal(Exception):
@@ -75,36 +425,61 @@ def read_last_release_without_the_table(root):
 
 
 def read_packaged_policy(blueprint):
-    """The policy of the request validator the packaged blueprint carries."""
+    """The policy of the application the packaged blueprint carries.
+
+    The state validator takes no parameter and the request validator takes its
+    hash, so the application is the request validator with the hash of the state
+    validator applied.
+    """
     raw = read_file(blueprint, "the packaged blueprint")
     try:
         document = json.loads(raw)
     except ValueError as error:
         raise Refusal(f"the packaged blueprint is not JSON: {error}")
-    found = [
-        validator
-        for validator in document.get("validators", [])
-        if validator.get("title") == REQUEST_VALIDATOR
-    ]
+
+    def one(title):
+        found = [v for v in document.get("validators", []) if v.get("title") == title]
+        require(
+            len(found) == 1,
+            f"the packaged blueprint carries {len(found)} validators titled {title}, not one",
+        )
+        return found[0]
+
+    request = one(REQUEST_VALIDATOR)
+    state = one(STATE_VALIDATOR)
     require(
-        len(found) == 1,
-        f"the packaged blueprint carries {len(found)} validators titled {REQUEST_VALIDATOR}, not one",
-    )
-    policy = found[0].get("hash", "")
-    require(
-        HASH.fullmatch(policy),
+        HASH.fullmatch(request.get("hash", "")),
         "the request validator of the packaged blueprint has no hash",
     )
-    return policy
+    require(
+        HASH.fullmatch(state.get("hash", "")),
+        "the state validator of the packaged blueprint has no hash",
+    )
+    try:
+        code = bytes.fromhex(request["compiledCode"])
+        state_code = bytes.fromhex(state["compiledCode"])
+    except (KeyError, ValueError):
+        raise Refusal("a validator of the packaged blueprint has no compiled code")
+    require(
+        script_hash_v3(code) == request["hash"],
+        "the compiled code of the request validator does not hash to its stated hash",
+    )
+    require(
+        script_hash_v3(state_code) == state["hash"],
+        "the compiled code of the state validator does not hash to its stated hash",
+    )
+    return script_hash_v3(
+        apply_bytes(request["compiledCode"], bytes.fromhex(state["hash"]))
+    )
 
 
 def this_release_contract(table, packaged_policy):
     """The applied state policy the commands of this package derive, or None.
 
-    The commands apply the packaged state program to the request validator of the
-    packaged blueprint. The row that names that validator as its application is
-    the one they derive; the off-chain tests recompute its state policy with the
-    library's own derivation.
+    The commands apply the hash of the packaged state validator to the request
+    validator of the packaged blueprint. The row that names that application is the
+    one they derive; the off-chain tests recompute its policy with the library's
+    own derivation.
     """
     named = [
         row
@@ -241,15 +616,16 @@ def render_page(rows):
     if own:
         derived = (
             "The commands of this release derive their state contract from the blueprint "
-            "they carry. The request validator of that blueprint has an application "
-            "policy, and the release table holds the applied state policy for it. That "
-            "applied state policy is the contract these commands derive, and it is the "
-            "state contract of every row marked as this release."
+            "they carry. The state validator of that blueprint has a hash, the request "
+            "validator with that hash applied has an application policy, and the release "
+            "table holds a row for the pair. The state policy of that row is the "
+            "contract these commands derive, and it is the state contract of every row "
+            "marked as this release."
         )
     else:
         derived = (
-            "The release table holds no applied state policy for the application policy "
-            "of the blueprint this release carries yet, so no row below reads this "
+            "The release table holds no row for the application policy of the blueprint "
+            "this release carries yet, so no row below reads this "
             "release. The row for this release is added to the table after the release "
             "is published."
         )
@@ -293,7 +669,7 @@ def render_page(rows):
         "| Where the rows come from | Value |",
         "|---|---|",
         f"| The release table, `{rows['table']['file']}`, SHA-256 | `{rows['table']['sha256']}` |",
-        f"| Application policy of the request validator in the blueprint this release carries | `{rows['packaged-application-policy']}` |",
+        f"| Application policy of the request validator with the state validator's hash applied, in the blueprint this release carries | `{rows['packaged-application-policy']}` |",
         f"| State contract these commands derive | {contract_cell(own) if own else 'not in the table yet'} |",
         "",
         "The commands of this release print the same answer. The off-chain test suite "
@@ -345,9 +721,11 @@ def render_page(rows):
         "",
         "## Applications",
         "",
-        "A registry made for an application has a state policy that applies the state "
-        "program to the application's policy. The table holds one row for each, with "
-        "the Singular releases and the application releases that carry it.",
+        "A registry is made by a state script and an application. A state script that "
+        "takes no parameter has the same policy for every application, and the policy "
+        "of an application is the hash of its script with the hash of the state script "
+        "applied. The table holds one row for each pair, with the Singular releases "
+        "and the application releases that carry it.",
         "",
         "| Applied state policy | Application policy | Singular releases | Application releases | Registries made by it are served by |",
         "|---|---|---|---|---|",

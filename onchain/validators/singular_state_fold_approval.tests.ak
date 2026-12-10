@@ -21,11 +21,11 @@ use singular_state/fold.{
 }
 use singular_state/preimage.{
   RegistryIdentity, active_token_name, approval_name, initial_datum_hash,
-  registration_preimage, state_token_name, termination_preimage,
+  registration_preimage, termination_preimage,
 }
 use singular_state_fixtures.{
   application_policy, other_policy, other_script, root_datum, seed_a, seed_b,
-  seeds, spent, state_policy,
+  seeds, spent, state_name, state_policy,
 }
 use singular_state_fold_fixtures.{
   Registration, Scenario, approval_of, changes_of, holding_index, holding_output,
@@ -75,7 +75,7 @@ test the_active_names_differ_by_key_and_by_registry() {
     [
       registry_of(seed_a),
       registry_of(seed_b),
-      RegistryIdentity { policy: other_policy, name: state_token_name(seed_a) },
+      RegistryIdentity { policy: other_policy, name: state_name(seed_a) },
     ]
   let names =
     list.flat_map(
@@ -100,7 +100,7 @@ test an_active_name_is_never_a_state_name() {
           builtin.length_of_bytearray(active_token_name(registry_of(seed), key)) == 32 && active_token_name(
             registry_of(seed),
             key,
-          ) != state_token_name(seed)
+          ) != state_name(seed)
         },
       )
     },
@@ -905,7 +905,7 @@ test no_approval_is_recomputed_for_the_output_that_carries_the_state_token() {
     Output {
       ..holding,
       value: holding.value
-        |> add(state_policy, state_token_name(seed_a), 1),
+        |> add(state_policy, state_name(seed_a), 1),
     }
   approval_for(registry(), outputs(), change_with_holding(first_change(), 1)) == None && approval_for(
     registry(),

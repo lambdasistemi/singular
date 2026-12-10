@@ -23,6 +23,7 @@ module Singular.Application.OpenDatum.Requests.Records
     , RegistrationData (..)
     , configurationDatum
     , decodeConfiguration
+    , decodeConfigurationTerms
     , registrationDatum
     , decodeRegistration
     , liveDatum
@@ -46,6 +47,7 @@ import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
+import Data.Text (Text)
 import PlutusCore.Data qualified as PLC
 import PlutusLedgerApi.V1 qualified as PV1
 import PlutusLedgerApi.V3 qualified as PV3
@@ -55,18 +57,18 @@ import PlutusTx.Builtins.Internal
     )
 import PlutusTx.IsData.Class (FromData (..), ToData (..))
 
-import Cardano.Crypto.Hash (hashFromBytes, hashToBytes)
+import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.BaseTypes (Network, TxIx (..))
+import Cardano.Ledger.BaseTypes (Network)
 import Cardano.Ledger.Credential
     ( Credential (..)
     , StakeReference (..)
     )
-import Cardano.Ledger.Hashes (ScriptHash (..), extractHash)
+import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Keys (KeyHash (..))
 import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
 import Cardano.Ledger.Plutus.TxInfo (transAddr)
-import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
+import Cardano.Ledger.TxIn (TxIn)
 
 import Singular.Registry.TrieState
     ( RegistryIdentity (..)
@@ -142,9 +144,21 @@ configurationDatum p =
             )
         ]
 
--- | The parameters a configuration datum carries.
+{- | The parameters a configuration datum carries, when its five terms are natural
+numbers: the model types them so, and the wire is a signed integer, so a
+negative term is no configuration.
+-}
 decodeConfiguration :: PLC.Data -> Maybe RequestParameters
-decodeConfiguration = \case
+decodeConfiguration datum = case decodeConfigurationTerms datum of
+    Just (Right parameters) -> Just parameters
+    _ -> Nothing
+
+{- | The five terms a configuration datum carries, or the name of the first
+term that is negative; nothing when the datum is not a configuration.
+-}
+decodeConfigurationTerms
+    :: PLC.Data -> Maybe (Either Text RequestParameters)
+decodeConfigurationTerms = \case
     PLC.Constr
         0
         [ PLC.Constr
@@ -155,7 +169,21 @@ decodeConfiguration = \case
                     , PLC.I retract
                     , PLC.I width
                     ]
-            ] -> Just (RequestParameters cost tipped process retract width)
+            ] ->
+            Just
+                ( case [ name
+                       | (name, term) <-
+                            [ ("registration cost", cost)
+                            , ("minimum tip", tipped)
+                            , ("process time", process)
+                            , ("retract time", retract)
+                            , ("booking width", width)
+                            ]
+                       , term < 0
+                       ] of
+                    name : _ -> Left name
+                    [] -> Right (RequestParameters cost tipped process retract width)
+                )
     _ -> Nothing
 
 {- | The datum of a pending registration; nothing when an address has no
@@ -304,10 +332,11 @@ approvalNameOf r = do
 
 -- | The actions of the request validator's mint.
 data MintAction
-    = {- | Create the configuration record of a registry: the registry, the
-      seed its genesis spends, and the index of the record's output.
+    = {- | Create the configuration record of a registry: the seed its genesis
+      spends and the index of the record's output. The registry is not in the
+      redeemer: the validator derives it from the seed and its own policy.
       -}
-      ConfigurationCreate RegistryIdentity TxIn Integer
+      ConfigurationCreate TxIn Integer
     | -- | Book the registration held by the output at this index.
       BookRegistration Integer
     | -- | Burn approvals; grants nothing.
@@ -321,19 +350,8 @@ mintRedeemer :: [MintAction] -> PLC.Data
 mintRedeemer = PLC.List . map action
   where
     action = \case
-        ConfigurationCreate registry (TxIn (TxId seed) (TxIx index)) output ->
-            let RegistryIdentity (StatePolicyId policy) (AssetName name) = registry
-            in  PLC.Constr
-                    0
-                    [ PLC.B policy
-                    , PLC.B (SBS.fromShort name)
-                    , PLC.Constr
-                        0
-                        [ PLC.B (hashToBytes (extractHash seed))
-                        , PLC.I (toInteger index)
-                        ]
-                    , PLC.I output
-                    ]
+        ConfigurationCreate seed output ->
+            PLC.Constr 0 [seedData seed, PLC.I output]
         BookRegistration output -> PLC.Constr 1 [PLC.I output]
         ApprovalBurn -> PLC.Constr 2 []
         BookTermination reference output -> PLC.Constr 3 [seedData reference, PLC.I output]

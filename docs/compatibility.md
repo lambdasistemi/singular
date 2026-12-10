@@ -15,15 +15,15 @@ The diagram shows the question the rows below answer. A registry is made by one 
 
 ## How the answer is found
 
-The commands of this release derive their state contract from the blueprint they carry. The request validator of that blueprint has an application policy, and the release table holds the applied state policy for it. That applied state policy is the contract these commands derive, and it is the state contract of every row marked as this release.
+The commands of this release derive their state contract from the blueprint they carry. The state validator of that blueprint has a hash, the request validator with that hash applied has an application policy, and the release table holds a row for the pair. The state policy of that row is the contract these commands derive, and it is the state contract of every row marked as this release.
 
 Every row is computed from the release table, which the releases after v0.15.0 carry, and from the blueprint this release carries. The releases up to v0.15.0 carry no table, so their commands cannot name a serving release. Registries made by a release whose contract is recorded are served by the newest release in the table that carries that contract, unless the contract is the one these commands derive, which this release serves. A contract that the table holds with no release has no release that serves it. The record names no version of its own, so it needs no edit when the version changes.
 
 | Where the rows come from | Value |
 |---|---|
-| The release table, `offchain/singular-ledger-provider/data/contracts/state-contracts.json`, SHA-256 | `ba04a484ce9b40171cd7dd4d9eeb7742e810884b78941ff67e088918ff3af1d1` |
-| Application policy of the request validator in the blueprint this release carries | `67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7` |
-| State contract these commands derive | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` |
+| The release table, `offchain/singular-ledger-provider/data/contracts/state-contracts.json`, SHA-256 | `e451ee737500fb25ab92a2eafd05db68c619ea48ffd8ac8459c8e1e8473e8ac9` |
+| Application policy of the request validator with the state validator's hash applied, in the blueprint this release carries | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` |
+| State contract these commands derive | `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` |
 
 The commands of this release print the same answer. The off-chain test suite compares each row that has a contract with the answer of the library function these commands call, and the documentation check refuses a page that differs from the table.
 
@@ -52,13 +52,13 @@ The table names 24 releases and 8 state contracts. Each release has one row, old
 | v0.14.0 | `68df9c42ebd4468be130e9cd5538a7af39cc31c146cda45f274cccc5` | the release [v0.16.0](https://github.com/lambdasistemi/singular/releases/tag/v0.16.0) |
 | v0.15.0 | `68df9c42ebd4468be130e9cd5538a7af39cc31c146cda45f274cccc5` | the release [v0.16.0](https://github.com/lambdasistemi/singular/releases/tag/v0.16.0) |
 | v0.16.0 | `68df9c42ebd4468be130e9cd5538a7af39cc31c146cda45f274cccc5` | the release [v0.16.0](https://github.com/lambdasistemi/singular/releases/tag/v0.16.0) |
-| v0.17.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | this release |
-| v0.18.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | this release |
-| v0.19.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | this release |
-| v1.0.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | this release |
-| v1.1.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | this release |
+| v0.17.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
+| v0.18.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
+| v0.19.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
+| v1.0.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
+| v1.1.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
 
-This release serves the registries of 5 releases listed above.
+No release listed above is read as this release.
 
 ## Contracts with no release
 
@@ -70,11 +70,12 @@ The table also holds state contracts that no release carries. A registry of one 
 
 ## Applications
 
-A registry made for an application has a state policy that applies the state program to the application's policy. The table holds one row for each, with the Singular releases and the application releases that carry it.
+A registry is made by a state script and an application. A state script that takes no parameter has the same policy for every application, and the policy of an application is the hash of its script with the hash of the state script applied. The table holds one row for each pair, with the Singular releases and the application releases that carry it.
 
 | Applied state policy | Application policy | Singular releases | Application releases | Registries made by it are served by |
 |---|---|---|---|---|
-| `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | `67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7` | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | this release |
+| `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | `67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7` | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
+| `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` | none | none | this release |
 
 ## Regenerate this page
 

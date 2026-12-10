@@ -7,8 +7,8 @@ License     : Apache-2.0
 
 A run that stages a whole bundle before anything is signed or sent builds
 its later transactions against a chain that does not hold the earlier ones
-yet. This module supplies that view: every output query, the asset history
-and the mint record are answered as the chain would answer them after a
+yet. This module supplies that view: every output query, the several-reference
+read, the asset history and the mint record are answered as the chain would answer them after a
 list of staged transactions had landed in build order — their outputs
 present, the references they spend absent — while the tip, the protocol
 parameters, the network time, script registration and the session's own
@@ -73,6 +73,7 @@ import Singular.Registry.LedgerProvider
     , OutputQuery (..)
     , Outputs
     , ReadFailure (..)
+    , ReferencedOutputs (..)
     , Session (..)
     , TipObservation (..)
     )
@@ -185,6 +186,61 @@ chainedAnswer staged query chainAnswer = answerOver query
                 SNothing -> False
         _ -> False
 
+{- | The several-reference read after the staged transactions landed, by the
+rule 'chainedAnswer' applies to one reference: a reference a staged body
+spends is missing, whether or not another staged body created it; one a
+staged body creates, and none spends, is live with the staged output; the
+rest are the chain's to answer, in one read, whose refusal refuses the
+whole. Nothing is asked of the chain when the staged transactions settle
+every reference. Pure in its own right: the chain's answer arrives as the
+@chainAnswer@ argument.
+-}
+chainedReferenced
+    :: (Monad m)
+    => [StagedTransaction]
+    -> NonEmpty TxIn
+    -> (NonEmpty TxIn -> m (Either ReadFailure ReferencedOutputs))
+    -> m (Either ReadFailure ReferencedOutputs)
+chainedReferenced staged references chainAnswer =
+    case NE.nonEmpty remaining of
+        Nothing -> pure (Right settled)
+        Just asked -> fmap (fmap (together settled)) (chainAnswer asked)
+  where
+    created = createdMap staged
+    spent = spentSet staged
+    distinct = Set.toAscList (Set.fromList (NE.toList references))
+    settled =
+        ReferencedOutputs
+            { liveOutputs =
+                [ (reference, out)
+                | reference <- distinct
+                , not (Set.member reference spent)
+                , Just out <- [Map.lookup reference created]
+                ]
+            , missingReferences = filter (`Set.member` spent) distinct
+            }
+    remaining =
+        [ reference
+        | reference <- distinct
+        , not (Set.member reference spent)
+        , not (Map.member reference created)
+        ]
+    together mine theirs =
+        ReferencedOutputs
+            { liveOutputs =
+                Map.toAscList
+                    ( Map.union
+                        (Map.fromList (liveOutputs mine))
+                        (Map.fromList (liveOutputs theirs))
+                    )
+            , missingReferences =
+                Set.toAscList
+                    ( Set.union
+                        (Set.fromList (missingReferences mine))
+                        (Set.fromList (missingReferences theirs))
+                    )
+            }
+
 {- | The asset's history blocks followed by one block per staged
 transaction that spends or creates an output holding that asset, in
 staged order — numbered after the held view's tip height, never after
@@ -295,6 +351,13 @@ chainedSession stagedNow session = do
                     query
                     (fmap (fmap value) . outputs session)
             pure (fmap (`Evidenced` Nothing) found)
+        referencing references = do
+            found <-
+                chainedReferenced
+                    staged
+                    references
+                    (fmap (fmap value) . referencedOutputs session)
+            pure (fmap (`Evidenced` Nothing) found)
         recording asset = do
             chain <- mintRecord session asset
             pure
@@ -322,6 +385,7 @@ chainedSession stagedNow session = do
     pure
         session
             { outputs = answering
+            , referencedOutputs = referencing
             , mintRecord = recording
             , history = streaming
             }

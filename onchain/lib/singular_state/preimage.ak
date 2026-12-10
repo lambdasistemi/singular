@@ -13,7 +13,8 @@
 ////
 //// ## Invariants
 //// One constructor per role, numbered as the model's `Preimage`, so a name
-//// of one role is never the name of another.
+//// of one role is never the name of another. The state name commits to the
+//// application the registry is opened with.
 
 use aiken/cbor
 use aiken/crypto.{blake2b_256}
@@ -30,7 +31,7 @@ pub type RegistryIdentity {
 /// The structured value hashed into a token name, one constructor per role,
 /// numbered as the model's `Preimage`.
 pub type Preimage {
-  State { seed: OutputReference }
+  State { seed: OutputReference, application: PolicyId }
   Active { registry: RegistryIdentity, key: ByteArray }
   ApplicationConfiguration { registry: RegistryIdentity }
   RegistrationApproval {
@@ -41,16 +42,26 @@ pub type Preimage {
     deposit: Int,
   }
   TerminationApproval { registry: RegistryIdentity, key: ByteArray }
+  Locator { registry: RegistryIdentity }
 }
 
 fn role_name(preimage: Preimage) -> AssetName {
   blake2b_256(cbor.serialise(preimage))
 }
 
-/// The name of the state token of the registry created by spending `seed`:
-/// the blake2b-256 hash of the Plutus Data serialisation of its preimage.
-pub fn state_token_name(seed: OutputReference) -> AssetName {
-  role_name(State { seed })
+/// The name of the state token of the registry created by spending `seed`
+/// and opened with `application`: the blake2b-256 hash of the Plutus Data
+/// serialisation of its preimage.
+pub fn state_token_name(
+  seed: OutputReference,
+  application: PolicyId,
+) -> AssetName {
+  role_name(State { seed, application })
+}
+
+/// The name of the locator token of `registry`, under the state script.
+pub fn locator_token_name(registry: RegistryIdentity) -> AssetName {
+  role_name(Locator { registry })
 }
 
 /// The name of the token that stands for `key` in `registry`.

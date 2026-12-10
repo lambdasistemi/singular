@@ -30,7 +30,7 @@ def exactAssetsConditions (output : ObservedOutput) (expected : List (TokenId ×
 
 def configurationShapeConditions (hash : Hash) (code : Codec)
     (release : PublishedRelease) (registry : TokenId) (output : ObservedOutput) : Bool :=
-  (output.credential == release.applicationCredential &&
+  (output.credential == release.applicationPolicy && output.stakingCredential == none &&
       (match output.datum with | .configuration _ => true | _ => false) &&
       exactAssetsConditions output [(configurationAsset hash code release registry, 1)])
 
@@ -87,7 +87,7 @@ def birthConditions (hash : Hash) (code : Codec) (decode : DecodeApplication)
     (release : PublishedRelease) (observation : ApplicationObservation)
     (action : ApplicationAction) : Option TokenId := do
   match action with
-  | .configurationCreate registry _ _ => return configurationAsset hash code release registry
+  | .configurationCreate seed _ => return configurationAsset hash code release (openedRegistry hash code release seed)
   | .bookRegistration index =>
     let output ← observation.outputs[index]?
     let .registration data ← decoded decode output | none
@@ -105,12 +105,14 @@ def freshAssetConditions (hash : Hash) (code : Codec) (decode : DecodeApplicatio
     births.count asset > 0)
 
 def configurationCreateConditions (hash : Hash) (code : Codec)
-    (decode : DecodeApplication) (release : PublishedRelease) (registry : TokenId) (seed : OutRef)
+    (decode : DecodeApplication) (release : PublishedRelease) (seed : OutRef)
     (output : ObservedOutput) (observation : ApplicationObservation) : Bool :=
+  let registry := openedRegistry hash code release seed
   configurationShapeConditions  hash code release registry output &&
-  (registry.name == hash (code (.state seed)) && observation.assets.spent.count seed == 1 &&
-      observation.assets.invoked.contains registry.policy && SingularApplicationHeld.Assets.mintQty observation.assets registry == 1 &&
-      SingularApplicationHeld.Assets.mintQty observation.assets (configurationAsset hash code release registry) == 1) &&
+  (observation.assets.spent.count seed == 1) &&
+  (observation.assets.invoked.contains release.statePolicy &&
+      SingularApplicationHeld.Assets.mintQty observation.assets registry == 1) &&
+  (SingularApplicationHeld.Assets.mintQty observation.assets (configurationAsset hash code release registry) == 1) &&
   freshAssetConditions  hash code decode release observation (configurationAsset hash code release registry)
 
 def registrationBookConditions (hash : Hash) (code : Codec)
@@ -178,9 +180,9 @@ def applicationActionConditions (hash : Hash) (code : Codec)
     (decode : DecodeApplication) (release : PublishedRelease) (observation : ApplicationObservation)
     (action : ApplicationAction) : Bool := Id.run do
   match action with
-  | .configurationCreate registry seed index =>
+  | .configurationCreate seed index =>
     return match observation.outputs[index]? with
-      | some output => configurationCreateConditions  hash code decode release registry seed output observation
+      | some output => configurationCreateConditions  hash code decode release seed output observation
       | none => false
   | .bookRegistration index =>
     return match observation.outputs[index]? with
@@ -241,6 +243,7 @@ def applicationStepConditions (hash : Hash) (code : Codec)
   let references := observation.actions.filterMap ApplicationAction.inputReference
   let appInputs := observation.inputs.filter fun output => output.credential == release.applicationCredential
   let births := observation.actions.filterMap (birthConditions hash code decode release observation)
+  (observation.inputs.all fun input => !(input.credential == release.applicationPolicy && configurationRecord input)) &&
   (decide references.Nodup && references.length == appInputs.length &&
       appInputs.all (fun input => references.contains input.reference)) &&
   (decide (observation.actions.filterMap ApplicationAction.birthIndex).Nodup) &&

@@ -7,7 +7,7 @@ open Singular Lean
 
 /-- actual state and active role occurrences. -/
 def roleDomain (q : Query) : List Preimage :=
-  [.state q.seed, .active q.observation.before.identity q.action.key]
+  [.state q.seed q.application, .active q.observation.before.identity q.action.key]
 /-- no global cryptographic axiom. -/
 def RolePremises (hash : Hash) (code : Codec) (q : Query) : Prop :=
   FiniteEncoding code (roleDomain q) ∧ FiniteCollisionFree hash code (roleDomain q) ∧
@@ -21,7 +21,7 @@ def MintedRolePremises (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Q
 /-- authenticity, phases and ordinary funding, never fold success. -/
 def PublicPremises (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Query) : Prop :=
   PublicFoldPremises hash code commit (queryDecode q) q.release q.observation.before q.requests q.funding ∧
-  q.release.applicationPolicy ≠ q.release.statePolicy ∧
+  q.observation.before.application ≠ q.release.statePolicy ∧
   FiniteEncoding code (publicDomain q) ∧ FiniteCollisionFree hash code (publicDomain q)
 /-- constructed public fold, empty signers and actual balance. -/
 abbrev PublicConclusion (mutation : Mutation) (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Query) : Prop :=

@@ -43,13 +43,13 @@ theorem batch_inversion (hash : Hash) (code : Codec) (commit : TrieCommit) (q : 
 /-- A genuine active asset cannot authenticate a root-only state, even with a fabricated root. -/
 theorem active_role_never_state (hash : Hash) (code : Codec) (_commit : TrieCommit) (q : Query)
     (_premises : RolePremises hash code q) :
-    recognizeState .none hash code q.release q.seed q.output = false := by
+    recognizeState .none hash code q.release q.seed q.application q.output = false := by
   exact Proofs.active_not_state hash code q _premises
 
 /-- An active token actually minted by an accepted fold cannot satisfy state recognition. -/
 theorem minted_active_never_state (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Query)
     (_premises : MintedRolePremises hash code commit q) :
-    recognizeState .none hash code q.release q.seed q.output = false := by
+    recognizeState .none hash code q.release q.seed q.application q.output = false := by
   exact Proofs.active_not_state hash code q _premises.1
 
 /-- Anyone constructs this accepted and balanced model fold from public records alone.
