@@ -118,7 +118,8 @@ spec = describe "the command lines in use" $ do
         let accepted = nub (sort (mapMaybe acceptedKind entries))
         accepted
             `shouldBe` sort
-                [ "Help"
+                [ "BundleCheck"
+                , "Help"
                 , "RegistryInspect"
                 , "StateCreate"
                 , "SubmitBundle"
@@ -126,9 +127,9 @@ spec = describe "the command lines in use" $ do
                 , "WalletCreate"
                 , "WalletSign"
                 ]
-        length entries `shouldBe` 668
+        length entries `shouldBe` 675
         length [() | e <- entries, "refused" `isPrefix` expectedResult e]
-            `shouldBe` 534
+            `shouldBe` 538
   where
     isPrefix p s = take (length p) s == p
     acceptedKind entry = case parseEntry entry of

@@ -18,6 +18,7 @@ All commands:
   singular wallet address     Print the address of a vault's key
   singular wallet sign        Sign a bundle of transactions offline
   singular submit             Send a signed bundle, print its receipt
+  singular bundle-check       Check an unsigned bundle against the chain, print its report
 
 Help on one command: singular COMMAND --help
 Shell completion (bash): source <(singular --bash-completion-script "$(which singular)")

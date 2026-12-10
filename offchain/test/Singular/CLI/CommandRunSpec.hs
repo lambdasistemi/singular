@@ -259,6 +259,7 @@ constructorOf = \case
     WalletAddress _ -> "WalletAddress"
     WalletSign _ -> "WalletSign"
     SubmitBundle _ -> "SubmitBundle"
+    BundleCheck _ -> "BundleCheck"
 
 -- | The bounded chain fixture, owned by withRig.
 data Rig = Rig

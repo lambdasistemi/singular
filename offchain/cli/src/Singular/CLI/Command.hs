@@ -65,6 +65,9 @@ module Singular.CLI.Command
 
       -- * Submitting a signed bundle
     , SubmitArgs (..)
+
+      -- * Checking an unsigned bundle
+    , BundleCheckArgs (..)
     ) where
 
 import Cardano.Crypto.DSIGN (Ed25519DSIGN, SignKeyDSIGN)
@@ -301,6 +304,17 @@ data SubmitArgs = SubmitArgs
     }
     deriving stock (Eq, Show)
 
+-- | @bundle-check@: the unsigned bundle, the chain settings read as @submit@ reads them, and the file the report is also written to (@--receipt@). No key, no vault: it reads and sends nothing.
+data BundleCheckArgs = BundleCheckArgs
+    { bundleCheckBundlePath :: FilePath
+    -- ^ The bundle of unsigned transactions, the command's one argument
+    , bundleCheckProvider :: ProviderSettings
+    -- ^ The node settings, read exactly as @submit@ reads them
+    , bundleCheckReceipt :: Maybe FilePath
+    -- ^ @--receipt FILE@: also write the report here
+    }
+    deriving stock (Eq, Show)
+
 -- | One parsed command line.
 data Command
     = {- | A help page or the version line, to print as it stands: the command
@@ -313,6 +327,7 @@ data Command
     | WalletAddress WalletArgs
     | WalletSign SignArgs
     | SubmitBundle SubmitArgs
+    | BundleCheck BundleCheckArgs
     deriving stock (Eq, Show, Generic)
 
 -- | Why a command line was refused before anything ran.
@@ -421,6 +436,10 @@ commandOver program environment (Raw ws allFlags) = do
                             ["submit", bundle] ->
                                 SubmitBundle <$> submitArgs bundle witnesses flags
                             ["submit"] ->
+                                Left (MissingFlag "BUNDLE")
+                            ["bundle-check", bundle] ->
+                                BundleCheck <$> bundleCheckArgs bundle flags
+                            ["bundle-check"] ->
                                 Left (MissingFlag "BUNDLE")
                             ["registry"] -> Right askedFor
                             ["registry", "inspect"] ->
@@ -659,6 +678,36 @@ commandOver program environment (Raw ws allFlags) = do
                 , submitReceipt = optional "--receipt" flags
                 }
     submitTakes =
+        [ "--koios-url"
+        , "--koios-token-file"
+        , "--network-time"
+        , "--network-magic"
+        , "--receipt"
+        ]
+    -- @bundle-check@ takes the node settings and a report file and nothing
+    -- else from the shared group: no wallet key, no vault, no witnesses.
+    bundleCheckArgs bundle flags = do
+        forM_ (commonFlagGroup <> extraValuedFlags <> ["--preview"]) $ \flag ->
+            unless (flag `elem` bundleCheckTakes) $
+                when (isJust (lookup flag flags)) $
+                    Left
+                        ( BadValue
+                            flag
+                            ( if flag == "--wallet-skey"
+                                then
+                                    "is not accepted by bundle-check: it takes no wallet key and no vault, it reads the chain and signs nothing"
+                                else
+                                    "is not accepted by bundle-check: it takes the bundle, the node settings and a receipt file"
+                            )
+                        )
+        settings <- readProviderSettings MissingFlag BadValue flags
+        pure
+            BundleCheckArgs
+                { bundleCheckBundlePath = bundle
+                , bundleCheckProvider = settings
+                , bundleCheckReceipt = optional "--receipt" flags
+                }
+    bundleCheckTakes =
         [ "--koios-url"
         , "--koios-token-file"
         , "--network-time"
