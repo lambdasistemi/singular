@@ -9,12 +9,18 @@ provider verdict. Blocking uninterruptibly delays both deadlines and caller
 cancellation until that block is released; there is no detached worker to
 continue confirmation after the command.
 -}
-module Singular.Registry.Capabilities (Capabilities (..), sessionReceipt) where
+module Singular.Registry.Capabilities
+    ( Capabilities (..)
+    , sessionReceipt
+    , sessionReceipts
+    ) where
 
 import Cardano.Tx.Ledger (ConwayTx)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Base16 qualified as B16
+import Data.Function (on)
+import Data.List (nubBy)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8)
 import Singular.Registry.Evidence
@@ -56,23 +62,64 @@ sessionReceipt
 sessionReceipt capabilities session = do
     facts <- capFacts capabilities
     trace <- capTrace capabilities
-    let identity@(SessionId label) = sessionId session
-        Network magic = sessionNetwork session
-        sameScope (Object fields) = KeyMap.lookup "session" fields == Just (String label)
-        sameScope _ = False
-        binding = case sessionBinding session of
-            Unbound -> object ["kind" .= ("Unbound" :: Text)]
-            Bound slot header ->
-                object
-                    [ "kind" .= ("Bound" :: Text)
-                    , "slot" .= slot
-                    , "headerHash" .= decodeUtf8 (B16.encode header)
-                    ]
     pure $
-        object
-            [ "session" .= label
-            , "networkMagic" .= magic
-            , "binding" .= binding
-            , "facts" .= toJSON (filter ((== identity) . factSession) facts)
-            , "rawSources" .= filter sameScope trace
-            ]
+        receiptOf
+            (sessionId session)
+            (sessionNetwork session)
+            (sessionBinding session)
+            facts
+            trace
+
+{- | The receipt of every session whose reads these capabilities recorded, in
+the order of its first fact, each as 'sessionReceipt' states it. A command
+that recorded no fact has no session evidence, and says so with 'Null': a
+session without a fact is not presented as observed coverage.
+-}
+sessionReceipts :: (Monad m) => Capabilities w m -> m Value
+sessionReceipts capabilities = do
+    facts <- capFacts capabilities
+    trace <- capTrace capabilities
+    pure $ case nubBy ((==) `on` factSession) facts of
+        [] -> Null
+        firsts ->
+            toJSON
+                [ receiptOf
+                    (factSession first)
+                    (factNetwork first)
+                    (factBinding first)
+                    facts
+                    trace
+                | first <- firsts
+                ]
+
+{- | One session's receipt: its identity, network and binding, the facts of that
+session as recorded with their verdicts, and the raw source records of that
+session. The one representation of the signing path's journal and of the
+command receipts.
+-}
+receiptOf
+    :: SessionId
+    -> Network
+    -> SessionBinding
+    -> [FactRecord]
+    -> [Value]
+    -> Value
+receiptOf identity@(SessionId label) (Network magic) sessionBinding' facts trace =
+    object
+        [ "session" .= label
+        , "networkMagic" .= magic
+        , "binding" .= binding
+        , "facts" .= toJSON (filter ((== identity) . factSession) facts)
+        , "rawSources" .= filter sameScope trace
+        ]
+  where
+    sameScope (Object fields) = KeyMap.lookup "session" fields == Just (String label)
+    sameScope _ = False
+    binding = case sessionBinding' of
+        Unbound -> object ["kind" .= ("Unbound" :: Text)]
+        Bound slot header ->
+            object
+                [ "kind" .= ("Bound" :: Text)
+                , "slot" .= slot
+                , "headerHash" .= decodeUtf8 (B16.encode header)
+                ]

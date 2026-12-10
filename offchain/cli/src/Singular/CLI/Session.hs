@@ -242,7 +242,10 @@ import Singular.Registry.Bundle
     , encodeBundle
     , transactionEnvelope
     )
-import Singular.Registry.Capabilities (sessionReceipt)
+import Singular.Registry.Capabilities
+    ( sessionReceipt
+    , sessionReceipts
+    )
 import Singular.Registry.ChainedView
     ( StagedTransaction (..)
     , chainedSession
@@ -450,15 +453,30 @@ withSession env dir command ws body = do
                                 }
                 named <- submissionsOf dir before
                 case (ran, stagedOpt) of
-                    (Right (Object o), Just staged) ->
-                        endStagedRun env settings caps magic o staged
+                    (Right (Object o), Just staged) -> do
+                        finished <-
+                            tryJust failureOf (endStagedRun env settings caps magic o staged)
+                        evidence <- sessionReceipts caps
+                        case finished of
+                            Right (Object receipt) ->
+                                pure (Object (KeyMap.insert "sessionEvidence" evidence receipt))
+                            Right other -> pure other
+                            Left (reported, CommandFailure c why fields) ->
+                                throwIO . markedLike reported . toException $
+                                    CommandFailure c why (fields <> [("sessionEvidence", evidence)])
                     (Right (Object o), Nothing) ->
                         pure (Object (KeyMap.insert "submissions" named o))
                     (Right v, _) -> pure v
                     (Left (reported, CommandFailure c why fields), Just staged) -> do
                         stagedSoFar <- readIORef (srTxs staged)
+                        evidence <- sessionReceipts caps
                         throwIO . markedLike reported . toException $
-                            stagedFailure command stagedSoFar c why fields
+                            stagedFailure
+                                command
+                                stagedSoFar
+                                c
+                                why
+                                (fields <> [("sessionEvidence", evidence)])
                     (Left (reported, CommandFailure c why fields), Nothing) ->
                         throwIO . markedLike reported . toException $
                             CommandFailure c why (fields <> [("submissions", named)])
