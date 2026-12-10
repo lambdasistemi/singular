@@ -112,7 +112,12 @@ import Singular.Registry.TrieState
 import Singular.Registry.TxBuilder.Internal (mkInlineDatum)
 import Singular.State.Fold (buildRegistrationFold)
 import Singular.State.Lineage (registryAsset)
-import Singular.State.Preimage (activeTokenName, stateTokenName)
+import Singular.State.Preimage
+    ( activeTokenName
+    , configurationTokenName
+    , locatorTokenName
+    , stateTokenName
+    )
 import Singular.State.Records (decodeStateDatum)
 
 spec :: Spec
@@ -186,7 +191,11 @@ historySpec = describe "reader absence follows the public history" $ do
                                         note
                                             ( if query == LP.HoldingAsset (requiredAsset registry)
                                                 then "state"
-                                                else "active"
+                                                else case query of
+                                                    LP.HoldingAsset (_, name)
+                                                        | name == locatorTokenName registry -> "locator"
+                                                        | name == configurationTokenName registry -> "configuration"
+                                                    _ -> "active"
                                             )
                                             (LP.outputs session query)
                                     , LP.history = \asset range -> note "history" (LP.history session asset range)
@@ -194,7 +203,7 @@ historySpec = describe "reader absence follows the public history" $ do
                         R.readNeutralKeyFromSession observed table asked
                             `shouldReturn` conclude state
                         readIORef seen
-                            `shouldReturn` ["network", "active", "state", "history"]
+                            `shouldReturn` ["network", "active", "locator", "configuration", "state", "history"]
     it
         "keeps missing or truncated replay history unavailable beside a complete unused-key control"
         $ withHoldingIn newCreation
@@ -685,7 +694,9 @@ inspectPolicy json policy = do
     reference <-
         either fail pure (parseOutRef (T.replicate 64 "a" <> "#0"))
     let registry =
-            RegistryIdentity (StatePolicyId policy) (stateTokenName reference)
+            RegistryIdentity
+                (StatePolicyId policy)
+                (stateTokenName reference (BS8.replicate 28 '\xab'))
     asset <-
         maybe
             (fail "registry asset is malformed")

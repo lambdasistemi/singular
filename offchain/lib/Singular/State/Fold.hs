@@ -649,7 +649,13 @@ buildPendingFold session script application registry (PublicRegistry stateIn sta
                 _ <-
                     Tx.spendScript
                         stateIn
-                        (BuiltinData (foldRedeemer (replayedSeed replayed) changes))
+                        ( BuiltinData
+                            ( foldRedeemer
+                                (replayedSeed replayed)
+                                (replayedApplication replayed)
+                                changes
+                            )
+                        )
                 Tx.mint
                     policy
                     ( Map.fromListWith
@@ -804,7 +810,7 @@ approvalOf (RegistrationRequest registration) = do
 foldedRequests :: ConwayTx -> [(TxIn, ByteString)]
 foldedRequests tx =
     [ (changeRequest change, changeKey change)
-    | (_, changes) <- decoded
+    | (_, _, changes) <- decoded
     , change <- changes
     ]
   where

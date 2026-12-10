@@ -113,26 +113,29 @@ abbrev no_stuck_termination_claim (m : AppMutation) (h : Hash) (c : Codec) (t : 
 
 
 def configurationProtected (release : PublishedRelease) (o : ApplicationObservation) : Bool :=
-  o.inputs.all fun input => input.credential != release.applicationCredential ||
+  o.inputs.all fun input => input.credential != release.applicationPolicy ||
     match input.datum with | .configuration _ => false | _ => true
 
-abbrev approval_burn_open_premise (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := q.observation.inputs.all (fun input => input.credential != release.applicationCredential) = true ∧ q.observation.actions = [.approvalBurn] ∧ q.observation.donation = 0 ∧
+abbrev approval_burn_open_premise (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := release.applicationPolicy = release.applicationCredential ∧
+    q.observation.inputs.all (fun input => input.credential != release.applicationCredential) = true ∧ q.observation.actions = [.approvalBurn] ∧ q.observation.donation = 0 ∧
     q.observation.assets.mint.all (fun entry => entry.1.policy != release.applicationPolicy || SingularApplicationHeld.Assets.mintQty q.observation.assets entry.1 ≤ 0) = true
 
 abbrev approval_burn_open_claim (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := applicationStep m h c decode release q.observation = true
 
-def configurationCreations (registry : TokenId) (actions : List ApplicationAction) : Nat :=
+def configurationCreations (hash : Hash) (code : Codec) (release : PublishedRelease)
+    (registry : TokenId) (actions : List ApplicationAction) : Nat :=
   actions.countP fun action => match action with
-    | .configurationCreate created _ _ => created == registry
+    | .configurationCreate seed _ => openedRegistry hash code release seed == registry
     | _ => false
 
 abbrev configuration_created_once_premise (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := True
 
 abbrev configuration_created_once_claim (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop :=
   applicationStep m h c decode release q.observation = true →
-    ∀ registry seed index, ApplicationAction.configurationCreate registry seed index ∈ q.observation.actions →
-      configurationCreations registry q.observation.actions = 1 ∧
-        SingularApplicationHeld.Assets.mintQty q.observation.assets (configurationAsset h c release registry) = 1
+    ∀ seed index, ApplicationAction.configurationCreate seed index ∈ q.observation.actions →
+      configurationCreations h c release (openedRegistry h c release seed) q.observation.actions = 1 ∧
+        SingularApplicationHeld.Assets.mintQty q.observation.assets
+          (configurationAsset h c release (openedRegistry h c release seed)) = 1
 
 abbrev configuration_immutable_premise (m : AppMutation) (h : Hash) (c : Codec) (t : TrieCommit) (decode : DecodeApplication) (release : PublishedRelease) (q : Input) : Prop := True
 

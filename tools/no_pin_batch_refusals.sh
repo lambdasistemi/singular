@@ -111,7 +111,7 @@ printf '| state policy movement | %s | `%s` |\n' "$(blamed "$receipts/attempt-st
 as carol batch-other-create "$open_datum" create --blueprint plutus.json \
   --process-time 900000 --reclaim-time 60000 --booking-width 60000
 view_tx batch-other-create "$(tx_of batch-other-create create)"
-other_token="$(jq -er --arg policy "$state_policy" '.mint[] | select(.policy == $policy and .quantity == 1) | "\(.policy).\(.name)"' "$chain_dir/batch-other-create.tx.json")"
+other_token="$(jq -er '.stateToken' "$receipts/batch-other-create.json")"
 own_first="$(refusal_book named-own-first "$token" named-own-first-key 3000000 payload.json)"
 own_second="$(refusal_book named-own-second "$token" named-own-second-key 3000000 payload.json)"
 other_pending="$(refusal_book named-other "$other_token" named-other-key 3000000 payload.json)"
@@ -206,7 +206,7 @@ refusal_record "nothing foldable, with complete skips" nothing-foldable control-
 as carol empty-create "$open_datum" create --blueprint plutus.json \
   --process-time 900000 --reclaim-time 60000 --booking-width 60000
 view_tx empty-create "$(tx_of empty-create create)"
-empty_token="$(jq -er --arg policy "$state_policy" '.mint[] | select(.policy == $policy and .quantity == 1) | "\(.policy).\(.name)"' "$chain_dir/empty-create.tx.json")"
+empty_token="$(jq -er '.stateToken' "$receipts/empty-create.json")"
 refusal_attempt nothing-pending "there is nothing to fold" "$empty_token"
 empty_control="$(refusal_book empty-control "$empty_token" empty-control-key 3000000 payload.json)"
 refusal_control control-nothing-pending "$empty_token"

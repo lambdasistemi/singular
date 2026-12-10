@@ -39,7 +39,7 @@ use cardano/transaction.{OutputReference, Transaction}
 use singular_state
 use singular_state/fold.{Change, Register, StateSpend, Terminate}
 use singular_state/genesis.{StateMint}
-use singular_state_fixtures.{application_policy, state_policy}
+use singular_state_fixtures.{state_policy}
 use singular_state_fold_fixtures.{key_a, key_b, key_c}
 use singular_state_history.{
   Active, BookTermination, BurnBesideRegistration, BurnOutsideFold,
@@ -57,12 +57,7 @@ use singular_state_termination_fixtures.{key_t, key_v}
 
 /// The mint handler of the state validator, run as the ledger runs it.
 fn mint_handler(redeemer: StateMint, tx: Transaction) -> Bool {
-  singular_state.singular_state.mint(
-    application_policy,
-    redeemer,
-    state_policy,
-    tx,
-  )
+  singular_state.singular_state.mint(redeemer, state_policy, tx)
 }
 
 /// The spend handler of the state validator, run as the ledger runs it.
@@ -72,13 +67,7 @@ fn spend_handler(
   reference: OutputReference,
   tx: Transaction,
 ) -> Bool {
-  singular_state.singular_state.spend(
-    application_policy,
-    datum,
-    redeemer,
-    reference,
-    tx,
-  )
+  singular_state.singular_state.spend(datum, redeemer, reference, tx)
 }
 
 /// The scripts of the proposal, run by the real handlers.

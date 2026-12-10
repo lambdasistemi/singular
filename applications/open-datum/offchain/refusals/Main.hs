@@ -263,12 +263,12 @@ main = do
         ("evaluate-batch" : flags) -> BatchMeasurement.run out flags
         ["batch-release", path] -> do
             blueprint <- loadBlueprint path >>= either die pure
-            request <- either die pure (requestScriptFromBlueprint blueprint)
-            state <-
+            state <- either die pure (stateScriptFromBlueprint blueprint)
+            request <-
                 either
                     die
                     pure
-                    (stateScriptFromBlueprint blueprint (PolicyID (hashScript request)))
+                    (requestScriptFromBlueprint blueprint (hashScript state))
             emit out $
                 object
                     [ "state" .= show (hashScript state)
@@ -312,16 +312,12 @@ withEnv flags action = do
             (readMaybe magicText)
     wallet <- loadWallet magic keyPath
     blueprint <- loadBlueprint blueprintPath >>= either die pure
+    stateScript <- either die pure (stateScriptFromBlueprint blueprint)
     requestScript <-
-        either die pure (requestScriptFromBlueprint blueprint)
-    stateScript <-
         either
             die
             pure
-            ( stateScriptFromBlueprint
-                blueprint
-                (PolicyID (hashScript requestScript))
-            )
+            (requestScriptFromBlueprint blueprint (hashScript stateScript))
     token <-
         either (die . T.unpack) pure (parseStateToken (T.pack tokenText))
     let settings = ProviderSettings url magic Nothing (Just timeDir)
@@ -597,7 +593,15 @@ foldProgram env stateScript requestScript (stateIn, stateOut, _) seed facts paye
                 )
                 facts
                 holdingIndices
-        redeemer = BuiltinData (foldRedeemer seed (NE.toList changes))
+        redeemer =
+            BuiltinData
+                ( foldRedeemer
+                    seed
+                    ( let PolicyID appHash = requestPolicy requestScript
+                      in  scriptHashBytes appHash
+                    )
+                    (NE.toList changes)
+                )
     _ <- Tx.spendScript stateIn redeemer
     forM_ facts $ \fact -> do
         forM_ (fParked fact) $ \parked -> Tx.spendScript parked redeemer
@@ -1047,7 +1051,13 @@ terminationCommand out env = do
                         Tx.spendScript
                             stateIn
                             ( BuiltinData
-                                (foldRedeemer seed [Terminate changedRequest changeKey proof])
+                                ( foldRedeemer
+                                    seed
+                                    ( let PolicyID appHash = requestPolicy requestScript
+                                      in  scriptHashBytes appHash
+                                    )
+                                    [Terminate changedRequest changeKey proof]
+                                )
                             )
                 when burnActive $ do
                     Tx.mint

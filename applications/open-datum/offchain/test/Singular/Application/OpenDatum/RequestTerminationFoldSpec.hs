@@ -335,7 +335,7 @@ spec = describe "termination folds from public data" $ do
                 let Redeemers redeemers = tx ^. witsTxL . rdmrsTxWitsL
                     changes =
                         concatMap
-                            snd
+                            (\(_, _, cs) -> cs)
                             ( mapMaybe
                                 (decodeFoldRedeemer . getPlutusData . fst)
                                 (Map.elems redeemers)

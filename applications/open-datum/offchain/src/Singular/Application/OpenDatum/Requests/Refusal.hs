@@ -38,6 +38,10 @@ data Refusal
       booking must read is not decided; the count found.
       -}
       AmbiguousConfiguration Int
+    | {- | The configuration record of the registry carries a negative term, which
+      is no configuration: the name of the first negative term.
+      -}
+      NegativeConfigurationTerm Text
     | -- | The payer's address holds no ADA-only output for fee and collateral.
       PayerHasNoFunding
     | -- | The payer's payment credential is a script, which cannot sign.

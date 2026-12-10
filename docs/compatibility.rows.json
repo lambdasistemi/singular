@@ -1,11 +1,11 @@
 {
   "table": {
     "file": "offchain/data/contracts/state-contracts.json",
-    "sha256": "ba04a484ce9b40171cd7dd4d9eeb7742e810884b78941ff67e088918ff3af1d1"
+    "sha256": "e451ee737500fb25ab92a2eafd05db68c619ea48ffd8ac8459c8e1e8473e8ac9"
   },
   "last-release-without-the-table": "v0.15.0",
-  "packaged-application-policy": "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7",
-  "this-release-contract": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+  "packaged-application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
+  "this-release-contract": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
   "releases": [
     {
       "release": "v0.2.0",
@@ -163,35 +163,40 @@
       "release": "v0.17.0",
       "state-contract": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
       "served-by": {
-        "kind": "this-release"
+        "kind": "earlier-release",
+        "release": "v1.1.0"
       }
     },
     {
       "release": "v0.18.0",
       "state-contract": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
       "served-by": {
-        "kind": "this-release"
+        "kind": "earlier-release",
+        "release": "v1.1.0"
       }
     },
     {
       "release": "v0.19.0",
       "state-contract": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
       "served-by": {
-        "kind": "this-release"
+        "kind": "earlier-release",
+        "release": "v1.1.0"
       }
     },
     {
       "release": "v1.0.0",
       "state-contract": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
       "served-by": {
-        "kind": "this-release"
+        "kind": "earlier-release",
+        "release": "v1.1.0"
       }
     },
     {
       "release": "v1.1.0",
       "state-contract": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
       "served-by": {
-        "kind": "this-release"
+        "kind": "earlier-release",
+        "release": "v1.1.0"
       }
     }
   ],
@@ -222,6 +227,16 @@
         "v1.0.0",
         "v1.1.0"
       ],
+      "served-by": {
+        "kind": "earlier-release",
+        "release": "v1.1.0"
+      }
+    },
+    {
+      "state-policy": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+      "application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
+      "singular-releases": [],
+      "application-releases": [],
       "served-by": {
         "kind": "this-release"
       }

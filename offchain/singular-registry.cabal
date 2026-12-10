@@ -15,6 +15,7 @@ author:        Paolo Veronelli
 maintainer:    paolo.veronelli@gmail.com
 category:      Cardano
 build-type:    Simple
+extra-source-files: data/contracts/*.json
 data-files:
   data/contracts/*.json
   data/network/devnet/*.cbor
@@ -596,6 +597,7 @@ test-suite cage-tests
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec
     Singular.State.StateGenesisSpec
+    Singular.State.StateMeasurementSpec
     Singular.State.StateLineageSpec
     Singular.State.StatePublicationSpec
     Singular.State.StateRecordsSpec

@@ -94,10 +94,14 @@ singular registry create --blueprint plutus.json \
   --vault alice.vault
 ```
 
-`singular registry create` makes the registry of any application whose policy you
-give with `--application-policy`: the policy is the one parameter of the state
-validator. The command publishes the state validator when no live copy of it
-exists, and creates the registry whose state token that validator guards.
+A registry is created by an application. The state validator takes no parameter and
+refuses a creation that does not mint the application's configuration token, which
+only the application's own program adds to the transaction. The `singular` of the
+registry package alone composes no application, so `singular registry create`
+refuses before it publishes or sends anything and names the application's command;
+`open-datum create` is that command for open datum and takes the same arguments.
+The command publishes the state validator when no live copy of it exists, and
+creates the registry whose state token that validator guards.
 
 The seed is your wallet's largest ada-only output, chosen when the registry is
 built and after the validators have been published when they had to be, so the

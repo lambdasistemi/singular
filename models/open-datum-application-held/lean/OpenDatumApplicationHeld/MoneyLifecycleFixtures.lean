@@ -23,9 +23,9 @@ def live : ObservedOutput :=
 def refund (value : Nat) : ObservedOutput := ⟨⟨18, 0⟩, registrationData.refundAddress, value, .empty, [], none⟩
 
 def examples : List (String × ApplicationObservation) :=
-  [("configurationCreate", { observation [] [configuration]
-      [(configurationAsset hash code release registryId, 1), (registryId, 1)]
-      [.configurationCreate registryId seed 0] with assets := { (observation [] [] [] []).assets with spent := [seed], mint := [(configurationAsset hash code release registryId, 1), (registryId, 1)] } }),
+  [("configurationCreate", { observation [] genesisOutputs
+      [(configurationAsset hash code release registryId, 1), (registryId, 1), (locatorAsset hash code registryId, 1)]
+      [.configurationCreate seed 2] with assets := { (observation [] genesisOutputs [] []).assets with spent := [seed], mint := [(configurationAsset hash code release registryId, 1), (registryId, 1), (locatorAsset hash code registryId, 1)] } }),
    ("bookRegistration", { observation [] [registration.output]
       [(registrationAsset hash code release registrationData, 1)] [.bookRegistration 0] [42] ⟨0, 1⟩ with
       referenceInputs := [configuration.reference], referenceOutputs := [configuration] }),
@@ -53,7 +53,7 @@ def exampleFor (name : String) : ApplicationObservation :=
   ((examples.find? fun entry => entry.1 == name).map (·.2)).getD mixedApplication
 
 def publicQuery : Query :=
-  let preimages := ([Preimage.state seed, .applicationConfiguration registryId] ++
+  let preimages := ([Preimage.state seed release.applicationPolicy, .applicationConfiguration registryId] ++
     mixed.changes.flatMap (changePreimages mixed)).eraseDups
   let codes := preimages.map fun p => CodeEntry.mk p (code p)
   { (FixtureQueries.goodQuery .publicFold) with

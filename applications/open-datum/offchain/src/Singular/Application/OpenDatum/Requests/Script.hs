@@ -45,11 +45,18 @@ import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Tx.Build (TxBuild)
 
 import Singular.Application.OpenDatum.Requests.Refusal (Refusal (..))
-import Singular.Registry.Blueprint (Blueprint, extractCompiledCode)
+import Singular.Registry.Blueprint
+    ( Blueprint
+    , applyBytesParam
+    , extractCompiledCode
+    )
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider (Session)
-import Singular.Registry.TxBuilder.Internal (scriptFromBytes)
+import Singular.Registry.TxBuilder.Internal
+    ( scriptFromBytes
+    , scriptHashBytes
+    )
 import Singular.State.Script
     ( ReferenceFault (..)
     , ScriptSource (..)
@@ -67,13 +74,18 @@ data RequestScript = RequestScript
 requestScriptTitle :: Text
 requestScriptTitle = "open_datum_requests.open_datum_requests.spend"
 
--- | The request validator a blueprint carries.
+{- | The request validator a blueprint carries, with the hash of the state
+validator applied as its one parameter.
+-}
 requestScriptFromBlueprint
-    :: Blueprint -> Either String (Script ConwayEra)
-requestScriptFromBlueprint blueprint =
+    :: Blueprint -> ScriptHash -> Either String (Script ConwayEra)
+requestScriptFromBlueprint blueprint state =
     maybe
         (Left ("the blueprint carries no " <> T.unpack requestScriptTitle))
-        (Right . scriptFromBytes "open-datum-requests")
+        ( Right
+            . scriptFromBytes "open-datum-requests"
+            . applyBytesParam (scriptHashBytes state)
+        )
         (extractCompiledCode requestScriptTitle blueprint)
 
 -- | The hash of the script: its approval policy and its address credential.

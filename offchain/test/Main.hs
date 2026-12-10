@@ -71,6 +71,7 @@ import Singular.State.PreimageSpec qualified (spec)
 import Singular.State.StateFoldSpec qualified (spec)
 import Singular.State.StateGenesisSpec qualified (spec)
 import Singular.State.StateLineageSpec qualified (spec)
+import Singular.State.StateMeasurementSpec qualified (spec)
 import Singular.State.StatePublicationSpec qualified (spec)
 import Singular.State.StateRecordsSpec qualified (spec)
 import Singular.State.StateWindowSpec qualified (spec)
@@ -274,6 +275,9 @@ main = hspec $ do
     describe
         (tagged "Singular.State.StateGenesis" [Builders, Evaluation])
         Singular.State.StateGenesisSpec.spec
+    describe
+        (tagged "Singular.State.StateMeasurement" [Builders, Evaluation])
+        Singular.State.StateMeasurementSpec.spec
     describe
         (tagged "Singular.State.StatePublication" [Builders])
         Singular.State.StatePublicationSpec.spec

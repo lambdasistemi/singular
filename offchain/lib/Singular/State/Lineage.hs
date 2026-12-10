@@ -106,6 +106,8 @@ import Singular.State.Records
 data Replayed = Replayed
     { replayedSeed :: TxIn
     -- ^ The seed the genesis spent
+    , replayedApplication :: ByteString
+    -- ^ The application the genesis opened the registry with
     , replayedGenesis :: TxId
     , replayedFolds :: [TxId]
     -- ^ Every fold from the genesis to the selected output, in chain order
@@ -180,8 +182,8 @@ walk who selection transactions = do
     (genesis, later) <- case break (mintsToken who) valid of
         (_, created : after) -> Right (created, after)
         (_, []) -> Left (HistoryIncomplete who Nothing MissingTransaction)
-    (seed, start) <- checkGenesis who genesis
-    reached <- go seed start later
+    ((seed, application), start) <- checkGenesis who genesis
+    reached <- go (seed, application) start later
     let current = standingOutput reached
         TxIn selectedId (TxIx selectedIx) = selected
         isState =
@@ -207,6 +209,7 @@ walk who selection transactions = do
     pure
         ( Replayed
             { replayedSeed = seed
+            , replayedApplication = application
             , replayedGenesis = txIdTx genesis
             , replayedFolds = reverse (standingFolds reached)
             , replayedKeys = Set.toAscList (standingKeys reached)
@@ -216,20 +219,22 @@ walk who selection transactions = do
   where
     selected = pointOutput (trieSelectionPoint selection)
     valid = filter (\tx -> tx ^. isValidTxL == IsValid True) transactions
-    go seed standing remaining
+    go opening standing remaining
         | standingOutput standing == selected = Right standing
         | otherwise = case remaining of
             [] -> Right standing
             tx : more
                 | standingOutput standing `elem` spendingInputs tx ->
-                    foldStep who seed standing tx >>= \next -> go seed next more
+                    foldStep who opening standing tx >>= \next -> go opening next more
                 | touchesToken who tx ->
                     Left (HistoryIncomplete who (Just (txIdTx tx)) OutsideLineage)
-                | otherwise -> go seed standing more
+                | otherwise -> go opening standing more
 
--- | The genesis: the seed it names and the state it leaves.
+-- | The genesis: the seed and the application it names and the state it leaves.
 checkGenesis
-    :: RegistryIdentity -> ConwayTx -> Either TrieFailure (TxIn, Standing)
+    :: RegistryIdentity
+    -> ConwayTx
+    -> Either TrieFailure ((TxIn, ByteString), Standing)
 checkGenesis who@(RegistryIdentity _ name) tx = do
     policy <-
         maybe
@@ -254,7 +259,7 @@ checkGenesis who@(RegistryIdentity _ name) tx = do
             (Left (UndecodableRequest who (Just tid) MissingRedeemer))
             Right
             (redeemerAt (ConwayMinting (AsIx (fromIntegral policyIx))) tx)
-    seed <-
+    (seed, application) <-
         maybe
             ( Left
                 ( UndecodableRequest
@@ -267,7 +272,7 @@ checkGenesis who@(RegistryIdentity _ name) tx = do
             (decodeGenesisRedeemer datum)
     unless (seed `elem` spendingInputs tx) $
         Left (WrongRegistry who (Just tid) SeedNotSpent)
-    unless (stateTokenName seed == name) $
+    unless (stateTokenName seed application == name) $
         Left (WrongRegistry who (Just tid) SeedName)
     (output, root, address) <- stateOutput who tx
     unless (isStateAddress policy address) $
@@ -280,7 +285,7 @@ checkGenesis who@(RegistryIdentity _ name) tx = do
                 (RootsPart (Root emptyRoot) (Root root))
             )
     pure
-        ( seed
+        ( (seed, application)
         , Standing output (Root root) emptyMPFInMemoryDB [] Set.empty
         )
   where
@@ -289,11 +294,11 @@ checkGenesis who@(RegistryIdentity _ name) tx = do
 -- | One fold: the redeemer of the state input, the keys it registers, the new state output.
 foldStep
     :: RegistryIdentity
-    -> TxIn
+    -> (TxIn, ByteString)
     -> Standing
     -> ConwayTx
     -> Either TrieFailure Standing
-foldStep who seed standing tx = do
+foldStep who opening standing tx = do
     let tid = txIdTx tx
         undecodable = Left . UndecodableRequest who (Just tid)
     index <-
@@ -306,12 +311,13 @@ foldStep who seed standing tx = do
             (undecodable MissingRedeemer)
             Right
             (redeemerAt (ConwaySpending (AsIx (fromIntegral index))) tx)
-    (named, changes) <-
+    (namedSeed, namedApplication, changes) <-
         maybe
             (undecodable (UnreadableRecord "the spend redeemer is not a fold"))
             Right
             (decodeFoldRedeemer datum)
-    unless (named == seed) $ Left (WrongRegistry who (Just tid) SeedName)
+    unless ((namedSeed, namedApplication) == opening) $
+        Left (WrongRegistry who (Just tid) SeedName)
     let edges = map changed changes
         keys = map fst edges
     (output, root, _) <- stateOutput who tx

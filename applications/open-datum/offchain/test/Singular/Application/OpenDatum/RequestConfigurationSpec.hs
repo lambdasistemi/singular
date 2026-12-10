@@ -18,7 +18,6 @@ module Singular.Application.OpenDatum.RequestConfigurationSpec
 
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
-import Data.ByteString.Short qualified as SBS
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -51,6 +50,8 @@ import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Build qualified as Tx
 import Cardano.Tx.Ledger (ConwayTx)
+import Singular.Registry.Blueprint (loadBlueprint)
+import System.Environment (lookupEnv)
 
 import Singular.Application.OpenDatum.RequestWorld
     ( Purpose (..)
@@ -94,6 +95,11 @@ import Singular.Application.OpenDatum.Requests.Records
     ( AsData (..)
     , RequestParameters (..)
     )
+import Singular.Application.OpenDatum.Requests.Script
+    ( RequestScript (..)
+    , ScriptSource (..)
+    , requestScriptFromBlueprint
+    )
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider (Session)
@@ -117,17 +123,21 @@ standInHash :: ScriptHash
 standInHash = hashScript standIn
 
 -- | The registry the seed creates, under the stand-in state policy.
-genesisRegistry :: RegistryIdentity
-genesisRegistry =
+genesisRegistry :: Scenario -> RegistryIdentity
+genesisRegistry sc =
     RegistryIdentity
         (StatePolicyId (let ScriptHash h = standInHash in hashToBytes h))
-        (stateTokenName seedIn)
+        (stateName sc)
 
-stateName :: AssetName
-stateName = stateTokenName seedIn
+-- | The state token name: the seed and the application, which is the scenario's validator.
+stateName :: Scenario -> AssetName
+stateName sc = stateTokenName seedIn (applicationBytes sc)
 
-configurationName :: AssetName
-configurationName = configurationTokenName genesisRegistry
+applicationBytes :: Scenario -> BS.ByteString
+applicationBytes sc = let ScriptHash h = scHash sc in hashToBytes h
+
+configurationName :: Scenario -> AssetName
+configurationName sc = configurationTokenName (genesisRegistry sc)
 
 -- | The parameters the record is created with, as the step takes them.
 createdWith :: RequestParameters
@@ -143,10 +153,25 @@ createdWith =
 -- | No queries: the creation reads nothing but the outputs it spends.
 data NoQuery a
 
+-- | The request validator applied with the hash of the state validator.
+appliedOn :: ScriptHash -> IO (Script ConwayEra)
+appliedOn state = do
+    path <-
+        lookupEnv "OPEN_DATUM_BLUEPRINT"
+            >>= maybe (fail "OPEN_DATUM_BLUEPRINT is not set") pure
+    blueprint <- loadBlueprint path >>= either fail pure
+    either fail pure (requestScriptFromBlueprint blueprint state)
+
 -- | A scenario with no record yet and the seed of the registry at the payer.
 creationScenario :: IO Scenario
 creationScenario = do
-    sc <- newScenario (SlotNo 10_000)
+    base <- newScenario (SlotNo 10_000)
+    applied <- appliedOn standInHash
+    let sc =
+            base
+                { scScript = RequestScript applied Attached
+                , scHash = hashScript applied
+                }
     removeOutputs (scChain sc) [scRecord sc]
     addOutputs
         (scChain sc)
@@ -159,7 +184,7 @@ theStep sc =
     configurationCreate
         (scScript sc)
         network
-        genesisRegistry
+        (genesisRegistry sc)
         seedIn
         createdWith
 
@@ -202,7 +227,7 @@ creationProgram sc = do
     _ <- Tx.spend seedIn
     Tx.mint
         (PolicyID standInHash)
-        (Map.singleton stateName 1)
+        (Map.singleton (stateName sc) 1)
         (AsData (PLC.Constr 0 []))
     Tx.attachScript standIn
     theStep sc
@@ -228,9 +253,6 @@ recordOutput sc tx =
 -- | The output reference of the seed as the validator's redeemer holds it.
 seedData :: PLC.Data
 seedData = PLC.Constr 0 [PLC.B (BS.replicate 32 0x77), PLC.I 0]
-
-nameBytes :: AssetName -> BS.ByteString
-nameBytes (AssetName n) = SBS.fromShort n
 
 type Mutation = Scenario -> Int -> ConwayTx -> ConwayTx
 
@@ -262,10 +284,10 @@ mutations =
     mintOf sc stateCount configurationCount =
         MultiAsset $
             Map.fromList
-                [ (PolicyID standInHash, Map.singleton stateName stateCount)
+                [ (PolicyID standInHash, Map.singleton (stateName sc) stateCount)
                 ,
                     ( PolicyID (scHash sc)
-                    , Map.singleton configurationName configurationCount
+                    , Map.singleton (configurationName sc) configurationCount
                     )
                 ]
     carryingBoth sc o =
@@ -275,8 +297,8 @@ mutations =
                     (Coin (3_000_000 :: Integer))
                     ( MultiAsset $
                         Map.fromList
-                            [ (PolicyID (scHash sc), Map.singleton configurationName 1)
-                            , (PolicyID standInHash, Map.singleton stateName 1)
+                            [ (PolicyID (scHash sc), Map.singleton (configurationName sc) 1)
+                            , (PolicyID standInHash, Map.singleton (stateName sc) 1)
                             ]
                     )
 
@@ -306,7 +328,7 @@ spec = do
                     (_, record) <-
                         maybe (fail "no record output") pure (recordOutput sc tx)
                     assetsOf record
-                        `shouldBe` [(PolicyID (scHash sc), configurationName, 1)]
+                        `shouldBe` [(PolicyID (scHash sc), configurationName sc, 1)]
                     inlineDatum record
                         `shouldBe` Just (oracleConfiguration configuredParameters)
 
@@ -315,25 +337,17 @@ spec = do
                 tx <- creationTx sc
                 sort (mintedOf tx)
                     `shouldBe` sort
-                        [ (PolicyID (scHash sc), configurationName, 1)
-                        , (PolicyID standInHash, stateName, 1)
+                        [ (PolicyID (scHash sc), configurationName sc, 1)
+                        , (PolicyID standInHash, stateName sc, 1)
                         ]
 
-            it "names the output of the record in its mint action" $ do
+            it "names the seed and the output of the record in its mint action" $ do
                 sc <- creationScenario
                 tx <- creationTx sc
                 (ix, _) <- maybe (fail "no record output") pure (recordOutput sc tx)
-                let RegistryIdentity (StatePolicyId policy) _ = genesisRegistry
-                    expected =
+                let expected =
                         PLC.List
-                            [ PLC.Constr
-                                0
-                                [ PLC.B policy
-                                , PLC.B (nameBytes stateName)
-                                , seedData
-                                , PLC.I (toInteger ix)
-                                ]
-                            ]
+                            [PLC.Constr 0 [seedData, PLC.I (toInteger ix)]]
                 redeemersOf tx `shouldSatisfy` elem expected
 
             it "leaves a record that a booking of the registry reads" $ do
@@ -344,7 +358,7 @@ spec = do
                     bookWithScript
                         sc
                         (scScript sc)
-                        firstBooking{bookRegistry = genesisRegistry}
+                        firstBooking{bookRegistry = genesisRegistry sc}
                         >>= expectBuilt
                 verdicts <- judge (scChain sc) booked
                 verdicts `shouldSatisfy` everyScriptAccepts
