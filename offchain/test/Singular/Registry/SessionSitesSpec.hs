@@ -242,8 +242,15 @@ spec = describe "every place that sets a session's exact read" $ do
                     <> show (length packages)
                     <> " packages: "
                     <> unwords [package <> " (" <> show n <> ")" | (package, n) <- counts]
-            -- the packages are discovered from their descriptions, never listed
-            packages `shouldSatisfy` elem "offchain"
+            -- the packages are discovered from their descriptions, never listed;
+            -- the two that are not applications must be among them, so a
+            -- bundle that left either out is red (an application checks its
+            -- own sites in its own suite)
+            [ required
+              | required <- ["offchain", "conformance"]
+              , required `notElem` packages
+              ]
+                `shouldBe` []
             unscannedPackages packages scanned `shouldBe` []
         it "finds no Haskell source outside the packages it found" $ \repository ->
             [ path
