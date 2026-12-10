@@ -1,6 +1,6 @@
 # origin/main at 1475d69c1: the measurement rows, raw output of one run
 # commands (see measurements.md):
-#   git worktree add --detach <dir> 1475d69c1 && git -C <dir> apply specs/855-configuration-token/evidence/main-measurement.patch
+#   PATCH="$PWD/specs/855-configuration-token/evidence/main-measurement.patch"; git worktree add --detach <dir> 1475d69c1 && git -C <dir> apply "$PATCH"   (from the branch checkout)
 #   nix build ./onchain#plutus-blueprint   (in <dir>; the state blueprint of main)
 #   cd <dir>/offchain && SINGULAR_STATE_BLUEPRINT=<that blueprint> SINGULAR_STATE_SCRIPT_IDENTITY=<dir>/onchain/script-identity.json SINGULAR_READER_CORPUS=<dir>/models/singular-application-held/reader-corpus.json nix develop --command cabal test -O0 cage-tests --test-options='--match "measured transactions"'
 measurement: genesis size=8286 bytes

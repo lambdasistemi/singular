@@ -20,8 +20,9 @@ Raw output, the `measurement:` lines of one run: `measurement-branch-d6fbef35b.t
 origin/main (`1475d69c1`; the state script and builders are unchanged up to `39b61ab76`). The rows are `Singular.State.StateMeasurementSpec`; `main-measurement.patch` adds that module and its wiring (the cabal test module list and `test/Main.hs`) to main, with the two calls that differ there (`stateScriptFor` takes the application policy, `buildGenesis` takes no application and a creation step that does nothing):
 
 ```text
+PATCH="$PWD/specs/855-configuration-token/evidence/main-measurement.patch"   # from the branch checkout, before any git -C
 git worktree add --detach <dir> 1475d69c1
-git -C <dir> apply specs/855-configuration-token/evidence/main-measurement.patch
+git -C <dir> apply "$PATCH"
 (cd <dir> && nix build ./onchain#plutus-blueprint)        # the state blueprint of main
 cd <dir>/offchain
 SINGULAR_STATE_BLUEPRINT=<that blueprint> \
