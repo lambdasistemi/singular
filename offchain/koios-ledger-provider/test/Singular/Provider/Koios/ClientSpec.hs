@@ -14,6 +14,7 @@ refusal and never in a shorter answer.
 -}
 module Singular.Provider.Koios.ClientSpec (spec) where
 
+import Control.Exception (SomeException, evaluate, try)
 import Control.Monad (forM, forM_, void)
 import Data.Aeson (Value (..), decodeStrict', encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KM
@@ -30,13 +31,14 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word8)
-import Lens.Micro ((&), (.~))
+import Lens.Micro ((&), (.~), (^.))
 import Test.Hspec
 import Test.QuickCheck
 
 import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
 import Cardano.Ledger.Api.Tx (txIdTx)
 import Cardano.Ledger.Api.Tx.Body (feeTxBodyL)
+import Cardano.Ledger.Api.Tx.Out (valueTxOutL)
 import Cardano.Ledger.BaseTypes
     ( EpochNo (..)
     , Network (..)
@@ -47,7 +49,12 @@ import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Core (eraProtVerHigh, mkBasicTx, mkBasicTxBody)
 import Cardano.Ledger.Credential (Credential (..))
-import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
+import Cardano.Ledger.Mary.Value
+    ( AssetName (..)
+    , MaryValue (..)
+    , MultiAsset (..)
+    , PolicyID (..)
+    )
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 
@@ -62,6 +69,8 @@ import Singular.Provider.Koios.Wire
     , TxInfo (..)
     , TxStatus (..)
     , UtxoInfo (..)
+    , assetNameHex
+    , policyHex
     , renderRewardAccount
     , txIdHex
     )
@@ -72,6 +81,7 @@ spec = describe "Koios client" $ do
     unpagedSpec
     batchSpec
     failureSpec
+    amountSpec
     unknownSpec
     submitSpec
 
@@ -968,6 +978,146 @@ failureSpec = describe "failure names carry the call, the attempts and the evide
             Left ClientFailure{failureReason = Undecodable f} ->
                 T.unpack (decodePosition f) `shouldContain` "[0]"
             other -> expectationFailure (show other)
+
+-- ---------------------------------------------------------------------------
+-- Amounts on the wire
+-- ---------------------------------------------------------------------------
+
+{- | The amounts of an output row, held to what the ledger can hold as an
+output value before any ledger value is built. A row whose amount is outside
+that domain is refused as undecodable at its path, with the call and the
+output reference, never an exception from the ledger's partial constructor.
+The expectations are written from the ledger's domain: a coin and each asset
+quantity are unsigned 64-bit, and a zero quantity holds nothing.
+-}
+amountSpec :: Spec
+amountSpec =
+    describe
+        "wire amounts are held to the output-value domain before a ledger value is built"
+        $ do
+            forM_
+                [
+                    ( "a negative asset quantity"
+                    , [goodRow, row "2000000" [String "-1"]]
+                    , ["[1]", "asset_list[0]", "quantity"]
+                    )
+                ,
+                    ( "an asset quantity of 2^64"
+                    , [goodRow, row "2000000" [String (T.pack (show (word64Max + 1)))]]
+                    , ["[1]", "asset_list[0]", "quantity"]
+                    )
+                ,
+                    ( "a negative coin"
+                    , [row "-1" [String "1"]]
+                    , ["[0]", "value"]
+                    )
+                ,
+                    ( "a coin of 2^64"
+                    , [row (T.pack (show (word64Max + 1))) [String "1"]]
+                    , ["[0]", "value"]
+                    )
+                ,
+                    ( "one asset listed twice, each within the domain and the sum past it"
+                    , [row "2000000" [String (T.pack (show (word64Max - 1))), String "2"]]
+                    , ["[0]", "asset_list", "sum"]
+                    )
+                ]
+                $ \(what, rows, fragments) ->
+                    it
+                        ( "refuses "
+                            <> what
+                            <> " at its row, naming the call and the output reference"
+                        )
+                        $ do
+                            outcome <- decodedRows rows
+                            case outcome of
+                                Right
+                                    (Left ClientFailure{failureCall = call, failureReason = Undecodable f}) -> do
+                                        call `shouldBe` CallAssetUtxos
+                                        forM_ fragments $ \fragment ->
+                                            T.unpack (decodePosition f <> " " <> decodeReason f)
+                                                `shouldContain` T.unpack fragment
+                                        T.unpack (decodeReason f)
+                                            `shouldContain` T.unpack (T.replicate 32 "ab" <> "#0")
+                                Right other ->
+                                    expectationFailure
+                                        ("not refused as undecodable: " <> take 200 (show other))
+                                Left escaped -> expectationFailure ("escaped as an exception: " <> escaped)
+            forM_
+                [ ("1", 1 :: Integer)
+                , (T.pack (show word64Max), word64Max)
+                ]
+                $ \(quantity, expected) ->
+                    it
+                        ( "a quantity of "
+                            <> T.unpack quantity
+                            <> " and a coin at the top of the domain round-trip"
+                        )
+                        $ do
+                            outcome <-
+                                decodedRows [row (T.pack (show word64Max)) [String quantity]]
+                            case outcome of
+                                Right (Right [(_, output)]) -> do
+                                    let MaryValue (Coin lovelace) (MultiAsset held) = output ^. valueTxOutL
+                                    lovelace `shouldBe` word64Max
+                                    (Map.lookup somePolicy held >>= Map.lookup someName)
+                                        `shouldBe` Just expected
+                                other ->
+                                    expectationFailure
+                                        ("did not decode: " <> either id (take 200 . show) other)
+            it
+                "a zero quantity on the wire decodes, and the output holds none of the asset"
+                $ do
+                    outcome <- decodedRows [row "2000000" [String "0"]]
+                    case outcome of
+                        Right (Right [(_, output)]) -> do
+                            let MaryValue _ (MultiAsset held) = output ^. valueTxOutL
+                            Map.findWithDefault
+                                0
+                                someName
+                                (Map.findWithDefault Map.empty somePolicy held)
+                                `shouldBe` 0
+                        other ->
+                            expectationFailure
+                                ("did not decode: " <> either id (take 200 . show) other)
+  where
+    word64Max = 2 ^ (64 :: Int) - 1 :: Integer
+    goodRow = row "2000000" [String "1"]
+    row :: Text -> [Value] -> Value
+    row lovelace quantities =
+        object
+            [ "tx_hash" .= T.replicate 32 "ab"
+            , "tx_index" .= (0 :: Int)
+            , "address"
+                .= ( "addr_test1vp9nyjxd4pg6u5me3n379yu5kqy723uu5g5n96edt8m66ugf49x2v"
+                        :: Text
+                   )
+            , "value" .= lovelace
+            , "asset_list"
+                .= [ object
+                        [ "policy_id" .= policyHex somePolicy
+                        , "asset_name" .= assetNameHex someName
+                        , "quantity" .= quantity
+                        ]
+                   | quantity <- quantities
+                   ]
+            ]
+    decodedRows rows = do
+        let n = length rows
+            range = "0-" <> T.pack (show (n - 1)) <> "/" <> T.pack (show n)
+        (transport, _) <-
+            scriptedTransport
+                ( \_ _ ->
+                    pure (okJson [("content-range", range)] (BSL.toStrict (encode rows)))
+                )
+        let k = koiosWith 10 10 transport
+        outcome <-
+            try
+                ( assetUtxos k [(somePolicy, someName)] >>= \result -> evaluate (length (show result)) >> pure result
+                )
+        pure $ case outcome of
+            Left e -> Left (takeWhile (/= '\n') (show (e :: SomeException)))
+            Right result -> Right result
 
 -- ---------------------------------------------------------------------------
 -- Unknown facts
