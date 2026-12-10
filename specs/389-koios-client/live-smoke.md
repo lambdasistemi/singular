@@ -31,8 +31,8 @@ Every command, its exit status and its wall time are in
 | registration status | a registered and an unregistered script reward account | registered; not registered | 317 ms, 416 ms |
 | asset list of the policy, asset information | the state policy and token | answered | 322 ms, 631 ms |
 
-The decoded answers are in [probe](evidence/20261210/probe), the raw answers of the main calls in
-[fixtures](evidence/20261210/fixtures) (recorded with `singular-koios record`).
+The decoded answers are in [probe](evidence/20261210/probe/timings.txt), the raw answers of the main calls in
+[fixtures](evidence/20261210/manifest.json) (recorded with `singular-koios record`).
 
 ## What the commands read
 
@@ -56,7 +56,7 @@ call: history 804 ms, asset outputs 618 ms (two calls), genesis 375 ms, transact
 
 At this revision the `--preview` switch no longer exists. `singular registry create` and the
 application's `create`, `insert`, `update` and `terminate` refuse it by name
-([refusal texts](evidence/20261210/staged)). The form that takes no signing key, reads Koios, runs the
+([refusal texts](evidence/20261210/staged/preview-singular-create.refusal.txt)). The form that takes no signing key, reads Koios, runs the
 same builders and writes an unsigned bundle for an external signer is `--wallet-address ADDRESS --bundle FILE`;
 it ends as `waiting-for-signatures` or in a named refusal. This run used that form for the four writes,
 with the application's executable and the version 1.0.0 blueprint.
