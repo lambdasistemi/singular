@@ -465,8 +465,11 @@ test-suite cage-tests
     Singular.Registry.Private.SmokeObserverSpec
     Singular.Registry.ProviderSpec
     Singular.Registry.RawChainFixture
+    Singular.Registry.ReferencedOutputsSpec
     Singular.Registry.RunStreams
     Singular.Registry.SessionServicesSpec
+    Singular.Registry.SessionSites
+    Singular.Registry.SessionSitesSpec
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger
     Singular.Registry.SyntheticTime

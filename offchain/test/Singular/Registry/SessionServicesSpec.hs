@@ -102,6 +102,10 @@ rawSession context resolved =
             observed
                 "inclusion"
                 (Left (BackendReadFailure "unused fixture inclusion"))
+        , referencedOutputs = \_ ->
+            observed
+                "referenced-outputs"
+                (Left (BackendReadFailure "unused fixture referenced outputs"))
         }
   where
     observed name result = modify' (<> [name]) >> pure result

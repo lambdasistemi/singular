@@ -21,6 +21,7 @@ module Singular.Registry.LedgerProvider
     , OutputQuery (..)
     , MintRecord (..)
     , Outputs
+    , ReferencedOutputs (..)
     , Asset
     , TipObservation (..)
     , HistoryRange (..)
@@ -96,6 +97,21 @@ data SubmitResult
 
 -- | Exact output references and full ledger outputs.
 type Outputs = [(TxIn, TxOut ConwayEra)]
+
+{- | The answer to asking for several output references at once: each
+distinct asked reference is either live, with its full ledger output, or
+missing. Together the two fields name every distinct asked reference exactly
+once. A missing reference is a fact about the chain, never a read failure.
+-}
+data ReferencedOutputs = ReferencedOutputs
+    { liveOutputs :: Outputs
+    -- ^ Unspent asked references with their outputs, ascending by reference
+    , missingReferences :: [TxIn]
+    {- ^ Asked references with no live output (spent, or of a transaction or
+    index the provider does not know), ascending
+    -}
+    }
+    deriving stock (Eq, Show)
 
 -- | A ledger asset, independent of registry interpretation.
 type Asset = (PolicyID, AssetName)
@@ -223,6 +239,15 @@ data Session w m = Session
     {- ^ Where each named transaction sits on this provider's chain, in
     the order asked: found with the chain point of its block and a
     confirmation count, or not found. A failure is a named read failure.
+    -}
+    , referencedOutputs
+        :: NonEmpty TxIn
+        -> m (Either ReadFailure (Evidenced w ReferencedOutputs))
+    {- ^ Every distinct asked reference answered once, in this session:
+    live with its output exactly when @outputs (AtTxIn r)@ answers it, missing
+    exactly when that read refuses @MissingOutput r@. A missing reference
+    never refuses the read; any other refusal (released session, backend
+    failure, conflicting output) refuses the whole read by its name.
     -}
     }
 
