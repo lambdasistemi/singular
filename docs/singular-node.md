@@ -482,10 +482,14 @@ Each transaction the chain does not hold is sent in turn, carrying
 exactly its own witnesses, and confirmed before the next. An answer
 that may or may not mean the node took the transaction stops the run as
 partial, and nothing is sent again within the run; the next run finds
-what landed. Once every transaction is on chain, the receipt is read back
-from the chain: for each transaction, whether this run sent it or found
-it, its chain point, its confirmations, and each of its outputs —
-unspent with what it holds, or spent since — plus the bundle's hash.
+what landed. Such an answer is no answer at all, a refusal that answers
+a later attempt after an attempt that got none, or an acceptance that
+names another transaction than the one sent; a refusal that answers the
+first attempt stays a refusal. Once every transaction is on chain, the
+receipt is read back from the chain: for each transaction, whether this
+run sent it or found it, its chain point, its confirmations, and each of
+its outputs — unspent with what it holds, or spent since — plus the
+bundle's hash.
 
 The effect lines a bundle carries are its writer's claims: the receipt
 shows them under claims and never says they were confirmed. The
@@ -629,10 +633,11 @@ On a terminal a command narrates `what` to standard error unless told otherwise.
 
 Indentation reflects the event's scope. Transaction mechanics retain their
 identifiers and elapsed times. A failure says
-where it happened, and the four places are distinct: refused by the client
+where it happened, and the five places are distinct: refused by the client
 before anything was submitted, refused by local script evaluation before
-anything was submitted, rejected by the ledger, or refused by the provider, so
-that no ledger judged the transaction.
+anything was submitted, rejected by the ledger, refused by the provider, so
+that no ledger judged the transaction, or an outcome that is not known, where
+the transaction may or may not be on chain.
 
 With `--trace-format json`, or a `file:PATH` sink, each event is one JSON
 object on its own line, written as it happens: its `level` (`what` or `how`),

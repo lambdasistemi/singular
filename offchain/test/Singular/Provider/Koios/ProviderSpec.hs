@@ -128,6 +128,7 @@ import Singular.Provider.Koios.Scripted
     , queryParam
     , scriptHashOfByte
     , signedTransaction
+    , txIdOfByte
     )
 import Singular.Provider.Koios.State
 import Singular.Provider.Koios.Wire qualified as Wire
@@ -2192,7 +2193,11 @@ spec = describe "Koios ledger provider constructor" $ do
                     case (name, answer) of
                         ("accepted", SubmitAccepted key) -> key `shouldBe` expectedId
                         ("refused", SubmitRefused reason) -> reason `shouldBe` "BadInputsUTxO"
-                        ("unavailable", SubmitFailed reason) -> reason `shouldSatisfy` Text.isInfixOf "unavailable submit"
+                        ("unavailable", SubmitFailed reason) -> do
+                            -- the connection's text is no part of a public failure
+                            reason `shouldSatisfy` Text.isInfixOf "call=CallSubmitTx"
+                            reason `shouldSatisfy` Text.isInfixOf "NotRecorded"
+                            reason `shouldNotSatisfy` Text.isInfixOf "unavailable submit"
                         _ -> expectationFailure "the actual raw submit verdict changed class"
                     map Client.rawCall requests `shouldBe` [Wire.CallSubmitTx]
                     map Client.rawBody requests
@@ -2202,6 +2207,102 @@ spec = describe "Koios ledger provider constructor" $ do
                                         )
                                    ]
                     nextSessionNumber state `shouldBe` 0
+
+    it "reports a refusal that answered the first attempt as a refusal" $ do
+        (answer, _) <- submitAnsweredAfter 1
+        answer `shouldBe` SubmitRefused "BadInputsUTxO"
+
+    it
+        "reports a refusal that answered a later attempt as not known, with its text and attempts"
+        $ do
+            (answer, _) <- submitAnsweredAfter 2
+            case answer of
+                SubmitUncertain reason -> do
+                    reason `shouldSatisfy` Text.isInfixOf "BadInputsUTxO"
+                    reason `shouldSatisfy` Text.isInfixOf "2 attempts"
+                    reason `shouldSatisfy` Text.isInfixOf "may or may not be on chain"
+                other ->
+                    expectationFailure
+                        ("a refusal after an unanswered attempt was reported as " <> show other)
+
+    it
+        "reports an accepted answer that names another transaction as not known, naming both"
+        $ do
+            let submitted = keyOf (signedTx signedTransaction)
+                other = txIdOfByte 0xaa
+            (answer, _) <-
+                submitExchanged
+                    (okJson [] (LBS.toStrict (encode (Wire.txIdHex other))))
+            case answer of
+                SubmitUncertain reason -> do
+                    reason `shouldSatisfy` Text.isInfixOf (Wire.txIdHex other)
+                    reason `shouldSatisfy` Text.isInfixOf (Wire.txIdHex submitted)
+                    reason `shouldSatisfy` Text.isInfixOf "may or may not be on chain"
+                unexpected ->
+                    expectationFailure
+                        ( "an accepted answer naming another transaction was reported as "
+                            <> show unexpected
+                        )
+
+    it
+        "keeps the id check for a caller of the shared constructor outside the commands"
+        $ do
+            let submitted = keyOf (signedTx signedTransaction)
+                answerNaming named = withFakeKoios
+                    (\_ _ -> respond 202 [] (LBS.toStrict (encode (Wire.txIdHex named))))
+                    $ \url _ -> do
+                        caps <-
+                            newCapabilities
+                                nullTracer
+                                (ProviderSettings (Text.unpack url) 1 Nothing Nothing)
+                        capSubmit caps signedTransaction
+            answerNaming submitted `shouldReturn` SubmitAccepted submitted
+            other <- answerNaming (txIdOfByte 0xaa)
+            case other of
+                SubmitUncertain _ -> pure ()
+                unexpected ->
+                    expectationFailure
+                        ( "an accepted answer naming another transaction was reported as "
+                            <> show unexpected
+                        )
+
+    it "names the attempts a submission took in the provider trace" $ do
+        (_, once) <- submitAnsweredAfter 1
+        (_, twice) <- submitAnsweredAfter 2
+        attemptsNamed once `shouldBe` [1]
+        attemptsNamed twice `shouldBe` [2]
+
+    it
+        "publishes the bytes of a submission the node accepted and the status and size alone of any other answer, and none of the text of a failure"
+        $ do
+            let submitted = keyOf (signedTx signedTransaction)
+                text = "SYNTHETIC-SUBMISSION-MARKER-3ac9d1" :: BS.ByteString
+                published state =
+                    [ result
+                    | Object event <- publicEvidence (providerEvents state)
+                    , Just (String "submission-exchange") <- [KM.lookup "kind" event]
+                    , Just (Object result) <- [KM.lookup "result" event]
+                    ]
+            (_, accepted) <-
+                submitExchanged
+                    (okJson [] (LBS.toStrict (encode (Wire.txIdHex submitted))))
+            map (KM.member "bodyHex") (published accepted) `shouldBe` [True]
+            forM_
+                [ Client.singleExchange (Right (Client.Answer 400 [] text))
+                , Client.singleExchange (Right (Client.Answer 500 [] text))
+                , okJson [] (LBS.toStrict (encode (Wire.txIdHex (txIdOfByte 0xaa))))
+                ]
+                $ \answered -> do
+                    (answer, state) <- submitExchanged answered
+                    map (KM.member "bodyHex") (published state) `shouldBe` [False]
+                    map (KM.lookup "bodyOmitted") (published state)
+                        `shouldBe` [Just (Bool True)]
+                    case answer of
+                        SubmitFailed reason ->
+                            reason `shouldNotSatisfy` Text.isInfixOf (TE.decodeUtf8 text)
+                        _ -> pure ()
+                    LBS.toStrict (encode (publicEvidence (providerEvents state)))
+                        `shouldNotSatisfy` BS.isInfixOf text
 
     it
         "cancels a stalled constructor window read under the public IO confirmation bound"
@@ -2550,6 +2651,42 @@ txIdOfHex spelling =
                 (B16.decode (TE.encodeUtf8 spelling))
             )
 
+{- | The provider's answer to a submission the node refused, after the
+given number of attempts, and the events it recorded.
+-}
+submitAnsweredAfter :: Int -> IO (SubmitResult, ProviderState)
+submitAnsweredAfter attempts =
+    submitExchanged
+        (Client.singleExchange (Right (Client.Answer 400 [] "BadInputsUTxO")))
+            { Client.exchangeAttempts = attempts
+            }
+
+-- | The provider's answer to a submission the transport answered so, and the events it recorded.
+submitExchanged :: Client.Exchange -> IO (SubmitResult, ProviderState)
+submitExchanged exchanged = do
+    source <- timeSource
+    let client =
+            Client.Koios recordedConfig $ Client.Transport $ \_ -> pure exchanged
+        provider =
+            koiosProvider
+                (stateRuntimeIn fst (\recorded (_, requests) -> (recorded, requests)))
+                (Network 1)
+                (pure (Right source))
+                client
+        (answer, (state, _)) =
+            runState
+                (submitTx provider (Network 1) signedTransaction)
+                (initialProviderState, [] :: [Client.RawRequest])
+    pure (answer, state)
+
+-- | The attempt counts the recorded events name.
+attemptsNamed :: ProviderState -> [Int]
+attemptsNamed state =
+    [ round n
+    | Object fields <- publicEvidence (providerEvents state)
+    , Just (Number n) <- [KM.lookup "attempts" fields]
+    ]
+
 timeSource :: IO TimeSource
 timeSource = do
     (manifest, genesis, historyBytes, _) <- loadNetworkFixture "preprod"
@@ -2610,6 +2747,15 @@ eventJson = \case
             , "session" .= identity
             , "end" .= show end
             ]
+    SubmissionExchange request exchange ->
+        object
+            [ "kind" .= ("submission-exchange" :: Text)
+            , "call" .= Wire.callName (Client.rawCall request)
+            , "attempts" .= Client.exchangeAttempts exchange
+            ]
+    SubmissionStarted -> object ["kind" .= ("submission-started" :: Text)]
+    SubmissionSettled end ->
+        object ["kind" .= ("submission-settled" :: Text), "end" .= show end]
     RawExchange (SessionId identity) request exchange ->
         let response = case Client.exchangeResult exchange of
                 Left failure -> object ["no_answer" .= show failure]

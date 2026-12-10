@@ -10,6 +10,7 @@ wrote is not evidence of a read.
 module Singular.Provider.Koios.Evidence (publicEvidence) where
 
 import Data.Aeson (Value, object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
@@ -32,26 +33,50 @@ hex :: ByteString -> Text
 hex = decodeUtf8 . B16.encode
 
 {- | The public evidence of a session's events, oldest first. A read's start and
-end bracket the exchanges it made; an exchange outside a read that began and
-ended is not settled, and its answer is not published.
+end bracket the exchanges it made, and a submission's start and end bracket
+the exchange it made; an exchange outside a read or a submission that began
+and ended is not settled, and its answer is not published.
 -}
 publicEvidence :: [ProviderEvent] -> [Value]
-publicEvidence = snd . foldr step (Map.empty, [])
+publicEvidence = snd . foldr step ((Map.empty, Nothing), [])
   where
     -- newest first, so each exchange meets the end of its read before it is seen
     -- and the start of its read after
-    step event (ends, published) = case event of
-        ReadSettled identity end -> (Map.insert identity end ends, published)
-        ReadStarted identity -> (Map.delete identity ends, published)
-        RawExchange identity request exchange ->
-            let answered = Map.lookup identity ends == Just ReadAnswered
-            in  (ends, rawExchange answered identity request exchange : published)
+    step event ((reads', submission), published) = case event of
+        ReadSettled identity end ->
+            ((Map.insert identity end reads', submission), published)
+        ReadStarted identity ->
+            ((Map.delete identity reads', submission), published)
+        SubmissionSettled end -> ((reads', Just end), published)
+        SubmissionStarted -> ((reads', Nothing), published)
+        RawExchange identity@(SessionId label) request exchange ->
+            ( (reads', submission)
+            , exchangeValue
+                "raw-exchange"
+                ["session" .= label]
+                (Map.lookup identity reads' == Just ReadAnswered)
+                request
+                exchange
+                : published
+            )
+        SubmissionExchange request exchange ->
+            ( (reads', submission)
+            , exchangeValue
+                "submission-exchange"
+                []
+                (submission == Just ReadAnswered)
+                request
+                exchange
+                : published
+            )
         SessionOpened identity network ->
-            (ends, sessionOpened identity network : published)
-        SessionClosed identity -> (ends, sessionClosed identity : published)
+            ((reads', submission), sessionOpened identity network : published)
+        SessionClosed identity ->
+            ((reads', submission), sessionClosed identity : published)
         RawTimeFailure identity failure ->
-            (ends, timeSourceRefusal identity failure : published)
-        RawTime identity source -> (ends, rawTime identity source : published)
+            ((reads', submission), timeSourceRefusal identity failure : published)
+        RawTime identity source ->
+            ((reads', submission), rawTime identity source : published)
 
 sessionOpened :: SessionId -> Network -> Value
 sessionOpened (SessionId identity) (Network magic) =
@@ -93,13 +118,24 @@ rawTime (SessionId identity) (TimeSource manifest genesis eras) =
         , "eraHistoryCbor" .= hex eras
         ]
 
-rawExchange
-    :: Bool -> SessionId -> Client.RawRequest -> Client.Exchange -> Value
-rawExchange answered (SessionId identity) request exchange =
-    object
-        [ "kind" .= ("raw-exchange" :: Text)
-        , "session" .= identity
-        , "call" .= Wire.callName (Client.rawCall request)
+{- | One exchange as the evidence states it: the request, the attempts and the work,
+and the answer only when the read or the submission that made it was answered.
+-}
+exchangeValue
+    :: Text
+    -> [Pair]
+    -> Bool
+    -> Client.RawRequest
+    -> Client.Exchange
+    -> Value
+exchangeValue kind scope answered request exchange =
+    object $
+        ["kind" .= kind]
+            <> scope
+            <> exchangePairs
+  where
+    exchangePairs =
+        [ "call" .= Wire.callName (Client.rawCall request)
         , "method" .= show (Client.rawMethod request)
         , "path" .= Client.rawPath request
         , "query" .= Client.rawQuery request
@@ -124,7 +160,6 @@ rawExchange answered (SessionId identity) request exchange =
                         , "bodyBytes" .= BS.length (Client.answerBody answer)
                         ]
         ]
-  where
     bodyJson Wire.NoBody = object ["kind" .= ("none" :: Text)]
     bodyJson (Wire.JsonBody document) =
         object

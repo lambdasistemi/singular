@@ -146,6 +146,46 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
             length published `shouldBe` 6
             kept `shouldBe` [hex "first", hex "later"]
     it
+        "publishes a submission's answer only when its submission began and ended answered, and no read's end settles it"
+        $ do
+            let exchange body =
+                    SubmissionExchange
+                        (Client.rawRequest Wire.tipRequest)
+                        (Client.singleExchange (Right (Client.Answer 202 [] body)))
+                kept events =
+                    [ bytes
+                    | Object o <- publicEvidence events
+                    , Just (String bytes) <- [submittedBytes o]
+                    ]
+                submittedBytes o =
+                    KeyMap.lookup "result" o >>= \case
+                        Object r -> KeyMap.lookup "bodyHex" r
+                        _ -> Nothing
+            kept
+                [ SubmissionStarted
+                , exchange "accepted"
+                , SubmissionSettled ReadAnswered
+                ]
+                `shouldBe` [hex "accepted"]
+            kept
+                [SubmissionStarted, exchange "refused", SubmissionSettled ReadRefused]
+                `shouldBe` []
+            kept [exchange "outside any submission"] `shouldBe` []
+            kept
+                [ SubmissionStarted
+                , exchange "aborted"
+                , SubmissionStarted
+                , exchange "later"
+                , SubmissionSettled ReadAnswered
+                ]
+                `shouldBe` [hex "later"]
+            kept
+                [ SubmissionStarted
+                , exchange "a read's end"
+                , ReadSettled (SessionId "a") ReadAnswered
+                ]
+                `shouldBe` []
+    it
         "names a time source that could not be read by the class of its failure, whatever text its failure carries"
         $ forM'
             [ (BackendReadFailure text, "BackendReadFailure")

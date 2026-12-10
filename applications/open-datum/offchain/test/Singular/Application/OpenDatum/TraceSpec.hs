@@ -102,6 +102,7 @@ import Singular.CLI.Trace
         ( Accepted
         , LedgerRefusedIt
         , ProviderFailed
+        , SubmitNotKnown
         , SubmitThrew
         , WrongNetwork
         )
@@ -517,7 +518,7 @@ narration = describe "the indented narration" $ do
                 _ -> False
         length calls `shouldSatisfy` (> 100)
         map renderText calls `shouldSatisfy` all (== Nothing)
-    it "says where each refusal happened, in four distinct lines" $ do
+    it "says where each refusal happened, in five distinct lines" $ do
         let at kind = renderText (Trace [InRegistry token] (What (Refused kind Nothing)))
             rendered = map at [minBound .. maxBound]
         rendered
@@ -527,8 +528,9 @@ narration = describe "the indented narration" $ do
                 , "  refused by local script evaluation: nothing was submitted"
                 , "  rejected by the ledger"
                 , "  refused by the provider, not the ledger: no ledger judged it"
+                , "  the outcome is not known: the transaction may or may not be on chain"
                 ]
-        length (nub rendered) `shouldBe` 4
+        length (nub rendered) `shouldBe` 5
 
 -- ---------------------------------------------------------
 -- JSON lines
@@ -733,6 +735,7 @@ genTx =
                 [ pure Accepted
                 , pure LedgerRefusedIt
                 , pure ProviderFailed
+                , pure SubmitNotKnown
                 , pure WrongNetwork
                 , SubmitThrew <$> genClass
                 ]
@@ -1347,6 +1350,7 @@ lineKinds =
         (Tx (submitted (TipPlanned 7) Accepted))
         (submitting <> ["planned_slot"])
     , line (Tx (submitted (TipSlot 7) ProviderFailed)) submitting
+    , line (Tx (submitted (TipSlot 7) SubmitNotKnown)) submitting
     , line (Tx (submitted (TipSlot 7) WrongNetwork)) submitting
     , line
         (Tx (submitted (TipSlot 7) (SubmitThrew failure)))

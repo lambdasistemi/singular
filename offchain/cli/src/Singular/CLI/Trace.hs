@@ -182,6 +182,8 @@ data RefusalKind
       LedgerRejected
     | -- | The provider's transport failed: no ledger judged anything
       TransportFailed
+    | -- | The submission's outcome is not known: the transaction may or may not be on chain
+      OutcomeNotKnown
     deriving stock (Eq, Show, Data, Enum, Bounded)
 
 -- | The protocol actions and verdicts.
@@ -271,6 +273,8 @@ data SubmitVerdict
     = Accepted
     | LedgerRefusedIt
     | ProviderFailed
+    | -- | The outcome is not known: the transaction may or may not be on chain
+      SubmitNotKnown
     | WrongNetwork
     | SubmitThrew ErrorClass
     deriving stock (Eq, Show, Data)
@@ -532,6 +536,8 @@ whatLine registry = \case
                 EvaluationRefused -> "refused by local script evaluation: nothing was submitted"
                 LedgerRejected -> "rejected by the ledger"
                 TransportFailed -> "refused by the provider, not the ledger: no ledger judged it"
+                OutcomeNotKnown ->
+                    "the outcome is not known: the transaction may or may not be on chain"
             )
                 <> maybe "" (\(ErrorClass c) -> " (" <> c <> ")") cls
   where
@@ -598,6 +604,7 @@ howLine = \case
                         Accepted -> ""
                         LedgerRefusedIt -> ": the ledger refused it"
                         ProviderFailed -> ": the provider failed"
+                        SubmitNotKnown -> ": the outcome is not known"
                         WrongNetwork -> ": another network"
                         SubmitThrew (ErrorClass c) -> ": threw " <> c
                 )
@@ -749,6 +756,7 @@ kindName = \case
     EvaluationRefused -> "evaluation"
     LedgerRejected -> "ledger"
     TransportFailed -> "transport"
+    OutcomeNotKnown -> "not-known"
 
 whatJson :: What -> [Pair]
 whatJson = \case
@@ -867,6 +875,7 @@ howJson = \case
                         Accepted -> verdict "accepted"
                         LedgerRefusedIt -> verdict "ledger-refused"
                         ProviderFailed -> verdict "provider-failed"
+                        SubmitNotKnown -> verdict "not-known"
                         WrongNetwork -> verdict "wrong-network"
                         SubmitThrew c -> verdict "threw" <> failure c
         TxConfirmed step tx ms v ->
@@ -1004,6 +1013,7 @@ whatParser name o = case name of
             "evaluation" -> pure EvaluationRefused
             "ledger" -> pure LedgerRejected
             "transport" -> pure TransportFailed
+            "not-known" -> pure OutcomeNotKnown
             _ -> fail "not a refusal kind"
         Refused k . fmap ErrorClass <$> o .:? "errorClass"
     _ -> fail "not a protocol event"
@@ -1085,6 +1095,7 @@ howParser name o = case name of
             "accepted" -> pure Accepted
             "ledger-refused" -> pure LedgerRefusedIt
             "provider-failed" -> pure ProviderFailed
+            "not-known" -> pure SubmitNotKnown
             "wrong-network" -> pure WrongNetwork
             "threw" -> SubmitThrew <$> classParser o
             _ -> fail "not a submission verdict"
@@ -1193,6 +1204,7 @@ txPhase = \case
                     Accepted -> outcome "submitted"
                     LedgerRefusedIt -> outcome "rejected"
                     ProviderFailed -> outcome "failed"
+                    SubmitNotKnown -> outcome "not-known"
                     WrongNetwork -> outcome "wrong-network"
                     SubmitThrew c -> failedWith c
             )
