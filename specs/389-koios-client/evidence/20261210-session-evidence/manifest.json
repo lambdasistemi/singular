@@ -7,8 +7,8 @@
     },
     {
       "path": "check/check-smoke.sh",
-      "sha256": "47d1b9622b1552ef1b51b442e728038c4f76f8bc5077bcddcd2755322a7a4cd2",
-      "bytes": 1166
+      "sha256": "8da1c1b551a7258a4f14e5925374728ca69459a4dca3a2443ea7c123981b6cf3",
+      "bytes": 1218
     },
     {
       "path": "check/checks.tsv",
@@ -22,8 +22,8 @@
     },
     {
       "path": "check/replay.sh",
-      "sha256": "987320620fbd021f11245e6b619e63d942c67d682e762763b0d7331fc151fa9d",
-      "bytes": 3083
+      "sha256": "1d01f6a3ce70c088217804bfef3a56aa045d6bac91ce5c70dacca1421766ed86",
+      "bytes": 3100
     },
     {
       "path": "check/tamper-controls.tsv",

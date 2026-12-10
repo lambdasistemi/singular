@@ -627,6 +627,23 @@ NONCODE_CLASSES: list[dict] = [
         "the creation cost check recomputes the committed receipts from these observations",
     },
     {
+        "id": "koios-smoke-recordings",
+        "pattern": "specs/389-koios-client/evidence/**/*.{jsonl,out,gz}",
+        "note": "the recorded public-network smoke of the Koios client: "
+        "command output, phase logs, traces and compressed receipts, "
+        "bound by each folder's manifest and recomputed by its check "
+        "directory's replay",
+    },
+    {
+        "id": "koios-smoke-verifier-inputs",
+        "pattern": "specs/389-koios-client/evidence/*/check/*.{jq,def}",
+        "note": "the jq filter and the control definitions of a smoke "
+        "folder's own verifier; run by that folder's check-smoke.sh and "
+        "replay.sh, which fail on a tampered copy (the tamper-controls "
+        "table). No jq lint policy exists, so these are mapped, not "
+        "linted",
+    },
+    {
         "id": "contract-results",
         "pattern": "conformance/evidence/page/contract/*.jsonl",
         "note": "the backend contract suite's per-case results copied from "
