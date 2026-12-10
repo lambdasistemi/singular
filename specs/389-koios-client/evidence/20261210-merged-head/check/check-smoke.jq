@@ -21,8 +21,14 @@ def firstword: split(" ")[0];
 | [ $t[] | select(.event == "exchange" and .session != null and .name != "network-time") ] as $http
 | ["protocolParameters","networkTime","tip","servedNetwork","outputs","history","scriptRegistered","mintRecord"] as $kinds
 | [
-    { check: "evidence-present", ok: ($ev | type == "array" and length > 0),
-      detail: ("sessionEvidence is " + ($ev | type) + " with " + ($sessions | length | tostring) + " session(s), " + ([ $sessions[].facts | length ] | add | tostring) + " fact(s)") },
+    # The receipt carries the field itself (an absent key is not null), and what it holds agrees with the trace:
+    # a session opened means evidence for it, and no session opened means the field says so, as null.
+    { check: "evidence-present",
+      ok: (($r | type == "object" and has("sessionEvidence"))
+           and (if ($opened | length) > 0 then ($ev | type == "array" and length > 0) else ($ev == null) end)),
+      detail: ("the receipt " + (if ($r | type == "object" and has("sessionEvidence")) then "has" else "lacks" end) + " the sessionEvidence field, "
+               + (if $ev == null then "null" else "an array of " + ($sessions | length | tostring) + " session(s) and " + ([ $sessions[].facts | length ] | add | tostring) + " fact(s)" end)
+               + "; the trace opened " + ($opened | length | tostring) + " session(s)") },
 
     { check: "every-evidence-session-is-one-the-provider-opened",
       ok: ([ $sessions[] | .session as $s | ($opened | map(.session) | index($s)) != null ] | all),

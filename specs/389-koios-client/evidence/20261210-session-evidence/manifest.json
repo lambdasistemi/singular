@@ -2,8 +2,8 @@
   "files": [
     {
       "path": "check/check-smoke.jq",
-      "sha256": "4b71f70edb981b5c6f775ab350b4f345a26593de665c4e0e27d13d79d87a38c6",
-      "bytes": 5936
+      "sha256": "0d3c5ff13b9e04bd8229b45905f0409c3b03cfe46573b4c458daf66525c3b640",
+      "bytes": 6527
     },
     {
       "path": "check/check-smoke.sh",
@@ -12,8 +12,8 @@
     },
     {
       "path": "check/checks.tsv",
-      "sha256": "ee6fa9c77bae876fb69f19e8c56dcf79d257dec97593f782ae7cfe22de7d5907",
-      "bytes": 6409
+      "sha256": "5b9d9ae80806dceaed2f3cd2fdf16c1dac68348930f467e7f4839c8d2e64fea3",
+      "bytes": 6704
     },
     {
       "path": "check/tamper-controls.tsv",
@@ -37,8 +37,8 @@
     },
     {
       "path": "results.json",
-      "sha256": "c798dbdf4363d60e1f7188781961517be58ca95163679f14b1ae98ec6eb2f210",
-      "bytes": 659
+      "sha256": "935d7de1d7f4ad1984a2bf0b04f263aa66d62e8889abb533a6823443102469c0",
+      "bytes": 3200
     },
     {
       "path": "staged/create.phase.jsonl",
@@ -47,8 +47,8 @@
     },
     {
       "path": "staged/create.receipt.json.gz",
-      "sha256": "1a5439a8efcbbe6accf8aa14645e189569d03de49006546655dceee410ff2eec",
-      "bytes": 1666853
+      "sha256": "0398baffe4e5483a71de7566396a48b4c7521617fbc796d46544c8412b99b62d",
+      "bytes": 1666785
     },
     {
       "path": "staged/create.trace.jsonl",
@@ -62,8 +62,8 @@
     },
     {
       "path": "staged/insert.receipt.json.gz",
-      "sha256": "0b0b26caa79b7f8819c039824ce7be7419b4b95545bbafb475f07c602cde68cd",
-      "bytes": 1094165
+      "sha256": "75dd9a1442bb94be1f0f433e148a937e190a327f78728cfc25c7afc64476d281",
+      "bytes": 1094121
     },
     {
       "path": "staged/insert.trace.jsonl",

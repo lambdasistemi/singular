@@ -1,3 +1,3 @@
 {"command":"update","event":"command-started","level":"what","scope":[]}
 {"errorClass":null,"event":"refused","kind":"client","level":"what","scope":[]}
-{"command":"update","elapsedMs":10.342,"event":"command-ended","level":"what","outcome":"client-refusal","scope":[]}
+{"command":"update","elapsedMs":7.065,"event":"command-ended","level":"what","outcome":"client-refusal","scope":[]}

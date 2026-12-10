@@ -1,0 +1,8 @@
+control	case	verifier_exit	failed_checks
+untouched-copy	insert	0	
+field-removed-from-a-refusal-before-any-session	insert	1	evidence-present
+null-changed-to-an-empty-list	insert	1	evidence-present
+evidence-invented-for-a-session-never-opened	update	1	evidence-present|every-evidence-session-is-one-the-provider-opened|receipt-binding-is-the-binding-the-trace-names
+field-removed-from-a-refusal-update	update	1	evidence-present
+field-removed-from-a-refusal-terminate	terminate	1	evidence-present
+evidence-absent	inspect-alice	1	evidence-present|a-session-without-evidence-made-no-http-exchange

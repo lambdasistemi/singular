@@ -43,7 +43,7 @@ compares the receipt with what the provider emitted while the command ran, its n
 with the receipt itself: every session in the receipt is one the provider opened, with the binding the trace names; the
 trace and the phase log saw the same sessions; every read the provider traced has a fact; every failure it traced has a
 `Refused` fact whose first word is the traced constructor; the raw exchanges of a session in the receipt are exactly the
-exchanges the trace names; a session without evidence made no network exchange. The checks can fail: nine edits of
+exchanges the trace names; a session without evidence made no network exchange; the receipt carries the `sessionEvidence` field itself, an array when the trace opened a session and `null` when it opened none. The checks can fail: nine edits of
 copies of real receipts (a session id rewritten consistently, a refusal flipped to `Unverified`, a refusal's
 constructor changed, a fact dropped, a raw exchange dropped, a binding changed, a network changed, the evidence removed,
 a verdict invented) each fail at least one named check, and an untouched copy passes
@@ -73,37 +73,44 @@ are beside them (`check/check-smoke.sh`, `check/check-smoke.jq`).
 # The same five commands at the merged head, 10 December 2026
 
 The branch was then merged with main, and the five commands were run again, unchanged, on the same registry, at commit
-`14190d13d3892b17d85bfb9dcaa93ccbde3d2f6c`. They no longer behave as above, and the cause is main's change, not the
+`f2e06ada60306df5567c772f41a3c402939e0e7e`. They no longer behave as above, and the cause is main's change, not the
 receipts': this table states what changed, with no claim that the two runs are equivalent. The files are in
-[evidence/20261210-merged-head](evidence/20261210-merged-head/manifest.json) with the commands and wall times in
-[results.json](evidence/20261210-merged-head/results.json).
+[evidence/20261210-merged-head](evidence/20261210-merged-head/manifest.json), with each command as run, its exit status
+and its wall time in [results.json](evidence/20261210-merged-head/results.json).
 
-| Command | Outcome before the merge | Outcome at the merged head | Wall time | Receipt size | Sessions | Facts | Checks passed |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `registry inspect`, key `alice` | `terminal`, exit 0 | `unavailable` at the read `locator`, exit 1 | 1019 ms | 27 KB | 1 | 3 | 12 of 12 |
-| staged create | `waiting-for-signatures`, exit 19 | refused, exit 10: "create stopped after staging 2 unsigned transaction(s), before its bundle was written: none was signed, sent or confirmed, and no bundle file was written" | 28601 ms | 10.4 MB | 8 | 100 | 11 of 12 |
-| staged insert | `waiting-for-signatures`, exit 19 | refused at once, exit 10: `state-token-foreign-release` | 107 ms | 383 B | 0 | 0 | 11 of 12 |
-| staged update | refused: holding not on the chain | the same refusal as insert, exit 10 | 155 ms | 383 B | 0 | 0 | 11 of 12 |
-| staged terminate | refused: holding not on the chain | the same refusal as insert, exit 10 | 132 ms | 386 B | 0 | 0 | 11 of 12 |
+| Command | Outcome before the merge | Outcome at the merged head | Wall time | Receipt size | Sessions | Facts | `sessionEvidence` | Checks passed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `registry inspect`, key `alice` | `terminal`, exit 0 | `unavailable` at the read `locator`, exit 1 | 934 ms | 27 KB | 1 | 3 | an array of one session | 12 of 12 |
+| staged create | `waiting-for-signatures`, exit 19 | refused, exit 10: "create stopped after staging 2 unsigned transaction(s), before its bundle was written: none was signed, sent or confirmed, and no bundle file was written" | 27109 ms | 10.4 MB | 8 | 100 | an array of eight sessions | 11 of 12 |
+| staged insert | `waiting-for-signatures`, exit 19 | refused at once, exit 10: `state-token-foreign-release` | 60 ms | 412 B | 0 | 0 | `null` | 12 of 12 |
+| staged update | refused: holding not on the chain | the same refusal as insert, exit 10 | 67 ms | 412 B | 0 | 0 | `null` | 12 of 12 |
+| staged terminate | refused: holding not on the chain | the same refusal as insert, exit 10 | 59 ms | 415 B | 0 | 0 | `null` | 12 of 12 |
 
 What changed on this registry:
 
 - The release table now names another state script (`503f97525d523cffcca969d2f3913471050c72c74d03610633d22a6f`) than the
   registry's (`499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679`), so insert, update and terminate refuse
-  with `state-token-foreign-release` before they open a session. Their receipts say so themselves: `sessionEvidence` is
-  `null`, and no provider read is left to show.
+  with `state-token-foreign-release` before they open a session. A refusal that comes before any session carries the
+  field `sessionEvidence` as `null`: the receipt of such a refusal says that no session was opened, and no provider read
+  is left to show. (A first run at the merge, at `14190d13d3892b17d85bfb9dcaa93ccbde3d2f6c`, showed these three receipts
+  without the field; the commands now write it, and the receipts here are those of this run as emitted.)
 - The reader reads the registry's locator and configuration between the active token and the state. The demonstration
   registry predates them, so `registry inspect` answers `unavailable` at the read `locator`, after three facts.
 - The staged create refuses and writes no bundle, after eight sessions of evidence and a hundred facts.
-- Four checks do not pass ([checks.tsv](evidence/20261210-merged-head/check/checks.tsv)). `evidence-present` fails in
-  insert, update and terminate because no session was opened. In create `every-read-the-provider-traced-has-a-fact`
-  fails with 115 traced provider reads and 100 facts: three sessions that only read an output of a staged transaction
-  (one read each, as in the run above) record no fact, and three sessions record four fewer facts than they traced reads;
-  which reads those are was not established.
+- One check does not pass ([checks.tsv](evidence/20261210-merged-head/check/checks.tsv)): in create,
+  `every-read-the-provider-traced-has-a-fact` fails with 115 traced provider reads and 100 facts. Three sessions that
+  only read an output of a staged transaction (one read each, as in the run above) record no fact, and three sessions
+  record four fewer facts than they traced reads; which reads those are was not established.
+
+The checks of this run are the verifier above, which requires the receipt to carry the `sessionEvidence` field itself: an
+absent field is not read as `null`, and `null` is the right answer exactly when the trace opened no session. Seven edits
+of copies of these receipts (the field removed from the refusals of insert, update and terminate, the `null` changed to an
+empty list, evidence invented for a session never opened, the evidence removed from the inspect document) each fail a
+named check, and an untouched copy passes
+([tamper-controls.tsv](evidence/20261210-merged-head/check/tamper-controls.tsv)).
 
 As a limit: no registry compatible with the merged head exists on preprod, and one cannot be created under this
-ticket's read-only fence, so the receipts are shown at the merged head only on the refusal paths and on create. The
-tamper controls were run on the run above and not repeated here.
+ticket's read-only fence, so the receipts are shown at the merged head only on the refusal paths and on create.
 
 ---
 
