@@ -74,6 +74,9 @@ import Data.Aeson qualified as Aeson
     )
 import Data.ByteString qualified as BS
     ( ByteString
+    , concat
+    , isInfixOf
+    , length
     , readFile
     , replicate
     )
@@ -1248,8 +1251,18 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                 `shouldBe` Just (Aeson.toJSON asked)
                             (valueAt "result" source >>= valueAt "status")
                                 `shouldBe` Just (Aeson.toJSON status)
-                            (valueAt "result" source >>= textAt "bodyHex")
-                                `shouldBe` Just (TE.decodeUtf8 (B16.encode body))
+                            if status < 300
+                                then
+                                    (valueAt "result" source >>= textAt "bodyHex")
+                                        `shouldBe` Just (TE.decodeUtf8 (B16.encode body))
+                                else do
+                                    -- the bytes of a refusal stay out of the public evidence
+                                    (valueAt "result" source >>= textAt "bodyHex")
+                                        `shouldBe` Nothing
+                                    (valueAt "result" source >>= valueAt "bodyOmitted")
+                                        `shouldBe` Just (Aeson.Bool True)
+                                    (valueAt "result" source >>= valueAt "bodyBytes")
+                                        `shouldBe` Just (Aeson.toJSON (BS.length body))
                         other ->
                             fail
                                 ( "not one exchange of the startup read: "
@@ -1335,6 +1348,49 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                 ( "two answers were served, not "
                                     <> show (length other)
                                 )
+            it
+                "the public trace and receipt carry the safe fields of a refusal and none of the text the service sent"
+                $ withStateRig
+                $ \rig ->
+                    forM_
+                        [ (startupAnswers !! 1, "RefusedByServer 403", marker403)
+                        , (serverFailing, "ServerFailing 500", marker500)
+                        ]
+                        $ \(answer, safe, marker) -> do
+                            startup <- refusedAtStartup rig answer
+                            startupExit startup `shouldBe` ExitFailure 12
+                            -- everything public the command wrote: the receipt as printed,
+                            -- and every line of the narrated trace
+                            forM_
+                                [ ("receipt", startupOut startup)
+                                , ("trace", startupTraceBytes startup)
+                                ]
+                                $ \(surface, bytes) ->
+                                    forM_ [marker, B16.encode marker] $ \needle ->
+                                        (surface, needle `BS.isInfixOf` bytes)
+                                            `shouldBe` (surface :: String, False)
+                            -- the safe fields of the refusal are there, in the trace and in
+                            -- the receipt
+                            (opened, _) <- case openedSessions startup of
+                                [one] -> pure one
+                                other ->
+                                    fail
+                                        ( "the provider opened "
+                                            <> show (length other)
+                                            <> " sessions, not one"
+                                        )
+                            detail <- case failedReads opened startup of
+                                [line] | Just text <- textAt "refusal" line -> pure text
+                                other ->
+                                    fail
+                                        ( "not one failed provider read with a refusal: "
+                                            <> show (length other)
+                                        )
+                            forM_
+                                ["ClientFailure", "call=cli_protocol_params", "attempts=1", safe]
+                                $ \field -> detail `shouldSatisfy` T.isInfixOf field
+                            maybe "" T.unpack (textAt "reason" (startupReceipt startup))
+                                `shouldContain` T.unpack detail
 
 {- | How the service answers the startup read of the protocol parameters: a
 well-formed answer of another shape, and an error body. They leave different
@@ -1343,8 +1399,19 @@ refusals.
 startupAnswers :: [(Int, BS.ByteString)]
 startupAnswers =
     [ (200, "[{\"not\":\"protocol parameters\"}]")
-    , (200, "{\"error\":\"maintenance window\"}")
+    , (403, "<html>" <> marker403 <> " the service says no</html>")
     ]
+
+{- | A failing service. The transport retries it before it gives up, so it
+answers in seconds: it is run once, by the example that needs a server error.
+-}
+serverFailing :: (Int, BS.ByteString)
+serverFailing = (500, "{\"detail\":\"" <> marker500 <> "\"}")
+
+-- | Harmless synthetic text the service sends in its refusals.
+marker403, marker500 :: BS.ByteString
+marker403 = "SYNTHETIC-BODY-MARKER-403-9f31c2"
+marker500 = "SYNTHETIC-BODY-MARKER-500-ab47d0"
 
 -- | The network magic the loopback service serves and the command is told.
 servedMagic :: Int
@@ -1370,6 +1437,10 @@ data Startup = Startup
     , startupRequests :: [Seen]
     -- ^ what the service saw
     , startupTrace :: [Aeson.Value]
+    , startupOut :: BS.ByteString
+    -- ^ what the command printed as its receipt
+    , startupTraceBytes :: BS.ByteString
+    -- ^ every narrated trace line, as written
     }
 
 refusedAtStartup :: Rig -> (Int, BS.ByteString) -> IO Startup
@@ -1414,6 +1485,8 @@ refusedAtStartup rig (status, body) = do
                 , startupReceipt = receipt
                 , startupRequests = requests
                 , startupTrace = mapMaybe (Aeson.decodeStrict . renderJsonLine) events
+                , startupOut = out
+                , startupTraceBytes = BS.concat (map renderJsonLine events)
                 }
 
 -- | The sessions the provider opened, with how each was bound.
