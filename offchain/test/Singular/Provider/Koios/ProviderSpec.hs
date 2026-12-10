@@ -150,6 +150,10 @@ import Singular.Registry.SessionEvidence
     )
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signedTx)
+import Singular.Registry.StateToken
+    ( IdentityRefusal (..)
+    , findStateOutput
+    )
 import Singular.Registry.SyntheticTime (syntheticTime)
 import Singular.Registry.Terminal (newCapabilities)
 import Singular.Registry.TimeSource (loadPinnedSource)
@@ -1265,6 +1269,82 @@ spec = describe "Koios ledger provider constructor" $ do
                     ]
                 )
         Set.null (openSessions state) `shouldBe` True
+
+    it
+        "refuses an asset_utxos row that does not hold the asked asset, naming the call and the output"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                plain = (TxIn (keyOf funding) (TxIx 0), plainOutput)
+                client = outputClient [token] [token, plain] [parent, funding]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                plainReference = Wire.txIdHex (keyOf funding) <> "#0"
+                (result, state) =
+                    runState
+                        ( acquire provider (Latest (Network 1)) $ \session ->
+                            traverse
+                                (fmap (fmap value) . outputs session)
+                                [ HoldingAsset asset
+                                , AnyOf (HoldingAsset asset NE.:| [AtAddress payer])
+                                ]
+                        )
+                        initialProviderState
+            case result of
+                Right
+                    [Left (BackendReadFailure direct), Left (BackendReadFailure composed)] ->
+                        forM_ [direct, composed] $ \reason -> do
+                            reason `shouldSatisfy` Text.isInfixOf "asset_utxos"
+                            reason `shouldSatisfy` Text.isInfixOf plainReference
+                other -> expectationFailure ("not refused by name: " <> show other)
+            Set.null (openSessions state) `shouldBe` True
+
+    it
+        "returns rows that hold the asked asset unchanged, whatever else of its policy they hold"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                sibling = AssetName "sibling"
+                both =
+                    tokenOutput
+                        & valueTxOutL
+                            .~ MaryValue
+                                (Coin 2_000_000)
+                                ( MultiAsset
+                                    ( Map.singleton
+                                        (fst asset)
+                                        (Map.fromList [(snd asset, 1), (sibling, 7)])
+                                    )
+                                )
+                held = (TxIn (keyOf parent) (TxIx 0), both)
+                client = outputClient [held] [held] [parent]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                (result, _) =
+                    runState
+                        ( acquire provider (Latest (Network 1)) $ \session ->
+                            fmap (fmap value) (outputs session (HoldingAsset asset))
+                        )
+                        initialProviderState
+            result `shouldBe` Right (Right [held])
+
+    it
+        "a refusal of the asset read reaches the state read as a provider failure, not an empty registry"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                plain = (TxIn (keyOf funding) (TxIx 0), plainOutput)
+                client = outputClient [token] [token, plain] [parent, funding]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                (result, _) =
+                    runState
+                        (acquire provider (Latest (Network 1)) (findStateOutput asset))
+                        initialProviderState
+            case result of
+                Right (Left (IdentityUnreadable (BackendReadFailure _))) -> pure ()
+                other -> expectationFailure ("not a provider read failure: " <> show other)
 
     it "keeps policy identity when asset names are equal" $ do
         source <- timeSource
