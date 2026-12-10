@@ -413,6 +413,7 @@ foldStory =
                         401.0
                         (Answered Nothing)
                         Nothing
+                        Nothing
                     )
                 )
             )
@@ -428,6 +429,7 @@ foldStory =
                         (Just "koios-1")
                         402.5
                         (Answered (Just 3))
+                        Nothing
                         Nothing
                     )
                 )
@@ -678,6 +680,7 @@ genQuery =
                 <*> chooseInteger (0, 100)
                 <*> chooseInteger (0, 10_000)
             )
+        <*> genMaybe genText
 
 genOpening :: Gen ViewOpening
 genOpening =
@@ -1209,19 +1212,29 @@ lineKinds =
     [ query
         ( Read
             ( Queried
-                (Query "utxosAt" "node" Nothing 1.5 (Answered (Just 3)) Nothing)
+                (Query "utxosAt" "node" Nothing 1.5 (Answered (Just 3)) Nothing Nothing)
             )
         )
         answered
     , query
         ( Read
             ( Queried
-                (Query "evaluateTx" "local" Nothing 1.5 (QueryFailed failure) Nothing)
+                ( Query
+                    "evaluateTx"
+                    "local"
+                    Nothing
+                    1.5
+                    (QueryFailed failure)
+                    Nothing
+                    Nothing
+                )
             )
         )
         failedQuery
     , query
-        (Read (Queried (Query "indexAdmit" "node" Nothing 1.5 Lagged Nothing)))
+        ( Read
+            (Queried (Query "indexAdmit" "node" Nothing 1.5 Lagged Nothing Nothing))
+        )
         answered
     ,
         ( how'
@@ -1233,6 +1246,7 @@ lineKinds =
                         (Just "koios-1")
                         1.5
                         (Answered (Just 2))
+                        Nothing
                         Nothing
                     )
                 )
@@ -1249,6 +1263,7 @@ lineKinds =
                     1.5
                     (Answered Nothing)
                     Nothing
+                    Nothing
                 )
             )
         )
@@ -1262,6 +1277,7 @@ lineKinds =
                     (Just "koios-1")
                     1.5
                     (QueryFailed failure)
+                    Nothing
                     Nothing
                 )
             )

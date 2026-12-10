@@ -908,6 +908,7 @@ queryJson Query{..} =
             Answered size -> ["outcome" .= ("answered" :: Text), "size" .= size]
             Lagged -> ["outcome" .= ("lagged" :: Text)]
             QueryFailed c -> ("outcome" .= ("failed" :: Text)) : failure c
+        <> maybe [] (\text -> ["refusal" .= text]) queryRefusal
 
 openingJson :: ViewOpening -> [Pair]
 openingJson = \case
@@ -1139,6 +1140,7 @@ howParser name o = case name of
             <*> o .: "elapsedMs"
             <*> pure end
             <*> o .:? "work"
+            <*> o .:? "refusal"
     openingParser = do
         view <- o .: "view"
         case view :: Text of

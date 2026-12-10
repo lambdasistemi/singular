@@ -82,6 +82,7 @@ newIORuntime tracer sink = do
                                     , queryElapsed = ms
                                     , queryEnd = either QueryFailed (endOf . snd) end
                                     , queryWork = either (const Nothing) (workOf . snd) end
+                                    , queryRefusal = Nothing
                                     }
                         )
                         ( do

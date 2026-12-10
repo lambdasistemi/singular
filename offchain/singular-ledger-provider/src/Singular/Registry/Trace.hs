@@ -119,6 +119,11 @@ data Query = Query
     , queryEnd :: QueryEnd
     , queryWork :: Maybe QueryWork
     -- ^ Transport answer measurements; absent for purely local computations.
+    , queryRefusal :: Maybe Text
+    {- ^ The rendering of a refusal a provider returned as a value, beside its
+    class; absent for an answered read, for a thrown exception and for every
+    exchange.
+    -}
     }
     deriving stock (Eq, Show, Data)
 
@@ -327,6 +332,7 @@ tracedQuery tracer source session name size =
                 , queryElapsed = ms
                 , queryEnd = either QueryFailed (Answered . size) end
                 , queryWork = Nothing
+                , queryRefusal = Nothing
                 }
 
 -- | The current time, ISO-8601 UTC, to the millisecond.

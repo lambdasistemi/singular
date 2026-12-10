@@ -638,8 +638,10 @@ With `--trace-format json`, or a `file:PATH` sink, each event is one JSON
 object on its own line, written as it happens: its `level` (`what` or `how`),
 its `scope` (outermost first) and its `event` with that event's fields, in
 full. The last line of every stream is `command-ended`, naming the command,
-the outcome class of its receipt and its elapsed time. No event carries a signing key or the text of a failure: a failure
-names only its type.
+the outcome class of its receipt and its elapsed time. No event carries a signing key or the message of a thrown
+exception: such a failure names only its type. A read the provider refuses by returning a refusal also carries, in a
+`refusal` field beside its class, the rendering of that refusal: the text the receipt's session evidence records for the
+same read.
 
 ```sh
 open-datum fold --pending "$pending" --state-dir ./reg --blueprint onchain/plutus.json \
