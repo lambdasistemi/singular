@@ -13,7 +13,21 @@ module Singular.CLI.InspectSpec (spec) where
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.Api.Scripts.Data (Datum (..), binaryDataToData)
+import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
+import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
+import Cardano.Ledger.Api.Scripts.Data
+    ( Data (..)
+    , Datum (..)
+    , binaryDataToData
+    )
+import Cardano.Ledger.Api.Tx (mkBasicTx, txIdTx, witsTxL)
+import Cardano.Ledger.Api.Tx.Body
+    ( feeTxBodyL
+    , inputsTxBodyL
+    , mintTxBodyL
+    , mkBasicTxBody
+    , outputsTxBodyL
+    )
 import Cardano.Ledger.Api.Tx.Out
     ( TxOut
     , addrTxOutL
@@ -21,10 +35,12 @@ import Cardano.Ledger.Api.Tx.Out
     , mkBasicTxOut
     , valueTxOutL
     )
+import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
 import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (..))
 import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
 import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Credential
     ( Credential (..)
@@ -32,14 +48,19 @@ import Cardano.Ledger.Credential
     )
 import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Mary.Value
-    ( MaryValue (..)
+    ( AssetName
+    , MaryValue (..)
     , MultiAsset (..)
+    , PolicyID (..)
     )
+import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
 import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (forM_)
 import Control.Tracer (Tracer, nullTracer)
 import Data.Aeson
     ( Value (..)
+    , decodeStrict'
     , eitherDecodeStrict'
     , encode
     , object
@@ -51,9 +72,12 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as LBS
+import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
+import Data.Sequence.Strict qualified as StrictSeq
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -69,7 +93,7 @@ import Singular.CLI.CommandRunSpec
     )
 import Singular.CLI.Packaged (neutralPackaged)
 import Singular.CLI.Root (runPackagedVia)
-import Singular.CLI.Session (Env (..))
+import Singular.CLI.Session (Env (..), koiosEnv)
 import Singular.CLI.Trace (Trace)
 import Singular.CLI.Version (releaseTag)
 import Singular.Provider.Koios.Client qualified as Client
@@ -84,7 +108,7 @@ import Singular.Provider.Koios.Http
     )
 import Singular.Provider.Koios.Provider (koiosProvider)
 import Singular.Provider.Koios.Runtime (newIORuntime)
-import Singular.Provider.Koios.Scripted (pageAnswer)
+import Singular.Provider.Koios.Scripted (assetTxRow, pageAnswer)
 import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Address (renderRegistryAddress)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -102,7 +126,7 @@ import Singular.Registry.ContractTable
     , servingOf
     , tableRows
     )
-import Singular.Registry.Deployment (parseOutRef)
+import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence (Evidenced (..))
 import Singular.Registry.LedgerProvider qualified as LP
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
@@ -112,9 +136,11 @@ import Singular.Registry.TrieState
     ( RegistryIdentity (..)
     , StatePolicyId (..)
     )
-import Singular.Registry.TxBuilder.Internal (mkInlineDatum)
+import Singular.Registry.TxBuilder.BookingFixture (payer)
+import Singular.Registry.TxBuilder.Internal (emptyRoot, mkInlineDatum)
 import Singular.State.Lineage (registryAsset)
 import Singular.State.Preimage (activeTokenName, stateTokenName)
+import Singular.State.Records (genesisRedeemer, stateDatum)
 import System.Exit (ExitCode (..))
 import Test.Hspec
 
@@ -359,6 +385,73 @@ spec = describe "inspect a registry key without a signer" $ do
                         forM_ ["CallAssetUtxos", T.replicate 64 "a" <> "#0"] $ \named ->
                             field "reason" document
                                 `shouldSatisfy` maybe False (\v -> named `T.isInfixOf` T.pack (show v))
+    describe
+        "inspect over the ordinary Koios environment, reading the active token and then the state token" $ do
+        let run rowsOf = withCreated $ \created ->
+                (,) created <$> inspectOverKoios created (rowsOf created)
+            askedNames served =
+                [ name
+                | seen <- served
+                , seenPath seen == "/asset_utxos"
+                , (_, name) <- askedAssets seen
+                ]
+            callsOf name document = do
+                Object measured <- field "queryWork" document
+                Object reads' <- KM.lookup "reads" measured
+                Object counts <- KM.lookup name reads'
+                KM.lookup "calls" counts
+            reasonOf document = case field "reason" document of
+                Just (String why) -> why
+                other -> T.pack ("no reason: " <> show other)
+        it
+            "identifies a genuine state output, asking the service for the active token and then, separately, for the state token"
+            $ do
+                (created, (code, document, served)) <-
+                    run (\created -> [servedRow (createdState created)])
+                code `shouldBe` ExitSuccess
+                field "answer" document `shouldBe` Just (String "never-registered")
+                field "stateOutput" document
+                    `shouldBe` Just (String (renderOutRef (fst (createdState created))))
+                field "root" document
+                    `shouldBe` Just (String (TE.decodeUtf8 (B16.encode emptyRoot)))
+                askedNames served
+                    `shouldBe` map
+                        Wire.assetNameHex
+                        [createdActive created, createdStateName created]
+                callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
+                forM_ ["asset_txs", "tx_info", "tx_cbor"] $ \history ->
+                    callsOf history document `shouldSatisfy` (/= Nothing)
+        it
+            "answers that the state output was not found, after asking for both tokens, when the service holds none"
+            $ do
+                (created, (code, document, served)) <- run (const [])
+                code `shouldBe` ExitFailure 1
+                field "answer" document `shouldBe` Just (String "unavailable")
+                field "read" document `shouldBe` Just (String "state")
+                reasonOf document
+                    `shouldBe` "the registry's state output was not found"
+                askedNames served
+                    `shouldBe` map
+                        Wire.assetNameHex
+                        [createdActive created, createdStateName created]
+                callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
+                callsOf "asset_txs" document `shouldBe` Nothing
+        it
+            "answers a provider read failure naming the call and the output, not a missing state, when the state row does not hold the exact token"
+            $ do
+                (created, (code, document, _)) <-
+                    run (\created -> [servedRow (createdForeign created)])
+                code `shouldBe` ExitFailure 1
+                field "answer" document `shouldBe` Just (String "unavailable")
+                field "read" document `shouldBe` Just (String "state")
+                let why = reasonOf document
+                why `shouldSatisfy` T.isInfixOf "asset_utxos"
+                why
+                    `shouldSatisfy` T.isInfixOf
+                        (renderOutRef (fst (createdForeign created)))
+                why
+                    `shouldNotBe` "the registry's state output was not found"
+                callsOf "asset_txs" document `shouldBe` Nothing
   where
     field key (Object o) = KM.lookup key o
     field _ _ = Nothing
@@ -610,3 +703,180 @@ withQuantity quantity = \case
                     fields
                 )
     other -> other
+
+{- | A registry created by one genesis transaction, in ledger types, as the
+loopback server serves it: the transaction mints the state token once into an
+output at the state address with the empty root.
+-}
+data Created = Created
+    { createdAddress :: Text
+    , createdActive :: AssetName
+    -- ^ The active token's name for the key the command reads
+    , createdStateName :: AssetName
+    , createdSeed :: (TxIn, TxOut ConwayEra)
+    , createdGenesis :: ConwayTx
+    , createdState :: (TxIn, TxOut ConwayEra)
+    , createdForeign :: (TxIn, TxOut ConwayEra)
+    {- ^ An output at the state address that holds the active token, not the
+    state token
+    -}
+    }
+
+withCreated :: (Created -> IO a) -> IO a
+withCreated use = do
+    table <- loadContractTable >>= either (fail . T.unpack) pure
+    identity <- case applicationRows table of
+        one : _ -> pure one
+        [] -> fail "packaged release table has no application"
+    seed <- either fail pure (parseOutRef (T.replicate 64 "a" <> "#0"))
+    let registry =
+            RegistryIdentity
+                (StatePolicyId (appliedStatePolicy identity))
+                (stateTokenName seed)
+        active = activeTokenName registry "my-key"
+    asset@(policy, stateName) <-
+        maybe
+            (fail "registry asset is malformed")
+            pure
+            (registryAsset registry)
+    address <-
+        maybe
+            (fail "registry address cannot be rendered")
+            pure
+            (renderRegistryAddress 42 asset)
+    let PolicyID stateScript = policy
+        stateAddress = Addr Testnet (ScriptHashObj stateScript) StakeRefNull
+        tokens name = MultiAsset (Map.singleton policy (Map.singleton name 1))
+        holding name = MaryValue (Coin 3000000) (tokens name)
+        stateOut =
+            mkBasicTxOut stateAddress (holding stateName)
+                & datumTxOutL
+                    .~ mkInlineDatum (stateDatum emptyRoot)
+        foreignOut =
+            mkBasicTxOut stateAddress (holding active)
+                & datumTxOutL
+                    .~ mkInlineDatum (stateDatum emptyRoot)
+        seedOut =
+            mkBasicTxOut payer (MaryValue (Coin 10000000) (MultiAsset Map.empty))
+        genesis =
+            mkBasicTx
+                ( mkBasicTxBody
+                    & inputsTxBodyL .~ Set.singleton seed
+                    & outputsTxBodyL .~ StrictSeq.singleton stateOut
+                    & mintTxBodyL .~ tokens stateName
+                    & feeTxBodyL .~ Coin 200000
+                )
+                & witsTxL . rdmrsTxWitsL
+                    .~ Redeemers
+                        ( Map.singleton
+                            (ConwayMinting (AsIx 0))
+                            (Data (genesisRedeemer seed), ExUnits 1 1)
+                        )
+        created = txIdTx genesis
+    use
+        Created
+            { createdAddress = address
+            , createdActive = active
+            , createdStateName = stateName
+            , createdSeed = (seed, seedOut)
+            , createdGenesis = genesis
+            , createdState = (TxIn created (TxIx 0), stateOut)
+            , createdForeign = (TxIn created (TxIx 1), foreignOut)
+            }
+
+{- | The ordinary @registry inspect@ for the registry's key, over the
+shipping Koios environment and a loopback server. The server tells the
+active token's query from the state token's by the asset the request names:
+the active token is held by nothing, the state token's rows are the ones
+given, and the registry's history is its genesis transaction.
+-}
+inspectOverKoios
+    :: Created -> [Value] -> IO (ExitCode, Value, [Seen])
+inspectOverKoios created stateRows =
+    withFakeKoios scene $ \url served -> do
+        (code, out, _) <-
+            captured
+                ( runPackagedVia
+                    koiosEnv
+                    neutralPackaged
+                    (pure Nothing)
+                    (line url)
+                    []
+                )
+        document <- either fail pure (eitherDecodeStrict' out)
+        (,,) code document <$> served
+  where
+    TxIn genesisId _ = fst (createdState created)
+    line url =
+        [ "registry"
+        , "inspect"
+        , "--registry"
+        , T.unpack (createdAddress created)
+        , "--koios-url"
+        , T.unpack url
+        , "--key"
+        , "my-key"
+        , "--json"
+        , "--query-work"
+        ]
+    scene seen _ = case seenPath seen of
+        "/genesis" ->
+            respond 200 [] (jsonBytes [object ["networkmagic" .= (42 :: Int)]])
+        "/asset_utxos" -> case map snd (askedAssets seen) of
+            [name]
+                | name == Wire.assetNameHex (createdActive created) -> paged seen []
+                | name == Wire.assetNameHex (createdStateName created) ->
+                    paged seen stateRows
+            _ -> respond 400 [] "an asset query this registry never makes"
+        "/asset_txs" ->
+            paged seen [assetTxRow (Wire.txIdHex genesisId) 500 20]
+        "/tx_info" -> respond 200 [] (jsonBytes [informed])
+        "/tx_cbor" -> respond 200 [] (jsonBytes [serialized])
+        _ -> respond 404 [] "none"
+    paged seen rows =
+        let number name fallback =
+                maybe fallback (read . T.unpack) (lookup name (seenQuery seen))
+        in  case pageAnswer rows (number "offset" 0) (number "limit" 1000) of
+                Client.Exchange _ (Right a) _ ->
+                    respond 200 (Client.answerHeaders a) (Client.answerBody a)
+                _ -> respond 500 [] "no answer"
+    jsonBytes = LBS.toStrict . encode
+    informed =
+        object
+            [ "tx_hash" .= Wire.txIdHex genesisId
+            , "block_height" .= (20 :: Int)
+            , "inputs" .= [resolved (createdSeed created)]
+            , "reference_inputs" .= ([] :: [Value])
+            , "outputs" .= [resolved (createdState created)]
+            , "valid_contract" .= True
+            ]
+    serialized =
+        object
+            [ "tx_hash" .= Wire.txIdHex genesisId
+            , "cbor"
+                .= TE.decodeUtf8
+                    ( B16.encode
+                        (serialize' (eraProtVerHigh @ConwayEra) (createdGenesis created))
+                    )
+            , "valid_contract" .= True
+            ]
+    resolved pair@(_, output) = case servedRow pair of
+        Object fields ->
+            Object
+                ( KM.insert
+                    "payment_addr"
+                    (object ["bech32" .= Wire.renderAddress (output ^. addrTxOutL)])
+                    fields
+                )
+        other -> other
+
+-- | The (policy, name) pairs a request body asks the asset query for.
+askedAssets :: Seen -> [(Text, Text)]
+askedAssets seen = case decodeStrict' (seenBody seen) of
+    Just (Object body)
+        | Just (Array entries) <- KM.lookup "_asset_list" body ->
+            [ (policy, name)
+            | Array pair <- toList entries
+            , [String policy, String name] <- [toList pair]
+            ]
+    _ -> []
