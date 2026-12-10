@@ -587,5 +587,250 @@
     },
     "phase_log": "staged/insert.phase.jsonl",
     "command": "SINGULAR_LOG=$SCRATCH/insert.phase.jsonl open-datum insert --state-dir $SCRATCH/state-insert-phase --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key smoke-389 --payload $SCRATCH/payload-plain.json --deposit 3000000 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2 --bundle $SCRATCH/insert-phase.bundle --receipt $SCRATCH/insert-phase.receipt.json"
+  },
+  {
+    "name": "create-open-datum-with-phase-log",
+    "exit": 19,
+    "wall_ms": 19028,
+    "outcome": "waiting-for-signatures",
+    "reason": null,
+    "evidence": "staged/create.phase-run.out",
+    "phase_log": "staged/create.phase.jsonl",
+    "phase_query_durations": {
+      "address_utxos": {
+        "calls": 20,
+        "total_ms": 9671.298,
+        "max_ms": 645.628
+      },
+      "cli_protocol_params": {
+        "calls": 6,
+        "total_ms": 1759.144,
+        "max_ms": 632.433
+      },
+      "evaluateTx": {
+        "calls": 4,
+        "total_ms": 10767.266,
+        "max_ms": 2906.238
+      },
+      "ledgerHorizon": {
+        "calls": 1,
+        "total_ms": 0.021,
+        "max_ms": 0.021
+      },
+      "network-time": {
+        "calls": 6,
+        "total_ms": 1.901,
+        "max_ms": 0.536
+      },
+      "posixMsToSlot": {
+        "calls": 1,
+        "total_ms": 0.013,
+        "max_ms": 0.013
+      },
+      "protocolMajorGuard": {
+        "calls": 2,
+        "total_ms": 1154.876,
+        "max_ms": 853.939
+      },
+      "reference_script_utxos": {
+        "calls": 2,
+        "total_ms": 502.987,
+        "max_ms": 251.821
+      },
+      "slotStart": {
+        "calls": 1,
+        "total_ms": 0.183,
+        "max_ms": 0.183
+      },
+      "tip": {
+        "calls": 3,
+        "total_ms": 903.066,
+        "max_ms": 331.323
+      },
+      "tx_cbor": {
+        "calls": 2,
+        "total_ms": 233.284,
+        "max_ms": 120.506
+      },
+      "tx_info": {
+        "calls": 17,
+        "total_ms": 3685.095,
+        "max_ms": 547.92
+      },
+      "utxo_info": {
+        "calls": 2,
+        "total_ms": 677.932,
+        "max_ms": 341.509
+      }
+    },
+    "command": "SINGULAR_LOG=$SCRATCH/create.phase.jsonl open-datum create --state-dir $SCRATCH/state-create-phase --blueprint $BLUEPRINT --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vq2u4w5csels9wjklr9spzu99vzr62mustljsuhqpsx9eeg5qgklt --bundle $SCRATCH/create-phase.bundle --receipt $SCRATCH/create-phase.receipt.json",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+  },
+  {
+    "name": "update-open-datum-with-phase-log",
+    "exit": 10,
+    "wall_ms": 2861,
+    "outcome": "client-refusal",
+    "reason": "the holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 is not on the chain",
+    "evidence": "staged/update.phase-run.out",
+    "phase_log": "staged/update.phase.jsonl",
+    "phase_query_durations": {
+      "address_utxos": {
+        "calls": 2,
+        "total_ms": 610.943,
+        "max_ms": 349.176
+      },
+      "cli_protocol_params": {
+        "calls": 1,
+        "total_ms": 546.785,
+        "max_ms": 546.785
+      },
+      "network-time": {
+        "calls": 3,
+        "total_ms": 0.646,
+        "max_ms": 0.286
+      },
+      "protocolMajorGuard": {
+        "calls": 1,
+        "total_ms": 770.927,
+        "max_ms": 770.927
+      },
+      "reference_script_utxos": {
+        "calls": 1,
+        "total_ms": 329.072,
+        "max_ms": 329.072
+      },
+      "tip": {
+        "calls": 2,
+        "total_ms": 380.967,
+        "max_ms": 325.288
+      },
+      "tx_cbor": {
+        "calls": 1,
+        "total_ms": 106.504,
+        "max_ms": 106.504
+      },
+      "tx_info": {
+        "calls": 2,
+        "total_ms": 482.17,
+        "max_ms": 304.024
+      },
+      "utxo_info": {
+        "calls": 1,
+        "total_ms": 59.945,
+        "max_ms": 59.945
+      }
+    },
+    "command": "SINGULAR_LOG=$SCRATCH/update.phase.jsonl open-datum update --state-dir $SCRATCH/state-update-phase --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --payload $SCRATCH/payload-plain.json --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/update-phase.bundle --receipt $SCRATCH/update-phase.receipt.json",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+  },
+  {
+    "name": "terminate-open-datum-with-phase-log",
+    "exit": 10,
+    "wall_ms": 2656,
+    "outcome": "client-refusal",
+    "reason": "the holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 is not on the chain",
+    "evidence": "staged/terminate.phase-run.out",
+    "phase_log": "staged/terminate.phase.jsonl",
+    "phase_query_durations": {
+      "address_utxos": {
+        "calls": 2,
+        "total_ms": 534.079,
+        "max_ms": 270.52
+      },
+      "cli_protocol_params": {
+        "calls": 1,
+        "total_ms": 414.411,
+        "max_ms": 414.411
+      },
+      "network-time": {
+        "calls": 3,
+        "total_ms": 0.886,
+        "max_ms": 0.515
+      },
+      "protocolMajorGuard": {
+        "calls": 1,
+        "total_ms": 658.839,
+        "max_ms": 658.839
+      },
+      "reference_script_utxos": {
+        "calls": 1,
+        "total_ms": 323.296,
+        "max_ms": 323.296
+      },
+      "tip": {
+        "calls": 2,
+        "total_ms": 381.295,
+        "max_ms": 325.627
+      },
+      "tx_cbor": {
+        "calls": 1,
+        "total_ms": 58.056,
+        "max_ms": 58.056
+      },
+      "tx_info": {
+        "calls": 2,
+        "total_ms": 252.76,
+        "max_ms": 127.597
+      },
+      "utxo_info": {
+        "calls": 1,
+        "total_ms": 296.976,
+        "max_ms": 296.976
+      }
+    },
+    "command": "SINGULAR_LOG=$SCRATCH/terminate.phase.jsonl open-datum terminate --state-dir $SCRATCH/state-terminate-phase --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/terminate-phase.bundle --receipt $SCRATCH/terminate-phase.receipt.json",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+  },
+  {
+    "name": "singular-inspect-alice-with-phase-log",
+    "exit": 0,
+    "wall_ms": 4178,
+    "outcome": "terminal",
+    "reason": null,
+    "evidence": "singular-inspect-alice.phase-run.json",
+    "phase_log": "singular-inspect-alice.phase.jsonl",
+    "phase_query_durations": {
+      "asset_txs": {
+        "calls": 1,
+        "total_ms": 244.998,
+        "max_ms": 244.998
+      },
+      "asset_utxos": {
+        "calls": 2,
+        "total_ms": 605.298,
+        "max_ms": 342.713
+      },
+      "genesis": {
+        "calls": 1,
+        "total_ms": 397.284,
+        "max_ms": 397.284
+      },
+      "network-time": {
+        "calls": 1,
+        "total_ms": 0.317,
+        "max_ms": 0.317
+      },
+      "tx_cbor": {
+        "calls": 5,
+        "total_ms": 810.259,
+        "max_ms": 332.417
+      },
+      "tx_info": {
+        "calls": 5,
+        "total_ms": 1971.105,
+        "max_ms": 510.777
+      }
+    },
+    "command": "SINGULAR_LOG=$SCRATCH/inspect.phase.jsonl singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
   }
 ]

@@ -151,13 +151,18 @@
   },
   {
     "file": "results.json",
-    "raw_sha256": "2eca87c6cfc3245be2e50beb4d70dadf201e5cfa614b6728084ea5a7f077a2d1",
-    "raw_bytes": 22800
+    "raw_sha256": "7a17adae916ab0d976e42fd92ca2d4aaed8f80c60fa45ab5ccbe496d74e3e72e",
+    "raw_bytes": 30582
   },
   {
     "file": "schema-receipt.json",
     "raw_sha256": "2cdbcfee9f372ed38a7e070df6e9dbac4297d13f86ffc283713ac79d54b567da",
     "raw_bytes": 667
+  },
+  {
+    "file": "session-evidence.json",
+    "raw_sha256": "4364b16c785d7ec4a09b74d984b3383b6da20291f7caf35f00982e7f5a6f64b1",
+    "raw_bytes": 4227
   },
   {
     "file": "singular-inspect-Alice-capital.json",
@@ -166,6 +171,16 @@
   },
   {
     "file": "singular-inspect-alice.json",
+    "raw_sha256": "475e8d0e009338e6d744c73d052ee92b81303bf2c130ebeee884d3dda3fcc280",
+    "raw_bytes": 1100
+  },
+  {
+    "file": "singular-inspect-alice.phase.jsonl",
+    "raw_sha256": "4157f331380ff638843b5ef8f0ee217a4f8455311e684517d2fdfca3fb6dac57",
+    "raw_bytes": 3150
+  },
+  {
+    "file": "singular-inspect-alice.phase-run.json",
     "raw_sha256": "475e8d0e009338e6d744c73d052ee92b81303bf2c130ebeee884d3dda3fcc280",
     "raw_bytes": 1100
   },
@@ -193,6 +208,16 @@
     "file": "staged/create.out",
     "raw_sha256": "65ed7da49acbd8986a6e8bb8b18b9e22dbc65a9fa8fdb7ac1c7d64270f4b8af7",
     "raw_bytes": 3650
+  },
+  {
+    "file": "staged/create.phase.jsonl",
+    "raw_sha256": "8ea9c7c017df93b00fba2cf926ddebe8a8586833f6bed1dbee4c9cf750b0dc8c",
+    "raw_bytes": 14810
+  },
+  {
+    "file": "staged/create.phase-run.out",
+    "raw_sha256": "56a1374c742d329104d6ad6a7da2dc485c7a58832898b667657bfce0feb95ab9",
+    "raw_bytes": 3651
   },
   {
     "file": "staged/create.receipt.json",
@@ -270,6 +295,16 @@
     "raw_bytes": 180
   },
   {
+    "file": "staged/terminate.phase.jsonl",
+    "raw_sha256": "894748005356be60a0bed333d00b8da6a3d42e292189345d1d9d5585f7dcc688",
+    "raw_bytes": 3391
+  },
+  {
+    "file": "staged/terminate.phase-run.out",
+    "raw_sha256": "3e96cc875d68fb85467aaddb49c21f66f8182af581307f71e230c50bff7a7e31",
+    "raw_bytes": 180
+  },
+  {
     "file": "staged/terminate.receipt.json",
     "raw_sha256": "3e96cc875d68fb85467aaddb49c21f66f8182af581307f71e230c50bff7a7e31",
     "raw_bytes": 180
@@ -293,6 +328,16 @@
     "file": "staged/update.payload-refused.out",
     "raw_sha256": "1a886e187090775b375951df2729cff4c39dbda2c02f39e7cd48dee3ee47573c",
     "raw_bytes": 280
+  },
+  {
+    "file": "staged/update.phase.jsonl",
+    "raw_sha256": "cee16dcba8458b5a2cfa80d2bcdbdf98bd3ebc81a9a80501bc09aecb9b427718",
+    "raw_bytes": 3389
+  },
+  {
+    "file": "staged/update.phase-run.out",
+    "raw_sha256": "522c6b5dba086f3deea0bac9ac3ba23f18210fed87854939d0376c4470c26ede",
+    "raw_bytes": 177
   },
   {
     "file": "staged/update.receipt.json",

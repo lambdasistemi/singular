@@ -73,32 +73,60 @@ with the application's executable and the version 1.0.0 blueprint.
 
 | Form | Outcome | Wall time | Evidence |
 | --- | --- | --- | --- |
-| create, Carol's address | `waiting-for-signatures`: the first output of the new registry is a live holding of the token alone; both validators found as live reference scripts | 16991 ms | [out](evidence/20261210/staged/create.out), [trace](evidence/20261210/staged/create.trace.jsonl) |
+| create, Carol's address | `waiting-for-signatures`: the first output of the new registry is a live holding of the token alone; both validators found as live reference scripts | 16991 ms | [out](evidence/20261210/staged/create.out), [trace](evidence/20261210/staged/create.trace.jsonl), [phase log](evidence/20261210/staged/create.phase.jsonl) |
 | insert key `smoke-389`, Bob's address, deposit 3000000 | `waiting-for-signatures`: booking with its deadlines and refund address | 16459 ms | [out](evidence/20261210/staged/insert.out), [trace](evidence/20261210/staged/insert.trace.jsonl), [phase log](evidence/20261210/staged/insert.phase.jsonl) |
-| update, Alice's address, her demonstration holding | refused: the holding is not on the chain | 2656 ms | [out](evidence/20261210/staged/update.out) |
-| terminate, Alice's address, the same holding | refused: the holding is not on the chain | 2800 ms | [out](evidence/20261210/staged/terminate.out) |
+| update, Alice's address, her demonstration holding | refused: the holding is not on the chain | 2656 ms | [out](evidence/20261210/staged/update.out), [trace](evidence/20261210/staged/update.trace.jsonl), [phase log](evidence/20261210/staged/update.phase.jsonl) |
+| terminate, Alice's address, the same holding | refused: the holding is not on the chain | 2800 ms | [out](evidence/20261210/staged/terminate.out), [trace](evidence/20261210/staged/terminate.trace.jsonl), [phase log](evidence/20261210/staged/terminate.phase.jsonl) |
 
 Three earlier attempts are kept as refusals, not hidden: insert and update with a payload file that is
 Plutus data in the detailed schema (refused before any read, 89 ms and 98 ms), and insert with the
-default deposit of 2000000, below the minimum ada of the holding it commits (2038630). The repeated
-insert with the phase log (17586 ms) gave the same outcome. The phase log has 95 lines: 78 queries
-with their durations (for example 17 address reads in 4485 ms, 21 transaction information reads in
-6304 ms, 4 evaluation runs of the built transaction in 8099 ms), the build, the stage and five sessions, each
-opened `Unbound`.
+default deposit of 2000000, below the minimum ada of the holding it commits (2038630).
 
-None of the five commands made a write call: the narrated runs and the phase log name only read calls
-(address, asset, transaction, reference script and parameter reads), and none contains a submission. No
-bundle was signed or sent.
+Each form was then repeated with the phase log switched on (`SINGULAR_LOG`), with the same outcomes: create
+waiting for signatures (19028 ms), update and terminate refused (2861 ms and 2656 ms), insert waiting for signatures
+(17586 ms), and `registry inspect` for `alice` answering `terminal` (4178 ms). The phase logs record every query with its
+duration, each session opened `Unbound`, the build, the evaluations and the stage:
+
+| Phase log | Lines | Queries | Sessions | Other phases |
+| --- | --- | --- | --- | --- |
+| [create](evidence/20261210/staged/create.phase.jsonl) | 86 | 67 | 6 | 4 evaluations, validity bound, build, stage |
+| [insert](evidence/20261210/staged/insert.phase.jsonl) | 95 | 78 | 5 | 4 evaluations, validity bound, build, stage |
+| [update](evidence/20261210/staged/update.phase.jsonl) | 21 | 14 | 3 | build |
+| [terminate](evidence/20261210/staged/terminate.phase.jsonl) | 21 | 14 | 3 | build |
+| [inspect](evidence/20261210/singular-inspect-alice.phase.jsonl) | 17 | 15 | 1 | none |
+
+None of the commands made a write call: every narrated run and every phase log names only read calls (address,
+asset, transaction, reference script and parameter reads), and none contains a line naming a submission
+(`grep -ci submit` is 0 on each). No bundle was signed or sent. The refused update and terminate end after the
+holding read; their phase logs have no stage entry.
+
+## Where the session facts are recorded at this revision
+
+The issue asks that receipts report each fact `Unverified` and each session `Unbound`. At this revision no receipt of
+these commands carries a session fact with a verdict; the binding is recorded, the verdict is not.
+[session-evidence.json](evidence/20261210/session-evidence.json) lists, per command, the fields found:
+
+| Command | Receipt or document fields | Session entry in the phase log | Session entry in the narrated run | `Unverified` in any retained file |
+| --- | --- | --- | --- | --- |
+| staged create, insert | `bundle`, `command`, `expected`, `outcome`, `reconciled` | `binding`, `phase` (`view`), `session`, `ts` | `backend-view-opened`: `binding`, `event`, `level`, `scope`, `session`, `view` | none |
+| staged update, terminate (refused) | `command`, `outcome`, `reason` | the same | the same | none |
+| `registry inspect` | `answer`, `application`, `command`, `keyHex`, `provider`, `queryWork`, `registry`, `root`, `stateOutput` | the same | the same | none |
+
+`binding` reads `Unbound` in every session of every run. The only `verdict` field in these files is `"verdict": "genuine"`
+on the reference-script candidates of create's receipt, a script discovery verdict and not a session fact.
+Reading the code, not observed here: `Singular.CLI.Session` builds a session receipt at each build, with `session`,
+`networkMagic`, `binding`, `facts` (each with a `verdict`) and `rawSources`; the staged-bundle branch discards it, and the
+signing branch stores it in the journal entry field `journalSession` of a submitted transaction. This run signs and
+submits nothing, so that path was not exercised. Whether the staged receipts should carry the session evidence is a
+product question this record does not settle.
 
 ## Limits and findings
 
 - No live holding exists in the demonstration registry: Alice's was terminated and nothing was created to replace it
   ("a terminated holding is not recreated"). Update and terminate therefore ended in refusals;
   no bundle for either was built from a real holding, so that half of the live acceptance is still unmet.
-- The receipts of the create and insert bundles carry no `sessionEvidence`: no session binding and no facts
-  with their `Unverified` verdicts (`bundle`, `command`, `expected`, `outcome`, `reconciled` only). The binding is
-  visible in the narrated runs and the phase log, and the facts exist in the capabilities, but they are
-  not emitted. The earlier record's create preview receipt did carry them.
+- No receipt of these commands carries a session fact with a verdict, as the previous section shows: the session
+  binding is in the narrated runs and the phase logs only. The earlier record's create preview receipt did carry session evidence.
 - The key `Alice` (capital) is a different key from the demonstration's `alice`; the first inspect run with it answered
   `never-registered` ([evidence](evidence/20261210/singular-inspect-Alice-capital.json), wall time not recorded), which is correct for that key.
 - The wall times include a cold connection per command; they are single runs, not benchmarks.
