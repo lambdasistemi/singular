@@ -456,6 +456,7 @@ sendInOrder tracer tip bytes caps = go []
                             Right (Right (SubmitRefused _)) -> LedgerRefusedIt
                             Right (Right (SubmitFailed _)) -> ProviderFailed
                             Right (Right (SubmitWrongNetwork _ _)) -> WrongNetwork
+                            Right (Right (SubmitUncertain _)) -> SubmitNotKnown
                             Right (Left failure) -> SubmitThrew (errorClassOf failure)
                             Left c -> SubmitThrew c
                         }
@@ -464,6 +465,12 @@ sendInOrder tracer tip bytes caps = go []
         case answer of
             Left failure -> uncertain (show failure)
             Right (SubmitFailed reason) -> uncertain (T.unpack reason)
+            Right (SubmitUncertain reason) ->
+                stop Partial "submission-uncertain" $
+                    "the outcome of "
+                        <> identity
+                        <> " is not known; it may or may not have been accepted, and nothing is retried: "
+                        <> T.unpack reason
             Right (SubmitRefused reason) ->
                 stop LedgerRefusal "submission-refused" $
                     identity <> " refused by the node: " <> T.unpack reason

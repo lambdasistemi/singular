@@ -1261,6 +1261,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                     Right (Cage.SubmitRefused _) -> LedgerRefusedIt
                                     Right (Cage.SubmitFailed _) -> ProviderFailed
                                     Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
+                                    Right (Cage.SubmitUncertain _) -> SubmitNotKnown
                                     Left c -> SubmitThrew c
                                 }
                         )
@@ -1288,6 +1289,16 @@ journalledSubmit tracer wc step ex scope unsigned = do
             journal "submit-unknown" (Just reason)
             refused tracer (Refused TransportFailed Nothing)
             reportedAs Partial ("no submission answer: " <> T.unpack reason)
+        Right (Cage.SubmitUncertain reason) -> do
+            journal "submit-unknown" (Just reason)
+            refused tracer (Refused OutcomeNotKnown Nothing)
+            reportedAs
+                Partial
+                ( "the outcome of "
+                    <> T.unpack txid
+                    <> " is not known; it may or may not have been accepted: "
+                    <> T.unpack reason
+                )
         Right (Cage.SubmitWrongNetwork wanted actual) -> do
             journal "rejected" (Just (T.pack (show (wanted, actual))))
             refused tracer (Refused ClientRefused Nothing)

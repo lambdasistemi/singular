@@ -660,15 +660,22 @@ cliProtocolParams k =
 data SubmitOutcome
     = -- | Accepted, with the transaction id Koios returned
       SubmitAccepted TxId
-    | -- | Refused (400), with the server's reason
+    | -- | Refused (400) by the first answer, with the server's reason
       SubmitRefused Text
+    | {- | Refused (400) by an answer to an attempt after the first, with
+      the server's reason and the number of attempts. Every earlier
+      attempt got no answer, so the transaction may have landed.
+      -}
+      SubmitRefusedAfterUnanswered Text Int
     deriving stock (Eq, Show)
 
 {- | Submit a 'SignedTx', whose hidden constructor requires a payment-key
 witness through 'Singular.Registry.Signing.signTx'. Serialize that
 signed transaction as Conway CBOR without changing its body or witnesses.
 A 400 is the server's refusal of the transaction and is returned as its
-text; the transport retries the submission only when no answer arrived.
+text; the transport retries the submission only when no answer arrived,
+so a refusal that answers an attempt after the first is reported with
+its attempts, never as a refusal that excludes an earlier landing.
 -}
 submitTx
     :: (Monad m)
@@ -682,6 +689,8 @@ submitTx k tx = do
         attempts = exchangeAttempts ex
     pure $ case exchangeResult ex of
         Right a
+            | answerStatus a == 400 && attempts > 1 ->
+                Right (SubmitRefusedAfterUnanswered (bodyText a) attempts)
             | answerStatus a == 400 -> Right (SubmitRefused (bodyText a))
         _ -> do
             a <- answerOf failure 0 ex

@@ -383,6 +383,8 @@ submitPayment caps transaction =
                 (fail "contract: accepted payment identity differs from signed body")
         SubmitRefused reason -> fail ("contract: payment rejected: " <> show reason)
         SubmitFailed reason -> fail ("contract: payment transport failed: " <> show reason)
+        SubmitUncertain reason ->
+            fail ("contract: payment outcome not known: " <> show reason)
         SubmitWrongNetwork configured wanted ->
             fail
                 ( "contract: payment network differs: configured="

@@ -1108,7 +1108,7 @@ narrationRows = describe "the narration of a write (#416)" $ do
                     `shouldBe` [txIdHex (confirmedTx signed)]
             length txEvents `shouldBe` 10
     it
-        "names the four places a failure happens as four distinct events, \
+        "names the five places a failure happens as five distinct events, \
         \leaving every outcome class as it was"
         $ do
             let refusing = \case
@@ -1127,6 +1127,14 @@ narrationRows = describe "the narration of a write (#416)" $ do
                     TransportFailed -> \fx ctx ->
                         writeVia
                             (submitting (pure (Cage.SubmitFailed "connection refused")) ctx)
+                            id
+                            fx
+                    OutcomeNotKnown -> \fx ctx ->
+                        writeVia
+                            ( submitting
+                                (pure (Cage.SubmitUncertain "refused after 2 attempts"))
+                                ctx
+                            )
                             id
                             fx
                 run kind = withFixture $ \fx -> do
@@ -1149,10 +1157,11 @@ narrationRows = describe "the narration of a write (#416)" $ do
                            , Just ClientRefusal
                            , Just LedgerRefusal
                            , Just Partial
+                           , Just Partial
                            ]
             let lines' = concatMap (\(_, _, _, l) -> l) results
-            length lines' `shouldBe` 4
-            length (nub lines') `shouldBe` 4
+            length lines' `shouldBe` 5
+            length (nub lines') `shouldBe` 5
     it
         "never carries the signing key, in any of its renderings, nor a \
         \credential an operation failed with, in any renderer"
