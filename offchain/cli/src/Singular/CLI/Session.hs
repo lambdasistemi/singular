@@ -92,6 +92,7 @@ import Control.Exception
     , SomeAsyncException
     , SomeException (..)
     , bracket
+    , catchJust
     , evaluate
     , fromException
     , throwIO
@@ -482,19 +483,20 @@ withSession env dir command ws body = do
                         Nothing -> caps
                         Just staged -> stagedCapabilities staged caps
                 ran <-
-                    tryJust failureOf $
-                        body
-                            WriteContext
-                                { wcDir = dir
-                                , wcCommand = command
-                                , wcWallet = walletOpt
-                                , wcCaller = callerAddr
-                                , wcCapabilities = caps'
-                                , wcTimeout = writeConfirmTimeout ws
-                                , wcTracer = envTracer env
-                                , wcSource = envSource env
-                                , wcStaged = stagedOpt
-                                }
+                    keepingEvidence caps stagedOpt $
+                        tryJust failureOf $
+                            body
+                                WriteContext
+                                    { wcDir = dir
+                                    , wcCommand = command
+                                    , wcWallet = walletOpt
+                                    , wcCaller = callerAddr
+                                    , wcCapabilities = caps'
+                                    , wcTimeout = writeConfirmTimeout ws
+                                    , wcTracer = envTracer env
+                                    , wcSource = envSource env
+                                    , wcStaged = stagedOpt
+                                    }
                 named <- submissionsOf dir before
                 case (ran, stagedOpt) of
                     (Right (Object o), Just staged) -> do
@@ -550,6 +552,36 @@ withSession env dir command ws body = do
   where
     failureOf e = case reportedOf e of
         (reported, inner) -> (,) reported <$> fromException inner
+
+{- | A staged command whose body stops on a failure no command classified, a
+provider's refusal among them, ends as the client refusal its receipt already
+names for such a failure, with the reason it already gives, and now also carries
+the session evidence its capabilities recorded up to the failure. A failure the
+body classified itself is the caller's own, and a wait that gave up and an
+asynchronous exception pass unchanged. A command that signs for itself keeps its
+receipt as it was.
+-}
+keepingEvidence
+    :: Capabilities Cage.NoWitness IO
+    -> Maybe StagedRun
+    -> IO a
+    -> IO a
+keepingEvidence _ Nothing act = act
+keepingEvidence caps (Just _) act = catchJust unclassified act $ \(reported, inner) -> do
+    evidence <- sessionReceipts caps
+    throwIO . markedLike reported . toException $
+        CommandFailure
+            ClientRefusal
+            (show inner)
+            [("sessionEvidence", evidence)]
+  where
+    unclassified e
+        | isJust (fromException inner :: Maybe WaitFailure) = Nothing
+        | isJust (fromException e :: Maybe SomeAsyncException) = Nothing
+        | isJust (fromException inner :: Maybe SomeAsyncException) = Nothing
+        | otherwise = Just (reported, inner)
+      where
+        (reported, inner) = reportedOf e
 
 {- | Refuse a bundle path that already exists, of any kind, its bytes
 untouched: a bundle is created exclusively. The first step of a write with
