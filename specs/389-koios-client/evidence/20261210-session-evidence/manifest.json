@@ -2,8 +2,8 @@
   "files": [
     {
       "path": "check/check-smoke.jq",
-      "sha256": "0d3c5ff13b9e04bd8229b45905f0409c3b03cfe46573b4c458daf66525c3b640",
-      "bytes": 6527
+      "sha256": "d0da98a910f8119d7a72d61354ad5989a2e8461d6fbb372ce41216a9788f0c85",
+      "bytes": 7175
     },
     {
       "path": "check/check-smoke.sh",
@@ -12,13 +12,23 @@
     },
     {
       "path": "check/checks.tsv",
-      "sha256": "5b9d9ae80806dceaed2f3cd2fdf16c1dac68348930f467e7f4839c8d2e64fea3",
-      "bytes": 6704
+      "sha256": "5ab2af11d6c2e3cd666694a19eddfff785a620e51b34868241f068377088aa9a",
+      "bytes": 6604
+    },
+    {
+      "path": "check/controls.def",
+      "sha256": "63ca6782eb28a9f46fc51383be01d5e911fdfb162a4bbf5c53b1f1f71ddeac7f",
+      "bytes": 1180
+    },
+    {
+      "path": "check/replay.sh",
+      "sha256": "987320620fbd021f11245e6b619e63d942c67d682e762763b0d7331fc151fa9d",
+      "bytes": 3083
     },
     {
       "path": "check/tamper-controls.tsv",
-      "sha256": "4401154551ece6f5146ee0aee18170c311fd3464e2b710e7550d8a7c05c415d6",
-      "bytes": 1189
+      "sha256": "cd4bd1a63740ddbac876c25b3f40193ab754451a1327c781a31b17bb86a22d97",
+      "bytes": 1740
     },
     {
       "path": "inspect-alice.json.gz",

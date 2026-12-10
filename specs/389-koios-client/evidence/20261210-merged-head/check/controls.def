@@ -1,0 +1,9 @@
+# One tamper edit per line: name, case, kind (jq or sed), edit. The first line is the untouched copy, which must pass; every other edit must be rejected.
+untouched-copy	insert	jq	.
+field-removed-from-a-refusal-before-any-session	insert	jq	del(.sessionEvidence)
+null-changed-to-false	insert	jq	.sessionEvidence = false
+null-changed-to-an-empty-list	insert	jq	.sessionEvidence = []
+evidence-invented-for-a-session-never-opened	update	jq	.sessionEvidence = [{"session":"koios-invented","networkMagic":1,"binding":{"kind":"Unbound"},"facts":[],"rawSources":[]}]
+field-removed-from-a-refusal-update	update	jq	del(.sessionEvidence)
+field-removed-from-a-refusal-terminate	terminate	jq	del(.sessionEvidence)
+evidence-absent	inspect-alice	jq	del(.sessionEvidence)

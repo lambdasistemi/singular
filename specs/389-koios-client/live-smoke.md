@@ -43,11 +43,15 @@ compares the receipt with what the provider emitted while the command ran, its n
 with the receipt itself: every session in the receipt is one the provider opened, with the binding the trace names; the
 trace and the phase log saw the same sessions; every read the provider traced has a fact; every failure it traced has a
 `Refused` fact whose first word is the traced constructor; the raw exchanges of a session in the receipt are exactly the
-exchanges the trace names; a session without evidence made no network exchange; the receipt carries the `sessionEvidence` field itself, an array when the trace opened a session and `null` when it opened none. The checks can fail: nine edits of
+exchanges the trace names; a session without evidence made no network exchange; the receipt carries the `sessionEvidence` field itself, an array when the trace opened a session and literally JSON `null` when it opened none. The checks can fail: nine edits of
 copies of real receipts (a session id rewritten consistently, a refusal flipped to `Unverified`, a refusal's
 constructor changed, a fact dropped, a raw exchange dropped, a binding changed, a network changed, the evidence removed,
-a verdict invented) each fail at least one named check, and an untouched copy passes
-([tamper-controls.tsv](evidence/20261210-session-evidence/check/tamper-controls.tsv)).
+a verdict invented) are each rejected with a named check, and an untouched copy passes
+([tamper-controls.tsv](evidence/20261210-session-evidence/check/tamper-controls.tsv)). The number nine is
+counted by `check/replay.sh` from that table: the untouched copy is left out, and an edit counts only where the verifier
+rejects it. The folder replays offline, from the files it holds: `check/replay.sh evidence/20261210-session-evidence`
+unpacks the receipts, runs the verifier and every edit of `check/controls.def`, and compares the two tables with the ones
+kept (60 of 60 checks, 9 of 9 edits rejected, tables identical).
 
 The receipts, the narrated runs and the phase logs of the five commands are in
 [evidence/20261210-session-evidence](evidence/20261210-session-evidence/manifest.json); the verifier and its program
@@ -102,12 +106,17 @@ What changed on this registry:
   only read an output of a staged transaction (one read each, as in the run above) record no fact, and three sessions
   record four fewer facts than they traced reads; which reads those are was not established.
 
-The checks of this run are the verifier above, which requires the receipt to carry the `sessionEvidence` field itself: an
-absent field is not read as `null`, and `null` is the right answer exactly when the trace opened no session. Seven edits
-of copies of these receipts (the field removed from the refusals of insert, update and terminate, the `null` changed to an
-empty list, evidence invented for a session never opened, the evidence removed from the inspect document) each fail a
-named check, and an untouched copy passes
-([tamper-controls.tsv](evidence/20261210-merged-head/check/tamper-controls.tsv)).
+The checks of this run are the verifier above, which requires the receipt to carry the `sessionEvidence` field itself and,
+where the trace opened no session, to hold literally JSON `null`: an absent field is refused, and so is any other value,
+`false` or an empty list included. (A verifier that read the field with a default turned `false` into `null` and accepted
+that edit; the check now reads the field as the receipt holds it.) Seven edits of copies of these receipts are each
+rejected with a named check: the field removed from the refusals of insert, update and terminate, the `null` changed to
+`false`, the `null` changed to an empty list, evidence invented for a session never opened, and the evidence removed from
+the inspect document; an untouched copy passes. The `null` changed to `false` is rejected for its value ("the field must
+be JSON null; it is of type boolean: false") and the removed field for its absence ("the receipt lacks the
+sessionEvidence field"), as [tamper-controls.tsv](evidence/20261210-merged-head/check/tamper-controls.tsv) shows beside
+each rejection. The number seven is counted by `check/replay.sh` from that table, by the rule above, and the folder replays
+offline the same way (59 of 60 checks, 7 of 7 edits rejected, tables identical).
 
 As a limit: no registry compatible with the merged head exists on preprod, and one cannot be created under this
 ticket's read-only fence, so the receipts are shown at the merged head only on the refusal paths and on create.

@@ -1,0 +1,11 @@
+# One tamper edit per line: name, case, kind (jq or sed), edit. The first line is the untouched copy, which must pass; every other edit must be rejected.
+untouched-copy	create	jq	.
+session-id-rewritten-consistently	create	sed	s/(koios-[0-9T:.Z-]+)-3"/\1-3-moved"/g
+refusal-flipped-to-unverified	update	jq	.sessionEvidence[2].facts |= map(if .verdict=="Refused" then .verdict="Unverified" | .reason="NoVerifierConfigured" | .value={} else . end)
+refusal-constructor-changed	update	jq	.sessionEvidence[2].facts |= map(if .verdict=="Refused" then .value.refusal |= sub("^MissingOutput";"ConflictingOutput") else . end)
+a-fact-dropped	create	jq	.sessionEvidence[0].facts |= map(select(.query != "Protocol parameters"))
+a-raw-exchange-dropped	create	jq	.sessionEvidence[1].rawSources |= (to_entries | (map(select(.value.call != null)) | .[0].key) as $k | map(select(.key != $k)) | map(.value))
+binding-changed	create	jq	.sessionEvidence[0].binding = {kind:"Bound",slot:1,headerHash:"00"}
+network-changed	create	jq	.sessionEvidence[0].networkMagic = 2
+evidence-absent	inspect-alice	jq	del(.sessionEvidence)
+a-verdict-invented	insert	jq	.sessionEvidence[0].facts[0].verdict = "Verified"

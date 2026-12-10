@@ -13,8 +13,10 @@ def kind($q):
   else "UNKNOWN: " + $q end;
 def firstword: split(" ")[0];
 
-($r.sessionEvidence // null) as $ev
-| ($ev // []) as $sessions
+# The field as the receipt holds it: present or not, and its value untouched (a default would turn false into null).
+($r | if type == "object" and has("sessionEvidence") then {present: true, value: .sessionEvidence} else {present: false, value: null} end) as $field
+| $field.value as $ev
+| (if ($ev | type) == "array" then $ev else [] end) as $sessions
 | [ $t[] | select(.event == "backend-view-opened") | {session, binding} ] as $opened
 | [ $p[] | select(.phase == "view") | {session, binding} ] as $views
 | [ $t[] | select(.event == "query" and .source == "Koios" and .session != null) ] as $reads
@@ -22,13 +24,18 @@ def firstword: split(" ")[0];
 | ["protocolParameters","networkTime","tip","servedNetwork","outputs","history","scriptRegistered","mintRecord"] as $kinds
 | [
     # The receipt carries the field itself (an absent key is not null), and what it holds agrees with the trace:
-    # a session opened means evidence for it, and no session opened means the field says so, as null.
+    # a session opened means an array of evidence for it, and no session opened means the field is literally JSON null
+    # (not false, not an empty list).
     { check: "evidence-present",
-      ok: (($r | type == "object" and has("sessionEvidence"))
-           and (if ($opened | length) > 0 then ($ev | type == "array" and length > 0) else ($ev == null) end)),
-      detail: ("the receipt " + (if ($r | type == "object" and has("sessionEvidence")) then "has" else "lacks" end) + " the sessionEvidence field, "
-               + (if $ev == null then "null" else "an array of " + ($sessions | length | tostring) + " session(s) and " + ([ $sessions[].facts | length ] | add | tostring) + " fact(s)" end)
-               + "; the trace opened " + ($opened | length | tostring) + " session(s)") },
+      ok: ($field.present
+           and (if ($opened | length) > 0 then ($ev | type == "array" and length > 0) else ($ev | type == "null") end)),
+      detail: (if ($field.present | not) then "the receipt lacks the sessionEvidence field"
+               elif ($opened | length) == 0 then
+                 (if ($ev | type) == "null" then "the trace opened no session and the field is JSON null"
+                  else "the trace opened no session, so the field must be JSON null; it is of type " + ($ev | type) + ": " + ($ev | tojson) end)
+               else "the trace opened " + ($opened | length | tostring) + " session(s) and the field is of type " + ($ev | type)
+                    + (if ($ev | type) == "array" then " with " + ($sessions | length | tostring) + " session(s) and " + ([ $sessions[].facts | length ] | add | tostring) + " fact(s)" else ": " + ($ev | tojson) end)
+               end) },
 
     { check: "every-evidence-session-is-one-the-provider-opened",
       ok: ([ $sessions[] | .session as $s | ($opened | map(.session) | index($s)) != null ] | all),
