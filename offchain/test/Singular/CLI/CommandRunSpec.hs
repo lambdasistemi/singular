@@ -40,6 +40,9 @@ module Singular.CLI.CommandRunSpec
     , elementsAt
     , submissionsOf
     , receiptReason
+    , factRecordingEnv
+    , evidenceOf
+    , shouldCarryEvidence
     ) where
 
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
@@ -64,10 +67,11 @@ import Control.Tracer (Tracer (..))
 import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
     ( Key
-    , Value (Array, Bool, Object, String)
+    , Value (Array, Bool, Null, Object, String)
     , decodeStrict
     , encode
     , object
+    , toJSON
     )
 import Data.Aeson.KeyMap qualified as KeyMap (lookup)
 import Data.ByteString qualified as BS
@@ -95,9 +99,9 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (isInfixOf, isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf, nub)
 import Data.Map.Strict qualified as Map (delete, fromList, union)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Sequence.Strict qualified as StrictSeq (singleton)
 import Data.Set qualified as Set (empty, fromList, toList)
 import Data.Text (Text)
@@ -140,12 +144,14 @@ import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
+    , SessionId (..)
     , unverifiedVerifier
     )
 import Singular.Registry.Ledger (Coin (Coin), ConwayEra)
 import Singular.Registry.LedgerProvider qualified as Cage
     ( ChainPoint (At)
     , InclusionStatus (IncludedAt)
+    , Network (Network)
     , Outputs
     , Session (inclusion)
     , SubmitResult (SubmitAccepted)
@@ -167,7 +173,10 @@ import Singular.Registry.RawChainFixture
     , rawChainProvider
     , recordTransaction
     )
-import Singular.Registry.SessionEvidence (observeProvider)
+import Singular.Registry.SessionEvidence
+    ( FactRecord (..)
+    , observeProvider
+    )
 import Singular.Registry.SessionIO qualified as SessionIO
     ( outputsAt
     , tip
@@ -212,7 +221,8 @@ import System.Posix.IO
     )
 import System.Posix.Types (Fd (..))
 import Test.Hspec
-    ( Spec
+    ( Expectation
+    , Spec
     , describe
     , expectationFailure
     , it
@@ -747,3 +757,89 @@ rigVault rig name = do
     let path = rigDir rig </> (name <> ".vault")
     createVaultFile path sealed >>= either (fail . show) pure
     pure path
+
+{- | The environment of a run over the rig whose capabilities record the facts
+their provider observed, and those facts as they were recorded. The run is the
+ordinary command; the recording changes no read and no answer.
+-}
+factRecordingEnv :: Rig -> IO (Env, IO [FactRecord])
+factRecordingEnv rig = do
+    recorded <- newIORef []
+    let (network, provider) = rawChainProvider (rigChain rig)
+        caps =
+            (capabilities rig)
+                { capReads =
+                    ( network
+                    , observeProvider
+                        unverifiedVerifier
+                        (\fact -> modifyIORef' recorded (fact :))
+                        provider
+                    )
+                , capFacts = reverse <$> readIORef recorded
+                }
+    pure
+        ( (envOf rig){envWrites = \_ k -> k caps}
+        , reverse <$> readIORef recorded
+        )
+
+{- | The session evidence a receipt should carry for the facts and the raw
+source records its capabilities recorded: one receipt per session, in the
+order the sessions first recorded a fact, each with the network, the binding
+and the facts of that session exactly as they were recorded, and the raw
+sources of that session; Null when no fact was recorded.
+-}
+evidenceOf :: [FactRecord] -> [Aeson.Value] -> Aeson.Value
+evidenceOf facts trace = case nub (map factSession facts) of
+    [] -> Aeson.Null
+    sessions -> Aeson.toJSON (mapMaybe receiptOf sessions)
+  where
+    receiptOf session@(SessionId label) =
+        case [fact | fact <- facts, factSession fact == session] of
+            [] -> Nothing
+            group@(first : _) ->
+                let Cage.Network observed = factNetwork first
+                in  Just $
+                        Aeson.object
+                            [ "session" .= label
+                            , "networkMagic" .= observed
+                            , "binding" .= bindingOf first
+                            , "facts" .= group
+                            , "rawSources"
+                                .= [ source
+                                   | source@(Aeson.Object fields) <- trace
+                                   , KeyMap.lookup "session" fields == Just (Aeson.String label)
+                                   ]
+                            ]
+    bindingOf first = case Aeson.toJSON first of
+        Aeson.Object fields -> KeyMap.lookup "binding" fields
+        _ -> Nothing
+
+{- | The field a receipt carries must be exactly the evidence the capabilities
+recorded. A mismatch is described by what each side holds, never by printing
+them: the evidence of a registry's history is large.
+-}
+shouldCarryEvidence :: Maybe Aeson.Value -> Aeson.Value -> Expectation
+shouldCarryEvidence carried recorded
+    | carried == Just recorded = pure ()
+    | otherwise =
+        expectationFailure $
+            "the receipt's sessionEvidence is "
+                <> describeEvidence carried
+                <> ", and the capabilities recorded "
+                <> describeEvidence (Just recorded)
+  where
+    describeEvidence = \case
+        Nothing -> "absent"
+        Just Aeson.Null -> "null"
+        Just (Aeson.Array sessions) ->
+            show (length sessions)
+                <> " session(s) with "
+                <> show
+                    ( sum
+                        [ length facts
+                        | Aeson.Object s <- toList sessions
+                        , Just (Aeson.Array facts) <- [KeyMap.lookup "facts" s]
+                        ]
+                    )
+                <> " fact(s)"
+        Just _ -> "of another shape"

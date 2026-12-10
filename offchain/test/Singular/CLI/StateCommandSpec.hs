@@ -66,7 +66,7 @@ import Control.Concurrent.Async (async, cancel, race, waitCatch)
 import Control.Monad (forM_, void, when)
 import Data.Aeson qualified as Aeson
     ( KeyValue ((.=))
-    , Value (Bool)
+    , Value (Bool, Null)
     , object
     )
 import Data.ByteString qualified as BS
@@ -91,11 +91,14 @@ import Singular.CLI.CommandRunSpec
     , capabilities
     , elementsAt
     , envOf
+    , evidenceOf
     , externalArgs
+    , factRecordingEnv
     , outcomeOf
     , policyArgs
     , readWallet
     , runVia
+    , shouldCarryEvidence
     , submissionsOf
     , textAt
     , valueAt
@@ -128,7 +131,10 @@ import Singular.Registry.RawChainFixture
     ( jumpChainTo
     , rawChainProvider
     )
-import Singular.Registry.SessionEvidence (observeProvider)
+import Singular.Registry.SessionEvidence
+    ( FactRecord (..)
+    , observeProvider
+    )
 import Singular.Registry.SessionIO qualified as SessionIO
     ( withLatest
     )
@@ -175,6 +181,7 @@ spec = describe "singular registry create" $ do
     parserRows
     creationRows
     interruptionRows
+    evidenceRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -1102,3 +1109,102 @@ interruptionRows = describe "an interrupted creation" $ do
 aWalletAddress :: String
 aWalletAddress =
     bech32Address (addrFromKeyHashBytes Testnet (BS.replicate 28 0x5a))
+
+-- ---------------------------------------------------------
+-- The session evidence in the staged receipt
+-- ---------------------------------------------------------
+
+evidenceRows :: Spec
+evidenceRows = describe "the receipt of a staged create carries the session evidence" $ do
+    it
+        "after a bundle written for a signer elsewhere: the sessions the run observed, with their facts as recorded"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, recorded) <- factRecordingEnv rig
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "evidence success"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "evidence.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+            facts <- recorded
+            facts `shouldSatisfy` (not . null)
+            shouldCarryEvidence
+                (valueAt "sessionEvidence" (runReceipt r))
+                (evidenceOf facts [])
+            map factVerdict facts `shouldSatisfy` all (== "Unverified")
+            forM_ ["bundle", "command", "expected", "outcome"] $ \field ->
+                valueAt field (runReceipt r) `shouldSatisfy` (/= Nothing)
+    it
+        "after a refusal that follows reads: the evidence observed up to the refusal"
+        $ withStateRig
+        $ \rig -> do
+            (env, recorded) <- factRecordingEnv rig
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "evidence refusal"
+                    ( ["--seed", replicate 64 'a' <> "#1"]
+                        <> externalArgs rig (rigDir rig </> "refused.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            textAt "reason" (runReceipt r) `shouldSatisfy` (/= Nothing)
+            facts <- recorded
+            facts `shouldSatisfy` (not . null)
+            shouldCarryEvidence
+                (valueAt "sessionEvidence" (runReceipt r))
+                (evidenceOf facts [])
+    it
+        "as null, and not as an empty list of facts, when the run recorded no fact"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, _) <- recordingEnv rig
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "evidence none"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "none.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+            valueAt "sessionEvidence" (runReceipt r) `shouldBe` Just Aeson.Null
+    it
+        "keeps every field the receipt had, for a bundle and for a refusal: the evidence is an added field"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, _) <- recordingEnv rig
+            bundled <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "fields success"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "fields.bundle")
+                    )
+            runExit bundled `shouldBe` ExitFailure 19
+            forM_ ["bundle", "command", "expected", "outcome"] $ \field ->
+                valueAt field (runReceipt bundled) `shouldSatisfy` (/= Nothing)
+            refused <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "fields refusal"
+                    ( ["--seed", replicate 64 'a' <> "#1"]
+                        <> externalArgs rig (rigDir rig </> "fields-refused.bundle")
+                    )
+            outcomeOf (runReceipt refused) `shouldBe` Just "client-refusal"
+            forM_ ["command", "outcome", "reason"] $ \field ->
+                valueAt field (runReceipt refused) `shouldSatisfy` (/= Nothing)

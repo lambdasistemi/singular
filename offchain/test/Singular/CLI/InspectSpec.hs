@@ -96,6 +96,8 @@ import Singular.CLI.CommandRunSpec
     ( capabilities
     , captured
     , envOf
+    , evidenceOf
+    , shouldCarryEvidence
     , withRig
     )
 import Singular.CLI.Packaged (neutralPackaged)
@@ -253,6 +255,42 @@ spec = describe "inspect a registry key without a signer" $ do
                 `shouldSatisfy` maybe
                     False
                     (\v -> "provider disconnected" `T.isInfixOf` T.pack (show v))
+    it
+        "says no session was observed, as null and not as an empty list of facts, when the provider capabilities cannot be opened"
+        $ withReader
+        $ \line provider _ _ -> do
+            let failed tracer =
+                    (provider tracer)
+                        { envReaderReads = \_ _ -> ioError (userError "provider disconnected")
+                        }
+            (_, out, _) <-
+                captured
+                    ( runPackagedVia
+                        failed
+                        neutralPackaged
+                        (pure Nothing)
+                        (line <> ["--json"])
+                        []
+                    )
+            document <- either fail pure (eitherDecodeStrict' out)
+            field "answer" document `shouldBe` Just (String "unavailable")
+            field "sessionEvidence" document `shouldBe` Just Null
+    it
+        "says no session was observed, as null, when the provider recorded no fact"
+        $ withReader
+        $ \line provider _ _ -> do
+            (_, out, _) <-
+                captured
+                    ( runPackagedVia
+                        provider
+                        neutralPackaged
+                        (pure Nothing)
+                        (line <> ["--json"])
+                        []
+                    )
+            document <- either fail pure (eitherDecodeStrict' out)
+            field "answer" document `shouldBe` Just (String "active")
+            field "sessionEvidence" document `shouldBe` Just Null
     forM_ ["--wallet-skey", "--vault", "--wallet-address"] $ \flag ->
         it ("refuses the signer setting " <> flag <> " before reading it") $
             withReader $ \line _ _ _ ->
@@ -430,7 +468,7 @@ spec = describe "inspect a registry key without a signer" $ do
             it
                 "identifies a genuine state output, asking the service for the active token and then, separately, for the state token"
                 $ do
-                    (created, Inspected code document served facts) <-
+                    (created, Inspected code document served facts _) <-
                         run (\created -> [servedRow (createdState created)])
                     code `shouldBe` ExitSuccess
                     field "answer" document `shouldBe` Just (String "never-registered")
@@ -462,7 +500,7 @@ spec = describe "inspect a registry key without a signer" $ do
             it
                 "answers that the state output was not found, after asking for both tokens, when the service holds none"
                 $ do
-                    (created, Inspected code document served facts) <- run (const [])
+                    (created, Inspected code document served facts _) <- run (const [])
                     code `shouldBe` ExitFailure 1
                     field "answer" document `shouldBe` Just (String "unavailable")
                     field "read" document `shouldBe` Just (String "state")
@@ -487,7 +525,7 @@ spec = describe "inspect a registry key without a signer" $ do
             it
                 "answers a provider read failure naming the call and the output, not a missing state, when the state row does not hold the exact token"
                 $ do
-                    (created, Inspected code document _ facts) <-
+                    (created, Inspected code document _ facts _) <-
                         run (\created -> [servedRow (createdForeign created)])
                     code `shouldBe` ExitFailure 1
                     field "answer" document `shouldBe` Just (String "unavailable")
@@ -516,6 +554,70 @@ spec = describe "inspect a registry key without a signer" $ do
                                 $ \named ->
                                     refusal `shouldSatisfy` T.isInfixOf (T.filter (/= '"') named)
                         other -> expectationFailure ("not one fact per token: " <> show other)
+            forM_
+                [
+                    ( "a genuine state output"
+                    , \created -> [servedRow (createdState created)]
+                    )
+                ,
+                    ( "no state output"
+                    , const []
+                    )
+                ,
+                    ( "a state row that does not hold the exact token"
+                    , \created -> [servedRow (createdForeign created)]
+                    )
+                ]
+                $ \(outcome, rowsOf) ->
+                    it
+                        ( "carries in its document the session evidence its session recorded, for "
+                            <> outcome
+                        )
+                        $ do
+                            (_, Inspected _ document _ facts trace) <- run rowsOf
+                            facts `shouldSatisfy` (not . null)
+                            shouldCarryEvidence
+                                (field "sessionEvidence" document)
+                                (evidenceOf facts trace)
+                            map factVerdict facts
+                                `shouldSatisfy` all (`elem` ["Unverified", "Refused"])
+            it
+                "keeps the session evidence observed up to the refusal: the refused lookup is a Refused fact in the document"
+                $ do
+                    (_, Inspected _ document _ facts trace) <-
+                        run (\created -> [servedRow (createdForeign created)])
+                    "Refused" `elem` map factVerdict facts `shouldBe` True
+                    shouldCarryEvidence
+                        (field "sessionEvidence" document)
+                        (evidenceOf facts trace)
+            it
+                "keeps every field the document had: the evidence is an added field"
+                $ do
+                    (_, Inspected _ document _ _ _) <-
+                        run (\created -> [servedRow (createdState created)])
+                    forM_
+                        [ "answer"
+                        , "application"
+                        , "command"
+                        , "keyHex"
+                        , "provider"
+                        , "queryWork"
+                        , "registry"
+                        , "root"
+                        , "stateOutput"
+                        ]
+                        $ \key -> field key document `shouldSatisfy` (/= Nothing)
+            it
+                "keeps the evidence of the session that was acquired and refused, when the service serves another network"
+                $ do
+                    (_, Inspected code document _ facts trace) <-
+                        withCreated $ \created ->
+                            (,) created <$> inspectOver 1 created []
+                    code `shouldNotBe` ExitSuccess
+                    facts `shouldSatisfy` (not . null)
+                    shouldCarryEvidence
+                        (field "sessionEvidence" document)
+                        (evidenceOf facts trace)
   where
     field key (Object o) = KM.lookup key o
     field _ _ = Nothing
@@ -851,7 +953,7 @@ withCreated use = do
 {- | What the ordinary command did: its exit, its JSON document, the requests
 the server saw, and the facts its session recorded.
 -}
-data Inspected = Inspected ExitCode Value [Seen] [FactRecord]
+data Inspected = Inspected ExitCode Value [Seen] [FactRecord] [Value]
 
 {- | The ordinary @registry inspect@ for the registry's key, over the
 shipping Koios environment and a loopback server. The server tells the
@@ -862,16 +964,23 @@ capabilities the command opens are tapped after its read, for the facts their
 session recorded; the tap changes nothing the command does.
 -}
 inspectOverKoios :: Created -> [Value] -> IO Inspected
-inspectOverKoios created stateRows = do
+inspectOverKoios = inspectOver 42
+
+-- | 'inspectOverKoios' against a service that serves this network magic.
+inspectOver :: Int -> Created -> [Value] -> IO Inspected
+inspectOver served created stateRows = do
     recorded <- newIORef []
+    traced <- newIORef []
     let tapped tracer =
             let env = koiosEnv tracer
             in  env
                     { envReaderReads = \settings use ->
                         envReaderReads env settings $ \caps ->
-                            use caps <* (capFacts caps >>= writeIORef recorded)
+                            use caps
+                                <* (capFacts caps >>= writeIORef recorded)
+                                <* (capTrace caps >>= writeIORef traced)
                     }
-    withFakeKoios scene $ \url served -> do
+    withFakeKoios scene $ \url requests -> do
         (code, out, _) <-
             captured
                 ( runPackagedVia
@@ -882,7 +991,10 @@ inspectOverKoios created stateRows = do
                     []
                 )
         document <- either fail pure (eitherDecodeStrict' out)
-        Inspected code document <$> served <*> readIORef recorded
+        Inspected code document
+            <$> requests
+            <*> readIORef recorded
+            <*> readIORef traced
   where
     TxIn genesisId _ = fst (createdState created)
     line url =
@@ -899,7 +1011,7 @@ inspectOverKoios created stateRows = do
         ]
     scene seen _ = case seenPath seen of
         "/genesis" ->
-            respond 200 [] (jsonBytes [object ["networkmagic" .= (42 :: Int)]])
+            respond 200 [] (jsonBytes [object ["networkmagic" .= served]])
         "/asset_utxos" -> case map snd (askedAssets seen) of
             [name]
                 | name == Wire.assetNameHex (createdActive created) -> paged seen []
