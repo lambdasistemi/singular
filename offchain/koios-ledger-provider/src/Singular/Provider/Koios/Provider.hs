@@ -14,9 +14,10 @@ module Singular.Provider.Koios.Provider
 import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
 import Cardano.Ledger.Api.Tx (bodyTxL)
 import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
-import Cardano.Ledger.Api.Tx.Out (addrTxOutL, valueTxOutL)
+import Cardano.Ledger.Api.Tx.Out (TxOut, addrTxOutL, valueTxOutL)
 import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.BaseTypes qualified as Ledger
+import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Credential (Credential (ScriptHashObj))
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
@@ -234,7 +235,20 @@ queryOutputs
     => Client.Koios m -> OutputQuery -> ExceptT ReadFailure m Outputs
 queryOutputs client = \case
     AtAddress address -> fetch (Client.addressUtxos client [address]) >>= mergeOutputs
-    HoldingAsset asset -> fetch (Client.assetUtxos client [asset]) >>= mergeOutputs
+    HoldingAsset asset -> do
+        found <- fetch (Client.assetUtxos client [asset])
+        case filter (not . holdsAsset asset . snd) found of
+            [] -> mergeOutputs found
+            (TxIn key (TxIx index), _) : _ ->
+                throwError
+                    ( BackendReadFailure
+                        ( "asset_utxos returned the output "
+                            <> Wire.txIdHex key
+                            <> "#"
+                            <> Text.pack (show index)
+                            <> " without the requested asset"
+                        )
+                    )
     HoldingPolicy policy -> do
         names <- fetch (Client.policyAssetNames client policy)
         if length names /= Set.size (Set.fromList names)
@@ -437,3 +451,9 @@ inclusionOf client asked = do
                             <> " and tx_info does not answer it"
                         )
                     )
+
+-- | Whether an output holds a positive quantity of exactly this asset.
+holdsAsset :: Asset -> TxOut ConwayEra -> Bool
+holdsAsset (policy, name) output = case output ^. valueTxOutL of
+    MaryValue _ (MultiAsset assets) ->
+        maybe False (> 0) (Map.lookup policy assets >>= Map.lookup name)

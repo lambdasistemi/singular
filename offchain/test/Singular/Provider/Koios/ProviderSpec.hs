@@ -81,7 +81,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
-import Lens.Micro ((&), (.~), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
 import Singular.Provider.Koios.Client qualified as Client
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
@@ -1375,7 +1375,10 @@ spec = describe "Koios ledger provider constructor" $ do
             source <- timeSource
             let (parent, _, output) = dependentPair True
                 reference = TxIn (keyOf parent) (TxIx 0)
-                conflicting = output & valueTxOutL .~ MaryValue (Coin 123) (MultiAsset Map.empty)
+                conflicting =
+                    output
+                        & valueTxOutL
+                            %~ (\(MaryValue _ held) -> MaryValue (Coin 123) held)
                 client =
                     outputClient
                         [(reference, output), (reference, conflicting)]
