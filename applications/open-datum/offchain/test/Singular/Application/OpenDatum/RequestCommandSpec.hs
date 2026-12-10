@@ -86,12 +86,15 @@ import Singular.Application.OpenDatum.CommandRunSpec
     , Run (..)
     , capabilities
     , envOf
+    , evidenceOf
+    , factRecordingEnv
     , fundOutput
     , magic
     , outcomeOf
     , runAt
     , runVia
     , runWithKey
+    , shouldCarryEvidence
     , submissionsOf
     , textAt
     , withRigOf
@@ -187,6 +190,7 @@ spec = describe "the registration commands" $ do
     exclusionRows
     deadBundleRows
     earlyRefusalRows
+    evidenceRows
 
 -- ---------------------------------------------------------
 -- The command lines
@@ -1646,3 +1650,110 @@ earlyRefusalRows = describe "booking a key the registry state rules out" $ do
 cannotAnswer
     :: IO (Either Cage.ReadFailure (Evidenced NoWitness Cage.Outputs))
 cannotAnswer = pure (Left (Cage.BackendReadFailure "the provider cannot answer"))
+
+-- ---------------------------------------------------------
+-- The session evidence in the staged receipts
+-- ---------------------------------------------------------
+
+{- | A staged insert, update and terminate each end in a receipt that carries
+the sessions the command observed, as their facts were recorded, for the
+bundle written for a signer elsewhere and for the refusal that follows reads.
+-}
+evidenceRows :: Spec
+evidenceRows = describe
+    "the receipts of the staged insert, update and terminate carry the session evidence"
+    $ do
+        let staged rig name =
+                [ "--wallet-address"
+                , bech32Address (walletAddr (rigWallet rig))
+                , "--bundle"
+                , rigDir rig </> name
+                ]
+            carried r = case runReceipt r of
+                Aeson.Object fields -> KeyMap.lookup "sessionEvidence" fields
+                _ -> Nothing
+            absent = replicate 64 'a' <> "#0"
+            -- the staged command over the recording environment: its receipt
+            -- and what its capabilities recorded
+            recording rig label args = do
+                (env, recorded) <- factRecordingEnv rig
+                r <- runVia rig env "registry" label args
+                facts <- recorded
+                pure (r, facts)
+            carries r facts = do
+                facts `shouldSatisfy` (not . null)
+                shouldCarryEvidence (carried r) (evidenceOf facts)
+        it "a booking staged for a signer elsewhere" $
+            withReleaseRig $ \rig -> do
+                (token, _) <- reachedHolding rig
+                (r, facts) <-
+                    recording
+                        rig
+                        "staged booking"
+                        (bookLine rig token "beta" <> staged rig "insert.bundle")
+                outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+                carries r facts
+        it "a booking refused after reads: the key is already registered" $
+            withReleaseRig $ \rig -> do
+                (token, _) <- reachedHolding rig
+                (r, facts) <-
+                    recording
+                        rig
+                        "refused booking"
+                        (bookLine rig token "alpha" <> staged rig "refused-insert.bundle")
+                outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                carries r facts
+        it "an update staged for a signer elsewhere" $
+            withReleaseRig $ \rig -> do
+                (token, ref) <- reachedHolding rig
+                (r, facts) <-
+                    recording
+                        rig
+                        "staged update"
+                        ( ["update"]
+                            <> holdingFlags token ref
+                            <> ["--payload", rigDir rig </> "payload-2.json"]
+                            <> staged rig "update.bundle"
+                        )
+                outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+                carries r facts
+        it "an update refused after reads: the holding is not on the chain" $
+            withReleaseRig $ \rig -> do
+                (token, _) <- reachedHolding rig
+                (r, facts) <-
+                    recording
+                        rig
+                        "refused update"
+                        ( ["update", "--state-token", token, "--holding", absent]
+                            <> ["--payload", rigDir rig </> "payload-2.json"]
+                            <> staged rig "refused-update.bundle"
+                        )
+                outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                carries r facts
+        it "a termination staged for a signer elsewhere" $
+            withReleaseRig $ \rig -> do
+                (token, ref) <- reachedHolding rig
+                (r, facts) <-
+                    recording
+                        rig
+                        "staged termination"
+                        ( ["terminate"]
+                            <> holdingFlags token ref
+                            <> staged rig "terminate.bundle"
+                        )
+                outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+                carries r facts
+        it
+            "a termination refused after reads: the holding is not on the chain"
+            $ withReleaseRig
+            $ \rig -> do
+                (token, _) <- reachedHolding rig
+                (r, facts) <-
+                    recording
+                        rig
+                        "refused termination"
+                        ( ["terminate", "--state-token", token, "--holding", absent]
+                            <> staged rig "refused-terminate.bundle"
+                        )
+                outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+                carries r facts
