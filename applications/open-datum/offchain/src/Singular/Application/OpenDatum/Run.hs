@@ -41,7 +41,7 @@ import Singular.Application.OpenDatum.Requests.Records
     )
 import Singular.CLI.Finish (finish)
 import Singular.CLI.Inspect (runReader)
-import Singular.CLI.Session (Env (..), openWriteSigner)
+import Singular.CLI.Session (Env (..), withOpenedSigner)
 import Singular.CLI.State (runStateCreate, runStateFold)
 import System.Exit (ExitCode (..))
 
@@ -55,60 +55,55 @@ runOpenDatum env = \case
             (envTracer env)
             "create"
             (stateCreateReceipt a)
-            ( openWriteSigner (stateCreateWrite a)
-                >>= \ws ->
-                    runStateCreate
-                        "create"
-                        env
-                        (openDatumHost parameters)
-                        a{stateCreateWrite = ws}
+            ( withOpenedSigner (stateCreateWrite a) $ \ws ->
+                runStateCreate
+                    "create"
+                    env
+                    (openDatumHost parameters)
+                    a{stateCreateWrite = ws}
             )
     OpenStateFold a ->
         finish
             (envTracer env)
             "fold"
             (stateFoldReceipt a)
-            ( openWriteSigner (stateFoldWrite a)
-                >>= \ws ->
-                    runStateFold env (openDatumHost noParameters) a{stateFoldWrite = ws}
+            ( withOpenedSigner (stateFoldWrite a) $ \ws ->
+                runStateFold env (openDatumHost noParameters) a{stateFoldWrite = ws}
             )
     OpenHoldingUpdate a path schema ->
         finish
             (envTracer env)
             "update"
             (holdingArgsReceipt a)
-            ( openWriteSigner (holdingArgsWrite a) >>= \ws -> runHoldingUpdate env a{holdingArgsWrite = ws} path schema
+            ( withOpenedSigner (holdingArgsWrite a) $ \ws -> runHoldingUpdate env a{holdingArgsWrite = ws} path schema
             )
     OpenHoldingTerminate a ->
         finish
             (envTracer env)
             "terminate"
             (holdingArgsReceipt a)
-            ( openWriteSigner (holdingArgsWrite a) >>= \ws -> runHoldingTerminate env a{holdingArgsWrite = ws}
+            ( withOpenedSigner (holdingArgsWrite a) $ \ws -> runHoldingTerminate env a{holdingArgsWrite = ws}
             )
     OpenRegistrationBook a ->
         finish
             (envTracer env)
             "insert"
             (bookArgsReceipt a)
-            ( openWriteSigner (bookArgsWrite a)
-                >>= \ws -> runBook env a{bookArgsWrite = ws}
+            ( withOpenedSigner (bookArgsWrite a) $ \ws -> runBook env a{bookArgsWrite = ws}
             )
     OpenRegistrationReclaim a ->
         finish
             (envTracer env)
             "reclaim"
             (pendingArgsReceipt a)
-            ( openWriteSigner (pendingArgsWrite a)
-                >>= \ws -> runReclaim env a{pendingArgsWrite = ws}
+            ( withOpenedSigner (pendingArgsWrite a) $ \ws -> runReclaim env a{pendingArgsWrite = ws}
             )
     OpenRegistrationCleanup a ->
         finish
             (envTracer env)
             "cleanup"
             (pendingArgsReceipt a)
-            ( openWriteSigner (pendingArgsWrite a)
-                >>= \ws -> runCleanup env a{pendingArgsWrite = ws}
+            ( withOpenedSigner (pendingArgsWrite a) $ \ws -> runCleanup env a{pendingArgsWrite = ws}
             )
 
 {- | The parameters of a registry's configuration, none of which a fold reads: the

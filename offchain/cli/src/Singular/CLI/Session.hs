@@ -47,6 +47,7 @@ module Singular.CLI.Session
     , StagedEnd (..)
     , openSigner
     , openWriteSigner
+    , withOpenedSigner
     , reportSeen
     , ConfirmedSubmission
     , confirmedTx
@@ -735,6 +736,32 @@ openWriteSigner ws = case writeSigner ws of
                 (failWith ClientRefusal)
                 (\(opened, _) -> pure ws{writeSigner = opened})
     _ -> pure ws
+
+{- | Open the write's signer, as 'openWriteSigner' does, and run the command with
+it. A staged run's receipt carries the session evidence its capabilities
+recorded, and a refusal that ends the command before it acquires a session
+recorded none: that receipt says so, as @null@, as a run that recorded no fact
+does. A failure that already names its evidence and every failure of a run that
+signs for itself, whose receipt has no such field, pass unchanged.
+-}
+withOpenedSigner :: WriteSettings -> (WriteSettings -> IO a) -> IO a
+withOpenedSigner given run = do
+    opened <- openWriteSigner given
+    case writeSigner opened of
+        SignerKeyFile _ -> run opened
+        _ -> catchJust classified (run opened) saying
+  where
+    classified e = case reportedOf e of
+        (reported, inner) -> (,) reported <$> fromException inner
+    saying (reported, CommandFailure c why fields) =
+        throwIO . markedLike reported . toException $
+            CommandFailure
+                c
+                why
+                ( if any ((== "sessionEvidence") . fst) fields
+                    then fields
+                    else fields <> [("sessionEvidence", Null)]
+                )
 
 {- | Narrate what a command's readback saw on chain after its write: at
 once in the key-file path; in a staged run the readback read the chained
