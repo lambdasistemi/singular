@@ -1021,6 +1021,31 @@ amountSpec =
                     , [row "2000000" [String (T.pack (show (word64Max - 1))), String "2"]]
                     , ["[0]", "asset_list", "sum"]
                     )
+                ,
+                    ( "one asset listed at -1 and 2, whose sum is a valid 1"
+                    , [row "2000000" [String "-1", String "2"]]
+                    , ["[0]", "asset_list[0]", "quantity"]
+                    )
+                ,
+                    ( "one asset listed at 2 and -1, whose sum is a valid 1"
+                    , [row "2000000" [String "2", String "-1"]]
+                    , ["[0]", "asset_list[1]", "quantity"]
+                    )
+                ,
+                    ( "one asset listed at -1 and 1, whose sum is zero and holds nothing"
+                    , [goodRow, row "2000000" [String "-1", String "1"]]
+                    , ["[1]", "asset_list[0]", "quantity"]
+                    )
+                ,
+                    ( "one asset listed at 2^64 and -1, whose sum is the largest valid quantity"
+                    , [row "2000000" [String (T.pack (show (word64Max + 1))), String "-1"]]
+                    , ["[0]", "asset_list[0]", "quantity"]
+                    )
+                ,
+                    ( "one asset listed at 1, 2 and -1, whose sum is a valid 2"
+                    , [row "2000000" [String "1", String "2", String "-1"]]
+                    , ["[0]", "asset_list[2]", "quantity"]
+                    )
                 ]
                 $ \(what, rows, fragments) ->
                     it
@@ -1065,6 +1090,45 @@ amountSpec =
                                 other ->
                                     expectationFailure
                                         ("did not decode: " <> either id (take 200 . show) other)
+            forM_
+                [
+                    ( "one asset listed at 1 and 2"
+                    , [String "1", String "2"]
+                    , 3
+                    )
+                ,
+                    ( "one asset listed at 0 and 2, the zero an entry the ledger value drops"
+                    , [String "0", String "2"]
+                    , 2
+                    )
+                ,
+                    ( "one asset listed at the largest quantity less one, and 1"
+                    , [String (T.pack (show (word64Max - 1))), String "1"]
+                    , word64Max
+                    )
+                ]
+                $ \(what, quantities, expected) ->
+                    it
+                        (what <> " is held as its sum, every entry within the domain")
+                        $ do
+                            outcome <- decodedRows [row "2000000" quantities]
+                            case outcome of
+                                Right (Right [(_, output)]) -> do
+                                    let MaryValue _ (MultiAsset held) = output ^. valueTxOutL
+                                    (Map.lookup somePolicy held >>= Map.lookup someName)
+                                        `shouldBe` Just (expected :: Integer)
+                                other ->
+                                    expectationFailure
+                                        ("did not decode: " <> either id (take 200 . show) other)
+            it "a coin of zero decodes, the domain forbidding no zero on the wire" $ do
+                outcome <- decodedRows [row "0" [String "1"]]
+                case outcome of
+                    Right (Right [(_, output)]) -> do
+                        let MaryValue (Coin lovelace) _ = output ^. valueTxOutL
+                        lovelace `shouldBe` 0
+                    other ->
+                        expectationFailure
+                            ("did not decode: " <> either id (take 200 . show) other)
             it
                 "a zero quantity on the wire decodes, and the output holds none of the asset"
                 $ do
