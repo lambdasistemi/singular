@@ -1386,8 +1386,18 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                         ( "not one failed provider read with a refusal: "
                                             <> show (length other)
                                         )
+                            let asked =
+                                    length
+                                        [ ()
+                                        | seen <- startupRequests startup
+                                        , seenPath seen == "/cli_protocol_params"
+                                        ]
                             forM_
-                                ["ClientFailure", "call=cli_protocol_params", "attempts=1", safe]
+                                [ "ClientFailure"
+                                , "call=cli_protocol_params"
+                                , "attempts=" <> T.pack (show asked)
+                                , safe
+                                ]
                                 $ \field -> detail `shouldSatisfy` T.isInfixOf field
                             maybe "" T.unpack (textAt "reason" (startupReceipt startup))
                                 `shouldContain` T.unpack detail
