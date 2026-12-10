@@ -125,6 +125,7 @@ import Data.Aeson.Types
     , Parser
     , formatPath
     , iparse
+    , modifyFailure
     , parseJSON
     , (<?>)
     )
@@ -687,7 +688,7 @@ decodeUtxos :: Value -> Either DecodeFailure [(TxIn, TxOut ConwayEra)]
 decodeUtxos = runParser $ rows $ \o -> do
     txIn <- txInOf o
     address <- o .: "address" >>= addressOf
-    out <- outputOf address o
+    out <- outputOf txIn address o
     pure (txIn, out)
 
 -- | Policy listings must name every asset explicitly, including the empty name.
@@ -706,13 +707,39 @@ txInOf o = do
         Just txIx -> pure (TxIn txId txIx)
         Nothing -> fail ("output index out of range: " <> show ix)
 
--- | One output: value, assets, datum and reference script.
-outputOf :: Addr -> Object -> Parser (TxOut ConwayEra)
-outputOf address o = do
-    lovelace <- o .: "value" >>= integral
-    assets <-
-        o .:? "asset_list"
-            >>= maybe (pure []) (zipWithM (\i a -> assetOf a <?> Index i) [0 ..])
+{- | One output: value, assets, datum and reference script. Every amount is
+held to the output-value domain as it is read, entry by entry, and again where
+the entries of one asset are summed; a failure names the output. A row whose
+amount the ledger cannot hold is refused here and never reaches its partial
+constructor.
+-}
+outputOf :: TxIn -> Addr -> Object -> Parser (TxOut ConwayEra)
+outputOf reference address o = modifyFailure ((T.unpack (outputReferenceText reference) <> ": ") <>) $ do
+    lovelace <- (o .: "value" >>= amountOf) <?> Key "value"
+    held <-
+        ( do
+            entries <-
+                o .:? "asset_list"
+                    >>= maybe (pure []) (zipWithM entry [0 ..])
+            let summed = Map.fromListWith (Map.unionWith (+)) entries
+            case [ (policy, name, total)
+                 | (policy, names) <- Map.toList summed
+                 , (name, total) <- Map.toList names
+                 , total > outputValueMax
+                 ] of
+                [] -> pure summed
+                (policy, name, total) : _ ->
+                    fail
+                        ( "the entries listed for "
+                            <> T.unpack (policyHex policy)
+                            <> "."
+                            <> T.unpack (assetNameHex name)
+                            <> " sum to "
+                            <> show total
+                            <> ", past the output-value domain"
+                        )
+        )
+            <?> Key "asset_list"
     inline <- o .:? "inline_datum"
     hashed <- o .:? "datum_hash"
     datum <- case (inline, hashed) of
@@ -726,11 +753,18 @@ outputOf address o = do
     let value =
             MaryValue
                 (Coin lovelace)
-                (MultiAsset (Map.fromListWith (Map.unionWith (+)) assets))
+                (MultiAsset held)
     pure $
         mkBasicTxOut address value
             & datumTxOutL .~ datum
             & referenceScriptTxOutL .~ maybeToStrictMaybe script
+  where
+    -- the entry is named in the reason as well as on the path
+    entry i a =
+        modifyFailure
+            (("asset_list[" <> show (i :: Int) <> "]: ") <>)
+            (assetOf a)
+            <?> Index i
 
 -- | One entry of an asset list.
 assetOf :: Value -> Parser (PolicyID, Map.Map AssetName Integer)
@@ -738,8 +772,27 @@ assetOf = withObject "asset" $ \a -> do
     policy <- a .: "policy_id" >>= fmap (PolicyID . ScriptHash) . hashOf
     name <- a .:? "asset_name" >>= maybe (pure "") hexAny
     when (BS.length name > 32) $ fail "asset name longer than 32 bytes"
-    quantity <- a .: "quantity" >>= integral
+    quantity <- (a .: "quantity" >>= amountOf) <?> Key "quantity"
     pure (policy, Map.singleton (AssetName (SBS.toShort name)) quantity)
+
+{- | An amount of the output-value domain: the coin of an output and each
+quantity of an asset are unsigned 64-bit integers. A zero is inside the domain.
+-}
+amountOf :: Value -> Parser Integer
+amountOf v = do
+    amount <- integral v
+    unless (amount >= 0 && amount <= outputValueMax) $
+        fail
+            ( "amount "
+                <> show amount
+                <> " is outside the output-value domain 0.."
+                <> show outputValueMax
+            )
+    pure amount
+
+-- | The largest amount an output holds, of its coin or of one asset.
+outputValueMax :: Integer
+outputValueMax = toInteger (maxBound :: Word64)
 
 inlineDatumOf :: Value -> Parser (Datum ConwayEra)
 inlineDatumOf = withObject "inline_datum" $ \d -> do
@@ -830,7 +883,7 @@ decodeTxInfos = runParser $ rows $ \o -> do
             o .: "payment_addr"
                 >>= withObject "payment_addr" (.: "bech32")
                 >>= addressOf
-        out <- outputOf address o
+        out <- outputOf txIn address o
         pure (txIn, out)
     contractValid = withObject "plutus_contract" (.: "valid_contract")
 
