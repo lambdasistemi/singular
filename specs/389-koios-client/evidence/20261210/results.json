@@ -1,0 +1,583 @@
+[
+  {
+    "name": "singular-inspect-alice",
+    "exit": 0,
+    "wall_ms": 4484,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-result/bin/singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": null,
+    "call_durations": {
+      "asset_txs": {
+        "calls": 1,
+        "total_ms": 803.603,
+        "max_ms": 803.603
+      },
+      "asset_utxos": {
+        "calls": 2,
+        "total_ms": 618.263,
+        "max_ms": 348.583
+      },
+      "genesis": {
+        "calls": 1,
+        "total_ms": 374.763,
+        "max_ms": 374.763
+      },
+      "network-time": {
+        "calls": 1,
+        "total_ms": 0.206,
+        "max_ms": 0.206
+      },
+      "tx_cbor": {
+        "calls": 5,
+        "total_ms": 1098.585,
+        "max_ms": 333.457
+      },
+      "tx_info": {
+        "calls": 5,
+        "total_ms": 1554.147,
+        "max_ms": 524.112
+      }
+    },
+    "trace": "singular-inspect-alice.trace.jsonl"
+  },
+  {
+    "name": "singular-inspect-bob",
+    "exit": 0,
+    "wall_ms": 3656,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-result/bin/singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key bob --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": null
+  },
+  {
+    "name": "singular-inspect-never",
+    "exit": 0,
+    "wall_ms": 3316,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-result/bin/singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key nobody-here --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": null
+  },
+  {
+    "name": "opendatum-inspect-alice",
+    "exit": 0,
+    "wall_ms": 4426,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/open-datum-result/bin/open-datum inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": null
+  },
+  {
+    "name": "tip",
+    "exit": 0,
+    "wall_ms": 359,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tip",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "genesis",
+    "exit": 0,
+    "wall_ms": 359,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 genesis",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "address-utxos",
+    "exit": 0,
+    "wall_ms": 767,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 address_utxos:<alice.addr>",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "asset-utxos",
+    "exit": 0,
+    "wall_ms": 600,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_utxos:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "asset-txs",
+    "exit": 0,
+    "wall_ms": 1019,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_txs:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "tx-info",
+    "exit": 0,
+    "wall_ms": 356,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_info:2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "tx-cbor",
+    "exit": 0,
+    "wall_ms": 584,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_cbor:2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "tx-cbor-last",
+    "exit": 0,
+    "wall_ms": 626,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_cbor:54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "tx-status",
+    "exit": 0,
+    "wall_ms": 376,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 tx_status:54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "epoch-params",
+    "exit": 0,
+    "wall_ms": 484,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 epoch_params:330",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "cli-protocol-params",
+    "exit": 0,
+    "wall_ms": 656,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 cli_protocol_params",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "account-registered",
+    "exit": 0,
+    "wall_ms": 317,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 account_info:stake_test17zy7ujlley7twgsnlqmpkue5338vgkqucz2uky864020czgktxcpl",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "account-unregistered",
+    "exit": 0,
+    "wall_ms": 416,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 account_info:stake_test17r5ar06gltlpcvvtuv7e7p06x9cn0mqaqsazsllqgwu32jss2sprr",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "policy-asset-list",
+    "exit": 0,
+    "wall_ms": 322,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 policy_asset_list:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "asset-info",
+    "exit": 0,
+    "wall_ms": 631,
+    "command": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/singular-koios probe --koios-url https://preprod.koios.rest/api/v1 asset_info:499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "outcome": "answered"
+  },
+  {
+    "name": "create-open-datum",
+    "exit": 19,
+    "wall_ms": 16991,
+    "outcome": "waiting-for-signatures",
+    "reason": null,
+    "evidence": "staged/create.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "call_durations": {
+      "address_utxos": {
+        "calls": 20,
+        "total_ms": 7828.823,
+        "max_ms": 731.688
+      },
+      "cli_protocol_params": {
+        "calls": 6,
+        "total_ms": 1997.629,
+        "max_ms": 517.475
+      },
+      "network-time": {
+        "calls": 6,
+        "total_ms": 1.333,
+        "max_ms": 0.329
+      },
+      "reference_script_utxos": {
+        "calls": 2,
+        "total_ms": 390.605,
+        "max_ms": 331.859
+      },
+      "tip": {
+        "calls": 3,
+        "total_ms": 828.317,
+        "max_ms": 323.996
+      },
+      "tx_cbor": {
+        "calls": 2,
+        "total_ms": 523.715,
+        "max_ms": 271.88
+      },
+      "tx_info": {
+        "calls": 17,
+        "total_ms": 3552.462,
+        "max_ms": 527.975
+      },
+      "utxo_info": {
+        "calls": 2,
+        "total_ms": 225.86,
+        "max_ms": 114.928
+      }
+    },
+    "trace": "staged/create.trace.jsonl"
+  },
+  {
+    "name": "insert-open-datum-payload-refused",
+    "exit": 10,
+    "wall_ms": 89,
+    "outcome": "client-refusal",
+    "reason": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON",
+    "evidence": "staged/insert.payload-refused.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+  },
+  {
+    "name": "update-open-datum-payload-refused",
+    "exit": 10,
+    "wall_ms": 98,
+    "outcome": "client-refusal",
+    "reason": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON",
+    "evidence": "staged/update.payload-refused.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+  },
+  {
+    "name": "terminate-open-datum",
+    "exit": 10,
+    "wall_ms": 2800,
+    "outcome": "client-refusal",
+    "reason": "the holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 is not on the chain",
+    "evidence": "staged/terminate.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "call_durations": {
+      "address_utxos": {
+        "calls": 2,
+        "total_ms": 566.887,
+        "max_ms": 373.963
+      },
+      "cli_protocol_params": {
+        "calls": 1,
+        "total_ms": 374.645,
+        "max_ms": 374.645
+      },
+      "network-time": {
+        "calls": 3,
+        "total_ms": 0.546,
+        "max_ms": 0.226
+      },
+      "reference_script_utxos": {
+        "calls": 1,
+        "total_ms": 329.734,
+        "max_ms": 329.734
+      },
+      "tip": {
+        "calls": 2,
+        "total_ms": 596.289,
+        "max_ms": 327.652
+      },
+      "tx_cbor": {
+        "calls": 1,
+        "total_ms": 147.386,
+        "max_ms": 147.386
+      },
+      "tx_info": {
+        "calls": 2,
+        "total_ms": 362.42,
+        "max_ms": 289.21
+      },
+      "utxo_info": {
+        "calls": 1,
+        "total_ms": 58.802,
+        "max_ms": 58.802
+      }
+    },
+    "trace": "staged/terminate.trace.jsonl"
+  },
+  {
+    "name": "insert-open-datum-deposit-refused",
+    "exit": 10,
+    "wall_ms": 5737,
+    "outcome": "client-refusal",
+    "reason": "the deposit (Coin 2000000) is below the minimum ada of the holding it commits (Coin 2038630), so no fold could deliver it",
+    "evidence": "staged/insert.deposit-refused.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4"
+  },
+  {
+    "name": "update-open-datum",
+    "exit": 10,
+    "wall_ms": 2656,
+    "outcome": "client-refusal",
+    "reason": "the holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 is not on the chain",
+    "evidence": "staged/update.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "call_durations": {
+      "address_utxos": {
+        "calls": 2,
+        "total_ms": 405.076,
+        "max_ms": 275.035
+      },
+      "cli_protocol_params": {
+        "calls": 1,
+        "total_ms": 511.239,
+        "max_ms": 511.239
+      },
+      "network-time": {
+        "calls": 3,
+        "total_ms": 0.807,
+        "max_ms": 0.46
+      },
+      "reference_script_utxos": {
+        "calls": 1,
+        "total_ms": 331.735,
+        "max_ms": 331.735
+      },
+      "tip": {
+        "calls": 2,
+        "total_ms": 162.594,
+        "max_ms": 107.413
+      },
+      "tx_cbor": {
+        "calls": 1,
+        "total_ms": 102.373,
+        "max_ms": 102.373
+      },
+      "tx_info": {
+        "calls": 2,
+        "total_ms": 743.077,
+        "max_ms": 402.488
+      },
+      "utxo_info": {
+        "calls": 1,
+        "total_ms": 59.745,
+        "max_ms": 59.745
+      }
+    },
+    "trace": "staged/update.trace.jsonl"
+  },
+  {
+    "name": "insert-open-datum",
+    "exit": 19,
+    "wall_ms": 16459,
+    "outcome": "waiting-for-signatures",
+    "reason": null,
+    "evidence": "staged/insert.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "call_durations": {
+      "address_utxos": {
+        "calls": 17,
+        "total_ms": 4359.441,
+        "max_ms": 644.46
+      },
+      "asset_txs": {
+        "calls": 1,
+        "total_ms": 330.916,
+        "max_ms": 330.916
+      },
+      "asset_utxos": {
+        "calls": 3,
+        "total_ms": 510.425,
+        "max_ms": 285.681
+      },
+      "cli_protocol_params": {
+        "calls": 7,
+        "total_ms": 1964.331,
+        "max_ms": 340.27
+      },
+      "genesis": {
+        "calls": 1,
+        "total_ms": 60.837,
+        "max_ms": 60.837
+      },
+      "network-time": {
+        "calls": 5,
+        "total_ms": 0.992,
+        "max_ms": 0.267
+      },
+      "reference_script_utxos": {
+        "calls": 1,
+        "total_ms": 57.066,
+        "max_ms": 57.066
+      },
+      "tip": {
+        "calls": 4,
+        "total_ms": 941.696,
+        "max_ms": 328.61
+      },
+      "tx_cbor": {
+        "calls": 6,
+        "total_ms": 1227.712,
+        "max_ms": 373.902
+      },
+      "tx_info": {
+        "calls": 21,
+        "total_ms": 5034.749,
+        "max_ms": 533.706
+      },
+      "utxo_info": {
+        "calls": 1,
+        "total_ms": 116.886,
+        "max_ms": 116.886
+      }
+    },
+    "trace": "staged/insert.trace.jsonl"
+  },
+  {
+    "name": "insert-open-datum-with-phase-log",
+    "exit": 19,
+    "wall_ms": 17586,
+    "outcome": "waiting-for-signatures",
+    "reason": null,
+    "evidence": "staged/insert.phase-run.out",
+    "koios_url": "https://preprod.koios.rest/api/v1",
+    "schema_revision": "v1.4.2",
+    "built_from": "33846561b7dd4aad4d6ce64ce81575c99c4feab4",
+    "phase_query_durations": {
+      "address_utxos": {
+        "calls": 17,
+        "total_ms": 4484.904,
+        "max_ms": 648.801
+      },
+      "asset_txs": {
+        "calls": 1,
+        "total_ms": 273.055,
+        "max_ms": 273.055
+      },
+      "asset_utxos": {
+        "calls": 3,
+        "total_ms": 675.319,
+        "max_ms": 343.167
+      },
+      "cli_protocol_params": {
+        "calls": 7,
+        "total_ms": 1964.977,
+        "max_ms": 355.127
+      },
+      "evaluateTx": {
+        "calls": 4,
+        "total_ms": 8098.884,
+        "max_ms": 2538.918
+      },
+      "genesis": {
+        "calls": 1,
+        "total_ms": 326.032,
+        "max_ms": 326.032
+      },
+      "ledgerHorizon": {
+        "calls": 1,
+        "total_ms": 0.057,
+        "max_ms": 0.057
+      },
+      "network-time": {
+        "calls": 5,
+        "total_ms": 1.251,
+        "max_ms": 0.312
+      },
+      "posixMsToSlot": {
+        "calls": 1,
+        "total_ms": 0.024,
+        "max_ms": 0.024
+      },
+      "protocolMajorGuard": {
+        "calls": 3,
+        "total_ms": 1480.679,
+        "max_ms": 589.361
+      },
+      "reference_script_utxos": {
+        "calls": 1,
+        "total_ms": 335.928,
+        "max_ms": 335.928
+      },
+      "slotStart": {
+        "calls": 2,
+        "total_ms": 0.299,
+        "max_ms": 0.288
+      },
+      "tip": {
+        "calls": 4,
+        "total_ms": 535.47,
+        "max_ms": 256.621
+      },
+      "tx_cbor": {
+        "calls": 6,
+        "total_ms": 760.207,
+        "max_ms": 265.288
+      },
+      "tx_info": {
+        "calls": 21,
+        "total_ms": 6304.138,
+        "max_ms": 551.964
+      },
+      "utxo_info": {
+        "calls": 1,
+        "total_ms": 60.813,
+        "max_ms": 60.813
+      }
+    },
+    "phase_log": "staged/insert.phase.jsonl"
+  }
+]

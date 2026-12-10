@@ -1,0 +1,58 @@
+{
+    "answer": {
+        "body": "[{\"hash\":\"296dbc29d1df53734657243fcbcb937ce8cda65e91727c048f6c87791aa52f00\",\"epoch_no\":330,\"era\":\"Conway\",\"abs_slot\":141194729,\"epoch_slot\":276329,\"block_height\":5511483,\"block_no\":5511483,\"block_time\":1796877929}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 10 Dec 2026 04:46:03 GMT"
+            ],
+            [
+                "content-range",
+                "0-0/*"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-10T04:46:03.935293874Z",
+    "request": {
+        "body": null,
+        "call": "tip",
+        "method": "GET",
+        "path": "/tip",
+        "query": []
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "211fae7f814a8521c557a7d1ffd809a26d6cad654036d1076ec3e91e58d32de1"
+}

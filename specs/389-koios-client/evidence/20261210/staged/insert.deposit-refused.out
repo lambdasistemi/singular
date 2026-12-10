@@ -1,0 +1,5 @@
+{
+    "command": "insert",
+    "outcome": "client-refusal",
+    "reason": "the deposit (Coin 2000000) is below the minimum ada of the holding it commits (Coin 2038630), so no fold could deliver it"
+}

@@ -1,0 +1,19 @@
+{"command":"registry inspect","event":"command-started","level":"what","scope":[]}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","view":"session"}
+{"elapsedMs":0.206,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":null,"source":"Koios"}
+{"elapsedMs":374.763,"event":"exchange","level":"how","name":"genesis","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":7598,"calls":1,"rows":1}}
+{"elapsedMs":269.68,"event":"exchange","level":"how","name":"asset_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":0,"source":"Koios","work":{"bytes":2,"calls":1,"rows":0}}
+{"elapsedMs":348.583,"event":"exchange","level":"how","name":"asset_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":956,"calls":1,"rows":1}}
+{"elapsedMs":803.603,"event":"exchange","level":"how","name":"asset_txs","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":3,"source":"Koios","work":{"bytes":430,"calls":1,"rows":3}}
+{"elapsedMs":196.623,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":77322,"calls":1,"rows":1}}
+{"elapsedMs":333.457,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":2280,"calls":1,"rows":1}}
+{"elapsedMs":524.112,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":119980,"calls":1,"rows":1}}
+{"elapsedMs":166.073,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":77322,"calls":1,"rows":1}}
+{"elapsedMs":329.79,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":2280,"calls":1,"rows":1}}
+{"elapsedMs":56.708,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":2754,"calls":1,"rows":1}}
+{"elapsedMs":163.878,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":114752,"calls":1,"rows":1}}
+{"elapsedMs":503.461,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":119980,"calls":1,"rows":1}}
+{"elapsedMs":112.076,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":2754,"calls":1,"rows":1}}
+{"elapsedMs":266.554,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","size":1,"source":"Koios","work":{"bytes":2262,"calls":1,"rows":1}}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T04:45:48.536Z-0","view":"session"}
+{"command":"registry inspect","elapsedMs":4472.175,"event":"command-ended","level":"what","outcome":"terminal","scope":[]}

@@ -1,0 +1,10 @@
+open-datum: --preview is not accepted by insert
+Usage: open-datum insert [--config FILE] [--state-dir DIR] --blueprint FILE
+       [--registry ADDRESS] [--state-token POLICY.NAME] [--key KEY | --key-hex
+       HEX] --payload FILE [--payload-schema plain|detailed] [--deposit
+       LOVELACE] [--tip LOVELACE] [--refund-address ADDR] --koios-url URL
+       [--network-magic N] [--koios-token-file FILE] [--network-time DIR]
+       [--vault FILE [--passphrase-fd N] | --wallet-address ADDR --bundle FILE
+       | --wallet-skey FILE] [--confirm-timeout SECONDS] [--receipt FILE]
+       [--trace LEVEL] [--trace-to SINK] [--trace-format FORMAT]
+Try 'open-datum insert --help'.

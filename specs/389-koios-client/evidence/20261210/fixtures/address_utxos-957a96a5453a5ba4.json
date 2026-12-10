@@ -1,0 +1,82 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"096d9a7a9c8902c8eebb92a36a600b2f4701b72657613988acc5cb19d8dd670f\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5268949,\"block_time\":1791476701,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"3b7763df68c94c34ab0f65bc2a846cc93abef7f34d165c33f1346313\", \"asset_name\": \"e5d41d609125d66e2c20e89085d26f5ce2722304444c6b99c8e71d64164c54d9\", \"fingerprint\": \"asset1ts88peqtt5d9afkefdsxl6zxs42lhs9wkllmvy\"}],\"is_spent\":false}, \n {\"tx_hash\":\"32d742cbbeb57e53428e3f3c072b83ff97d37885a86708bd9d1f1e791d1eaac7\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"2926431601\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":323,\"block_height\":5364179,\"block_time\":1793609172,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[],\"is_spent\":false}, \n {\"tx_hash\":\"34693d6463a187888ca3ce2b319d3a9a85cde55a4ed6f29626c635d200b2bf65\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284253,\"block_time\":1791820033,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"ae0b4089121f8ea2617ad4485da40a480d98be2bffc84fb0b985951c2573b0be\", \"fingerprint\": \"asset1hdlnd8d25qcy4lsetpkg7zqz4x9ennsc2fp0un\"}],\"is_spent\":false}, \n {\"tx_hash\":\"36d73828d5b32421795cf753a028b49c91892c5d3c41bf6f48e36caccb1cce2d\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284225,\"block_time\":1791819505,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"3f5339214d9d617dcc5f53d4d5f9c4ba04bd0b58d7f1bc8cb6619859b5d5c611\", \"fingerprint\": \"asset1sdaxfqd3waytscgetv5w9yuwhppx7ywwjks5jt\"}],\"is_spent\":false}, \n {\"tx_hash\":\"3aa19260b471f17836c9fe8c102b9135cad1e5b5c2f748d5bef58d64d29ac371\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284339,\"block_time\":1791821846,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"a6643b6090bc5353e85653e0914002df2ec99e6c98a8bb6d309a73165f66cee0\", \"fingerprint\": \"asset1ecakqgqhctzzpmmkyqgdanvag66rftjn7l5mwc\"}],\"is_spent\":false}, \n {\"tx_hash\":\"414fff241d3295ba637871d435486e75809e0eecb6bf7be71905d0d12a768d8c\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284190,\"block_time\":1791818834,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"2b7e55633ff90c916487b89140ee233b1cf869151a7afa6690fb5a5437952f4b\", \"fingerprint\": \"asset1me85tfhvte9gf0sjd0dfjwm2xdafu34hq3x78g\"}],\"is_spent\":false}, \n {\"tx_hash\":\"860e441e4ed1cd6ded9aaec576f96c182c5b7457eb7401e8f491f9eff63bbc44\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284288,\"block_time\":1791820664,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"962a6cf1adfcf548a9b7b707a0c0cf363d40778bce19db1f7fd6d779dcdfe5c2\", \"fingerprint\": \"asset1dyds9metjr62rjagre9jzyf6daw6su4tmhq68r\"}],\"is_spent\":false}, \n {\"tx_hash\":\"a09bb372ad53d6581640c534c8a53e1e8e35aec024b15b8f312ea9f9720821f9\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284365,\"block_time\":1791822308,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"d7ef129130d5905c095f2b44bc949f4d5ab4a5f0d13605d03577a7f6168ed910\", \"fingerprint\": \"asset1vfxfujvw9npzgcvuzdqcvd6e3j903t8uu2a6mr\"}],\"is_spent\":false}, \n {\"tx_hash\":\"a950115cf23f83bf3e0e3c7e0c4040d296fb6fc1bfd444ab3b584d109c8c6fc3\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284211,\"block_time\":1791819290,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"082dd0bd46424e13a65aba235c12d0efe20cb70d4ea1d5f6cc078dca02be6df8\", \"fingerprint\": \"asset1gtqd3lvgxj5mf2lpqrrhc4d4hz64ekyhtk2rqt\"}],\"is_spent\":false}, \n {\"tx_hash\":\"b5e7c11dd08cb76cfd2b48b1468a2e2172f7c83116a5a628e26a0d45b2f399aa\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284301,\"block_time\":1791821047,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"e18e9d8da6234f15a05422975e1ca583395df8e250714c15cecd982add562c2b\", \"fingerprint\": \"asset15h2ke3sj7rnmt76zehj399r7lju3rr2xxdtzqs\"}],\"is_spent\":false}, \n {\"tx_hash\":\"bbb4c30b58d6315002ba94e5b6f5885e60376d35cdaff2690c863ae0654439e8\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284199,\"block_time\":1791819080,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"c3c9c06a92f4d373f36a8c45f67bc8a98ac0ed1bd84b26067e7a36d0b4d0ea21\", \"fingerprint\": \"asset137r49zp86zkm3f4npdc0a2amjs0d7qexeakztz\"}],\"is_spent\":false}, \n {\"tx_hash\":\"bdb8785c9d43096eebd05ceba63a5daa551025fb0d18883a3f8fc9199859e77d\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5284239,\"block_time\":1791819711,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"fa1c684b17a53db1a6d6054d26d4d4f09c40b617c770045e57268993\", \"asset_name\": \"58febe315fe315444784f6527b1935596ddbb9a197ae223114ca2bcf86765a22\", \"fingerprint\": \"asset1zn5manw3m53rz2vztlscgxtvu04zuzjftxm7rf\"}],\"is_spent\":false}, \n {\"tx_hash\":\"cc100220e8ee3b521be50b49970f9989ff5ff08ec65c918dab08212de91dcc91\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":318,\"block_height\":5268928,\"block_time\":1791476306,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"3b7763df68c94c34ab0f65bc2a846cc93abef7f34d165c33f1346313\", \"asset_name\": \"f7e2e50a9381e5ddcfcd04acef24e5a8c25a7bc3a7939f5245a7c74baceb3524\", \"fingerprint\": \"asset1vds484u8dcyuayprxdandmsnhj9gz72jxml2ud\"}],\"is_spent\":false}, \n {\"tx_hash\":\"d1566b8833c7b940645d561d4ba8e90ac3b8ab113c58690cdef2e52f9964951e\",\"tx_index\":2,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"1142150\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":317,\"block_height\":5265070,\"block_time\":1791390699,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"1cb97429f60e330c4bc5ab66589da6504e949fefe83dbec5c7aec43f\", \"asset_name\": \"1972afb00e814fa64ced862baf38e8c2937ada9f6723435ac7e90e9307538735\", \"fingerprint\": \"asset1jatdprjlr0e9y56554ukm7nslc27p9c8z4m9ge\"}],\"is_spent\":false}, \n {\"tx_hash\":\"d35f7c004cf74487943d49e3e964df6e9987ea477bf085b512addb4606188a14\",\"tx_index\":1,\"address\":\"addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq\",\"value\":\"5000000\",\"stake_address\":null,\"payment_cred\":\"e4601388671800e96b525db958594cdac989382fd8771476e7ccf046\",\"epoch_no\":317,\"block_height\":5265180,\"block_time\":1791393896,\"datum_hash\":null,\"inline_datum\":null,\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"1cb97429f60e330c4bc5ab66589da6504e949fefe83dbec5c7aec43f\", \"asset_name\": \"e5d41d609125d66e2c20e89085d26f5ce2722304444c6b99c8e71d64164c54d9\", \"fingerprint\": \"asset1s6mlk0vdtyvhq733zcjjnmnaj7vdvxh7vnpjt6\"}],\"is_spent\":false}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 10 Dec 2026 04:46:03 GMT"
+            ],
+            [
+                "content-range",
+                "0-14/15"
+            ],
+            [
+                "preference-applied",
+                "count=exact"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-10T04:46:04.379773619Z",
+    "request": {
+        "body": {
+            "json": {
+                "_addresses": [
+                    "addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq"
+                ],
+                "_extended": true
+            }
+        },
+        "call": "address_utxos",
+        "method": "POST",
+        "path": "/address_utxos",
+        "query": [
+            [
+                "limit",
+                "1000"
+            ],
+            [
+                "offset",
+                "0"
+            ],
+            [
+                "order",
+                "tx_hash.asc,tx_index.asc"
+            ]
+        ]
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "02b23f3b0bb0f3eb0636cfa29632b551f1042b6f0e27b03f8089e4e8221fb403"
+}

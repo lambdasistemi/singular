@@ -1,0 +1,5 @@
+{
+    "command": "update",
+    "outcome": "client-refusal",
+    "reason": "/home/paolino/.orch-runtime/singular/m1/provider-389/commit-owner-s2t/smoke/run2/payload.json: --payload cannot be stored as plain JSON: the file is Plutus data in the detailed schema: say so with --payload-schema detailed, or nest it in an object to store it as plain JSON"
+}

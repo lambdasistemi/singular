@@ -1,3 +1,102 @@
+# Public preprod read-only smoke, 10 December 2026
+
+As a reader of a registry, and as a person preparing a transaction for someone else to sign, I
+need the Koios provider to answer from the public service alone. This run reads public preprod
+Koios at `https://preprod.koios.rest/api/v1` (schema `v1.4.2`, retrieved 2026-12-10 04:46 UTC and
+hashed in [the schema receipt](evidence/20261210/schema-receipt.json)) with executables built from
+commit `33846561b7dd4aad4d6ce64ce81575c99c4feab4`: no node socket, no signing key, no bearer token,
+fresh empty state directories, public addresses only (the demonstration actors' `.addr` files). The
+registry is the version 1.0.0 demonstration registry, state token
+`499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2`.
+Every command, its exit status and its wall time are in
+[results.json](evidence/20261210/results.json); the files named below are in
+[evidence/20261210](evidence/20261210/manifest.json), each bound by SHA-256.
+
+## What the client reads
+
+`singular-koios probe`, one invocation per call. Wall time includes the process start.
+
+| Call | Argument | Result | Wall time |
+| --- | --- | --- | --- |
+| tip | none | slot 141194633, height 5511482, epoch 330 | 359 ms |
+| genesis | none | network magic 1 | 359 ms |
+| address outputs | Alice's public address | 15 outputs | 767 ms |
+| asset outputs | the state token | one output at the state script address | 600 ms |
+| asset history | the state token | three transactions, the creation first | 1019 ms |
+| transaction information | the creation transaction | valid, one input, two reference inputs, three outputs | 356 ms |
+| transaction bytes | the creation transaction and the last state transaction | decoded, identity checked | 584 ms, 626 ms |
+| transaction status | the last state transaction | 147300 confirmations | 376 ms |
+| epoch parameters | epoch 330 | decoded | 484 ms |
+| current protocol parameters | none | decoded | 656 ms |
+| registration status | a registered and an unregistered script reward account | registered; not registered | 317 ms, 416 ms |
+| asset list of the policy, asset information | the state policy and token | answered | 322 ms, 631 ms |
+
+The decoded answers are in [probe](evidence/20261210/probe), the raw answers of the main calls in
+[fixtures](evidence/20261210/fixtures) (recorded with `singular-koios record`).
+
+## What the commands read
+
+`registry inspect` (the neutral command) and `inspect` (the application's) on the demonstration
+registry, with `--json --query-work`:
+
+| Key | Answer | Wall time |
+| --- | --- | --- |
+| `alice` (terminated in the demonstration) | `terminal`, state output `54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf#0` | 4484 ms |
+| `bob`, never registered | `never-registered` | 3656 ms |
+| `nobody-here`, never registered | `never-registered` | 3316 ms |
+| `alice`, application command | `terminal`, the same state output and root | 4426 ms |
+
+Each answer replays the registry's whole public history from Koios (fourteen calls, fifteen rows,
+530672 bytes) and ends at the same state output and root. The narrated run of the first
+([trace](evidence/20261210/singular-inspect-alice.trace.jsonl)) opens one session, `Unbound`, and times each
+call: history 804 ms, asset outputs 618 ms (two calls), genesis 375 ms, transaction information
+1554 ms (five calls), transaction bytes 1099 ms (five calls).
+
+## The write forms, without signing or submitting
+
+At this revision the `--preview` switch no longer exists. `singular registry create` and the
+application's `create`, `insert`, `update` and `terminate` refuse it by name
+([refusal texts](evidence/20261210/staged)). The form that takes no signing key, reads Koios, runs the
+same builders and writes an unsigned bundle for an external signer is `--wallet-address ADDRESS --bundle FILE`;
+it ends as `waiting-for-signatures` or in a named refusal. This run used that form for the four writes,
+with the application's executable and the version 1.0.0 blueprint.
+
+| Form | Outcome | Wall time | Evidence |
+| --- | --- | --- | --- |
+| create, Carol's address | `waiting-for-signatures`: the first output of the new registry is a live holding of the token alone; both validators found as live reference scripts | 16991 ms | [out](evidence/20261210/staged/create.out), [trace](evidence/20261210/staged/create.trace.jsonl) |
+| insert key `smoke-389`, Bob's address, deposit 3000000 | `waiting-for-signatures`: booking with its deadlines and refund address | 16459 ms | [out](evidence/20261210/staged/insert.out), [trace](evidence/20261210/staged/insert.trace.jsonl), [phase log](evidence/20261210/staged/insert.phase.jsonl) |
+| update, Alice's address, her demonstration holding | refused: the holding is not on the chain | 2656 ms | [out](evidence/20261210/staged/update.out) |
+| terminate, Alice's address, the same holding | refused: the holding is not on the chain | 2800 ms | [out](evidence/20261210/staged/terminate.out) |
+
+Three earlier attempts are kept as refusals, not hidden: insert and update with a payload file that is
+Plutus data in the detailed schema (refused before any read, 89 ms and 98 ms), and insert with the
+default deposit of 2000000, below the minimum ada of the holding it commits (2038630). The repeated
+insert with the phase log (17586 ms) gave the same outcome. The phase log has 95 lines: 78 queries
+with their durations (for example 17 address reads in 4485 ms, 21 transaction information reads in
+6304 ms, 4 evaluation runs of the built transaction in 8099 ms), the build, the stage and five sessions, each
+opened `Unbound`.
+
+None of the five commands made a write call: the narrated runs and the phase log name only read calls
+(address, asset, transaction, reference script and parameter reads), and none contains a submission. No
+bundle was signed or sent.
+
+## Limits and findings
+
+- No live holding exists in the demonstration registry: Alice's was terminated and nothing was created to replace it
+  ("a terminated holding is not recreated"). Update and terminate therefore ended in refusals;
+  no bundle for either was built from a real holding, so that half of the live acceptance is still unmet.
+- The receipts of the create and insert bundles carry no `sessionEvidence`: no session binding and no facts
+  with their `Unverified` verdicts (`bundle`, `command`, `expected`, `outcome`, `reconciled` only). The binding is
+  visible in the narrated runs and the phase log, and the facts exist in the capabilities, but they are
+  not emitted. The earlier record's create preview receipt did carry them.
+- The key `Alice` (capital) is a different key from the demonstration's `alice`; the first inspect run with it answered
+  `never-registered` ([evidence](evidence/20261210/singular-inspect-Alice-capital.json), wall time not recorded), which is correct for that key.
+- The wall times include a cold connection per command; they are single runs, not benchmarks.
+- These reads establish what Koios said at this time. They do not verify ledger rules, submit anything, or show a
+  fold or a lifecycle.
+
+---
+
 # Public preprod read-only smoke, 7 October 2026
 
 As a CLI user, I need a preview to name the evidence it used without submitting

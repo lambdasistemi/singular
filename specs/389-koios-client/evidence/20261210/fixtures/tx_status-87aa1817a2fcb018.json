@@ -1,0 +1,64 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf\",\"num_confirmations\":147301}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 10 Dec 2026 04:46:04 GMT"
+            ],
+            [
+                "content-range",
+                "0-0/*"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-10T04:46:05.129287375Z",
+    "request": {
+        "body": {
+            "json": {
+                "_tx_hashes": [
+                    "54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf"
+                ]
+            }
+        },
+        "call": "tx_status",
+        "method": "POST",
+        "path": "/tx_status",
+        "query": []
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "a1e2c08c467b81d7e5d32850bac3941fa44017eb3f4fe9f6096754bb0c4f3b4e"
+}
