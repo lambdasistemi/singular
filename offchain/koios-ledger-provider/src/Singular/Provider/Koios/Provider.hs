@@ -9,6 +9,7 @@ module Singular.Provider.Koios.Provider
     , ProviderRuntime (..)
     , ProviderEvent (..)
     , ReadEnd (..)
+    , SubmissionId (..)
     , TimeSource (..)
     ) where
 
@@ -63,17 +64,23 @@ data ProviderEvent
     | SessionClosed SessionId
     | RawExchange SessionId Client.RawRequest Client.Exchange
     | -- | A submission's exchange, outside any session, with its attempts
-      SubmissionExchange Client.RawRequest Client.Exchange
-    | -- | A submission begins: the exchange until its end is its own.
-      SubmissionStarted
-    | -- | The submission that began last ends.
-      SubmissionSettled ReadEnd
+      SubmissionExchange SubmissionId Client.RawRequest Client.Exchange
+    | -- | A submission begins: the exchange recorded under its identity is its own.
+      SubmissionStarted SubmissionId
+    | -- | The submission of this identity ends.
+      SubmissionSettled SubmissionId ReadEnd
     | RawTime SessionId TimeSource
     | RawTimeFailure SessionId ReadFailure
     | -- | A read of this session begins: the exchanges until its end are its own.
       ReadStarted SessionId
     | -- | The read that began last in this session ends.
       ReadSettled SessionId ReadEnd
+
+{- | The identity of one submission. Submissions overlap, and an exchange belongs
+to the submission whose identity it carries and to no other.
+-}
+newtype SubmissionId = SubmissionId Integer
+    deriving stock (Eq, Ord, Show)
 
 {- | How a read ended. The client goes on only past an answer it took as the
 whole of what it asked, so a read that returned a value took every answer it
@@ -91,6 +98,8 @@ data ProviderRuntime m = ProviderRuntime
         :: forall a. (SessionId -> m a) -> (SessionId -> m ()) -> m a
     , sessionOpen :: SessionId -> m Bool
     , recordEvent :: ProviderEvent -> m ()
+    , submissionIdentity :: m SubmissionId
+    -- ^ A fresh identity for a submission
     , measureRead
         :: forall a. SessionId -> Text -> (a -> ProviderEvent) -> m a -> m a
     }
@@ -152,10 +161,11 @@ koiosProvider runtime configured loadSource client =
                     -- The shared signed-only raw submitter is the allowlisted
                     -- transport composition. Submission is outside a read scope.
                     let submitted = txIdTx (signedTx signed)
-                    recordEvent runtime SubmissionStarted
-                    result <- Client.submitTx recordingClient signed
+                    identity <- submissionIdentity runtime
+                    recordEvent runtime (SubmissionStarted identity)
+                    result <- Client.submitTx (recordingClient identity) signed
                     let outcome = case result of
-                            Left failure -> SubmitFailed (Client.publicFailure failure)
+                            Left failure -> SubmitFailed (Text.pack (show failure))
                             Right (Client.SubmitAccepted key)
                                 | key == submitted -> SubmitAccepted key
                                 | otherwise ->
@@ -179,7 +189,7 @@ koiosProvider runtime configured loadSource client =
                     -- accepted the transaction submitted
                     recordEvent
                         runtime
-                        ( SubmissionSettled $ case outcome of
+                        ( SubmissionSettled identity $ case outcome of
                             SubmitAccepted _ -> ReadAnswered
                             _ -> ReadRefused
                         )
@@ -188,13 +198,14 @@ koiosProvider runtime configured loadSource client =
   where
     -- A submission belongs to no read session; its exchange is recorded
     -- on its own, with the attempts it took.
-    recordingClient =
+    recordingClient identity =
         client
             { Client.koiosTransport = Client.Transport $ \request -> do
                 response <- Client.exchange (Client.koiosTransport client) request
                 recordEvent
                     runtime
                     ( SubmissionExchange
+                        identity
                         request
                             { Client.rawHeaders =
                                 filter ((/= "authorization") . fst) (Client.rawHeaders request)

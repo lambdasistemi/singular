@@ -30,6 +30,7 @@ import Singular.Provider.Koios.Evidence (publicEvidence)
 import Singular.Provider.Koios.Provider
     ( ProviderEvent (..)
     , ReadEnd (..)
+    , SubmissionId (..)
     )
 import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Evidence (SessionId (..))
@@ -148,10 +149,14 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
     it
         "publishes a submission's answer only when its submission began and ended answered, and no read's end settles it"
         $ do
-            let exchange body =
+            let first = SubmissionId 1
+                second = SubmissionId 2
+                exchangeOf identity body =
                     SubmissionExchange
+                        identity
                         (Client.rawRequest Wire.tipRequest)
                         (Client.singleExchange (Right (Client.Answer 202 [] body)))
+                exchange = exchangeOf first
                 kept events =
                     [ bytes
                     | Object o <- publicEvidence events
@@ -161,30 +166,53 @@ spec = describe "the refusal and the raw exchange a receipt publishes" $ do
                     KeyMap.lookup "result" o >>= \case
                         Object r -> KeyMap.lookup "bodyHex" r
                         _ -> Nothing
+                overlap = [SubmissionStarted first, SubmissionStarted second]
             kept
-                [ SubmissionStarted
+                [ SubmissionStarted first
                 , exchange "accepted"
-                , SubmissionSettled ReadAnswered
+                , SubmissionSettled first ReadAnswered
                 ]
                 `shouldBe` [hex "accepted"]
             kept
-                [SubmissionStarted, exchange "refused", SubmissionSettled ReadRefused]
+                [ SubmissionStarted first
+                , exchange "refused"
+                , SubmissionSettled first ReadRefused
+                ]
                 `shouldBe` []
             kept [exchange "outside any submission"] `shouldBe` []
             kept
-                [ SubmissionStarted
+                [ SubmissionStarted first
                 , exchange "aborted"
-                , SubmissionStarted
-                , exchange "later"
-                , SubmissionSettled ReadAnswered
+                , SubmissionStarted second
+                , exchangeOf second "later"
+                , SubmissionSettled second ReadAnswered
                 ]
                 `shouldBe` [hex "later"]
             kept
-                [ SubmissionStarted
+                [ SubmissionStarted first
                 , exchange "a read's end"
                 , ReadSettled (SessionId "a") ReadAnswered
                 ]
                 `shouldBe` []
+            -- submissions that overlap: each end settles its own exchange, whichever ends last
+            kept
+                ( overlap
+                    <> [ exchange "refused first"
+                       , exchangeOf second "accepted second"
+                       , SubmissionSettled second ReadAnswered
+                       , SubmissionSettled first ReadRefused
+                       ]
+                )
+                `shouldBe` [hex "accepted second"]
+            kept
+                ( overlap
+                    <> [ exchangeOf second "refused second"
+                       , exchange "accepted first"
+                       , SubmissionSettled first ReadAnswered
+                       , SubmissionSettled second ReadRefused
+                       ]
+                )
+                `shouldBe` [hex "accepted first"]
     it
         "names a time source that could not be read by the class of its failure, whatever text its failure carries"
         $ forM'

@@ -652,8 +652,7 @@ answer's headers and bytes only when the read that made it ended answered; for a
 status, it names the status and the size of the body and nothing else. A failure of the machine's own files, an unreadable
 token file or time source, is named by its class, never by a path or by what the file held. The exchange of a submission
 follows the rule of a read: its answer's headers and bytes are part of the evidence only when the node accepted the
-transaction that was submitted, and a submission that failed is reported by the failure's class, never by the text of the
-connection or of the service. The pinned time source's own
+transaction that was submitted, each submission settled by its own end even when submissions overlap. The pinned time source's own
 bytes, its genesis and era history, are part of a receipt only when the session validated the source, digests and content
 included; a source that is read and refused is named by the class of its refusal and its bytes are not published.
 

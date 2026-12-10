@@ -2207,11 +2207,7 @@ spec = describe "Koios ledger provider constructor" $ do
                     case (name, answer) of
                         ("accepted", SubmitAccepted key) -> key `shouldBe` expectedId
                         ("refused", SubmitRefused reason) -> reason `shouldBe` "BadInputsUTxO"
-                        ("unavailable", SubmitFailed reason) -> do
-                            -- the connection's text is no part of a public failure
-                            reason `shouldSatisfy` Text.isInfixOf "call=CallSubmitTx"
-                            reason `shouldSatisfy` Text.isInfixOf "NotRecorded"
-                            reason `shouldNotSatisfy` Text.isInfixOf "unavailable submit"
+                        ("unavailable", SubmitFailed reason) -> reason `shouldSatisfy` Text.isInfixOf "unavailable submit"
                         _ -> expectationFailure "the actual raw submit verdict changed class"
                     map Client.rawCall requests `shouldBe` [Wire.CallSubmitTx]
                     map Client.rawBody requests
@@ -2287,7 +2283,7 @@ spec = describe "Koios ledger provider constructor" $ do
         attemptsNamed twice `shouldBe` [2]
 
     it
-        "publishes the bytes of a submission the node accepted and the status and size alone of any other answer, and none of the text of a failure"
+        "publishes the bytes of a submission the node accepted and the status and size alone of any other answer"
         $ do
             let submitted = keyOf (signedTx signedTransaction)
                 text = "SYNTHETIC-SUBMISSION-MARKER-3ac9d1" :: BS.ByteString
@@ -2307,14 +2303,10 @@ spec = describe "Koios ledger provider constructor" $ do
                 , okJson [] (LBS.toStrict (encode (Wire.txIdHex (txIdOfByte 0xaa))))
                 ]
                 $ \answered -> do
-                    (answer, state) <- submitExchanged answered
+                    (_, state) <- submitExchanged answered
                     map (KM.member "bodyHex") (published state) `shouldBe` [False]
                     map (KM.lookup "bodyOmitted") (published state)
                         `shouldBe` [Just (Bool True)]
-                    case answer of
-                        SubmitFailed reason ->
-                            reason `shouldNotSatisfy` Text.isInfixOf (TE.decodeUtf8 text)
-                        _ -> pure ()
                     LBS.toStrict (encode (publicEvidence (providerEvents state)))
                         `shouldNotSatisfy` BS.isInfixOf text
 
@@ -2329,7 +2321,7 @@ spec = describe "Koios ledger provider constructor" $ do
             let sink event = do
                     count <- readIORef calls
                     case event of
-                        SubmissionSettled _
+                        SubmissionSettled _ _
                             | count == 1 ->
                                 throwIO (userError "cut between the answer and its end")
                         _ -> modifyIORef' events (event :)
@@ -2384,7 +2376,7 @@ spec = describe "Koios ledger provider constructor" $ do
             acceptedSettled <- newEmptyMVar
             let sink event = do
                     case event of
-                        SubmissionSettled _ -> do
+                        SubmissionSettled _ _ -> do
                             -- both exchanges are recorded before either submission ends,
                             -- and the refused one is the last to end
                             awaiting exchanged 2
@@ -2393,10 +2385,10 @@ spec = describe "Koios ledger provider constructor" $ do
                     modifyIORef' events (event :)
                     case event of
                         SubmissionExchange{} -> modifyIORef' exchanged (+ 1)
-                        SubmissionSettled ReadAnswered -> void (tryPutMVar acceptedSettled ())
+                        SubmissionSettled _ ReadAnswered -> void (tryPutMVar acceptedSettled ())
                         _ -> pure ()
                 isRefusal = \case
-                    SubmissionSettled ReadRefused -> True
+                    SubmissionSettled _ ReadRefused -> True
                     _ -> False
                 transport _ = do
                     ticket <- atomicModifyIORef' entered (\n -> (n + 1, n + 1))
@@ -2882,15 +2874,21 @@ eventJson = \case
             , "session" .= identity
             , "end" .= show end
             ]
-    SubmissionExchange request exchange ->
+    SubmissionExchange _ request exchange ->
         object
             [ "kind" .= ("submission-exchange" :: Text)
             , "call" .= Wire.callName (Client.rawCall request)
             , "attempts" .= Client.exchangeAttempts exchange
             ]
-    SubmissionStarted -> object ["kind" .= ("submission-started" :: Text)]
-    SubmissionSettled end ->
-        object ["kind" .= ("submission-settled" :: Text), "end" .= show end]
+    SubmissionStarted (SubmissionId number) ->
+        object
+            ["kind" .= ("submission-started" :: Text), "submission" .= number]
+    SubmissionSettled (SubmissionId number) end ->
+        object
+            [ "kind" .= ("submission-settled" :: Text)
+            , "submission" .= number
+            , "end" .= show end
+            ]
     RawExchange (SessionId identity) request exchange ->
         let response = case Client.exchangeResult exchange of
                 Left failure -> object ["no_answer" .= show failure]

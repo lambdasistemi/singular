@@ -38,7 +38,7 @@ the exchange it made; an exchange outside a read or a submission that began
 and ended is not settled, and its answer is not published.
 -}
 publicEvidence :: [ProviderEvent] -> [Value]
-publicEvidence = snd . foldr step ((Map.empty, Nothing), [])
+publicEvidence = snd . foldr step ((Map.empty, Map.empty), [])
   where
     -- newest first, so each exchange meets the end of its read before it is seen
     -- and the start of its read after
@@ -47,8 +47,10 @@ publicEvidence = snd . foldr step ((Map.empty, Nothing), [])
             ((Map.insert identity end reads', submission), published)
         ReadStarted identity ->
             ((Map.delete identity reads', submission), published)
-        SubmissionSettled end -> ((reads', Just end), published)
-        SubmissionStarted -> ((reads', Nothing), published)
+        SubmissionSettled identity end ->
+            ((reads', Map.insert identity end submission), published)
+        SubmissionStarted identity ->
+            ((reads', Map.delete identity submission), published)
         RawExchange identity@(SessionId label) request exchange ->
             ( (reads', submission)
             , exchangeValue
@@ -59,12 +61,12 @@ publicEvidence = snd . foldr step ((Map.empty, Nothing), [])
                 exchange
                 : published
             )
-        SubmissionExchange request exchange ->
+        SubmissionExchange identity request exchange ->
             ( (reads', submission)
             , exchangeValue
                 "submission-exchange"
                 []
-                (submission == Just ReadAnswered)
+                (Map.lookup identity submission == Just ReadAnswered)
                 request
                 exchange
                 : published
