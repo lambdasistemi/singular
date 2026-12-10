@@ -63,13 +63,14 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (nullTracer)
 import Data.Aeson qualified as Aeson
     ( KeyValue ((.=))
     , Value (Array, Bool, Null)
     , decodeStrict
     , object
+    , toJSON
     )
 import Data.ByteString qualified as BS
     ( ByteString
@@ -83,7 +84,7 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (singleton)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Data.Text qualified as T (isInfixOf, pack, unpack)
+import Data.Text qualified as T (isInfixOf, null, pack, unpack)
 import Data.Text.Encoding qualified as TE (decodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
 import Singular.CLI (runCommand)
@@ -1219,43 +1220,87 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
             forM_ ["command", "outcome", "reason"] $ \field ->
                 valueAt field (runReceipt refused) `shouldSatisfy` (/= Nothing)
     it
-        "after a refusal at the startup read of the ordinary write environment: the fact it observed, the outcome kept"
+        "after a refusal at the startup read of the ordinary write environment: the session evidence follows what the session observed, whatever the service answered"
         $ withStateRig
         $ \rig -> do
-            let scene seen _ = case seenPath seen of
-                    "/genesis" -> respond 200 [] "[{\"networkmagic\":42}]"
-                    "/cli_protocol_params" -> respond 200 [] "[{\"not\":\"protocol parameters\"}]"
-                    _ -> respond 404 [] "none"
-            withFakeKoios scene $ \url _ -> do
-                command <-
-                    either (fail . show) pure . parseCommand $
-                        ["registry", "create"]
-                            <> policyArgs
-                            <> externalArgs rig (rigDir rig </> "startup.bundle")
-                            <> [ "--state-dir"
-                               , rigDir rig </> "startup"
-                               , "--blueprint"
-                               , rigBlueprint rig
-                               , "--koios-url"
-                               , T.unpack url
-                               , "--network-magic"
-                               , "42"
-                               ]
-                (code, out, _) <-
-                    captured (runCommand neutralApplication (koiosEnv nullTracer) command)
-                receipt <-
-                    maybe (fail "no receipt") pure (Aeson.decodeStrict out)
-                code `shouldBe` ExitFailure 12
-                outcomeOf receipt `shouldBe` Just "node-unavailable"
-                textAt "reason" receipt `shouldSatisfy` (/= Nothing)
-                facts <- case valueAt "sessionEvidence" receipt of
-                    Just (Aeson.Array sessions)
-                        | [one] <- toList sessions ->
-                            pure (fromMaybe [] (elementsAt "facts" one))
-                    other -> fail ("not one session of evidence: " <> take 200 (show other))
-                [ f
-                  | f <- facts
-                  , textAt "query" f == Just "Protocol parameters"
-                  , textAt "verdict" f == Just "Refused"
-                  ]
-                    `shouldSatisfy` (not . null)
+            observed <- forM answers $ \(status, body) -> do
+                let scene seen _ = case seenPath seen of
+                        "/genesis" -> respond 200 [] "[{\"networkmagic\":42}]"
+                        "/cli_protocol_params" -> respond status [] body
+                        _ -> respond 404 [] "none"
+                withFakeKoios scene $ \url served -> do
+                    command <-
+                        either (fail . show) pure . parseCommand $
+                            ["registry", "create"]
+                                <> policyArgs
+                                <> externalArgs rig (rigDir rig </> "startup.bundle")
+                                <> [ "--state-dir"
+                                   , rigDir rig </> "startup"
+                                   , "--blueprint"
+                                   , rigBlueprint rig
+                                   , "--koios-url"
+                                   , T.unpack url
+                                   , "--network-magic"
+                                   , "42"
+                                   ]
+                    (code, out, _) <-
+                        captured (runCommand neutralApplication (koiosEnv nullTracer) command)
+                    receipt <- maybe (fail "no receipt") pure (Aeson.decodeStrict out)
+                    code `shouldBe` ExitFailure 12
+                    outcomeOf receipt `shouldBe` Just "node-unavailable"
+                    textAt "reason" receipt `shouldSatisfy` (/= Nothing)
+                    requests <- served
+                    session <- case valueAt "sessionEvidence" receipt of
+                        Just (Aeson.Array sessions) | [one] <- toList sessions -> pure one
+                        other -> fail ("not one session of evidence: " <> take 200 (show other))
+                    let label = textAt "session" session
+                        facts = fromMaybe [] (elementsAt "facts" session)
+                        refused =
+                            [ valueAt "value" fact
+                            | fact <- facts
+                            , textAt "query" fact == Just "Protocol parameters"
+                            , textAt "verdict" fact == Just "Refused"
+                            ]
+                        asked =
+                            length
+                                [() | seen <- requests, seenPath seen == "/cli_protocol_params"]
+                    -- the session's own identity, network and binding, as the provider opened it
+                    label `shouldSatisfy` (/= Nothing)
+                    valueAt "networkMagic" session
+                        `shouldBe` Just (Aeson.toJSON (42 :: Int))
+                    valueAt "binding" session
+                        `shouldBe` Just (Aeson.object ["kind" Aeson..= ("Unbound" :: Text)])
+                    forM_ facts $ \fact -> do
+                        textAt "session" fact `shouldBe` label
+                        valueAt "binding" fact `shouldBe` valueAt "binding" session
+                    -- the exchange the service saw is the exchange the receipt names: the
+                    -- call, how often it was asked, the status and the bytes answered
+                    case [ source
+                         | source <- fromMaybe [] (elementsAt "rawSources" session)
+                         , textAt "call" source == Just "cli_protocol_params"
+                         ] of
+                        [source] -> do
+                            textAt "session" source `shouldBe` label
+                            valueAt "attempts" source `shouldBe` Just (Aeson.toJSON asked)
+                            (valueAt "result" source >>= valueAt "status")
+                                `shouldBe` Just (Aeson.toJSON status)
+                            (valueAt "result" source >>= textAt "bodyHex")
+                                `shouldBe` Just (TE.decodeUtf8 (B16.encode body))
+                        other ->
+                            fail ("not one exchange of the startup read: " <> show (length other))
+                    -- the refused read, with the refusal the provider reported for it
+                    case refused of
+                        [Just value] ->
+                            (textAt "refusal" value >>= Just . not . T.null) `shouldBe` Just True
+                        other -> fail ("not one refused fact: " <> show (length other))
+                    pure refused
+            -- an answer of another kind leaves another observation, and the receipt follows it
+            case observed of
+                [first, second] -> first `shouldNotBe` second
+                other -> fail ("two answers were served, not " <> show (length other))
+  where
+    answers :: [(Int, BS.ByteString)]
+    answers =
+        [ (200, "[{\"not\":\"protocol parameters\"}]")
+        , (200, "{\"error\":\"maintenance window\"}")
+        ]
