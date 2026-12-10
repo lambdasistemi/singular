@@ -73,7 +73,14 @@ import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (toList)
-import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.IORef
+    ( IORef
+    , modifyIORef'
+    , newIORef
+    , readIORef
+    , writeIORef
+    )
+import Data.List (nub)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Sequence.Strict qualified as StrictSeq
@@ -127,9 +134,13 @@ import Singular.Registry.ContractTable
     , tableRows
     )
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
-import Singular.Registry.Evidence (Evidenced (..))
+import Singular.Registry.Evidence
+    ( Evidenced (..)
+    , SessionBinding (..)
+    )
 import Singular.Registry.LedgerProvider qualified as LP
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.SessionEvidence (FactRecord (..))
 import Singular.Registry.StubSession (stubSession)
 import Singular.Registry.TimeSource (TimeSource (..))
 import Singular.Registry.TrieState
@@ -386,72 +397,125 @@ spec = describe "inspect a registry key without a signer" $ do
                             field "reason" document
                                 `shouldSatisfy` maybe False (\v -> named `T.isInfixOf` T.pack (show v))
     describe
-        "inspect over the ordinary Koios environment, reading the active token and then the state token" $ do
-        let run rowsOf = withCreated $ \created ->
-                (,) created <$> inspectOverKoios created (rowsOf created)
-            askedNames served =
-                [ name
-                | seen <- served
-                , seenPath seen == "/asset_utxos"
-                , (_, name) <- askedAssets seen
-                ]
-            callsOf name document = do
-                Object measured <- field "queryWork" document
-                Object reads' <- KM.lookup "reads" measured
-                Object counts <- KM.lookup name reads'
-                KM.lookup "calls" counts
-            reasonOf document = case field "reason" document of
-                Just (String why) -> why
-                other -> T.pack ("no reason: " <> show other)
-        it
-            "identifies a genuine state output, asking the service for the active token and then, separately, for the state token"
-            $ do
-                (created, (code, document, served)) <-
-                    run (\created -> [servedRow (createdState created)])
-                code `shouldBe` ExitSuccess
-                field "answer" document `shouldBe` Just (String "never-registered")
-                field "stateOutput" document
-                    `shouldBe` Just (String (renderOutRef (fst (createdState created))))
-                field "root" document
-                    `shouldBe` Just (String (TE.decodeUtf8 (B16.encode emptyRoot)))
-                askedNames served
-                    `shouldBe` map
-                        Wire.assetNameHex
-                        [createdActive created, createdStateName created]
-                callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
-                forM_ ["asset_txs", "tx_info", "tx_cbor"] $ \history ->
-                    callsOf history document `shouldSatisfy` (/= Nothing)
-        it
-            "answers that the state output was not found, after asking for both tokens, when the service holds none"
-            $ do
-                (created, (code, document, served)) <- run (const [])
-                code `shouldBe` ExitFailure 1
-                field "answer" document `shouldBe` Just (String "unavailable")
-                field "read" document `shouldBe` Just (String "state")
-                reasonOf document
-                    `shouldBe` "the registry's state output was not found"
-                askedNames served
-                    `shouldBe` map
-                        Wire.assetNameHex
-                        [createdActive created, createdStateName created]
-                callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
-                callsOf "asset_txs" document `shouldBe` Nothing
-        it
-            "answers a provider read failure naming the call and the output, not a missing state, when the state row does not hold the exact token"
-            $ do
-                (created, (code, document, _)) <-
-                    run (\created -> [servedRow (createdForeign created)])
-                code `shouldBe` ExitFailure 1
-                field "answer" document `shouldBe` Just (String "unavailable")
-                field "read" document `shouldBe` Just (String "state")
-                let why = reasonOf document
-                why `shouldSatisfy` T.isInfixOf "asset_utxos"
-                why
-                    `shouldSatisfy` T.isInfixOf
-                        (renderOutRef (fst (createdForeign created)))
-                why
-                    `shouldNotBe` "the registry's state output was not found"
-                callsOf "asset_txs" document `shouldBe` Nothing
+        "inspect over the ordinary Koios environment, reading the active token and then the state token"
+        $ do
+            let run rowsOf = withCreated $ \created ->
+                    (,) created <$> inspectOverKoios created (rowsOf created)
+                askedNames served =
+                    [ name
+                    | seen <- served
+                    , seenPath seen == "/asset_utxos"
+                    , (_, name) <- askedAssets seen
+                    ]
+                callsOf name document = do
+                    Object measured <- field "queryWork" document
+                    Object reads' <- KM.lookup "reads" measured
+                    Object counts <- KM.lookup name reads'
+                    KM.lookup "calls" counts
+                reasonOf document = case field "reason" document of
+                    Just (String why) -> why
+                    other -> T.pack ("no reason: " <> show other)
+                -- The fact the session recorded for the lookup of one token
+                lookupsOf name facts =
+                    [ fact
+                    | fact <- facts
+                    , "HoldingAsset" `T.isPrefixOf` factQuery fact
+                    , Wire.assetNameHex name `T.isInfixOf` factQuery fact
+                    ]
+                -- Every fact of the one acquisition: its session, unbound
+                sessionOf facts = do
+                    map factBinding facts `shouldBe` map (const Unbound) facts
+                    map factNetwork facts `shouldBe` map (const (LP.Network 42)) facts
+                    length (nub (map factSession facts)) `shouldBe` 1
+            it
+                "identifies a genuine state output, asking the service for the active token and then, separately, for the state token"
+                $ do
+                    (created, Inspected code document served facts) <-
+                        run (\created -> [servedRow (createdState created)])
+                    code `shouldBe` ExitSuccess
+                    field "answer" document `shouldBe` Just (String "never-registered")
+                    field "stateOutput" document
+                        `shouldBe` Just (String (renderOutRef (fst (createdState created))))
+                    field "root" document
+                        `shouldBe` Just (String (TE.decodeUtf8 (B16.encode emptyRoot)))
+                    askedNames served
+                        `shouldBe` map
+                            Wire.assetNameHex
+                            [createdActive created, createdStateName created]
+                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
+                    forM_ ["asset_txs", "tx_info", "tx_cbor"] $ \history ->
+                        callsOf history document `shouldSatisfy` (/= Nothing)
+                    sessionOf facts
+                    case ( lookupsOf (createdActive created) facts
+                         , lookupsOf (createdStateName created) facts
+                         ) of
+                        ([active], [state]) -> do
+                            map factVerdict [active, state]
+                                `shouldBe` ["Unverified", "Unverified"]
+                            map factReason [active, state]
+                                `shouldBe` replicate 2 (Just "NoVerifierConfigured")
+                            factValue active `shouldBe` toJSON ([] :: [Value])
+                            T.pack (show (factValue state))
+                                `shouldSatisfy` T.isInfixOf
+                                    (Wire.txIdHex (let TxIn key _ = fst (createdState created) in key))
+                        other -> expectationFailure ("not one fact per token: " <> show other)
+            it
+                "answers that the state output was not found, after asking for both tokens, when the service holds none"
+                $ do
+                    (created, Inspected code document served facts) <- run (const [])
+                    code `shouldBe` ExitFailure 1
+                    field "answer" document `shouldBe` Just (String "unavailable")
+                    field "read" document `shouldBe` Just (String "state")
+                    reasonOf document
+                        `shouldBe` "the registry's state output was not found"
+                    askedNames served
+                        `shouldBe` map
+                            Wire.assetNameHex
+                            [createdActive created, createdStateName created]
+                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (2 :: Int))
+                    callsOf "asset_txs" document `shouldBe` Nothing
+                    sessionOf facts
+                    case ( lookupsOf (createdActive created) facts
+                         , lookupsOf (createdStateName created) facts
+                         ) of
+                        ([active], [state]) -> do
+                            map factVerdict [active, state]
+                                `shouldBe` ["Unverified", "Unverified"]
+                            map factValue [active, state]
+                                `shouldBe` replicate 2 (toJSON ([] :: [Value]))
+                        other -> expectationFailure ("not one fact per token: " <> show other)
+            it
+                "answers a provider read failure naming the call and the output, not a missing state, when the state row does not hold the exact token"
+                $ do
+                    (created, Inspected code document _ facts) <-
+                        run (\created -> [servedRow (createdForeign created)])
+                    code `shouldBe` ExitFailure 1
+                    field "answer" document `shouldBe` Just (String "unavailable")
+                    field "read" document `shouldBe` Just (String "state")
+                    let why = reasonOf document
+                    why `shouldSatisfy` T.isInfixOf "asset_utxos"
+                    why
+                        `shouldSatisfy` T.isInfixOf
+                            (renderOutRef (fst (createdForeign created)))
+                    why
+                        `shouldNotBe` "the registry's state output was not found"
+                    callsOf "asset_txs" document `shouldBe` Nothing
+                    sessionOf facts
+                    case ( lookupsOf (createdActive created) facts
+                         , lookupsOf (createdStateName created) facts
+                         ) of
+                        ([active], [state]) -> do
+                            factVerdict active `shouldBe` "Unverified"
+                            factVerdict state `shouldBe` "Refused"
+                            factReason state `shouldBe` Nothing
+                            let refusal = T.pack (show (factValue state))
+                            forM_
+                                [ "asset_utxos"
+                                , T.pack (show (renderOutRef (fst (createdForeign created))))
+                                ]
+                                $ \named ->
+                                    refusal `shouldSatisfy` T.isInfixOf (T.filter (/= '"') named)
+                        other -> expectationFailure ("not one fact per token: " <> show other)
   where
     field key (Object o) = KM.lookup key o
     field _ _ = Nothing
@@ -784,27 +848,41 @@ withCreated use = do
             , createdForeign = (TxIn created (TxIx 1), foreignOut)
             }
 
+{- | What the ordinary command did: its exit, its JSON document, the requests
+the server saw, and the facts its session recorded.
+-}
+data Inspected = Inspected ExitCode Value [Seen] [FactRecord]
+
 {- | The ordinary @registry inspect@ for the registry's key, over the
 shipping Koios environment and a loopback server. The server tells the
 active token's query from the state token's by the asset the request names:
 the active token is held by nothing, the state token's rows are the ones
-given, and the registry's history is its genesis transaction.
+given, and the registry's history is its genesis transaction. The
+capabilities the command opens are tapped after its read, for the facts their
+session recorded; the tap changes nothing the command does.
 -}
-inspectOverKoios
-    :: Created -> [Value] -> IO (ExitCode, Value, [Seen])
-inspectOverKoios created stateRows =
+inspectOverKoios :: Created -> [Value] -> IO Inspected
+inspectOverKoios created stateRows = do
+    recorded <- newIORef []
+    let tapped tracer =
+            let env = koiosEnv tracer
+            in  env
+                    { envReaderReads = \settings use ->
+                        envReaderReads env settings $ \caps ->
+                            use caps <* (capFacts caps >>= writeIORef recorded)
+                    }
     withFakeKoios scene $ \url served -> do
         (code, out, _) <-
             captured
                 ( runPackagedVia
-                    koiosEnv
+                    tapped
                     neutralPackaged
                     (pure Nothing)
                     (line url)
                     []
                 )
         document <- either fail pure (eitherDecodeStrict' out)
-        (,,) code document <$> served
+        Inspected code document <$> served <*> readIORef recorded
   where
     TxIn genesisId _ = fst (createdState created)
     line url =
