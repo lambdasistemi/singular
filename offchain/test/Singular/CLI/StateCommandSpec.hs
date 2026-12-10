@@ -1394,7 +1394,7 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                                         ]
                             forM_
                                 [ "ClientFailure"
-                                , "call=cli_protocol_params"
+                                , "call=CallCliProtocolParams"
                                 , "attempts=" <> T.pack (show asked)
                                 , safe
                                 ]

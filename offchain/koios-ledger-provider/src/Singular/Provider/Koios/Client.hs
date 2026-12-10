@@ -140,7 +140,6 @@ import Singular.Provider.Koios.Wire
     , assetInfoRequest
     , assetTxsRequest
     , assetUtxosRequest
-    , callName
     , cliProtocolParamsRequest
     , decodeAccountStatuses
     , decodeAssetInfos
@@ -345,7 +344,7 @@ data FailureReason
 belongs to, the attempts made, and the reason's constructor with only the
 fields known to be safe to publish: a status, the seconds a rate limit asked,
 the position of a decoding failure when it is short and made of the characters
-of a JSON path. A reason that carries text from the service, the parser, the
+of a JSON path (letters, digits and $._[]'). A reason that carries text from the service, the parser, the
 connection or the file system is named by its constructor alone, and a field
 that is not safe is omitted, never shortened. This is the one rendering of a
 client failure that a trace, a receipt or a command's reason shows.
@@ -354,7 +353,7 @@ publicFailure :: ClientFailure -> Text
 publicFailure failure =
     T.unwords
         [ "ClientFailure"
-        , "call=" <> callName (failureCall failure)
+        , "call=" <> T.pack (show (failureCall failure))
         , "attempts=" <> T.pack (show (failureAttempts failure))
         , "reason=" <> publicReason (failureReason failure)
         ]
@@ -388,7 +387,7 @@ publicReason = \case
         isAsciiLower c
             || isAsciiUpper c
             || isDigit c
-            || c `elem` ("$._[]" :: String)
+            || c `elem` ("$._[]'" :: String)
     pageRefusalName = \case
         PageCutOff{} -> "PageCutOff"
         PageOverLimit{} -> "PageOverLimit"
