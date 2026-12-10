@@ -608,6 +608,23 @@ spec = describe "inspect a registry key without a signer" $ do
                         ]
                         $ \key -> field key document `shouldSatisfy` (/= Nothing)
             it
+                "keeps the evidence observed when the command's read ends in an exception"
+                $ do
+                    (_, Inspected code document _ facts trace) <-
+                        withCreated $ \created ->
+                            (,) created
+                                <$> inspectAfter
+                                    (ioError (userError "the read was cut off"))
+                                    42
+                                    created
+                                    [servedRow (createdState created)]
+                    code `shouldBe` ExitFailure 1
+                    field "answer" document `shouldBe` Just (String "unavailable")
+                    facts `shouldSatisfy` (not . null)
+                    shouldCarryEvidence
+                        (field "sessionEvidence" document)
+                        (evidenceOf facts trace)
+            it
                 "keeps the evidence of the session that was acquired and refused, when the service serves another network"
                 $ do
                     (_, Inspected code document _ facts trace) <-
@@ -968,7 +985,13 @@ inspectOverKoios = inspectOver 42
 
 -- | 'inspectOverKoios' against a service that serves this network magic.
 inspectOver :: Int -> Created -> [Value] -> IO Inspected
-inspectOver served created stateRows = do
+inspectOver = inspectAfter (pure ())
+
+{- | 'inspectOver' where the command's read is followed by this action inside
+the capabilities' scope: one that throws is a read that ended in an exception.
+-}
+inspectAfter :: IO () -> Int -> Created -> [Value] -> IO Inspected
+inspectAfter followed served created stateRows = do
     recorded <- newIORef []
     traced <- newIORef []
     let tapped tracer =
@@ -979,6 +1002,7 @@ inspectOver served created stateRows = do
                             use caps
                                 <* (capFacts caps >>= writeIORef recorded)
                                 <* (capTrace caps >>= writeIORef traced)
+                                <* followed
                     }
     withFakeKoios scene $ \url requests -> do
         (code, out, _) <-
