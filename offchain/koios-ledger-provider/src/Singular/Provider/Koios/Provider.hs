@@ -121,7 +121,7 @@ koiosProvider runtime configured loadSource client =
                                     identity
                                     "network-time"
                                     (timeEvent identity)
-                                    loadSource
+                                    (fmap validated loadSource)
                             Right <$> action (session identity source)
                         )
                         (recordEvent runtime . SessionClosed)
@@ -138,7 +138,18 @@ koiosProvider runtime configured loadSource client =
                         Right (Client.SubmitRefused reason) -> SubmitRefused reason
         }
   where
-    timeEvent identity = either (RawTimeFailure identity) (RawTime identity)
+    timeEvent identity = either (RawTimeFailure identity) (RawTime identity . fst)
+    -- The pinned source is read and validated together, content and digests
+    -- included. Its raw bytes are evidence only of a source that validated; a
+    -- source that is read and refused is named by the class of its failure.
+    validated loaded = do
+        source@(TimeSource manifest genesis eras) <- loaded
+        let Network magic = configured
+        context <-
+            first
+                NetworkTimeRefusal
+                (validateNetworkTime magic manifest genesis eras)
+        pure (source, context)
     session identity source =
         let scopedClient =
                 client
@@ -163,13 +174,8 @@ koiosProvider runtime configured loadSource client =
                         (first backendFailure . fmap (`Evidenced` Nothing))
                         action
                     )
-            localTime = pure $ do
-                TimeSource manifest genesis eras <- source
-                let Network magic = configured
-                first NetworkTimeRefusal $
-                    fmap
-                        (`Evidenced` Nothing)
-                        (validateNetworkTime magic manifest genesis eras)
+            localTime =
+                pure (fmap (\(_, context) -> Evidenced context Nothing) source)
             readHistory asset range = do
                 open <- sessionOpen runtime identity
                 if not open
