@@ -1,0 +1,112 @@
+cabal-version: 3.4
+name:          singular-ledger-provider
+version:       0.1.0.0
+synopsis:      Singular's ledger-provider interface, sessions, evidence and signing
+description:
+  The interface between Singular's registry code and a ledger provider:
+  LedgerProvider, Session, evidence and trace types, signing, wallet, time
+  sources and the services derived from a provider. It names no concrete
+  provider and no node transport. The network time recordings and genesis
+  files the time sources read are packaged here.
+
+license:       Apache-2.0
+license-file:  ../LICENSE
+author:        Paolo Veronelli
+maintainer:    paolo.veronelli@gmail.com
+category:      Cardano
+build-type:    Simple
+extra-source-files: data/contracts/*.json
+data-files:
+  data/contracts/*.json
+  data/network/devnet/*.cbor
+  data/network/devnet/*.json
+  data/network/preprod/*.cbor
+  data/network/preprod/*.json
+  data/network/preprod/evaluation/*.cbor
+  data/network/preprod/evaluation/*.json
+
+common warnings
+  ghc-options:
+    -Wall -Werror -Wunused-imports -Wunused-packages
+    -Wmissing-export-lists -Wname-shadowing
+    -Wdeferred-out-of-scope-variables -Wpartial-type-signatures
+    -Wredundant-constraints
+
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+
+
+library
+  import:           warnings
+  default-language: GHC2021
+  hs-source-dirs:   src
+  autogen-modules:  Paths_singular_ledger_provider
+  other-modules:    Paths_singular_ledger_provider
+  exposed-modules:
+    Singular.Registry.Bundle
+    Singular.Registry.ChainedView
+    Singular.Registry.ContractTable
+    Singular.Registry.Evidence
+    Singular.Registry.Ledger
+    Singular.Registry.LedgerProvider
+    Singular.Registry.LocalEvaluation
+    Singular.Registry.NetworkTime
+    Singular.Registry.ProviderSettings
+    Singular.Registry.ProviderTrace
+    Singular.Registry.SessionEvidence
+    Singular.Registry.SessionIO
+    Singular.Registry.SessionServices
+    Singular.Registry.Signing
+    Singular.Registry.Submit
+    Singular.Registry.TimeSource
+    Singular.Registry.Trace
+    Singular.Registry.TraceRender
+    Singular.Registry.WaitTypes
+    Singular.Registry.Wallet
+
+  build-depends:
+    , aeson
+    , base                       >=4.14 && <5
+    , base16-bytestring
+    , bech32
+    , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-alonzo
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
+    , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-slotting
+    , cardano-tx-tools:tx-build
+    , containers
+    , contra-tracer
+    , crypton
+    , directory
+    , file-embed                  >=0.0.16.0 && <0.1
+    , filepath
+    , memory
+    , microlens
+    , ouroboros-consensus
+    , serialise
+    , text
+    , time
+    , transformers
+    , unix
+
+-- The packaged-lookup test: the shipped network data is found through the
+-- built package, not through the source tree.
+test-suite packaged-lookup
+  import:           warnings
+  type:             exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs:   test
+  main-is:          PackagedLookup.hs
+  build-depends:
+    , base                      >=4.14 && <5
+    , directory
+    , singular-ledger-provider

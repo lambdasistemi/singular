@@ -71,7 +71,7 @@ POLICIES: dict[str, dict] = {
         "status": "enforced",
         "carrier": "offchain `nix run .#lint` — CI job 'Off-chain lint'",
         "note": "bound to the checker's own discovered extent: every Cabal "
-        "hs-source-dirs stanza of singular-registry.cabal (visited "
+        "hs-source-dirs stanza of the three offchain cabal files (visited "
         "recursively, as the checker's find does) plus the standalone "
         "signing controls — the same discovery "
         "offchain/nix/checks.nix performs — with no exclusions: the 13 "
@@ -203,7 +203,7 @@ POLICIES: dict[str, dict] = {
         "root (issue #278 S2), passed explicitly so a missing "
         "configuration fails loudly; the extent is the checker's own "
         "manifest-discovered set — every Cabal hs-source-dirs "
-        "stanza of singular-registry.cabal plus the standalone signing "
+        "stanza of the three offchain cabal files plus the standalone signing "
         "controls — with no directory exclusions. An offchain "
         "source outside that visited extent fails the inventory "
         "instead of being claimed as enforced.",
@@ -455,7 +455,7 @@ CODE_RULES: list[dict] = [
         "pattern": "offchain/**/*.hs",
         "reject": "haskell source outside every checker-visited component "
         "directory (the offchain lint discovers its extent from "
-        "singular-registry.cabal hs-source-dirs; "
+        "the offchain cabal files hs-source-dirs; "
         "add the component to the Cabal manifest)",
     },
     {
@@ -564,7 +564,7 @@ NONCODE_CLASSES: list[dict] = [
     },
     {
         "id": "local-services-cbor-recordings",
-        "pattern": "offchain/data/network/**/*.cbor",
+        "pattern": "offchain/singular-ledger-provider/data/network/**/*.cbor",
         "note": "immutable network, transaction and input recordings; "
         "source hashes and actual comparisons are checked by cage-tests",
     },
@@ -943,6 +943,8 @@ def parse_manifests(root: Path) -> Manifests:
     # controls compiled outside a Cabal stanza by the offchain checks.
     cabal_files = [
         "offchain/singular-registry.cabal",
+        "offchain/singular-ledger-provider/singular-ledger-provider.cabal",
+        "offchain/koios-ledger-provider/koios-ledger-provider.cabal",
         "conformance/conformance.cabal",
         "conformance/coverage/evaluation/spike.cabal",
         "applications/open-datum/offchain/open-datum.cabal",

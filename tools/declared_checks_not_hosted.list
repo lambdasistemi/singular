@@ -35,6 +35,7 @@
 .|release|check|hosted under another name: the release-check job runs the release-check app, the same checker body this check's sandbox executes
 offchain|singular|app|hosted under another name: the release-artifacts job builds this ordinary command from the release archive and the accepting verify-release step drives it; the no-pin-registration-journey job also drives the ordinary command through the root flake
 offchain|cage-tests|check|hosted under another name: the cage-tests job's off-chain suite step runs the cage-tests app, the same wrapped test binary this check executes in its sandbox
+offchain|koios-tests|check|hosted under another name: the koios-ledger-provider-tests job runs the koios-tests app, the same wrapped test binary this check executes in its sandbox
 offchain|cage-tests-e2e|check|hosted under another name: the e2e-part matrix jobs run .#cage-tests-e2e, this same wrapped derivation, one lane per job
 offchain|library|check|hosted under another name: the offchain-component-build job builds .#component-build, whose member paths include this library derivation (build only: no test executes)
 offchain|lint|check|hosted under another name: the offchain-lint job runs .#lint, this same writeShellApplication derivation (apps.lint is checks.lint)

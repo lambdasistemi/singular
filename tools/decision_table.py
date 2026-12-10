@@ -28,6 +28,13 @@ BATCH_EARLIER = "test/fixtures/batch-measurement/previous/receipt.json"
 BATCH_HISTORY = (
     "test/fixtures/batch-measurement/history/preprod-2026-10-04/receipt.json",
 )
+# Recordings that moved after a receipt named them. A receipt is history and is
+# never rewritten, so the generator resolves the path a receipt recorded to where
+# the file now lives; the sourceSha256 the receipt recorded still decides that it
+# is the same recording.
+MOVED_RECORDINGS = {
+    "offchain/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json": "offchain/koios-ledger-provider/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json",
+}
 PAGE = "docs/release-decision-table.md"
 REPOSITORY = "https://github.com/lambdasistemi/singular/blob/main/"
 KINDS = ("registrations", "terminations", "mixed")
@@ -121,9 +128,10 @@ class Recording(Receipt):
 
     def __init__(self, root, batch):
         target = batch.value["claim"]["target"]
-        name = target["source"]
+        recorded = target["source"]
+        name = MOVED_RECORDINGS.get(recorded, recorded)
         path = Path(root) / name
-        require(path.is_file(), f"source recording missing: {name}")
+        require(path.is_file(), f"source recording missing: {recorded}")
         raw = path.read_bytes()
         require(
             hashlib.sha256(raw).hexdigest() == target["sourceSha256"],

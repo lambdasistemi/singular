@@ -51,6 +51,12 @@ class ReferenceLibrary(NamedTuple):
     api_dir: tuple[str, ...]
     index_page: str
     sublibrary: str | None = None
+    # The re-exports' implementations may live in another package of the
+    # repository: its package name and its library name (None for its main
+    # library), and its Cabal file beside this library's, whose source
+    # directories join the resolution roots.
+    reexport_owner: tuple[str, str | None] | None = None
+    reexport_cabal: str | None = None
     autolinks: tuple[str, ...] = ()
 
 
@@ -60,7 +66,8 @@ OFFCHAIN = ReferenceLibrary(
     cabal_file="singular-registry.cabal",
     api_dir=("api", "offchain"),
     index_page="docs/offchain-api-reference",
-    sublibrary="local-services",
+    reexport_owner=("singular-ledger-provider", None),
+    reexport_cabal="singular-ledger-provider/singular-ledger-provider.cabal",
     # Prose autolinks Haddock emitted into the generated pages whose target
     # pages do not exist: the "one" multiplicity word, the blueprint
     # "schema" reference and the HEX encoding name.
@@ -190,7 +197,14 @@ _EXTENT_CACHE: dict[str, dict] = {}
 def parse_cabal_library(library: ReferenceLibrary, root: Path) -> dict:
     key = f"{library.name}:{root.resolve()}"
     if key not in _EXTENT_CACHE:
-        _EXTENT_CACHE[key] = _parse(root / library.cabal_file)
+        extent = _parse(root / library.cabal_file)
+        if library.reexport_cabal:
+            owner = root / library.reexport_cabal
+            owner_dirs = _parse(owner)["hs_source_dirs"]
+            extent["hs_source_dirs"].extend(
+                (Path(library.reexport_cabal).parent / d).as_posix() for d in owner_dirs
+            )
+        _EXTENT_CACHE[key] = extent
     return _EXTENT_CACHE[key]
 
 
@@ -274,7 +288,8 @@ def parse_package_db(config_files: Path) -> list[dict]:
                 field = None
                 continue
             m = re.match(
-                r"^(package-name|lib-name|exposed-modules|hidden-modules):\s*(.*)$", raw
+                r"^(package-name|lib-name|name|exposed-modules|hidden-modules):\s*(.*)$",
+                raw,
             )
             if m:
                 field, value = m.group(1), m.group(2).strip()
@@ -283,7 +298,11 @@ def parse_package_db(config_files: Path) -> list[dict]:
             else:
                 field = None
                 continue
-            if field == "package-name" and value:
+            if field == "name" and value and record["package"] is None:
+                # The main library of a package carries no package-name: its
+                # conf names the package.
+                record["package"] = value
+            elif field == "package-name" and value:
                 record["package"] = value
             elif field == "lib-name" and value:
                 record["lib"] = value
@@ -661,12 +680,12 @@ def copy_reference(
         )
     db_records = parse_package_db(config_files)
     candidate_lib = library.name
-    candidate_sublib = library.sublibrary
+    owner_package, candidate_sublib = library.reexport_owner or (candidate_lib, None)
 
     def is_candidate_sublib(record: dict) -> bool:
         return (
-            library.sublibrary is not None
-            and record["package"] == candidate_lib
+            library.reexport_owner is not None
+            and record["package"] == owner_package
             and record["lib"] == candidate_sublib
         )
 

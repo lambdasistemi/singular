@@ -12,17 +12,17 @@
 offchain/cli/src/Singular/CLI/Options.hs: unsafe — owner=the command-line reader of one parse; lifetime=single readLine call; serial on the calling thread; the library parser runs with no configuration source, no environment map and no terminal, so it reads nothing and is a function of its arguments; kept pure so the pure parse entry points keep their types
 offchain/cli/src/Singular/CLI/Session.hs: ioref — owner=the CLI session of one command; lifetime=single command run; serial on the calling thread; connection flag and blueprint-progress refs threaded through the session, and a staged run's transactions, effect lines and state token collected by that one command and read once when it ends in the bundle, never shared between commands
 offchain/cli/src/Singular/CLI/Reconcile.hs: ioref — owner=one reconcile view-cache lookup; lifetime=single liveReader call; serial on the calling thread; the fresh per-call cache sits beside the implementation
-offchain/koios-http/src/Singular/Provider/Koios/Recorder.hs: ioref — owner=one fixture-recording run; lifetime=single recorder command; serial; accumulates recorded exchanges before writing them as fixtures
+offchain/koios-ledger-provider/src/Singular/Provider/Koios/Recorder.hs: ioref — owner=one fixture-recording run; lifetime=single recorder command; serial; accumulates recorded exchanges before writing them as fixtures
 offchain/koios-http/src/Singular/Registry/Terminal.hs: ioref — owner=the Capabilities value of one acquisition; lifetime=one observed session; serial callbacks on the calling thread; newest-first raw/fact buffers reversed on read, partial evidence preserved on exceptions
-offchain/lib/Singular/Provider/Koios/Runtime.hs: ioref — owner=the Koios provider runtime of one process composition; lifetime=process; serial session allocation under mask with finally release; open-session registry only
+offchain/koios-ledger-provider/src/Singular/Provider/Koios/Runtime.hs: ioref — owner=the Koios provider runtime of one process composition; lifetime=process; serial session allocation under mask with finally release; open-session registry only
 offchain/lib/Singular/Registry/Trie/Pure.hs: ioref — owner=each caller for one serial builder, replay or mirror lifetime; mutable compatibility adapter over the pure MPF backend; externally serialized, no locking, never shared between threads
 offchain/lib/Singular/Registry/Trie/PureManager.hs: ioref — owner=each caller for one serial builder, replay, fixture or mirror lifetime; per-token in-memory map with speculative State snapshots; externally serialized, never shared between threads
-offchain/local-services/Singular/Registry/SessionIO.hs: ioref — owner=one local-services observation session; lifetime=single withLatest call; serial; last-observation cell keeps horizon continuity across polls
+offchain/singular-ledger-provider/src/Singular/Registry/SessionIO.hs: ioref — owner=one local-services observation session; lifetime=single withLatest call; serial; last-observation cell keeps horizon continuity across polls
 
 # ---- tools: standalone operator executables ----
 offchain/devnet/Devnet/Probe.hs: async — owner=one devnet probe run; lifetime=single probe command; link withAsync over the probe thread, cancelled and joined before the command returns; the harness must run node and client together
 offchain/devnet/Main.hs: mvar — owner=one devnet command; lifetime=single command; serial output lock for interleaved narration, released by withMVar
-offchain/koios-http/app/Main.hs: ioref — owner=one recorder probe run; lifetime=single command; serial failure flag folded into the exit status
+offchain/koios-ledger-provider/app/Main.hs: ioref — owner=one recorder probe run; lifetime=single command; serial failure flag folded into the exit status
 
 # ---- conformance runner: the live effects, never the library ----
 conformance/coverage/evaluation/spike-app/Main.hs: ioref — owner=one evaluation-spike run; lifetime=single run; serial; fixture refs for the spike harness
@@ -43,8 +43,6 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/StateTokenF
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/ActorDirectorySpec.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; fixture refs accumulated for assertions
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/TraceSpec.hs: async,ioref — harness; owner=the examples in this file; lifetime=single example; independent example shards joined by mapConcurrently_; trace refs accumulated for assertions
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/WriteSpec.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; fixture refs accumulated for assertions
-applications/open-datum/offchain/test/Singular/Provider/Koios/FakeServer.hs: ioref — harness; owner=one fake-server session; lifetime=single example; serial; scripted-answer refs for the fake transport
-applications/open-datum/offchain/test/Singular/Provider/Koios/Scripted.hs: ioref — harness; owner=one scripted session; lifetime=single example; serial; scripted-answer refs for the fake transport
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; raw-chain fixture refs for assertions
 applications/open-datum/offchain/test/Singular/Registry/StubSession.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; stub-session refs for assertions
 offchain/e2e-test/Singular/Registry/E2E/Fixture.hs: ioref,mvar — harness; owner=one e2e fixture session; lifetime=single example; serial registry lock via MVar with withMVar release; fixture refs for assertions
@@ -57,9 +55,9 @@ offchain/test/Singular/CLI/CommandRunSpec.hs: ioref — harness; owner=one comma
 offchain/test/Singular/CLI/StateCommandSpec.hs: async,ioref,mvar — harness; owner=the state command examples in this file; lifetime=single example; the submissions the fixture node was sent and their count kept in refs on the calling thread for assertions; one MVar carries the held transaction out of a stalling submission while the command runs under async, cancelled and joined with waitCatch before the example ends
 offchain/test/Singular/CLI/SubmitSpec.hs: ioref — harness; owner=one submit rig; lifetime=single example; serial on the calling thread; the sends, scripted answers, acquisitions, applied bodies and their chain points of the fixture chain, kept for assertions
 offchain/test/Singular/CLI/BundleCheckSpec.hs: ioref — harness; owner=one bundle-check rig; lifetime=single example; serial on the calling thread; the acquisitions of the fixture chain and the output queries made through its sessions, kept for assertions
-offchain/test/Singular/Provider/Koios/FakeServer.hs: ioref — harness; owner=one fake-server session; lifetime=single example; serial; scripted-answer refs for the fake transport
+offchain/koios-ledger-provider/test-support/Singular/Provider/Koios/FakeServer.hs: ioref — harness; owner=one fake-server session; lifetime=single example; serial; scripted-answer refs for the fake transport
 offchain/test/Singular/Provider/Koios/ProviderSpec.hs: ioref,mvar — harness; owner=the provider examples in this file; lifetime=single example; entered/released/hold coordination via MVars with the loopback server joined before the example ends; provider refs for assertions
-offchain/test/Singular/Provider/Koios/Scripted.hs: ioref — harness; owner=one scripted session; lifetime=single example; serial; scripted-answer refs for the fake transport
+offchain/koios-ledger-provider/test-support/Singular/Provider/Koios/Scripted.hs: ioref — harness; owner=one scripted session; lifetime=single example; serial; scripted-answer refs for the fake transport
 offchain/test/Singular/Registry/ContractMemory.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; contract-memory refs for assertions
 offchain/test/Singular/Registry/ContractNode.hs: async — harness; owner=the contract examples in this file; lifetime=single example; oracle and wallet legs run under link withAsync, joined by wait before the example ends
 offchain/test/Singular/Registry/ContractSuite.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; suite refs accumulated for assertions
