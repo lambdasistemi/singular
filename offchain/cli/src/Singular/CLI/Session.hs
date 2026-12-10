@@ -260,10 +260,12 @@ import Singular.Registry.Terminal
     , tracedReads
     , withReaderReads
     , withReads
-    , withWrites
+    , withWritesObserved
     )
 import Singular.Registry.Trace
-    ( Evaluation (..)
+    ( BackendEvent
+    , Evaluation (..)
+    , ReadEvent
     , errorClassOf
     , startTimer
     , timedTrace
@@ -285,8 +287,50 @@ koiosEnv tracer =
         , envSource = koiosSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)
-        , envWrites = withWrites (backendUnder tracer) (readsUnder tracer)
+        , envWrites =
+            writesWithEvidence (backendUnder tracer) (readsUnder tracer)
         }
+
+{- | Open the write capabilities of Koios. A refusal at their startup read, before
+the command's body is entered, ends as node-unavailable and carries the session
+evidence the capabilities had recorded by then: the fact the refused read left.
+A failure of the body is the body's own and passes unchanged.
+-}
+writesWithEvidence
+    :: Tracer IO BackendEvent
+    -> Tracer IO ReadEvent
+    -> ProviderSettings
+    -> (Capabilities Cage.NoWitness IO -> IO a)
+    -> IO a
+writesWithEvidence backend reading settings body = do
+    opened <- newIORef Nothing
+    entered <- newIORef False
+    ran <-
+        try
+            ( withWritesObserved
+                backend
+                reading
+                (writeIORef opened . Just)
+                settings
+                (\caps -> writeIORef entered True >> body caps)
+            )
+    case ran of
+        Right a -> pure a
+        Left (failure :: SomeException) -> do
+            began <- readIORef entered
+            if began
+                then throwIO failure
+                else do
+                    preserveInfrastructure failure
+                    evidence <- readIORef opened >>= maybe (pure Null) sessionReceipts
+                    failWithFields
+                        NodeUnavailable
+                        ( "the provider at "
+                            <> providerUrl settings
+                            <> " could not be used: "
+                            <> show failure
+                        )
+                        [("sessionEvidence", evidence)]
 
 {- | Everything a write's submissions need: immutable explicit inputs.
 Successful per-submission metadata (placement scopes, confirmation age)
@@ -485,6 +529,9 @@ withSession env dir command ws body = do
         Left (e :: SomeException) -> do
             preserveInfrastructure e
             was <- readIORef connected
+            -- a startup refusal the environment already ended with its evidence
+            forM_ (fromException e) $ \(startup :: CommandFailure) ->
+                unless was (throwIO startup)
             if was
                 then
                     -- The journal is read here only to say what was sent; a
