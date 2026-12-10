@@ -1,0 +1,12 @@
+# this branch at d6fbef35b: the measurement rows (Singular.State.StateMeasurementSpec), raw output of one run
+# command:
+#   cd offchain && SINGULAR_STATE_BLUEPRINT=<state blueprint built from the same tree> SINGULAR_STATE_SCRIPT_IDENTITY=onchain/script-identity.json SINGULAR_READER_CORPUS=models/singular-application-held/reader-corpus.json nix develop --command cabal test -O0 cage-tests --test-options='--match "measured transactions"'
+measurement: genesis size=9236 bytes
+measurement: genesis script 0 Mint memory=500 steps=64100
+measurement: genesis script 1 Mint memory=578041 steps=249338316
+measurement: fold size=9180 bytes
+measurement: fold script 0 Spend memory=500 steps=64100
+measurement: fold script 1 Spend memory=1137516 steps=467983752
+measurement: fold script 2 Mint memory=500 steps=64100
+measurement: fold script 3 Mint memory=46187 steps=17047631
+2 examples, 0 failures

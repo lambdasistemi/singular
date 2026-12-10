@@ -2,22 +2,41 @@
 
 Serialized transaction size and execution units (memory, steps) per script, for the genesis of a registry and for a fold of one booked registration. Both are measured through the ledger's own script evaluator on the compiled state validator, in the off-chain suite, so the numbers need no devnet.
 
-## Command
+## Commands and raw outputs
+
+This branch (`d6fbef35b`), from the repository root:
 
 ```text
+nix build ./onchain#plutus-blueprint                      # the state blueprint of this tree
 cd offchain
-SINGULAR_STATE_BLUEPRINT=<path of the state blueprint built from the same tree> \
-  SINGULAR_STATE_SCRIPT_IDENTITY=onchain/script-identity.json \
-  cabal test -O0 cage-tests --test-options='--match "measured transactions"'
+SINGULAR_STATE_BLUEPRINT=<that blueprint> \
+  SINGULAR_STATE_SCRIPT_IDENTITY=../onchain/script-identity.json \
+  SINGULAR_READER_CORPUS=../models/singular-application-held/reader-corpus.json \
+  nix develop --command cabal test -O0 cage-tests --test-options='--match "measured transactions"'
 ```
 
-The rows are `Singular.State.StateMeasurementSpec` (this branch, hosted in the `cage-tests` job) and the same file added to a detached worktree of origin/main at `1475d69c1` with the two calls that differ there (`stateScriptFor` takes the application policy, `buildGenesis` takes no application and no creation step). Each row prints lines starting `measurement:`.
+Raw output, the `measurement:` lines of one run: `measurement-branch-d6fbef35b.txt`.
+
+origin/main (`1475d69c1`; the state script and builders are unchanged up to `39b61ab76`). The rows are `Singular.State.StateMeasurementSpec`; `main-measurement.patch` adds that module and its wiring (the cabal test module list and `test/Main.hs`) to main, with the two calls that differ there (`stateScriptFor` takes the application policy, `buildGenesis` takes no application and a creation step that does nothing):
+
+```text
+git worktree add --detach <dir> 1475d69c1
+git -C <dir> apply specs/855-configuration-token/evidence/main-measurement.patch
+(cd <dir> && nix build ./onchain#plutus-blueprint)        # the state blueprint of main
+cd <dir>/offchain
+SINGULAR_STATE_BLUEPRINT=<that blueprint> \
+  SINGULAR_STATE_SCRIPT_IDENTITY=<dir>/onchain/script-identity.json \
+  SINGULAR_READER_CORPUS=<dir>/models/singular-application-held/reader-corpus.json \
+  nix develop --command cabal test -O0 cage-tests --test-options='--match "measured transactions"'
+```
+
+Raw output: `measurement-main-1475d69c1.txt`. Each row prints lines starting `measurement:`, which the table below copies: sizes in bytes, memory and steps per script in the order the transaction runs them.
 
 Both transactions carry the state script in the witness set (the builders' default when no reference output is named), so the sizes include about 8 KB of script; with a reference script the size falls by that amount. The application is a stand-in script that accepts everything; on this branch its step mints the configuration token the state script requires, on main there is no such step (the open-datum configuration record is added by the application's own builder in both cases and is not in these numbers).
 
 ## Revisions
 
-- This branch: the figures were taken at `71302d8a9` and the measurement rows run again in the full `cage-tests` run at `1fd3622c3` (1802 examples, 0 failures; `receipts/part2b-1fd3622c3-O1.log`). The state script (hash `f2eda709…`) and the state builders are unchanged between them.
+- This branch: the figures were taken at `71302d8a9` and the rows were run again at `d6fbef35b` (raw output in `measurement-branch-d6fbef35b.txt`, the same figures). The state script (hash `f2eda709…`) and the state builders are unchanged between them.
 - origin/main: `1475d69c1` for the numbers, with the state script and builders unchanged up to the current head `39b61ab76` (`git log 1475d69c1..origin/main -- onchain offchain/lib/Singular/State` is empty).
 
 ## Results
