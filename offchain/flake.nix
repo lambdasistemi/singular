@@ -120,7 +120,12 @@
         componentBuild =
           let
             inventory = import ./nix/component-inventory.nix {
-              inherit pkgs components ledgerComponents koiosComponents;
+              inherit
+                pkgs
+                components
+                ledgerComponents
+                koiosComponents
+                ;
             };
           in
           pkgs.symlinkJoin {
@@ -131,7 +136,12 @@
         cardanoNode = cardano-node.packages.${system}.cardano-node;
 
         haskellChecks = import ./nix/checks.nix {
-          inherit pkgs components ledgerComponents koiosComponents;
+          inherit
+            pkgs
+            components
+            ledgerComponents
+            koiosComponents
+            ;
           inherit (project.project) shell;
           inherit cardanoNode;
           ghc = project.project.pkg-set.config.ghc.package;
@@ -457,7 +467,8 @@
           # #326 R4: a SignedTx is constructible only through signTx.
           inherit (haskellChecks) signed-tx-control;
           inherit (haskellChecks) network-data-packaged-lookup registry-core-without-backend;
-          singular-ledger-provider-standalone = interfaceProject.project.hsPkgs.singular-ledger-provider.components.library;
+          singular-ledger-provider-standalone =
+            interfaceProject.project.hsPkgs.singular-ledger-provider.components.library;
           # #278 terminal-attestation-permanent: the pinned house formatter, for the root format
           # recipes and controls (same locked tool as the lint check).
           fourmolu = fourmoluTool;

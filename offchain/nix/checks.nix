@@ -127,19 +127,18 @@ let
   # from an empty directory with an empty environment, so the only way to the
   # files is the lookup the package compiles in. The control points the same
   # lookup at an empty directory and requires the test to fail.
-  packagedLookup =
-    pkgs.runCommand "network-data-packaged-lookup" { } ''
-      exe=${pkgs.lib.getExe ledgerComponents.tests.packaged-lookup}
-      empty=$(mktemp -d)
-      cd "$empty"
-      env -i "$exe" > "$out"
-      cat "$out"
-      if env -i singular_ledger_provider_datadir="$empty" "$exe" > control.log 2>&1; then
-        echo "packaged lookup control: the test passed against an empty data directory" >&2
-        exit 1
-      fi
-      grep -q "not found" control.log
-    '';
+  packagedLookup = pkgs.runCommand "network-data-packaged-lookup" { } ''
+    exe=${pkgs.lib.getExe ledgerComponents.tests.packaged-lookup}
+    empty=$(mktemp -d)
+    cd "$empty"
+    env -i "$exe" > "$out"
+    cat "$out"
+    if env -i singular_ledger_provider_datadir="$empty" "$exe" > control.log 2>&1; then
+      echo "packaged lookup control: the test passed against an empty data directory" >&2
+      exit 1
+    fi
+    grep -q "not found" control.log
+  '';
   # The primary registry library builds without the Koios backend: its sources
   # are compiled by the project's GHC against exactly the packages the library
   # declares, which include the interface package and not the backend. The

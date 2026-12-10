@@ -288,7 +288,8 @@ def parse_package_db(config_files: Path) -> list[dict]:
                 field = None
                 continue
             m = re.match(
-                r"^(package-name|lib-name|name|exposed-modules|hidden-modules):\s*(.*)$", raw
+                r"^(package-name|lib-name|name|exposed-modules|hidden-modules):\s*(.*)$",
+                raw,
             )
             if m:
                 field, value = m.group(1), m.group(2).strip()
