@@ -51,7 +51,7 @@ case "$leg" in
 esac
 tools="$(cd "$(dirname "$0")" && pwd)"
 checkout="$(cd "$tools/.." && pwd)"
-candidate="$checkout/specs/745-shared-publications/evidence/candidate.json"
+candidate="$checkout/specs/855-configuration-token/evidence/creation-candidate.json"
 ordinary="${INSTALLED_JOURNEY_PATH:-/usr/local/bin:/usr/bin:/bin}"
 work="${*: -1}"
 [ ! -e "$work" ] || fail "$work exists; every run takes a fresh directory"
