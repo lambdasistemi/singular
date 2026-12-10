@@ -87,6 +87,7 @@ import Singular.Provider.Koios.FakeServer
     ( Seen (..)
     , countAt
     , replayFixtures
+    , respond
     , withFakeKoios
     )
 import Singular.Provider.Koios.Http
@@ -1345,6 +1346,134 @@ spec = describe "Koios ledger provider constructor" $ do
             case result of
                 Right (Left (IdentityUnreadable (BackendReadFailure _))) -> pure ()
                 other -> expectationFailure ("not a provider read failure: " <> show other)
+
+    forM_
+        [
+            ( "a sibling asset name under the asked policy"
+            , [(fst asset, [(AssetName "sibling", 1)])]
+            )
+        , ("the asked name at quantity zero", [(fst asset, [(snd asset, 0)])])
+        ,
+            ( "the asked name under another policy"
+            , [(PolicyID (scriptHashOfByte 12), [(snd asset, 1)])]
+            )
+        ,
+            ( "another asset beside none of the asked one"
+            , [(PolicyID (scriptHashOfByte 13), [(AssetName "other", 5)])]
+            )
+        ]
+        $ \(what, held) -> it ("refuses a row holding " <> what) $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                offender =
+                    plainOutput
+                        & valueTxOutL
+                            .~ MaryValue
+                                (Coin 2_000_000)
+                                (MultiAsset (Map.fromList [(p, Map.fromList ns) | (p, ns) <- held]))
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                bad = (TxIn (keyOf funding) (TxIx 0), offender)
+                client = outputClient [token] [token, bad] [parent, funding]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                (result, _) =
+                    runState
+                        ( acquire
+                            provider
+                            (Latest (Network 1))
+                            (\session -> fmap (fmap value) (outputs session (HoldingAsset asset)))
+                        )
+                        initialProviderState
+            case result of
+                Right (Left (BackendReadFailure reason)) -> do
+                    reason `shouldSatisfy` Text.isInfixOf "asset_utxos"
+                    reason
+                        `shouldSatisfy` Text.isInfixOf (Wire.txIdHex (keyOf funding) <> "#0")
+                other -> expectationFailure ("not refused by name: " <> show other)
+
+    it
+        "refuses a row holding the asked name at a negative quantity, never keeping or dropping it"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                offender =
+                    plainOutput
+                        & valueTxOutL
+                            .~ MaryValue
+                                (Coin 2_000_000)
+                                ( MultiAsset
+                                    (Map.singleton (fst asset) (Map.singleton (snd asset) (-1)))
+                                )
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                bad = (TxIn (keyOf funding) (TxIx 0), offender)
+                provider =
+                    koiosProvider
+                        stateRuntime
+                        (Network 1)
+                        (pure (Right source))
+                        (outputClient [token] [token, bad] [parent, funding])
+                (result, _) =
+                    runState
+                        ( acquire
+                            provider
+                            (Latest (Network 1))
+                            (\session -> fmap (fmap value) (outputs session (HoldingAsset asset)))
+                        )
+                        initialProviderState
+            case result of
+                Right (Left _) -> pure ()
+                other ->
+                    expectationFailure
+                        ("a negative quantity was kept or dropped: " <> show other)
+
+    it
+        "over the loopback Koios server, the state read reports a refused asset read as an unreadable identity and keeps the session evidence of a whole one"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                bad = (TxIn (keyOf funding) (TxIx 0), plainOutput)
+                rowOf pair = case outputRow pair of
+                    Object row ->
+                        Object (KM.insert "address" (String (Wire.renderAddress payer)) row)
+                    _ -> error "output row is not an object"
+                scene rows seen _ = case seenPath seen of
+                    "/genesis" -> respond 200 [] (jsonBytes [object ["networkmagic" .= (1 :: Int)]])
+                    "/asset_utxos" -> case pageAnswer (map rowOf rows) 0 20 of
+                        Client.Exchange _ (Right a) _ -> respond 200 (Client.answerHeaders a) (Client.answerBody a)
+                        _ -> respond 500 [] "no answer"
+                    _ -> respond 404 [] "none"
+                readOver rows =
+                    withFakeKoios (scene rows) $ \url _ -> do
+                        transport <- newHttpTransport (defaultHttpConfig url) >>= requireRight
+                        runtime <- newIORuntime nullTracer (const (pure ()))
+                        facts <- newIORef []
+                        let provider =
+                                observeProvider
+                                    unverifiedVerifier
+                                    (\fact -> modifyIORef' facts (<> [fact]))
+                                    $ koiosProvider
+                                        runtime
+                                        (Network 1)
+                                        (pure (Right source))
+                                        (Client.Koios recordedConfig transport)
+                        answer <-
+                            acquire provider (Latest (Network 1)) (findStateOutput asset)
+                        (,) answer <$> readIORef facts
+            (refused, _) <- readOver [token, bad]
+            case refused of
+                Right (Left (IdentityUnreadable (BackendReadFailure reason))) -> reason `shouldSatisfy` Text.isInfixOf "asset_utxos"
+                other ->
+                    expectationFailure
+                        ( "the refusal did not reach the state read as a provider failure: "
+                            <> either show (const "a value") other
+                        )
+            (_, facts) <- readOver [token]
+            facts `shouldSatisfy` (not . null)
+            map factVerdict facts `shouldBe` replicate (length facts) "Unverified"
+            map factBinding facts `shouldBe` replicate (length facts) Unbound
 
     it "keeps policy identity when asset names are equal" $ do
         source <- timeSource
