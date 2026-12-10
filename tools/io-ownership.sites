@@ -219,8 +219,8 @@ offchain/test/Singular/CLI/BundleCheckSpec.hs withRig newIORef 2
 offchain/test/Singular/CLI/CommandRunSpec.hs <decl> IORef 2
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities readIORef 1
 offchain/test/Singular/CLI/CommandRunSpec.hs capabilities writeIORef 1
-offchain/test/Singular/CLI/CommandRunSpec.hs runViaApp readIORef 1
-offchain/test/Singular/CLI/CommandRunSpec.hs runViaApp writeIORef 1
+offchain/test/Singular/CLI/CommandRunSpec.hs runViaHost readIORef 1
+offchain/test/Singular/CLI/CommandRunSpec.hs runViaHost writeIORef 1
 offchain/test/Singular/CLI/CommandRunSpec.hs withRigIn modifyIORef' 1
 offchain/test/Singular/CLI/CommandRunSpec.hs withRigIn newIORef 2
 offchain/test/Singular/CLI/InspectSpec.hs inspectPolicy modifyIORef' 1

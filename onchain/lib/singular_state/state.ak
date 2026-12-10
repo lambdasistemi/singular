@@ -1,22 +1,26 @@
-//// The registry state output of the new Singular line.
+//// The outputs of the state script: the registry state and its locator.
 ////
 //// ## Responsibility
-//// Defines the root-only state datum, decides whether an output is the state
-//// of the registry created from a given seed, and compares the whole mint of
-//// a policy with the mint a rule expects.
+//// Defines the two datum kinds at the state script, decides whether an output
+//// is the state or the locator of the registry created from a given seed and
+//// application, and compares the whole mint of a policy with the mint a rule
+//// expects.
 ////
 //// ## Dependencies
-//// `singular_state/preimage` for the state token name; the Aiken standard
-//// library.
+//// `singular_state/preimage` for the state and locator token names; the Aiken
+//// standard library.
 ////
 //// ## Assumptions
 //// The state policy is the hash of the state script, which is also the
 //// credential of the state address.
 ////
 //// ## Invariants
-//// An output is a state only when it sits at the state script, holds the one
-//// state token named from the supplied seed at quantity one and nothing else
-//// but ADA, and carries a root datum.
+//// An output is a state only when it sits at the state script with no stake
+//// credential, holds the one state token named from the supplied seed and
+//// application at quantity one and nothing else but ADA, and carries a root
+//// datum. An output is a locator only when it sits at the state script with no
+//// stake credential and holds nothing but ADA and the one locator token of its
+//// registry.
 
 use aiken/collection/dict
 use aiken/collection/list
@@ -28,30 +32,50 @@ use cardano/assets.{
 use cardano/transaction.{Datum, InlineDatum, Output, OutputReference}
 use singular_state/preimage.{state_token_name}
 
-/// The datum of a state output: the root of the registry's trie.
-pub type StateDatum {
+/// The datum of an output at the state script: the root of a registry's trie
+/// (constructor 0), or the record a locator carries, the seed the registry was
+/// created from and the application it was opened with (constructor 1).
+pub type ScriptDatum {
   StateDatum { root: ByteArray }
+  LocatorDatum { seed: OutputReference, application: PolicyId }
 }
 
 /// Whether `output` is the state of the registry created by spending `seed`
-/// under `state_policy`.
+/// and opened with `application`, under `state_policy`.
 ///
 /// Its value holds one non-ADA entry, which is the state token: under the
-/// state policy, named from `seed`, at quantity one.
+/// state policy, named from `seed` and `application`, at quantity one. It sits
+/// at the state script with no stake credential.
 pub fn recognize_state(
   state_policy: PolicyId,
   seed: OutputReference,
+  application: PolicyId,
   output: Output,
 ) -> Bool {
   when flatten(without_lovelace(output.value)) is {
     [(policy, name, quantity)] -> and {
         output.address.payment_credential == Script(state_policy),
+        output.address.stake_credential == None,
         policy == state_policy,
         quantity == 1,
         state_root(output.datum) != None,
-        name == state_token_name(seed),
+        name == state_token_name(seed, application),
       }
     _ -> False
+  }
+}
+
+/// Model `locatorShape`: `output` holds its locator token and nothing else but
+/// ADA, at the state script, with no stake credential.
+pub fn locator_shape(
+  state_policy: PolicyId,
+  locator: AssetName,
+  output: Output,
+) -> Bool {
+  and {
+    output.address.payment_credential == Script(state_policy),
+    output.address.stake_credential == None,
+    flatten(without_lovelace(output.value)) == [(state_policy, locator, 1)],
   }
 }
 
@@ -87,8 +111,22 @@ fn expected_quantity(expected: Pairs<AssetName, Int>, name: AssetName) -> Int {
 pub fn state_root(datum: Datum) -> Option<ByteArray> {
   when datum is {
     InlineDatum(data) ->
-      if data is StateDatum { root }: StateDatum {
+      if data is StateDatum { root }: ScriptDatum {
         Some(root)
+      } else {
+        None
+      }
+    _ -> None
+  }
+}
+
+/// The seed and application a locator output's datum carries, when it carries
+/// them.
+pub fn locator_record(datum: Datum) -> Option<(OutputReference, PolicyId)> {
+  when datum is {
+    InlineDatum(data) ->
+      if data is LocatorDatum { seed, application }: ScriptDatum {
+        Some((seed, application))
       } else {
         None
       }

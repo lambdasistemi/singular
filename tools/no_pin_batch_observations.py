@@ -45,6 +45,10 @@ def load_context(work, prefix, policy, application, duplicate):
             stage: load("receipts", f"{prefix}-{stage}.json")
             for stage in ["first", "rest", "foreign"]
         },
+        "created": {
+            stage: load("receipts", f"{prefix}-{stage}.json")
+            for stage in ["create", "other-create"]
+        },
         "argv": {
             stage: load("invocations", f"{prefix}-{stage}.json")
             for stage in ["first", "rest", "foreign"]
@@ -59,14 +63,22 @@ def load_context(work, prefix, policy, application, duplicate):
 
 
 def identity(context, other=False):
+    # A creation mints the state token and its locator under the state policy:
+    # the registry is the state token the creation receipt names, and the chain
+    # must show it minted once.
     stage = "other-create" if other else "create"
-    assets = [
-        a
-        for a in context["tx"][stage]["mint"]
-        if a["policy"] == context["policy"] and a["quantity"] == 1
-    ]
-    require(len(assets) == 1, "setup: creation has no unique registry identity")
-    return assets[0]["policy"], assets[0]["name"]
+    policy, _, name = context["created"][stage]["stateToken"].partition(".")
+    require(policy == context["policy"], "setup: creation names another state policy")
+    require(
+        sum(
+            a["quantity"]
+            for a in context["tx"][stage]["mint"]
+            if (a["policy"], a["name"]) == (policy, name)
+        )
+        == 1,
+        "setup: creation has no unique registry identity",
+    )
+    return policy, name
 
 
 def holds(output, asset):

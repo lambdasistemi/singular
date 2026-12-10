@@ -174,6 +174,7 @@ import Singular.State.Script
     , StateScript (..)
     , statePolicy
     , stateScriptFromBlueprint
+    , stateScriptHash
     )
 
 spec :: Spec
@@ -487,14 +488,13 @@ data Scripts = Scripts
 scriptsOf :: Rig -> IO Scripts
 scriptsOf rig = do
     blueprint <- loadBlueprint (rigBlueprint rig) >>= either fail pure
+    state <- either fail pure (stateScriptFromBlueprint blueprint)
+    let stateHash = stateScriptHash (StateScript state Attached)
     request <-
         either
             fail
             (\s -> pure (RequestScript s Attached))
-            (requestScriptFromBlueprint blueprint)
-    state <-
-        either fail pure $
-            stateScriptFromBlueprint blueprint (requestPolicy request)
+            (requestScriptFromBlueprint blueprint stateHash)
     pure (Scripts request (StateScript state Attached))
 
 viewing :: Rig -> (Session NoWitness IO -> IO a) -> IO a

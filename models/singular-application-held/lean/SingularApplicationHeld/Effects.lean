@@ -25,7 +25,7 @@ def holdingDelivery (hash : Hash) (code : Codec) (o : FoldObservation) : Bool :=
   | .terminate .. => true
 /-- every active role occurring in this fold. -/
 def foldRoleDomain (o : FoldObservation) : List Preimage :=
-  .state o.before.seed :: o.changes.map (fun action => .active o.before.identity action.key)
+  .state o.before.seed o.before.application :: o.changes.map (fun action => .active o.before.identity action.key)
 /-- encoding, collision freedom and actual fold admission. -/
 def MintedOutputsPremises (m : Mutation) (h : Hash) (c : Codec) (t : TrieCommit) (q : Query) : Prop :=
   FiniteEncoding c (foldRoleDomain q.observation) ∧
@@ -37,7 +37,8 @@ def MintedOutputsConclusion (m : Mutation) (h : Hash) (c : Codec) (t : TrieCommi
   ∀ output ∈ q.observation.outputs, ∀ entry ∈ output.assets,
     entry.1.policy = q.release.statePolicy → entry.2 > 0 →
     SingularApplicationHeld.Assets.mintQty q.observation.assets entry.1 > 0 →
-    recognizeState .none h c q.release q.observation.before.seed output = false
+    recognizeState .none h c (withApplication q.release q.observation.before.application)
+      q.observation.before.seed q.observation.before.application output = false
 
 /-- the untouched-key frame over all keys. -/
 def FoldFrame (o : FoldObservation) : Prop :=

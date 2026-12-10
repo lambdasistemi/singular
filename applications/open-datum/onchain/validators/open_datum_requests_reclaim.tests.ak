@@ -22,7 +22,7 @@ use cardano/transaction.{OutputReference, Transaction}
 use open_datum_requests
 use open_datum_requests_fixtures.{
   controller, key_b, other_script, refund_key, registration_a, registration_of,
-  registry_a,
+  registry_a, state_policy,
 }
 use open_datum_requests_pending_fixtures.{
   burn_of, case_range, cases, change, cleanup_transaction, fold_action,
@@ -392,7 +392,13 @@ fn run_at(
   reference: OutputReference,
   tx: Transaction,
 ) -> Bool {
-  open_datum_requests.open_datum_requests.spend(None, action, reference, tx)
+  open_datum_requests.open_datum_requests.spend(
+    state_policy,
+    None,
+    action,
+    reference,
+    tx,
+  )
 }
 
 fn run(action: SpendAction, tx: Transaction) -> Bool {

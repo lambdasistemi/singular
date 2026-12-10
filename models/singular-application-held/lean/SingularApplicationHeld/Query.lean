@@ -31,6 +31,7 @@ structure Query where
   roots : List RootEntry
   release : PublishedRelease
   seed : OutRef
+  application : Nat
   output : ObservedOutput
   transaction : SingularApplicationHeld.Assets.TxView
   outputs : List ObservedOutput
@@ -50,8 +51,8 @@ def queryDecode (q : Query) : DecodeApplication := fun datum =>
 def runWith (mutation : Mutation) (hash : Hash) (code : Codec) (commit : TrieCommit)
     (q : Query) : Bool :=
   match q.surface with
-  | .recognition => recognizeState mutation hash code q.release q.seed q.output
-  | .genesis => genesis mutation hash code commit q.release q.seed q.transaction q.outputs
+  | .recognition => recognizeState mutation hash code q.release q.seed q.application q.output
+  | .genesis => genesis mutation hash code commit q.release q.seed q.application q.transaction q.outputs
   | .registration | .termination => (change mutation hash code q.release q.trie q.action q.observation).isOk
   | .batch => fold mutation hash code commit q.release q.observation
   | .publicFold => fold mutation hash code commit q.release
@@ -65,7 +66,7 @@ def caseShape (q : Query) : Bool :=
 
 /-- finite state/active/approval occurrences of the public builder. -/
 def publicDomain (q : Query) : List Preimage :=
-  [.state q.observation.before.seed] ++ q.requests.flatMap fun request =>
+  [.state q.observation.before.seed q.observation.before.application] ++ q.requests.flatMap fun request =>
     [.active request.registry request.key] ++ match request with
     | .registration _ data => [.registrationApproval data.registry data.key
         data.holdingAddress data.initialDatum data.deposit]

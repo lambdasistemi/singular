@@ -424,7 +424,13 @@ fn run_at(
   reference: OutputReference,
   tx: Transaction,
 ) -> Bool {
-  open_datum_requests.open_datum_requests.spend(None, action, reference, tx)
+  open_datum_requests.open_datum_requests.spend(
+    state_policy,
+    None,
+    action,
+    reference,
+    tx,
+  )
 }
 
 fn run_all(spendings: List<Spending>, tx: Transaction) -> Bool {

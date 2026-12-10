@@ -5,9 +5,9 @@ Module      : Singular.State.Script
 Description : The Singular state validator of an application, as the builders carry it
 License     : Apache-2.0
 
-The state validator takes the application policy as its one parameter, so its
-hash is the state policy of a registry, the payment credential of its address
-and the policy of the tokens of its keys. A transaction carries the code
+The state validator takes no parameter: its hash is a constant of the release,
+the state policy of every registry, the payment credential of its address and
+the policy of the tokens of its keys. A transaction carries the code
 either attached to the witness set or from a reference output; a reference
 output is used only when the script it carries has the expected hash.
 -}
@@ -50,7 +50,6 @@ import Cardano.Tx.Build qualified as Tx
 
 import Singular.Registry.Blueprint
     ( Blueprint
-    , applyBytesParam
     , extractCompiledCode
     )
 import Singular.Registry.Evidence (NoWitness)
@@ -62,7 +61,6 @@ import Singular.Registry.LedgerProvider
     )
 import Singular.Registry.TxBuilder.Internal
     ( scriptFromBytes
-    , scriptHashBytes
     )
 import Singular.State.Assemble (readOutputs)
 import Singular.State.Refusal (Refusal (..))
@@ -141,18 +139,14 @@ data StateScript = StateScript
 stateScriptTitle :: Text
 stateScriptTitle = "singular_state.singular_state.spend"
 
-{- | The state validator a blueprint carries, with the application policy
-applied as its parameter.
--}
+-- | The state validator a blueprint carries: it takes no parameter.
 stateScriptFromBlueprint
-    :: Blueprint -> PolicyID -> Either String (Script ConwayEra)
-stateScriptFromBlueprint blueprint (PolicyID application) =
+    :: Blueprint -> Either String (Script ConwayEra)
+stateScriptFromBlueprint blueprint =
     maybe
         (Left ("the blueprint carries no " <> T.unpack stateScriptTitle))
-        (Right . scriptFromBytes "singular-state" . applyBytesParam bytes)
+        (Right . scriptFromBytes "singular-state")
         (extractCompiledCode stateScriptTitle blueprint)
-  where
-    bytes = scriptHashBytes application
 
 -- | The hash of the script: the state policy and the credential of its address.
 stateScriptHash :: StateScript -> ScriptHash

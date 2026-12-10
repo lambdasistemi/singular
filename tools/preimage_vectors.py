@@ -52,6 +52,7 @@ def address(value):
 
 def state_test(vector):
     seed = vector["input"]["seed"]
+    application = vector["input"]["application"]
     return f"""
 test vector_{snake(vector["id"])}() {{
   let seed =
@@ -59,9 +60,10 @@ test vector_{snake(vector["id"])}() {{
       transaction_id: {hexlit(seed["transactionId"])},
       output_index: {seed["outputIndex"]},
     }}
+  let application = {hexlit(application)}
   and {{
-    cbor.serialise(State {{ seed }}) == {hexlit(vector["preimage"])},
-    state_token_name(seed) == {hexlit(vector["name"])},
+    cbor.serialise(State {{ seed, application }}) == {hexlit(vector["preimage"])},
+    state_token_name(seed, application) == {hexlit(vector["name"])},
   }}
 }}
 """
@@ -89,6 +91,19 @@ test vector_{snake(vector["id"])}() {{
   and {{
     cbor.serialise(ApplicationConfiguration {{ registry }}) == {hexlit(vector["preimage"])},
     configuration_token_name(registry) == {hexlit(vector["name"])},
+  }}
+}}
+"""
+
+
+def locator_test(vector):
+    given = vector["input"]
+    return f"""
+test vector_{snake(vector["id"])}() {{
+  let registry = {registry(given["registry"])}
+  and {{
+    cbor.serialise(Locator {{ registry }}) == {hexlit(vector["preimage"])},
+    locator_token_name(registry) == {hexlit(vector["name"])},
   }}
 }}
 """
@@ -137,6 +152,7 @@ TESTS = {
     "state": state_test,
     "active": active_test,
     "configuration": configuration_test,
+    "locator": locator_test,
     "registration-approval": approval_test,
     "termination-approval": termination_test,
 }
@@ -172,6 +188,7 @@ IMPORTS = {
         ["RegistryIdentity", "approval_name", "termination_preimage"],
         [],
     ),
+    "locator": (["Locator", "RegistryIdentity", "locator_token_name"], []),
 }
 
 

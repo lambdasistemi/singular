@@ -550,6 +550,8 @@
           cp ${./tools/managed_state.sh} $out/managed_state.sh
           cp ${./tools/shared_publication_checks.sh} $out/shared_publication_checks.sh
           cp ${./tools/no_pin_chain_view.py} $out/no_pin_chain_view.py
+          cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
+          cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/cli_recovery_receipt_cap.test.sh} $out/cli_recovery_receipt_cap.test.sh
         '';
       commandControls =
@@ -780,12 +782,14 @@
           cp ${./tools/no_pin_termination_refusals.sh} $out/no_pin_termination_refusals.sh
           cp ${./tools/no_pin_hand_built_refusals.sh} $out/no_pin_hand_built_refusals.sh
           cp ${./tools/no_pin_chain_view.py} $out/no_pin_chain_view.py
+          cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
+          cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/shared_publication_checks.sh} $out/shared_publication_checks.sh
           cp ${./tools/no_pin_termination_observations.py} $out/no_pin_termination_observations.py
           cp ${./tools/shared_registration_observations.py} $out/shared_registration_observations.py
           cp ${./tools/no_pin_reading_checks.py} $out/no_pin_reading_checks.py
           cp ${./tools/creation-cost.py} $out/creation-cost.py
-          cp ${./specs/745-shared-publications/evidence/candidate.json} $out/creation-candidate.json
+          cp ${./specs/855-configuration-token/evidence/creation-candidate.json} $out/creation-candidate.json
         '';
       # Release checks remain available independently of the command journeys.
       releaseVerification =
@@ -1156,6 +1160,7 @@
                   python3 ${./tools/script_hash_comparison.py} \
                     --base "$root/specs/743-update-terminate-no-pin/evidence/onchain-removal-base.json" \
                     --record "$root/specs/743-update-terminate-no-pin/evidence/onchain-removals.json" \
+                    --record "$root/specs/855-configuration-token/evidence/declared-changes.json" \
                     --registry "$work/registry" --application "$work/application" \
                     --merged "$work/merged" \
                     --registry-manifest "$root/onchain/script-identity.json" \

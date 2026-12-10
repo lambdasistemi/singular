@@ -1,13 +1,13 @@
 {
   "bundle": {
-    "hash": "9cb195ea10b3d775d26b37e867d4667387d508eb7b862f2e2cc870c61dbeba0c",
+    "hash": "9d9e32b582c4f85ab9d9ab1fab79572096c0acd48bbbf58fd305816ce1f9b229",
     "transactions": [
       {
         "deadline": 19999,
         "effects": [
           "the first output is live holding the token alone"
         ],
-        "identity": "c764612e7f1866059b30cd3c775a3addb5e54cd6aacf37d8ec4634675b7dc73c",
+        "identity": "c1daea7f26bc83b6ce54e90dc22d551430f1b1a06e4f4c2c751caff5c00bc3d5",
         "step": "fold"
       }
     ]
@@ -17,17 +17,17 @@
     {
       "key": "6d6561737572652d3031",
       "kind": "termination",
-      "pending": "3d8695eb0302d4f700b54317263044389a4d0dfc77f12a7cb869e4f80088976b#0"
+      "pending": "f5cdda745e99248840e1fea2fb03f23cff44a1f87210cc80deb4fdaffc3c1754#0"
     },
     {
       "key": "6d6561737572652d3032",
       "kind": "termination",
-      "pending": "604b0f0f0926108a4d6daba508428c06fc55ae8d7423335cf77d2c2548aaae6c#0"
+      "pending": "ed818801bb9ef14bd2f7a49ac97da1faa9274a6149b0785509e63bf3b4f280de#0"
     },
     {
       "key": "6d6561737572652d3033",
       "kind": "termination",
-      "pending": "c6683a4a539f8e57cdd7769415cf6aedf529d3f150e4addb5d9ff8a5e15e0cdc#0"
+      "pending": "553faf2855822ca52fd08822ff230987352a93cdf5da6a3acbfdf6629ab18ce3#0"
     }
   ],
   "outcome": "waiting-for-signatures"

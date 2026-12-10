@@ -7,28 +7,37 @@ open Singular Lean
 
 /-- complete recognizeState branch conditions. -/
 def recognitionConditions (hash : Hash) (code : Codec)
-    (release : PublishedRelease) (seed : OutRef) (output : ObservedOutput) : Bool :=
-  let asset := stateAsset hash code release seed
+    (release : PublishedRelease) (seed : OutRef) (application : Nat) (output : ObservedOutput) : Bool :=
+  let asset := stateAsset hash code release seed application
   let entry := output.assets.head?.getD (asset, 0)
   (output.credential == release.statePolicy) &&
   (entry.1.policy == asset.policy) &&
   (entry.1.name == asset.name) &&
   (entry.2 == 1) &&
   (match output.datum with | .root _ => true | _ => false) &&
-  (output.assets.length == 1)
+  (output.assets.length == 1) &&
+  (output.stakingCredential == none)
 
 /-- complete genesis branch conditions. -/
 def genesisConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
-    (release : PublishedRelease) (seed : OutRef) (tx : SingularApplicationHeld.Assets.TxView)
-    (outputs : List ObservedOutput) : Bool :=
-  let asset := stateAsset hash code release seed
+    (release : PublishedRelease) (seed : OutRef) (application : Nat)
+    (tx : SingularApplicationHeld.Assets.TxView) (outputs : List ObservedOutput) : Bool :=
+  let asset := stateAsset hash code release seed application
+  let locator := locatorAsset hash code asset
+  let configuration := configurationToken hash code application asset
   let candidates := outputs.filter fun output => quantity output asset > 0
+  let locators := outputs.filter fun output => quantity output locator > 0
   (tx.spent.count seed == 1) &&
   (tx.invoked.contains release.statePolicy) &&
-  (policyDelta tx release.statePolicy [(asset, 1)]) &&
+  (wellFormedPolicy application) &&
+  (application != release.statePolicy) &&
+  (policyDelta tx release.statePolicy [(asset, 1), (locator, 1)]) &&
   (candidates.length == 1 && candidates.all (fun output =>
-    recognizeState .none hash code release seed output)) &&
-  (candidates.all fun output => output.datum == .root (commit []))
+    recognizeState .none hash code release seed application output)) &&
+  (candidates.all fun output => output.datum == .root (commit [])) &&
+  (locators.length == 1 && locators.all (locatorShape release locator)) &&
+  (locators.all fun output => output.datum == .locator seed application) &&
+  (SingularApplicationHeld.Assets.mintQty tx configuration == 1)
 
 /-- complete change branch conditions. -/
 def changeConditions (hash : Hash) (code : Codec) (release : PublishedRelease)
@@ -69,19 +78,22 @@ def changeConditions (hash : Hash) (code : Codec) (release : PublishedRelease)
 
 /-- complete fold branch conditions. -/
 def foldConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
-    (release : PublishedRelease) (observation : FoldObservation) : Bool :=
+    (published : PublishedRelease) (observation : FoldObservation) : Bool :=
   let before := observation.before
   let after := observation.after
+  let release := withApplication published before.application
   let result := changeBatch .none hash code release observation
   let newHoldings := observation.changes.filterMap fun action => match action with
     | .register _ _ index _ => holdingAt observation index
     | .terminate .. => none
-  (before.identity == stateAsset hash code release before.seed && after.identity == before.identity &&
-      after.seed == before.seed) &&
-  (recognizeState .none hash code release before.seed before.state &&
+  (before.identity == stateAsset hash code release before.seed before.application &&
+      after.identity == before.identity && after.seed == before.seed &&
+      after.application == before.application) &&
+  (recognizeState .none hash code release before.seed before.application before.state &&
      before.state.datum == .root (commit before.trie) &&
      observation.assets.spent.count before.state.reference == 1 &&
      observation.spentOutputs.contains before.state) &&
+  (observation.spentOutputs.all fun input => input.credential != published.statePolicy || input == before.state) &&
   (!observation.changes.isEmpty) &&
   (decide (observation.changes.map Change.reference).Nodup) &&
   (exactPairing release observation) &&
@@ -89,7 +101,7 @@ def foldConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
       after.state.datum == .root (commit after.trie)) &&
   ((observation.outputs.filter fun output => quantity output before.identity > 0) == [after.state] &&
      bareState after.state before.identity) &&
-  (after.state.credential == before.state.credential) &&
+  (after.state.address == before.state.address) &&
   (before.state.lovelace ≤ after.state.lovelace) &&
   (wholePolicyDelta hash code observation) &&
   (newHoldings.all fun output => !observation.assets.spent.contains output.reference)
@@ -97,8 +109,8 @@ def foldConditions (hash : Hash) (code : Codec) (commit : TrieCommit)
 /-- explicit guards for each public branch. -/
 def expectedWith (hash : Hash) (code : Codec) (commit : TrieCommit) (q : Query) : Bool :=
   match q.surface with
-  | .recognition => recognitionConditions hash code q.release q.seed q.output
-  | .genesis => genesisConditions hash code commit q.release q.seed q.transaction q.outputs
+  | .recognition => recognitionConditions hash code q.release q.seed q.application q.output
+  | .genesis => genesisConditions hash code commit q.release q.seed q.application q.transaction q.outputs
   | .registration | .termination => (changeConditions hash code q.release q.trie q.action q.observation).isOk
   | .batch => foldConditions hash code commit q.release q.observation
   | .publicFold => foldConditions hash code commit q.release

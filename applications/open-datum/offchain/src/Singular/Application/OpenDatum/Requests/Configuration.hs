@@ -69,7 +69,7 @@ configurationCreate script net registry seed parameters = do
         policy
         (Map.singleton name 1)
         ( AsData
-            (mintRedeemer [ConfigurationCreate registry seed (toInteger output)])
+            (mintRedeemer [ConfigurationCreate seed (toInteger output)])
         )
     useScript script
   where

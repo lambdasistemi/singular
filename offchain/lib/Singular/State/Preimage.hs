@@ -24,6 +24,7 @@ module Singular.State.Preimage
 
       -- * The names the line builds
     , stateTokenName
+    , locatorTokenName
     , activeTokenName
     , configurationTokenName
     , registrationPreimage
@@ -67,8 +68,10 @@ import Singular.Registry.TrieState
 numbered as the model's @Preimage@.
 -}
 data Preimage
-    = -- | The registry created by spending the seed.
-      State TxIn
+    = {- | The registry created by spending the seed and opened with the
+      application, the 28 bytes of its script hash.
+      -}
+      State TxIn ByteString
     | -- | The token that stands for a key in a registry.
       Active RegistryIdentity ByteString
     | -- | The registry's application configuration.
@@ -85,6 +88,8 @@ data Preimage
         Lovelace
     | -- | The approval of the termination of a key.
       TerminationApproval RegistryIdentity ByteString
+    | -- | The locator of a registry, under the state script.
+      Locator RegistryIdentity
     deriving stock (Eq, Show)
 
 -- | The Plutus Data serialisation of a preimage.
@@ -94,7 +99,7 @@ encodePreimage = BL.toStrict . serialise . preimageData
 -- | A preimage as the value that is serialised: one constructor per role.
 preimageData :: Preimage -> Data
 preimageData = \case
-    State seed -> Constr 0 [seedData seed]
+    State seed application -> Constr 0 [seedData seed, B application]
     Active registry key -> Constr 1 [registryData registry, B key]
     ApplicationConfiguration registry -> Constr 2 [registryData registry]
     RegistrationApproval registry key holding hash deposit ->
@@ -108,6 +113,7 @@ preimageData = \case
             ]
     TerminationApproval registry key ->
         Constr 4 [registryData registry, B key]
+    Locator registry -> Constr 5 [registryData registry]
 
 -- | An output reference: the transaction id and the output index, as a script reads it.
 seedData :: TxIn -> Data
@@ -132,9 +138,15 @@ datumHashData (DatumHash (BuiltinByteString bytes)) = B bytes
 roleName :: Preimage -> AssetName
 roleName = approvalName . encodePreimage
 
--- | The name of the state token of the registry created by spending the seed.
-stateTokenName :: TxIn -> AssetName
-stateTokenName = roleName . State
+{- | The name of the state token of the registry created by spending the seed
+and opened with the application.
+-}
+stateTokenName :: TxIn -> ByteString -> AssetName
+stateTokenName seed = roleName . State seed
+
+-- | The name of the locator token of a registry, under the state script.
+locatorTokenName :: RegistryIdentity -> AssetName
+locatorTokenName = roleName . Locator
 
 -- | The name of the token that stands for a key in a registry.
 activeTokenName :: RegistryIdentity -> ByteString -> AssetName

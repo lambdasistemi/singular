@@ -344,7 +344,6 @@ while IFS= read -r route; do
   awk -F'\t' -v c="$route" '$1 == c && $2 == ""' "$invocations" | grep -q . \
     || refuse harness-code-present "no ordinary $route invocation was recorded"
 done <<'ROUTES'
-singular registry create
 singular registry inspect
 singular wallet create
 singular wallet sign

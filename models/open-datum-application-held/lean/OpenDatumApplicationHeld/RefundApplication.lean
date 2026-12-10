@@ -32,6 +32,8 @@ def applicationStep (mutation : AppMutation) (hash : Hash) (code : Codec)
   let references := observation.actions.filterMap ApplicationAction.inputReference
   let appInputs := observation.inputs.filter fun output => output.credential == release.applicationCredential
   let births := observation.actions.filterMap (birth hash code decode release observation)
+  appGuard mutation .configurationUnspendable
+    (observation.inputs.all fun input => !(input.credential == release.applicationPolicy && configurationRecord input)) &&
   appGuard mutation .inputCoverage
     (decide references.Nodup && references.length == appInputs.length &&
       appInputs.all (fun input => references.contains input.reference)) &&
