@@ -2305,6 +2305,49 @@ spec = describe "Koios ledger provider constructor" $ do
                         `shouldNotSatisfy` BS.isInfixOf text
 
     it
+        "publishes nothing of a submission that never ended, whatever the node answered, and keeps the answer of the next one"
+        $ do
+            source <- timeSource
+            let submitted = keyOf (signedTx signedTransaction)
+                text = "SYNTHETIC-SUBMISSION-MARKER-aborted-71f2" :: BS.ByteString
+            calls <- newIORef (0 :: Int)
+            events <- newIORef []
+            let sink event = do
+                    count <- readIORef calls
+                    case event of
+                        SubmissionSettled _
+                            | count == 1 ->
+                                throwIO (userError "cut between the answer and its end")
+                        _ -> modifyIORef' events (event :)
+                transport _ = do
+                    modifyIORef' calls (+ 1)
+                    count <- readIORef calls
+                    pure $
+                        if count == 1
+                            then Client.singleExchange (Right (Client.Answer 400 [] text))
+                            else okJson [] (LBS.toStrict (encode (Wire.txIdHex submitted)))
+            runtime <- newIORuntime nullTracer sink
+            let provider =
+                    koiosProvider
+                        runtime
+                        (Network 1)
+                        (pure (Right source))
+                        (Client.Koios recordedConfig (Client.Transport transport))
+            cut <- raises (submitTx provider (Network 1) signedTransaction)
+            answer <- submitTx provider (Network 1) signedTransaction
+            cut `shouldBe` True
+            answer `shouldBe` SubmitAccepted submitted
+            published <- publicEvidence . reverse <$> readIORef events
+            let results =
+                    [ result
+                    | Object event <- published
+                    , Just (String "submission-exchange") <- [KM.lookup "kind" event]
+                    , Just (Object result) <- [KM.lookup "result" event]
+                    ]
+            map (KM.member "bodyHex") results `shouldBe` [False, True]
+            LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf text
+
+    it
         "cancels a stalled constructor window read under the public IO confirmation bound"
         $ do
             source <- timeSource
