@@ -1,0 +1,76 @@
+{
+    "bundle": {
+        "hash": "fdb4c74d6abf3e1fce3a8b4ec092135944008bd3b98bde4af133203f5f6e7bd7",
+        "saved": "$SCRATCH/state-create/net-1/499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679-/wallets/15caba98867f02ba56f8cb008b852b043d2b7c82ff2872e00c0c5ce5/submissions/bundle-fdb4c74d6abf3e1fce3a8b4ec092135944008bd3b98bde4af133203f5f6e7bd7.bundle",
+        "signers": [
+            "addr_test1vq2u4w5csels9wjklr9spzu99vzr62mustljsuhqpsx9eeg5qgklt"
+        ],
+        "transactions": [
+            {
+                "deadline": 141198405,
+                "effects": [
+                    "the first output is live holding the token alone"
+                ],
+                "identity": "7a7bfe7af991963d6280150f4c7d59b9e01f04a9eecfc70ab3bb7e23faabdee4",
+                "step": "create"
+            }
+        ],
+        "written": "$SCRATCH/create-open-datum.bundle"
+    },
+    "command": "create",
+    "expected": {
+        "applicationPolicy": "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7",
+        "fingerprint": "asset1druw8nds6dfpqs843kfv895fn54t5ly4nyqvds",
+        "registry": "singular_preprod1fxffrk7807uykkgwfukh9pug4grpj9385tzujkmtcnt8j9kqxm3xy739f2rdytgm9uu7g78k6z6qpvkutl6ec2n07v0ch6w0g64y9h",
+        "root": "0000000000000000000000000000000000000000000000000000000000000000",
+        "scripts": [
+            {
+                "discovery": {
+                    "candidates": [
+                        {
+                            "expectedHash": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+                            "foundHash": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+                            "reference": "975c3785e88965ec1dae8f3e5828a1b0974c3403895581e21e8aabc61018c752#0",
+                            "verdict": "genuine"
+                        }
+                    ],
+                    "status": "live copy"
+                },
+                "hash": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+                "outcome": "reused",
+                "published": false,
+                "reference": "975c3785e88965ec1dae8f3e5828a1b0974c3403895581e21e8aabc61018c752#0",
+                "script": "state"
+            },
+            {
+                "discovery": {
+                    "candidates": [
+                        {
+                            "expectedHash": "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7",
+                            "foundHash": "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7",
+                            "reference": "f7de6e31b6b764802e496bd121a7630ee5a2e880f479c6183607233121f155b4#0",
+                            "verdict": "genuine"
+                        }
+                    ],
+                    "status": "live copy"
+                },
+                "hash": "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7",
+                "outcome": "reused",
+                "published": false,
+                "reference": "f7de6e31b6b764802e496bd121a7630ee5a2e880f479c6183607233121f155b4#0",
+                "script": "application"
+            }
+        ],
+        "seed": "2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372#2",
+        "stateOutput": "7a7bfe7af991963d6280150f4c7d59b9e01f04a9eecfc70ab3bb7e23faabdee4#0",
+        "stateToken": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.16c036e2627a254a86d22d1b2f39e478f6d0b400b2dc5ff59c2a6ff31f8be9cf"
+    },
+    "outcome": "waiting-for-signatures",
+    "reconciled": {
+        "bundles": [],
+        "excluded": [],
+        "observed": [],
+        "recovery": [],
+        "rolledBack": []
+    }
+}

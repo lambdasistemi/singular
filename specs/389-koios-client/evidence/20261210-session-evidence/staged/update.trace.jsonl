@@ -1,0 +1,33 @@
+{"command":"update","event":"command-started","level":"what","scope":[]}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-0","view":"session"}
+{"elapsedMs":0.201,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-0","size":null,"source":"Koios"}
+{"elapsedMs":449.295,"event":"exchange","level":"how","name":"cli_protocol_params","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-0","size":1,"source":"Koios","work":{"bytes":19560,"calls":1,"rows":1}}
+{"elapsedMs":784.964,"event":"query","level":"how","name":"protocolParameters","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-0","size":null,"source":"Koios"}
+{"elapsedMs":5.0e-3,"event":"query","level":"how","name":"networkTime","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-0","size":null,"source":"Koios"}
+{"elapsedMs":785.269,"event":"query","level":"how","name":"protocolMajorGuard","outcome":"answered","scope":[],"session":null,"size":1,"source":"local"}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-0","view":"session"}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","view":"session"}
+{"elapsedMs":0.185,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","size":null,"source":"Koios"}
+{"elapsedMs":278.006,"event":"exchange","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","size":1,"source":"Koios","work":{"bytes":214,"calls":1,"rows":1}}
+{"elapsedMs":278.427,"event":"query","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","size":null,"source":"Koios"}
+{"elapsedMs":66.69,"event":"exchange","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","size":1,"source":"Koios","work":{"bytes":214,"calls":1,"rows":1}}
+{"elapsedMs":67.14,"event":"query","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","size":null,"source":"Koios"}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-1","view":"session"}
+{"elapsedMs":346.499,"event":"fetched","level":"how","outcome":"done","reads":["journal transactions"],"scope":[],"source":"Koios"}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","view":"session"}
+{"elapsedMs":0.319,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":null,"source":"Koios"}
+{"elapsedMs":139.898,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":1,"source":"Koios","work":{"bytes":46794,"calls":1,"rows":1}}
+{"elapsedMs":362.145,"event":"exchange","level":"how","name":"address_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":2,"source":"Koios","work":{"bytes":1913,"calls":1,"rows":2}}
+{"elapsedMs":505.174,"errorClass":"MissingOutput","event":"query","level":"how","name":"outputs","outcome":"failed","refusal":"MissingOutput (TxIn (TxId {unTxId = SafeHash \"f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742\"}) (TxIx {unTxIx = 0}))","scope":[{"transaction":"update"}],"session":"koios-2026-12-10T15:10:31.253Z-2","source":"Koios"}
+{"elapsedMs":70.842,"event":"exchange","level":"how","name":"reference_script_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":1,"source":"Koios","work":{"bytes":166,"calls":1,"rows":1}}
+{"elapsedMs":123.181,"event":"exchange","level":"how","name":"utxo_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":1,"source":"Koios","work":{"bytes":442,"calls":1,"rows":1}}
+{"elapsedMs":308.692,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":1,"source":"Koios","work":{"bytes":20436,"calls":1,"rows":1}}
+{"elapsedMs":504.295,"event":"query","level":"how","name":"outputs","outcome":"answered","scope":[{"transaction":"update"}],"session":"koios-2026-12-10T15:10:31.253Z-2","size":1,"source":"Koios"}
+{"elapsedMs":390.83,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":1,"source":"Koios","work":{"bytes":46794,"calls":1,"rows":1}}
+{"elapsedMs":72.567,"event":"exchange","level":"how","name":"address_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","size":2,"source":"Koios","work":{"bytes":1913,"calls":1,"rows":2}}
+{"elapsedMs":465.803,"errorClass":"MissingOutput","event":"query","level":"how","name":"outputs","outcome":"failed","refusal":"MissingOutput (TxIn (TxId {unTxId = SafeHash \"f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742\"}) (TxIx {unTxIx = 0}))","scope":[{"transaction":"update"}],"session":"koios-2026-12-10T15:10:31.253Z-2","source":"Koios"}
+{"elapsedMs":1475.713,"errorClass":"CommandFailure","event":"tx-built","level":"how","outcome":"failed","scope":[{"transaction":"update"}],"step":"update"}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:10:31.253Z-2","view":"session"}
+{"elapsedMs":1476.98,"errorClass":"CommandFailure","event":"fetched","level":"how","outcome":"failed","reads":["wallet outputs","live holding","reference scripts"],"scope":[{"transaction":"update"}],"source":"Koios"}
+{"errorClass":"CommandFailure","event":"refused","kind":"client","level":"what","scope":[{"transaction":"update"}]}
+{"command":"update","elapsedMs":2621.296,"event":"command-ended","level":"what","outcome":"client-refusal","scope":[]}

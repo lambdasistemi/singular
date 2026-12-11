@@ -19,7 +19,7 @@ singular-ledger-provider/src/Singular/Registry/ProviderTrace.hs	tracedLedgerProv
 singular-ledger-provider/src/Singular/Registry/SessionEvidence.hs	observeSession	update	1	carries
 test/Singular/CLI/BundleCheckSpec.hs	capabilitiesOf	update	1	double	counts the exact queries a bundle check makes
 test/Singular/CLI/InspectSpec.hs	inspectPolicy	update	1	world	its exact read answers no output reference
-test/Singular/CLI/InspectSpec.hs	withReader	update	1	world	its exact read answers no output reference
+test/Singular/CLI/InspectSpec.hs	withReaderHolding	update	1	world	its exact read answers no output reference
 test/Singular/CLI/StateCommandSpec.hs	lyingAbout	update	1	answers-alike	only the answer to a script-carrier query is falsified
 test/Singular/Provider/Koios/ProviderSpec.hs	spec	update	1	double	makes every exact read refuse
 test/Singular/Registry/DeploymentSpec.hs	providerServing	update	1	answers-alike	only script-carrier queries are answered differently

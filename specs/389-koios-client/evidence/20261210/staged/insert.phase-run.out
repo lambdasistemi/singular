@@ -1,0 +1,44 @@
+{
+    "bundle": {
+        "hash": "70780eccd7c2d534d6462559d58ce4e63046baa7ab51326fd0d79fcafee297f3",
+        "saved": "$SCRATCH/state-insert-phase/net-1/499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679-f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2/wallets/bf89785239f56e659bcaeb70d3a64ad1817980e80d4031a7ae87317b/submissions/bundle-70780eccd7c2d534d6462559d58ce4e63046baa7ab51326fd0d79fcafee297f3.bundle",
+        "signers": [
+            "addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2"
+        ],
+        "transactions": [
+            {
+                "deadline": 141195184,
+                "effects": [
+                    "the first output is live holding the token alone"
+                ],
+                "identity": "4911002c4f95bff355646f204efc15d117a4fb87836d1639b4c626f9711edc6f",
+                "step": "book"
+            }
+        ],
+        "written": "$SCRATCH/insert-phase.bundle"
+    },
+    "command": "insert",
+    "expected": {
+        "approval": "67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7.fae401855e9c15c0d10cbf623d3b8e8741014e03e5865cb40af670dd9ae77d86",
+        "bookedAt": 1796878384000,
+        "deposit": 3000000,
+        "fingerprint": "asset1krrqyqmq80hpynn7svgdedpq2w5yyk6hp298r2",
+        "key": "736d6f6b652d333839",
+        "keyText": "smoke-389",
+        "pending": "4911002c4f95bff355646f204efc15d117a4fb87836d1639b4c626f9711edc6f#0",
+        "processDeadline": 1796878984000,
+        "reclaimEnd": 1796879284000,
+        "refundAddress": "addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2",
+        "registry": "singular_preprod1fxffrk7807uykkgwfukh9pug4grpj9385tzujkmtcnt8n7p2rpuqyqdrm80lpakga5qpyll2ufldyr23k3w7d7979f0l8wlzfx07nu",
+        "stateToken": "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2",
+        "tip": 0
+    },
+    "outcome": "waiting-for-signatures",
+    "reconciled": {
+        "bundles": [],
+        "excluded": [],
+        "observed": [],
+        "recovery": [],
+        "rolledBack": []
+    }
+}

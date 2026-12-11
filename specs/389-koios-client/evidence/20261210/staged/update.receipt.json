@@ -1,0 +1,5 @@
+{
+    "command": "update",
+    "outcome": "client-refusal",
+    "reason": "the holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 is not on the chain"
+}

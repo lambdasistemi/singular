@@ -1,0 +1,9 @@
+open-datum: --preview is not accepted by update
+Usage: open-datum update [--config FILE] [--state-dir DIR] --blueprint FILE
+       [--registry ADDRESS] [--state-token POLICY.NAME] --holding TXID#IX
+       --payload FILE [--payload-schema plain|detailed] --koios-url URL
+       [--network-magic N] [--koios-token-file FILE] [--network-time DIR]
+       [--vault FILE [--passphrase-fd N] | --wallet-address ADDR --bundle FILE
+       | --wallet-skey FILE] [--confirm-timeout SECONDS] [--receipt FILE]
+       [--trace LEVEL] [--trace-to SINK] [--trace-format FORMAT]
+Try 'open-datum update --help'.

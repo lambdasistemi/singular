@@ -32,6 +32,21 @@ larger than the limit, a range that does not match the page asked for, a
 total that is missing or changes between pages, rows missing before the
 total, or more pages than the configured ceiling each refuse the whole
 call: the client never returns a shorter answer as a whole one.
+
+An unpaged answer is held to the same rule. A status of 206, partial
+content, a range that does not start at the first row or does not name the
+rows the body holds, a stated total the rows do not match, a range that
+cannot be read, or more rows than a page, never above the 1000 rows Koios
+answers in one request, each refuse the call as an incomplete page. A range
+that states no total, or no range, is an ordinary whole answer.
+
+A call over a list of references sends them in requests of at most one page
+of them, and never more than the service answers in one request, so no
+request is large enough for the service to cut its answer at its row cap. The
+rows of the requests are put together in the order of the requests: the
+answers of tx_info, tx_cbor and tx_status are in the order asked, and the rows
+of utxo_info are as the service answered them, each identified by its output
+reference, not by its position.
 -}
 module Singular.Provider.Koios.Client
     ( -- * Transport
@@ -55,6 +70,9 @@ module Singular.Provider.Koios.Client
     , FailureReason (..)
     , PageRefusal (..)
     , UnknownFact (..)
+    , publicFailure
+    , publicReason
+    , publicNoAnswer
 
       -- * Calls
     , tip
@@ -84,6 +102,7 @@ import Data.Aeson (Value (..), decodeStrict')
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Foldable (toList)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
@@ -109,7 +128,7 @@ import Singular.Provider.Koios.Wire
     , AssetTx
     , Body (..)
     , Call (..)
-    , DecodeFailure
+    , DecodeFailure (..)
     , Method
     , Request (..)
     , Tip
@@ -248,10 +267,7 @@ answerWork result = QueryWork 1 rows bytes
         Left _ -> (0, 0)
         Right response ->
             let body = answerBody response
-                count = case decodeStrict' body of
-                    Just (Array entries) -> toInteger (length entries)
-                    Just _ -> 1
-                    Nothing -> 0
+                count = maybe 0 (toInteger . rowCount) (decodeStrict' body)
             in  (count, toInteger (BS.length body))
 
 -- | One request to one raw answer, in any monad.
@@ -270,7 +286,17 @@ data ClientConfig = ClientConfig
 
 -- | Pages of 1000 rows, Koios's maximum, and at most 100 pages.
 defaultClientConfig :: ClientConfig
-defaultClientConfig = ClientConfig{pageSize = 1000, pageCeiling = 100}
+defaultClientConfig = ClientConfig{pageSize = rowCap, pageCeiling = 100}
+
+-- | The most rows Koios puts in one answer.
+rowCap :: Int
+rowCap = 1000
+
+{- | The most rows one answer may hold: a page, and never more than the service
+answers in one request.
+-}
+rowLimit :: Koios m -> Int
+rowLimit k = min rowCap (pageSize (koiosConfig k))
 
 -- | A Koios client: a paging configuration and a transport.
 data Koios m = Koios
@@ -315,9 +341,87 @@ data FailureReason
       NotRecorded Text
     deriving stock (Eq, Show)
 
+{- | A failure as any public surface may state it: the failure, the call it
+belongs to, the attempts made, and the reason's constructor with only the
+fields known to be safe to publish: a status, the seconds a rate limit asked,
+the position of a decoding failure when it is short and made of the characters
+of a JSON path (letters, digits and $._[]'). A reason that carries text from the service, the parser, the
+connection or the file system is named by its constructor alone, and a field
+that is not safe is omitted, never shortened. This is the one rendering of a
+client failure that a trace, a receipt or a command's reason shows.
+-}
+publicFailure :: ClientFailure -> Text
+publicFailure failure =
+    T.unwords
+        [ "ClientFailure"
+        , "call=" <> T.pack (show (failureCall failure))
+        , "attempts=" <> T.pack (show (failureAttempts failure))
+        , "reason=" <> publicReason (failureReason failure)
+        ]
+
+{- | The reason of a failure on its own, as 'publicFailure' states it. A
+failure that had no call to make, such as a token file that cannot be read,
+is stated by this alone.
+-}
+publicReason :: FailureReason -> Text
+publicReason = \case
+    Unreachable _ -> "Unreachable"
+    TimedOut -> "TimedOut"
+    RateLimited waited ->
+        T.unwords
+            ("RateLimited" : [T.pack (show seconds) | Just seconds <- [waited]])
+    ServerFailing status _ -> "ServerFailing " <> T.pack (show status)
+    RefusedByServer status _ -> "RefusedByServer " <> T.pack (show status)
+    IncompletePage page -> "IncompletePage " <> pageRefusalName page
+    UnknownFact fact -> "UnknownFact " <> unknownFactText fact
+    Undecodable decoding ->
+        T.unwords
+            ( "Undecodable"
+                : [ "at " <> position
+                  | let position = decodePosition decoding
+                  , safePosition position
+                  ]
+            )
+    TokenFileUnreadable _ _ -> "TokenFileUnreadable"
+    TokenFileInvalid _ _ -> "TokenFileInvalid"
+    NotRecorded _ -> "NotRecorded"
+  where
+    safePosition position =
+        T.length position <= 80 && T.all pathCharacter position
+    pathCharacter c =
+        isAsciiLower c
+            || isAsciiUpper c
+            || isDigit c
+            || c `elem` ("$._[]'" :: String)
+    pageRefusalName = \case
+        PageCutOff{} -> "PageCutOff"
+        PageOverLimit{} -> "PageOverLimit"
+        TotalChanged{} -> "TotalChanged"
+        TotalMissing{} -> "TotalMissing"
+        RangeMismatch{} -> "RangeMismatch"
+        RowsMissing{} -> "RowsMissing"
+        PageCeilingReached{} -> "PageCeilingReached"
+    unknownFactText = \case
+        UnknownTip -> "UnknownTip"
+        UnknownEpoch epoch -> "UnknownEpoch " <> T.pack (show epoch)
+        UnknownTransaction identity -> "UnknownTransaction " <> T.pack (show identity)
+        UnknownRegistration{} -> "UnknownRegistration"
+
+{- | A transport that had no answer, named by its constructor alone: the text
+it carries describes the connection, not the service's answer.
+-}
+publicNoAnswer :: NoAnswer -> Text
+publicNoAnswer = \case
+    NoConnection _ -> "NoConnection"
+    NoAnswerInTime -> "NoAnswerInTime"
+    BodyCutOff _ -> "BodyCutOff"
+    NoRecording _ -> "NoRecording"
+
 -- | Why a page cannot be part of a whole answer.
 data PageRefusal
-    = -- | The body at this offset is cut off or not one JSON document
+    = {- | The body at this offset is cut off or not one JSON document, or
+      the service answers 206, partial content, to a request that does not page
+      -}
       PageCutOff Int Text
     | -- | The page at this offset has more rows than the limit: rows, limit
       PageOverLimit Int Int Int
@@ -391,7 +495,10 @@ readInt t = case reads (T.unpack (T.strip t)) of
     [(n, "")] -> Just n
     _ -> Nothing
 
--- | One unpaged request, decoded, with the attempts it took.
+{- | One unpaged request, decoded, with the attempts it took. The answer
+must not say it is partial before it is decoded: see 'partialContent'
+and 'wholeAnswer'.
+-}
 single
     :: (Monad m)
     => Koios m
@@ -403,10 +510,82 @@ single k req decode = do
     let failure = failing (requestCall req)
         attempts = exchangeAttempts ex
         undecodable = failure attempts . Undecodable
+        refuse = failure attempts . IncompletePage
     pure $ do
         a <- answerOf failure 0 ex
+        first refuse (partialContent a)
         v <- first undecodable (parseBody (answerBody a))
+        first refuse (wholeAnswer (rowLimit k) a v)
         (,) attempts <$> first undecodable (decode v)
+
+{- | An answer with status 206, partial content, is not the whole answer
+whatever its body holds, so it is refused before the body is read. Paged
+answers are 206 by design and never come here.
+-}
+partialContent :: Answer -> Either PageRefusal ()
+partialContent a
+    | answerStatus a == 206 =
+        Left (PageCutOff 0 "the service answers 206, partial content")
+    | otherwise = Right ()
+
+{- | Whether the body of an answer to an unpaged request is the whole answer:
+nothing in it says otherwise. It holds no more rows than the limit on the rows
+of one answer, and its @Content-Range@, when it has one, can be read and names
+exactly the rows the body holds, from the first, with no stated total that the
+rows do not match. A range that states no total, or no range at all, is an
+ordinary whole answer.
+-}
+wholeAnswer :: Int -> Answer -> Value -> Either PageRefusal ()
+wholeAnswer size a v
+    | held > size = Left (PageOverLimit 0 held size)
+    | otherwise = case header "content-range" a of
+        Nothing -> Right ()
+        Just range -> case contentRange range of
+            Just (span', total)
+                | not (spanMatches 0 held span') -> Left (RangeMismatch 0 range)
+                | Just t <- total
+                , t > toInteger held ->
+                    Left (RowsMissing t (toInteger held))
+                | Just t <- total, t < toInteger held -> Left (RangeMismatch 0 range)
+                | otherwise -> Right ()
+            Nothing -> Left (RangeMismatch 0 range)
+  where
+    held = rowCount v
+
+-- | The rows of a decoded answer: the entries of an array, or one.
+rowCount :: Value -> Int
+rowCount = \case
+    Array entries -> length entries
+    _ -> 1
+
+{- | An unpaged request over a list of references, sent in requests of at
+most a page of them and never more than the service's cap on the rows of one
+answer, one after another, and their rows put together in the order of the
+requests, each request's rows as the service answered them. An answer to a
+request holds at most one row for each reference it names, so none
+can reach that cap and come back cut off with no stated total. The attempts are
+those of every request; a failure of any request is the failure of the whole
+call. An empty list is one request.
+-}
+batched
+    :: (Monad m)
+    => Koios m
+    -> ([a] -> Request r)
+    -> [a]
+    -> (Value -> Either DecodeFailure [b])
+    -> m (Either ClientFailure (Int, [b]))
+batched k request references decode = go 0 [] (chunks references)
+  where
+    width = max 1 (rowLimit k)
+    chunks xs = case splitAt width xs of
+        (chunk, []) -> [chunk]
+        (chunk, rest) -> chunk : chunks rest
+    go attempts rows = \case
+        [] -> pure (Right (attempts, concat (reverse rows)))
+        chunk : rest ->
+            single k (request chunk) decode >>= \case
+                Left failure -> pure (Left failure)
+                Right (made, found) -> go (attempts + made) (found : rows) rest
 
 {- | A checked page and its deferred continuation over the same request.
 No subsequent HTTP exchange happens until the continuation is executed.
@@ -505,15 +684,23 @@ firstPage k req decode = go 0 0 Nothing
     reasonOf = T.pack . show
     rangeText = fromMaybe "" . header "content-range"
 
-{- | The span and exact total of a @Content-Range@ header: @a-b/T@, or
-@*/T@ for an empty page. 'Nothing' when absent or when the total is not
-exact.
+{- | The span and exact total of a paged answer's @Content-Range@ header.
+'Nothing' when absent, unreadable or when the total is not exact.
 -}
 rangeOf :: Answer -> Maybe (Maybe (Integer, Integer), Integer)
 rangeOf a = do
-    range <- header "content-range" a
-    let (span', rest) = T.breakOn "/" range
-    total <- readInteger (T.drop 1 rest)
+    (span', Just total) <- header "content-range" a >>= contentRange
+    Just (span', total)
+
+{- | The span and total of a @Content-Range@ value: @a-b/T@, @a-b/*@, or
+@*/T@ and @*/*@ for no rows. 'Nothing' when it cannot be read.
+-}
+contentRange
+    :: Text -> Maybe (Maybe (Integer, Integer), Maybe Integer)
+contentRange range = do
+    total <- case T.drop 1 rest of
+        "*" -> Just Nothing
+        t -> Just <$> readInteger t
     case span' of
         "*" -> Just (Nothing, total)
         _ ->
@@ -523,6 +710,7 @@ rangeOf a = do
                     t <- readInteger (T.drop 1 to)
                     Just (Just (f, t), total)
   where
+    (span', rest) = T.breakOn "/" range
     readInteger t = case reads (T.unpack t) of
         [(n, "")] -> Just n
         _ -> Nothing
@@ -629,14 +817,14 @@ txInfo
     :: (Monad m) => Koios m -> [TxId] -> m (Either ClientFailure [TxInfo])
 txInfo k ids =
     eachAsked (failing CallTxInfo) txInfoId ids
-        <$> single k (txInfoRequest ids) decodeTxInfos
+        <$> batched k txInfoRequest ids decodeTxInfos
 
 -- | The named transactions' bytes, in the order asked.
 txCbor
     :: (Monad m) => Koios m -> [TxId] -> m (Either ClientFailure [TxCbor])
 txCbor k ids =
     eachAsked (failing CallTxCbor) txCborId ids
-        <$> single k (txCborRequest ids) decodeTxCbors
+        <$> batched k txCborRequest ids decodeTxCbors
 
 -- | The protocol parameters of an epoch.
 epochParams
@@ -708,7 +896,7 @@ txStatus
     -> m (Either ClientFailure [TxStatus])
 txStatus k ids =
     fmap (complete . snd)
-        <$> single k (txStatusRequest ids) decodeTxStatuses
+        <$> batched k txStatusRequest ids decodeTxStatuses
   where
     complete found =
         [ fromMaybe (TxStatus i Nothing) (find ((== i) . txStatusId) found)
@@ -756,7 +944,10 @@ referenceScriptUtxos k hashes =
         (referenceScriptUtxosRequest (toList hashes))
         decodeReferenceScriptUtxos
 
--- | Whether each named output is spent, as Koios reports it.
+{- | Whether each named output is spent, as Koios reports it. The rows are in
+the order the service answers them, request after request, and each names
+its output reference: they are identified by it, not by position.
+-}
 utxoInfo
     :: (Monad m)
     => Koios m
@@ -764,7 +955,7 @@ utxoInfo
     -> m (Either ClientFailure [UtxoInfo])
 utxoInfo k references =
     fmap snd
-        <$> single k (utxoInfoRequest (toList references)) decodeUtxoInfos
+        <$> batched k utxoInfoRequest (toList references) decodeUtxoInfos
 
 -- | The asset's latest minting transaction and supply, or no row.
 assetInfo

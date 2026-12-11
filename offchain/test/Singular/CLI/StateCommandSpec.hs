@@ -62,40 +62,67 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM, forM_, void, when)
+import Control.Tracer (Tracer (..))
+import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
     ( KeyValue ((.=))
-    , Value (Bool)
+    , Value (Array, Bool, Null, Object, String)
+    , decodeStrict
+    , encode
     , object
+    , toJSON
+    )
+import Data.Aeson.KeyMap qualified as KeyMap (insert)
+import Data.ByteArray.Encoding qualified as Encoding
+    ( Base (Base64)
+    , convertToBase
     )
 import Data.ByteString qualified as BS
     ( ByteString
+    , concat
+    , isInfixOf
+    , length
     , readFile
     , replicate
+    , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
+import Data.ByteString.Lazy qualified as LBS (toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (keys, singleton)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
-import Data.Text qualified as T (isInfixOf, pack, unpack)
-import Data.Text.Encoding qualified as TE (decodeUtf8)
+import Data.Text qualified as T
+    ( isInfixOf
+    , isPrefixOf
+    , pack
+    , takeWhile
+    , unpack
+    )
+import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
+import Singular.CLI (runHosted)
 import Singular.CLI.Command (CLIError (..), parseCommand)
 import Singular.CLI.CommandRunSpec
     ( Rig (..)
     , Run (..)
     , capabilities
+    , captured
     , elementsAt
     , envOf
+    , evidenceOf
     , externalArgs
+    , factRecordingEnv
     , outcomeOf
     , policyArgs
     , readWallet
     , runVia
     , runViaHost
+    , shouldCarryEvidence
+    , standInHost
     , standInScript
     , submissionsOf
     , textAt
@@ -105,9 +132,19 @@ import Singular.CLI.CommandRunSpec
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
-import Singular.CLI.Session (Env (..), txIdHex)
+import Singular.CLI.Session (Env (..), koiosEnv, txIdHex)
 import Singular.CLI.State (neutralHost)
+import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
+import Singular.Provider.Koios.FakeServer
+    ( Scene
+    , Seen (..)
+    , replayFixtures
+    , respond
+    , withFakeKoios
+    )
+import Singular.Provider.Koios.Recorded (loadFixtureSet)
+import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Bundle (Bundle (..), decodeBundle)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -131,12 +168,16 @@ import Singular.Registry.RawChainFixture
     ( jumpChainTo
     , rawChainProvider
     )
-import Singular.Registry.SessionEvidence (observeProvider)
+import Singular.Registry.SessionEvidence
+    ( FactRecord (..)
+    , observeProvider
+    )
 import Singular.Registry.SessionIO qualified as SessionIO
     ( withLatest
     )
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
+import Singular.Registry.TimeSource (networkDataFile)
 import Singular.Registry.TxBuilder.Internal
     ( addrFromKeyHashBytes
     , computeScriptHash
@@ -157,7 +198,7 @@ import Singular.State.Script
     , stateScriptFromBlueprint
     )
 import Singular.State.StateWorld (hourPastTip, validityOf)
-import System.Directory (doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec
@@ -169,6 +210,7 @@ import Test.Hspec
     , shouldContain
     , shouldNotBe
     , shouldNotContain
+    , shouldNotSatisfy
     , shouldReturn
     , shouldSatisfy
     )
@@ -178,6 +220,7 @@ spec = describe "singular registry create" $ do
     parserRows
     creationRows
     interruptionRows
+    evidenceRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -1153,3 +1196,718 @@ interruptionRows = describe "an interrupted creation" $ do
 aWalletAddress :: String
 aWalletAddress =
     bech32Address (addrFromKeyHashBytes Testnet (BS.replicate 28 0x5a))
+
+-- ---------------------------------------------------------
+-- The session evidence in the staged receipt
+-- ---------------------------------------------------------
+
+evidenceRows :: Spec
+evidenceRows = describe "the receipt of a staged create carries the session evidence" $ do
+    it
+        "after a bundle written for a signer elsewhere: the sessions the run observed, with their facts as recorded"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, recorded) <- factRecordingEnv rig
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "evidence success"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "evidence.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+            facts <- recorded
+            facts `shouldSatisfy` (not . null)
+            shouldCarryEvidence
+                (valueAt "sessionEvidence" (runReceipt r))
+                (evidenceOf facts [])
+            map factVerdict facts `shouldSatisfy` all (== "Unverified")
+            forM_ ["bundle", "command", "expected", "outcome"] $ \field ->
+                valueAt field (runReceipt r) `shouldSatisfy` (/= Nothing)
+    it
+        "after a refusal that follows reads: the evidence observed up to the refusal"
+        $ withStateRig
+        $ \rig -> do
+            (env, recorded) <- factRecordingEnv rig
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "evidence refusal"
+                    ( ["--seed", replicate 64 'a' <> "#1"]
+                        <> externalArgs rig (rigDir rig </> "refused.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            textAt "reason" (runReceipt r) `shouldSatisfy` (/= Nothing)
+            facts <- recorded
+            facts `shouldSatisfy` (not . null)
+            shouldCarryEvidence
+                (valueAt "sessionEvidence" (runReceipt r))
+                (evidenceOf facts [])
+    it
+        "as null, and not as an empty list of facts, when the run recorded no fact"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, _) <- recordingEnv rig
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "evidence none"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "none.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "waiting-for-signatures"
+            valueAt "sessionEvidence" (runReceipt r) `shouldBe` Just Aeson.Null
+    it
+        "as null when the command refuses before it acquires a session: the neutral program composes no application and cannot make a creation"
+        $ withStateRig
+        $ \rig -> do
+            (env, _) <- recordingEnv rig
+            r <-
+                runViaHost
+                    neutralHost
+                    rig
+                    env
+                    "registry"
+                    "no session"
+                    ( ["registry", "create"]
+                        <> policyArgs
+                        <> externalArgs rig (rigDir rig </> "no-session.bundle")
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            maybe "" T.unpack (textAt "reason" (runReceipt r))
+                `shouldContain` "needs an application"
+            valueAt "sessionEvidence" (runReceipt r) `shouldBe` Just Aeson.Null
+    it
+        "keeps every field the receipt had, for a bundle and for a refusal: the evidence is an added field"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, _) <- recordingEnv rig
+            bundled <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "fields success"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "fields.bundle")
+                    )
+            runExit bundled `shouldBe` ExitFailure 19
+            forM_ ["bundle", "command", "expected", "outcome"] $ \field ->
+                valueAt field (runReceipt bundled) `shouldSatisfy` (/= Nothing)
+            refused <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "fields refusal"
+                    ( ["--seed", replicate 64 'a' <> "#1"]
+                        <> externalArgs rig (rigDir rig </> "fields-refused.bundle")
+                    )
+            outcomeOf (runReceipt refused) `shouldBe` Just "client-refusal"
+            forM_ ["command", "outcome", "reason"] $ \field ->
+                valueAt field (runReceipt refused) `shouldSatisfy` (/= Nothing)
+    describe
+        "after a refusal at the startup read of the ordinary write environment"
+        $ do
+            it
+                "the command ends as node-unavailable and its receipt names the exchange the service saw"
+                $ withStateRig
+                $ \rig -> forM_ startupAnswers $ \answer@(status, body) -> do
+                    startup <- refusedAtStartup rig answer
+                    startupExit startup `shouldBe` ExitFailure 12
+                    outcomeOf (startupReceipt startup)
+                        `shouldBe` Just "node-unavailable"
+                    session <- startupSession startup
+                    let asked =
+                            length
+                                [ ()
+                                | seen <- startupRequests startup
+                                , seenPath seen == "/cli_protocol_params"
+                                ]
+                    case [ source
+                         | source <- fromMaybe [] (elementsAt "rawSources" session)
+                         , textAt "call" source == Just "cli_protocol_params"
+                         ] of
+                        [source] -> do
+                            valueAt "attempts" source
+                                `shouldBe` Just (Aeson.toJSON asked)
+                            (valueAt "result" source >>= valueAt "status")
+                                `shouldBe` Just (Aeson.toJSON status)
+                            -- the client refused this answer, whatever its status:
+                            -- its bytes stay out of the public evidence
+                            (valueAt "result" source >>= textAt "bodyHex")
+                                `shouldBe` Nothing
+                            (valueAt "result" source >>= valueAt "headers")
+                                `shouldBe` Nothing
+                            (valueAt "result" source >>= valueAt "bodyOmitted")
+                                `shouldBe` Just (Aeson.Bool True)
+                            (valueAt "result" source >>= valueAt "bodyBytes")
+                                `shouldBe` Just (Aeson.toJSON (BS.length body))
+                        other ->
+                            fail
+                                ( "not one exchange of the startup read: "
+                                    <> show (length other)
+                                )
+            it
+                "the evidence is of the session the provider opened: its identity, binding and network"
+                $ withStateRig
+                $ \rig -> forM_ startupAnswers $ \answer -> do
+                    startup <- refusedAtStartup rig answer
+                    (opened, binding) <- case openedSessions startup of
+                        [one] -> pure one
+                        other ->
+                            fail
+                                ( "the provider opened "
+                                    <> show (length other)
+                                    <> " sessions, not one"
+                                )
+                    session <- startupSession startup
+                    textAt "session" session `shouldBe` Just opened
+                    (valueAt "binding" session >>= textAt "kind")
+                        `shouldBe` Just binding
+                    valueAt "networkMagic" session
+                        `shouldBe` Just (Aeson.toJSON servedMagic)
+                    forM_ (fromMaybe [] (elementsAt "facts" session)) $ \fact -> do
+                        textAt "session" fact `shouldBe` Just opened
+                        valueAt "binding" fact
+                            `shouldBe` valueAt "binding" session
+                    forM_ (fromMaybe [] (elementsAt "rawSources" session)) $ \source ->
+                        textAt "session" source `shouldBe` Just opened
+            it
+                "the evidence's facts are the reads the session made, and the refusal is the detail the provider traced for that read, whatever the service answered"
+                $ withStateRig
+                $ \rig -> do
+                    refusals <- forM startupAnswers $ \answer -> do
+                        startup <- refusedAtStartup rig answer
+                        (opened, _) <- case openedSessions startup of
+                            [one] -> pure one
+                            other ->
+                                fail
+                                    ( "the provider opened "
+                                        <> show (length other)
+                                        <> " sessions, not one"
+                                    )
+                        session <- startupSession startup
+                        -- the provider's own account of the session's reads, as the
+                        -- narrated trace wrote them while the command ran
+                        read' <- case failedReads opened startup of
+                            [one] -> pure one
+                            other ->
+                                fail
+                                    ( "not one failed provider read in the session: "
+                                        <> show (length other)
+                                    )
+                        let call = fromMaybe "" (textAt "name" read')
+                            tag = fromMaybe "" (textAt "errorClass" read')
+                        detail <- case textAt "refusal" read' of
+                            Just text -> pure text
+                            Nothing ->
+                                fail
+                                    "the provider's trace of the failed read carries no refusal detail"
+                        label <- case lookup call factLabels of
+                            Just one -> pure one
+                            Nothing -> fail ("a read the receipt has no label for: " <> show call)
+                        case fromMaybe [] (elementsAt "facts" session) of
+                            [fact] -> do
+                                textAt "query" fact `shouldBe` Just label
+                                textAt "verdict" fact `shouldBe` Just "Refused"
+                                valueAt "value" fact
+                                    `shouldBe` Just (Aeson.object ["refusal" Aeson..= detail])
+                            other ->
+                                fail
+                                    ( "not one fact of the session: "
+                                        <> show (length other)
+                                    )
+                        -- the constructor the trace names is the one the detail begins with
+                        T.takeWhile (/= ' ') detail `shouldBe` tag
+                        pure detail
+                    case refusals of
+                        [first, second] -> first `shouldNotBe` second
+                        other ->
+                            fail
+                                ( "two answers were served, not "
+                                    <> show (length other)
+                                )
+            it
+                "the public trace and receipt carry the safe fields of a refusal and none of the text the service sent, whether the status refuses the answer or the client does"
+                $ withStateRig
+                $ \rig ->
+                    forM_
+                        ( [ (startupAnswers !! 1, "RefusedByServer 403", marker403)
+                          , (serverFailing, "ServerFailing 500", marker500)
+                          ]
+                            <> refusedTwoXx
+                        )
+                        $ \(answer, safe, marker) -> do
+                            startup <- refusedAtStartup rig answer
+                            startupExit startup `shouldBe` ExitFailure 12
+                            -- everything public the command wrote: the receipt as printed,
+                            -- and every line of the narrated trace
+                            forM_
+                                [ ("receipt", startupOut startup)
+                                , ("trace", startupTraceBytes startup)
+                                ]
+                                $ \(surface, bytes) ->
+                                    forM_ [marker, B16.encode marker] $ \needle ->
+                                        (surface, needle `BS.isInfixOf` bytes)
+                                            `shouldBe` (surface :: String, False)
+                            -- the safe fields of the refusal are there, in the trace and in
+                            -- the receipt
+                            (opened, _) <- case openedSessions startup of
+                                [one] -> pure one
+                                other ->
+                                    fail
+                                        ( "the provider opened "
+                                            <> show (length other)
+                                            <> " sessions, not one"
+                                        )
+                            detail <- case failedReads opened startup of
+                                [line] | Just text <- textAt "refusal" line -> pure text
+                                other ->
+                                    fail
+                                        ( "not one failed provider read with a refusal: "
+                                            <> show (length other)
+                                        )
+                            let asked =
+                                    length
+                                        [ ()
+                                        | seen <- startupRequests startup
+                                        , seenPath seen == "/cli_protocol_params"
+                                        ]
+                            forM_
+                                [ "ClientFailure"
+                                , "call=CallCliProtocolParams"
+                                , "attempts=" <> T.pack (show asked)
+                                , safe
+                                ]
+                                $ \field -> detail `shouldSatisfy` T.isInfixOf field
+                            maybe "" T.unpack (textAt "reason" (startupReceipt startup))
+                                `shouldContain` T.unpack detail
+            it
+                "a 2xx answer the client refused is recorded in the raw sources by its status and size alone"
+                $ withStateRig
+                $ \rig -> forM_ refusedTwoXx $ \(answer@(status, body), _, _) -> do
+                    startup <- refusedAtStartup rig answer
+                    session <- startupSession startup
+                    case [ source
+                         | source <- fromMaybe [] (elementsAt "rawSources" session)
+                         , textAt "call" source == Just "cli_protocol_params"
+                         ] of
+                        [source] -> do
+                            let result = valueAt "result" source
+                            (result >>= valueAt "status")
+                                `shouldBe` Just (Aeson.toJSON status)
+                            forM_ ["bodyHex", "headers"] $ \field ->
+                                (result >>= valueAt field) `shouldBe` Nothing
+                            (result >>= valueAt "bodyOmitted")
+                                `shouldBe` Just (Aeson.Bool True)
+                            (result >>= valueAt "bodyBytes")
+                                `shouldBe` Just (Aeson.toJSON (BS.length body))
+                        other ->
+                            fail
+                                ( "not one exchange of the startup read: "
+                                    <> show (length other)
+                                )
+            it
+                "an unreadable token file ends the command as node-unavailable, naming the failure and none of the file's path or the exception's text"
+                $ withStateRig
+                $ \rig -> do
+                    let unreadable =
+                            rigDir rig
+                                </> T.unpack (TE.decodeUtf8 markerTokenPath)
+                                </> "token"
+                    startup <-
+                        refusedAtStartupWith
+                            rig
+                            ["--koios-token-file", unreadable]
+                            startupShape
+                    startupExit startup `shouldBe` ExitFailure 12
+                    outcomeOf (startupReceipt startup)
+                        `shouldBe` Just "node-unavailable"
+                    absentFromPublic startup markerTokenPath
+                    maybe "" T.unpack (textAt "reason" (startupReceipt startup))
+                        `shouldContain` "TokenFileUnreadable"
+            it
+                "a time source that cannot be read leaves the public evidence the class of its failure and none of the path or the exception's text"
+                $ withStateRig
+                $ \rig -> do
+                    let missing =
+                            rigDir rig </> T.unpack (TE.decodeUtf8 markerTimePath)
+                    startup <-
+                        refusedAtStartupWith
+                            rig
+                            ["--network-time", missing]
+                            startupShape
+                    absentFromPublic startup markerTimePath
+                    refusals <- timeSourceRefusals startup
+                    refusals `shouldSatisfy` ((== 1) . length)
+                    forM_ refusals $ \refusal ->
+                        refusal `shouldSatisfy` T.isPrefixOf "BackendReadFailure"
+            it
+                "a time source whose manifest is no document leaves the public evidence the class of its failure and none of the file's text"
+                $ withStateRig
+                $ \rig -> do
+                    let directory = rigDir rig </> "time-garbled"
+                    createDirectoryIfMissing True directory
+                    BS.writeFile
+                        (directory </> "time-manifest.json")
+                        (markerManifest <> " is not a document")
+                    BS.writeFile (directory </> "shelley-genesis.json") ""
+                    BS.writeFile (directory </> "era-history.cbor") ""
+                    startup <-
+                        refusedAtStartupWith
+                            rig
+                            ["--network-time", directory]
+                            startupShape
+                    absentFromPublic startup markerManifest
+                    refusals <- timeSourceRefusals startup
+                    refusals `shouldSatisfy` ((== 1) . length)
+                    forM_ refusals $ \refusal ->
+                        refusal `shouldSatisfy` T.isPrefixOf "NetworkTimeRefusal"
+    describe
+        "after a protocol parameters read that succeeds and a time source that is read and then refused"
+        $ do
+            forM_ rejectedSources $ \(title, rejection) ->
+                it title $ withStateRig $ \rig -> do
+                    packaged <- networkDataFile "preprod"
+                    let directory = rigDir rig </> "time-rejected"
+                    createDirectoryIfMissing True directory
+                    forM_ timeFiles $ \name ->
+                        BS.readFile (packaged </> name)
+                            >>= BS.writeFile (directory </> name)
+                    rejected <- rejection directory
+                    startup <- startedOverRecording rig ["--network-time", directory]
+                    startupExit startup `shouldBe` ExitFailure 12
+                    outcomeOf (startupReceipt startup)
+                        `shouldBe` Just "node-unavailable"
+                    -- nothing of the rejected files, in any form the evidence
+                    -- could take, is in the receipt as printed or in any trace line
+                    forM_ rejected $ \bytes -> do
+                        absentFromPublic startup bytes
+                        absentFromPublic startup (base64 bytes)
+                    -- the read of the protocol parameters did succeed, and its
+                    -- answer is still evidence
+                    sources <- allRawSources startup
+                    [ source
+                      | source <- sources
+                      , textAt "call" source == Just "cli_protocol_params"
+                      ]
+                        `shouldSatisfy` all
+                            (\source -> isJust (valueAt "result" source >>= textAt "bodyHex"))
+                    sources
+                        `shouldSatisfy` any ((== Just "cli_protocol_params") . textAt "call")
+                    -- the refusal is the class, and the source is not published
+                    [textAt "kind" source | source <- sources]
+                        `shouldNotSatisfy` elem (Just "raw-time")
+                    timeSourceRefusals startup `shouldReturn` ["NetworkTimeRefusal"]
+            it "keeps the raw time of a source that validates" $ withStateRig $ \rig -> do
+                packaged <- networkDataFile "preprod"
+                startup <- startedOverRecording rig ["--network-time", packaged]
+                sources <- allRawSources startup
+                genesis <- BS.readFile (packaged </> "shelley-genesis.json")
+                eras <- BS.readFile (packaged </> "era-history.cbor")
+                case [source | source <- sources, textAt "kind" source == Just "raw-time"] of
+                    source : _ -> do
+                        textAt "genesisHex" source
+                            `shouldBe` Just (TE.decodeUtf8 (B16.encode genesis))
+                        textAt "eraHistoryCbor" source
+                            `shouldBe` Just (TE.decodeUtf8 (B16.encode eras))
+                    [] -> expectationFailure "a source that validates published no raw time"
+
+{- | How the service answers the startup read of the protocol parameters: a
+well-formed answer of another shape, and an error body. They leave different
+refusals.
+-}
+startupAnswers :: [(Int, BS.ByteString)]
+startupAnswers =
+    [ startupShape
+    , (403, "<html>" <> marker403 <> " the service says no</html>")
+    ]
+
+-- | A well-formed answer of another shape than the protocol parameters.
+startupShape :: (Int, BS.ByteString)
+startupShape = (200, "[{\"not\":\"protocol parameters\"}]")
+
+{- | Answers of status 2xx that the client refuses, each with the safe reason
+its refusal keeps and the text it carries: a body that is no document, a
+partial answer to a request that does not page, and a document of another
+shape.
+-}
+refusedTwoXx :: [((Int, BS.ByteString), Text, BS.ByteString)]
+refusedTwoXx =
+    [
+        ( (200, "<html>" <> marker200 <> "</html>")
+        , "Undecodable"
+        , marker200
+        )
+    ,
+        ( (206, "[{\"not\":\"" <> marker206 <> "\"}]")
+        , "IncompletePage PageCutOff"
+        , marker206
+        )
+    ,
+        ( (200, "[{\"not\":\"" <> markerShape <> "\"}]")
+        , "Undecodable"
+        , markerShape
+        )
+    ]
+
+{- | A failing service. The transport retries it before it gives up, so it
+answers in seconds: it is run once, by the example that needs a server error.
+-}
+serverFailing :: (Int, BS.ByteString)
+serverFailing = (500, "{\"detail\":\"" <> marker500 <> "\"}")
+
+-- | Harmless synthetic text the service sends in its refusals.
+marker403
+    , marker500
+    , marker200
+    , marker206
+    , markerShape
+        :: BS.ByteString
+marker403 = "SYNTHETIC-BODY-MARKER-403-9f31c2"
+marker500 = "SYNTHETIC-BODY-MARKER-500-ab47d0"
+marker200 = "SYNTHETIC-BODY-MARKER-200-61c0e8"
+marker206 = "SYNTHETIC-BODY-MARKER-206-3d9b54"
+markerShape = "SYNTHETIC-BODY-MARKER-SHAPE-7e2a19"
+
+-- | Harmless synthetic text in a local path and in a local file's content.
+markerTokenPath, markerTimePath, markerManifest :: BS.ByteString
+markerTokenPath = "SYNTHETIC-PATH-MARKER-TOKEN-c41f07"
+markerTimePath = "SYNTHETIC-PATH-MARKER-TIME-92be6d"
+markerManifest = "SYNTHETIC-MANIFEST-d57a30"
+
+-- | The network magic the loopback service serves and the command is told.
+servedMagic :: Int
+servedMagic = 42
+
+{- | The label a receipt gives the fact of a provider read, by the name of the
+call the provider traces for it.
+-}
+factLabels :: [(Text, Text)]
+factLabels = [("protocolParameters", "Protocol parameters")]
+
+{- | The ordinary staged create over the shipping Koios environment and a
+loopback server that answers the startup read with a status and a body, with
+what the command's own trace recorded meanwhile. The trace is an observer of
+the session independent of the receipt: it names the session the provider
+opened and its binding, and each read the provider made in it with how it
+ended and, for a refusal, the detail. Its events are kept as the narrated
+trace writes them.
+-}
+data Startup = Startup
+    { startupExit :: ExitCode
+    , startupReceipt :: Aeson.Value
+    , startupRequests :: [Seen]
+    -- ^ what the service saw
+    , startupTrace :: [Aeson.Value]
+    , startupOut :: BS.ByteString
+    -- ^ what the command printed as its receipt
+    , startupTraceBytes :: BS.ByteString
+    -- ^ every narrated trace line, as written
+    }
+
+refusedAtStartup :: Rig -> (Int, BS.ByteString) -> IO Startup
+refusedAtStartup rig = refusedAtStartupWith rig []
+
+-- | The same, with more flags for the command.
+refusedAtStartupWith
+    :: Rig -> [String] -> (Int, BS.ByteString) -> IO Startup
+refusedAtStartupWith rig extra (status, body) = startedOver rig scene servedMagic extra
+  where
+    scene seen _ = case seenPath seen of
+        "/genesis" ->
+            respond
+                200
+                []
+                ( TE.encodeUtf8
+                    ( "[{\"networkmagic\":"
+                        <> T.pack (show servedMagic)
+                        <> "}]"
+                    )
+                )
+        "/cli_protocol_params" -> respond status [] body
+        _ -> respond 404 [] "none"
+
+{- | The ordinary staged create over the shipping Koios environment and a
+loopback service with this script, on this network, with more flags.
+-}
+startedOver :: Rig -> Scene -> Int -> [String] -> IO Startup
+startedOver rig scene magic extra = do
+    traced <- newIORef []
+    let env = koiosEnv (Tracer (\event -> modifyIORef' traced (event :)))
+    withFakeKoios scene $ \url served -> do
+        command <-
+            either (fail . show) pure . parseCommand $
+                ["registry", "create"]
+                    <> policyArgs
+                    <> externalArgs rig (rigDir rig </> "startup.bundle")
+                    <> [ "--state-dir"
+                       , rigDir rig </> "startup"
+                       , "--blueprint"
+                       , rigBlueprint rig
+                       , "--koios-url"
+                       , T.unpack url
+                       , "--network-magic"
+                       , show magic
+                       ]
+                    <> extra
+        (code, out, _) <-
+            captured (runHosted standInHost "singular" env command)
+        receipt <- maybe (fail "no receipt") pure (Aeson.decodeStrict out)
+        requests <- served
+        events <- reverse <$> readIORef traced
+        pure
+            Startup
+                { startupExit = code
+                , startupReceipt = receipt
+                , startupRequests = requests
+                , startupTrace = mapMaybe (Aeson.decodeStrict . renderJsonLine) events
+                , startupOut = out
+                , startupTraceBytes = BS.concat (map renderJsonLine events)
+                }
+
+{- | Everything public the command wrote, the receipt as printed and every
+line of the narrated trace, holds none of this text, nor its hexadecimal form.
+-}
+absentFromPublic :: Startup -> BS.ByteString -> IO ()
+absentFromPublic startup text =
+    forM_
+        [ ("receipt", startupOut startup)
+        , ("trace", startupTraceBytes startup)
+        ]
+        $ \(surface, bytes) ->
+            forM_ [text, B16.encode text] $ \needle ->
+                (surface, needle `BS.isInfixOf` bytes)
+                    `shouldBe` (surface :: String, False)
+
+-- | The three files of a pinned time source.
+timeFiles :: [FilePath]
+timeFiles = ["time-manifest.json", "shelley-genesis.json", "era-history.cbor"]
+
+{- | Sources that are read and fail validation, each with the bytes it replaces
+and that must not be published: a genesis that is no document under a manifest
+that names its digest, a genesis the manifest does not name, an era history
+the manifest does not name.
+-}
+rejectedSources
+    :: [(String, FilePath -> IO [BS.ByteString])]
+rejectedSources =
+    [
+        ( "a genesis that is no document, under a manifest that names its digest"
+        , \directory -> do
+            let genesis = "SYNTHETIC-GENESIS-DOCUMENT-0b7e41 is no genesis"
+            pinGenesis directory genesis
+            pure [genesis]
+        )
+    ,
+        ( "a genesis whose digest the manifest does not name"
+        , \directory -> do
+            let genesis = "SYNTHETIC-GENESIS-DIGEST-5c92d8 is not the pinned genesis"
+            BS.writeFile (directory </> "shelley-genesis.json") genesis
+            pure [genesis]
+        )
+    ,
+        ( "an era history whose digest the manifest does not name"
+        , \directory -> do
+            let history = "SYNTHETIC-ERA-HISTORY-a31f6e is not the pinned history"
+            BS.writeFile (directory </> "era-history.cbor") history
+            pure [history]
+        )
+    ]
+  where
+    -- the genesis file replaced, and its digest named by the manifest
+    pinGenesis directory genesis = do
+        BS.writeFile (directory </> "shelley-genesis.json") genesis
+        manifest <- BS.readFile (directory </> "time-manifest.json")
+        case Aeson.decodeStrict manifest of
+            Just (Aeson.Object fields) ->
+                BS.writeFile
+                    (directory </> "time-manifest.json")
+                    ( LBS.toStrict
+                        ( Aeson.encode
+                            ( Aeson.Object
+                                ( KeyMap.insert
+                                    "genesisSha256"
+                                    ( Aeson.String
+                                        (T.pack (show (Hash.hash genesis :: Hash.Digest Hash.SHA256)))
+                                    )
+                                    fields
+                                )
+                            )
+                        )
+                    )
+            _ -> fail "the packaged time manifest is not an object"
+
+-- | The base64 of bytes: a form a public output could take.
+base64 :: BS.ByteString -> BS.ByteString
+base64 = Encoding.convertToBase Encoding.Base64
+
+{- | The staged create over the replayed preprod answers of the recorded
+service, on preprod: its startup read of the protocol parameters succeeds.
+-}
+startedOverRecording :: Rig -> [String] -> IO Startup
+startedOverRecording rig extra = do
+    set <-
+        loadFixtureSet "test/fixtures/koios/preprod"
+            >>= either (fail . show) pure
+    startedOver rig (replayFixtures set) 1 extra
+
+-- | The raw sources of every session of evidence a command's receipt carries.
+allRawSources :: Startup -> IO [Aeson.Value]
+allRawSources startup = case valueAt "sessionEvidence" (startupReceipt startup) of
+    Just (Aeson.Array sessions) ->
+        pure
+            ( concat
+                [ fromMaybe [] (elementsAt "rawSources" session)
+                | session <- toList sessions
+                ]
+            )
+    other -> fail ("no sessions of evidence: " <> take 200 (show other))
+
+-- | What the receipt's raw sources say of each time source that failed.
+timeSourceRefusals :: Startup -> IO [Text]
+timeSourceRefusals startup = do
+    session <- startupSession startup
+    pure
+        [ refusal
+        | source <- fromMaybe [] (elementsAt "rawSources" session)
+        , textAt "kind" source == Just "time-source-refusal"
+        , Just refusal <- [textAt "refusal" source]
+        ]
+
+-- | The sessions the provider opened, with how each was bound.
+openedSessions :: Startup -> [(Text, Text)]
+openedSessions startup =
+    [ (session, binding)
+    | line <- startupTrace startup
+    , textAt "event" line == Just "backend-view-opened"
+    , Just session <- [textAt "session" line]
+    , Just binding <- [textAt "binding" line]
+    ]
+
+-- | The reads the provider made in this session that ended as a failure.
+failedReads :: Text -> Startup -> [Aeson.Value]
+failedReads session startup =
+    [ line
+    | line <- startupTrace startup
+    , textAt "event" line == Just "query"
+    , textAt "source" line == Just koiosSource
+    , textAt "session" line == Just session
+    , textAt "outcome" line == Just "failed"
+    ]
+
+-- | The one session of evidence a refused startup carries.
+startupSession :: Startup -> IO Aeson.Value
+startupSession startup = case valueAt "sessionEvidence" (startupReceipt startup) of
+    Just (Aeson.Array sessions) | [one] <- toList sessions -> pure one
+    other -> fail ("not one session of evidence: " <> take 200 (show other))

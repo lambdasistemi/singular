@@ -1,0 +1,85 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf\",\"tx_index\":0,\"address\":\"addr_test1wpye9ywmcalmsj6epe8j6u583z4qvxgky73vtj2md0zdv7gcmvhhn\",\"value\":\"1344720\",\"stake_address\":null,\"payment_cred\":\"499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679\",\"epoch_no\":323,\"block_height\":5364182,\"block_time\":1793609247,\"datum_hash\":\"e0d44dc60f75b4b590ae32f660e9590b1a4360d2d50f4c6f7abfff667ee2644c\",\"inline_datum\":{\"bytes\": \"d8799f58208aa350349a4964fe0ee54c03cac2d5b33db04e0c98a302cf21861dcdaa7f4452ff\", \"value\": {\"fields\": [{\"bytes\": \"8aa350349a4964fe0ee54c03cac2d5b33db04e0c98a302cf21861dcdaa7f4452\"}], \"constructor\": 0}},\"reference_script\":null,\"asset_list\":[{\"decimals\": 0, \"quantity\": \"1\", \"policy_id\": \"499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679\", \"asset_name\": \"f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2\", \"fingerprint\": \"asset1krrqyqmq80hpynn7svgdedpq2w5yyk6hp298r2\"}],\"is_spent\":false}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 10 Dec 2026 04:46:03 GMT"
+            ],
+            [
+                "content-range",
+                "0-0/1"
+            ],
+            [
+                "preference-applied",
+                "count=exact"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-10T04:46:04.443198464Z",
+    "request": {
+        "body": {
+            "json": {
+                "_asset_list": [
+                    [
+                        "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679",
+                        "f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2"
+                    ]
+                ],
+                "_extended": true
+            }
+        },
+        "call": "asset_utxos",
+        "method": "POST",
+        "path": "/asset_utxos",
+        "query": [
+            [
+                "limit",
+                "1000"
+            ],
+            [
+                "offset",
+                "0"
+            ],
+            [
+                "order",
+                "tx_hash.asc,tx_index.asc"
+            ]
+        ]
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "9a82862941ea513846b7f8bb99580e9533a62f43ed7883fad64c76fba82b6c14"
+}

@@ -1,0 +1,155 @@
+{
+  "source_reading": "Singular.CLI.Session builds a session receipt (session, networkMagic, binding, facts with verdicts, rawSources) at each build; the staged-bundle branch discards it, and the signing branch stores it in the journal entry field journalSession of a submitted transaction.",
+  "commands": [
+    {
+      "command": "open-datum create (staged)",
+      "receipt_or_document": "staged/create.receipt.json",
+      "receipt_or_document_fields": [
+        "bundle",
+        "command",
+        "expected",
+        "outcome",
+        "reconciled"
+      ],
+      "phase_log": "staged/create.phase.jsonl",
+      "phase_log_session_entry_fields": [
+        "binding",
+        "phase",
+        "session",
+        "ts"
+      ],
+      "trace": "staged/create.trace.jsonl",
+      "trace_session_entry_fields": [
+        "binding",
+        "event",
+        "level",
+        "scope",
+        "session",
+        "view"
+      ],
+      "occurrences_of_Unverified_in_these_files": 0,
+      "other_verdict_fields_found": "6 \"verdict\": \"genuine\"",
+      "session_fact_with_verdict_emitted": false
+    },
+    {
+      "command": "open-datum insert (staged)",
+      "receipt_or_document": "staged/insert.receipt.json",
+      "receipt_or_document_fields": [
+        "bundle",
+        "command",
+        "expected",
+        "outcome",
+        "reconciled"
+      ],
+      "phase_log": "staged/insert.phase.jsonl",
+      "phase_log_session_entry_fields": [
+        "binding",
+        "phase",
+        "session",
+        "ts"
+      ],
+      "trace": "staged/insert.trace.jsonl",
+      "trace_session_entry_fields": [
+        "binding",
+        "event",
+        "level",
+        "scope",
+        "session",
+        "view"
+      ],
+      "occurrences_of_Unverified_in_these_files": 0,
+      "other_verdict_fields_found": null,
+      "session_fact_with_verdict_emitted": false
+    },
+    {
+      "command": "open-datum update (staged, refused)",
+      "receipt_or_document": "staged/update.receipt.json",
+      "receipt_or_document_fields": [
+        "command",
+        "outcome",
+        "reason"
+      ],
+      "phase_log": "staged/update.phase.jsonl",
+      "phase_log_session_entry_fields": [
+        "binding",
+        "phase",
+        "session",
+        "ts"
+      ],
+      "trace": "staged/update.trace.jsonl",
+      "trace_session_entry_fields": [
+        "binding",
+        "event",
+        "level",
+        "scope",
+        "session",
+        "view"
+      ],
+      "occurrences_of_Unverified_in_these_files": 0,
+      "other_verdict_fields_found": null,
+      "session_fact_with_verdict_emitted": false
+    },
+    {
+      "command": "open-datum terminate (staged, refused)",
+      "receipt_or_document": "staged/terminate.receipt.json",
+      "receipt_or_document_fields": [
+        "command",
+        "outcome",
+        "reason"
+      ],
+      "phase_log": "staged/terminate.phase.jsonl",
+      "phase_log_session_entry_fields": [
+        "binding",
+        "phase",
+        "session",
+        "ts"
+      ],
+      "trace": "staged/terminate.trace.jsonl",
+      "trace_session_entry_fields": [
+        "binding",
+        "event",
+        "level",
+        "scope",
+        "session",
+        "view"
+      ],
+      "occurrences_of_Unverified_in_these_files": 0,
+      "other_verdict_fields_found": null,
+      "session_fact_with_verdict_emitted": false
+    },
+    {
+      "command": "singular registry inspect",
+      "receipt_or_document": "singular-inspect-alice.json",
+      "receipt_or_document_fields": [
+        "answer",
+        "application",
+        "command",
+        "keyHex",
+        "provider",
+        "queryWork",
+        "registry",
+        "root",
+        "stateOutput"
+      ],
+      "phase_log": "singular-inspect-alice.phase.jsonl",
+      "phase_log_session_entry_fields": [
+        "binding",
+        "phase",
+        "session",
+        "ts"
+      ],
+      "trace": "singular-inspect-alice.trace.jsonl",
+      "trace_session_entry_fields": [
+        "binding",
+        "event",
+        "level",
+        "scope",
+        "session",
+        "view"
+      ],
+      "occurrences_of_Unverified_in_these_files": 0,
+      "other_verdict_fields_found": null,
+      "session_fact_with_verdict_emitted": false
+    }
+  ]
+}

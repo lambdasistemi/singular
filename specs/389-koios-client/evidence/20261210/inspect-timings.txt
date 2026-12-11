@@ -1,0 +1,4 @@
+singular-inspect-alice exit=0 ms=4484
+singular-inspect-bob exit=0 ms=3656
+singular-inspect-never exit=0 ms=3316
+opendatum-inspect-alice exit=0 ms=4426

@@ -1,0 +1,8 @@
+create-open-datum exit=19 ms=16991
+insert-open-datum exit=10 ms=89
+update-open-datum exit=10 ms=98
+terminate-open-datum exit=10 ms=2800
+insert-open-datum exit=10 ms=5737
+update-open-datum exit=10 ms=2656
+insert-open-datum exit=19 ms=16459
+insert-phase exit=19 ms=17586

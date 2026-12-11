@@ -47,6 +47,7 @@ module Singular.CLI.Session
     , StagedEnd (..)
     , openSigner
     , openWriteSigner
+    , withOpenedSigner
     , reportSeen
     , ConfirmedSubmission
     , confirmedTx
@@ -92,6 +93,7 @@ import Control.Exception
     , SomeAsyncException
     , SomeException (..)
     , bracket
+    , catchJust
     , evaluate
     , fromException
     , throwIO
@@ -242,7 +244,10 @@ import Singular.Registry.Bundle
     , encodeBundle
     , transactionEnvelope
     )
-import Singular.Registry.Capabilities (sessionReceipt)
+import Singular.Registry.Capabilities
+    ( sessionReceipt
+    , sessionReceipts
+    )
 import Singular.Registry.ChainedView
     ( StagedTransaction (..)
     , chainedSession
@@ -257,10 +262,12 @@ import Singular.Registry.Terminal
     , tracedReads
     , withReaderReads
     , withReads
-    , withWrites
+    , withWritesObserved
     )
 import Singular.Registry.Trace
-    ( Evaluation (..)
+    ( BackendEvent
+    , Evaluation (..)
+    , ReadEvent
     , errorClassOf
     , startTimer
     , timedTrace
@@ -282,8 +289,50 @@ koiosEnv tracer =
         , envSource = koiosSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)
-        , envWrites = withWrites (backendUnder tracer) (readsUnder tracer)
+        , envWrites =
+            writesWithEvidence (backendUnder tracer) (readsUnder tracer)
         }
+
+{- | Open the write capabilities of Koios. A refusal at their startup read, before
+the command's body is entered, ends as node-unavailable and carries the session
+evidence the capabilities had recorded by then: the fact the refused read left.
+A failure of the body is the body's own and passes unchanged.
+-}
+writesWithEvidence
+    :: Tracer IO BackendEvent
+    -> Tracer IO ReadEvent
+    -> ProviderSettings
+    -> (Capabilities Cage.NoWitness IO -> IO a)
+    -> IO a
+writesWithEvidence backend reading settings body = do
+    opened <- newIORef Nothing
+    entered <- newIORef False
+    ran <-
+        try
+            ( withWritesObserved
+                backend
+                reading
+                (writeIORef opened . Just)
+                settings
+                (\caps -> writeIORef entered True >> body caps)
+            )
+    case ran of
+        Right a -> pure a
+        Left (failure :: SomeException) -> do
+            began <- readIORef entered
+            if began
+                then throwIO failure
+                else do
+                    preserveInfrastructure failure
+                    evidence <- readIORef opened >>= maybe (pure Null) sessionReceipts
+                    failWithFields
+                        NodeUnavailable
+                        ( "the provider at "
+                            <> providerUrl settings
+                            <> " could not be used: "
+                            <> show failure
+                        )
+                        [("sessionEvidence", evidence)]
 
 {- | Everything a write's submissions need: immutable explicit inputs.
 Successful per-submission metadata (placement scopes, confirmation age)
@@ -435,30 +484,46 @@ withSession env dir command ws body = do
                         Nothing -> caps
                         Just staged -> stagedCapabilities staged caps
                 ran <-
-                    tryJust failureOf $
-                        body
-                            WriteContext
-                                { wcDir = dir
-                                , wcCommand = command
-                                , wcWallet = walletOpt
-                                , wcCaller = callerAddr
-                                , wcCapabilities = caps'
-                                , wcTimeout = writeConfirmTimeout ws
-                                , wcTracer = envTracer env
-                                , wcSource = envSource env
-                                , wcStaged = stagedOpt
-                                }
+                    keepingEvidence caps stagedOpt $
+                        tryJust failureOf $
+                            body
+                                WriteContext
+                                    { wcDir = dir
+                                    , wcCommand = command
+                                    , wcWallet = walletOpt
+                                    , wcCaller = callerAddr
+                                    , wcCapabilities = caps'
+                                    , wcTimeout = writeConfirmTimeout ws
+                                    , wcTracer = envTracer env
+                                    , wcSource = envSource env
+                                    , wcStaged = stagedOpt
+                                    }
                 named <- submissionsOf dir before
                 case (ran, stagedOpt) of
-                    (Right (Object o), Just staged) ->
-                        endStagedRun env settings caps magic o staged
+                    (Right (Object o), Just staged) -> do
+                        finished <-
+                            tryJust failureOf (endStagedRun env settings caps magic o staged)
+                        evidence <- sessionReceipts caps
+                        case finished of
+                            Right (Object receipt) ->
+                                pure (Object (KeyMap.insert "sessionEvidence" evidence receipt))
+                            Right other -> pure other
+                            Left (reported, CommandFailure c why fields) ->
+                                throwIO . markedLike reported . toException $
+                                    CommandFailure c why (fields <> [("sessionEvidence", evidence)])
                     (Right (Object o), Nothing) ->
                         pure (Object (KeyMap.insert "submissions" named o))
                     (Right v, _) -> pure v
                     (Left (reported, CommandFailure c why fields), Just staged) -> do
                         stagedSoFar <- readIORef (srTxs staged)
+                        evidence <- sessionReceipts caps
                         throwIO . markedLike reported . toException $
-                            stagedFailure command stagedSoFar c why fields
+                            stagedFailure
+                                command
+                                stagedSoFar
+                                c
+                                why
+                                (fields <> [("sessionEvidence", evidence)])
                     (Left (reported, CommandFailure c why fields), Nothing) ->
                         throwIO . markedLike reported . toException $
                             CommandFailure c why (fields <> [("submissions", named)])
@@ -467,6 +532,9 @@ withSession env dir command ws body = do
         Left (e :: SomeException) -> do
             preserveInfrastructure e
             was <- readIORef connected
+            -- a startup refusal the environment already ended with its evidence
+            forM_ (fromException e) $ \(startup :: CommandFailure) ->
+                unless was (throwIO startup)
             if was
                 then
                     -- The journal is read here only to say what was sent; a
@@ -485,6 +553,36 @@ withSession env dir command ws body = do
   where
     failureOf e = case reportedOf e of
         (reported, inner) -> (,) reported <$> fromException inner
+
+{- | A staged command whose body stops on a failure no command classified, a
+provider's refusal among them, ends as the client refusal its receipt already
+names for such a failure, with the reason it already gives, and now also carries
+the session evidence its capabilities recorded up to the failure. A failure the
+body classified itself is the caller's own, and a wait that gave up and an
+asynchronous exception pass unchanged. A command that signs for itself keeps its
+receipt as it was.
+-}
+keepingEvidence
+    :: Capabilities Cage.NoWitness IO
+    -> Maybe StagedRun
+    -> IO a
+    -> IO a
+keepingEvidence _ Nothing act = act
+keepingEvidence caps (Just _) act = catchJust unclassified act $ \(reported, inner) -> do
+    evidence <- sessionReceipts caps
+    throwIO . markedLike reported . toException $
+        CommandFailure
+            ClientRefusal
+            (show inner)
+            [("sessionEvidence", evidence)]
+  where
+    unclassified e
+        | isJust (fromException inner :: Maybe WaitFailure) = Nothing
+        | isJust (fromException e :: Maybe SomeAsyncException) = Nothing
+        | isJust (fromException inner :: Maybe SomeAsyncException) = Nothing
+        | otherwise = Just (reported, inner)
+      where
+        (reported, inner) = reportedOf e
 
 {- | Refuse a bundle path that already exists, of any kind, its bytes
 untouched: a bundle is created exclusively. The first step of a write with
@@ -638,6 +736,32 @@ openWriteSigner ws = case writeSigner ws of
                 (failWith ClientRefusal)
                 (\(opened, _) -> pure ws{writeSigner = opened})
     _ -> pure ws
+
+{- | Open the write's signer, as 'openWriteSigner' does, and run the command with
+it. A staged run's receipt carries the session evidence its capabilities
+recorded, and a refusal that ends the command before it acquires a session
+recorded none: that receipt says so, as @null@, as a run that recorded no fact
+does. A failure that already names its evidence and every failure of a run that
+signs for itself, whose receipt has no such field, pass unchanged.
+-}
+withOpenedSigner :: WriteSettings -> (WriteSettings -> IO a) -> IO a
+withOpenedSigner given run = do
+    opened <- openWriteSigner given
+    case writeSigner opened of
+        SignerKeyFile _ -> run opened
+        _ -> catchJust classified (run opened) saying
+  where
+    classified e = case reportedOf e of
+        (reported, inner) -> (,) reported <$> fromException inner
+    saying (reported, CommandFailure c why fields) =
+        throwIO . markedLike reported . toException $
+            CommandFailure
+                c
+                why
+                ( if any ((== "sessionEvidence") . fst) fields
+                    then fields
+                    else fields <> [("sessionEvidence", Null)]
+                )
 
 {- | Narrate what a command's readback saw on chain after its write: at
 once in the key-file path; in a staged run the readback read the chained

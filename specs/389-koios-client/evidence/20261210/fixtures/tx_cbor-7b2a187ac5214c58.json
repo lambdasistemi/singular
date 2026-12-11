@@ -1,0 +1,64 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372\",\"block_hash\":\"7e9b92f58de82c42013ab59ce67269a1a7343205b7441ea474b95ae4ad31e80c\",\"block_height\":5364168,\"epoch_no\":323,\"absolute_slot\":137925788,\"tx_timestamp\":1793608988,\"cbor\":\"84aa00d901028182582045cc0b3bd8ab9e439e2177109c91789a9ac697f2bf71f432eae7ca830ce22672020dd901028182582045cc0b3bd8ab9e439e2177109c91789a9ac697f2bf71f432eae7ca830ce226720212d9010282825820975c3785e88965ec1dae8f3e5828a1b0974c3403895581e21e8aabc61018c75200825820f7de6e31b6b764802e496bd121a7630ee5a2e880f479c6183607233121f155b4000183a300581d70499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d67901821a001484d0a1581c499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679a15820f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe201028201d8185826d8799f58200000000000000000000000000000000000000000000000000000000000000000ffa300581d7067bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca701821a0013a9f2a1581c67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7a15820da3ad0ec9ff3ebd3b9ab951f6d45871c3cc9fe6d12938c50fca26542124288a701028201d8185819d8799fd8799f00001a000927c01a000493e01a000493e0ffff82581d6015caba98867f02ba56f8cb008b852b043d2b7c82ff2872e00c0c5ce51a6e8e16571082581d6015caba98867f02ba56f8cb008b852b043d2b7c82ff2872e00c0c5ce51a6eb2518c111a000bdaa6021a0007e719031a0838a29709a2581c499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679a15820f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe201581c67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7a15820da3ad0ec9ff3ebd3b9ab951f6d45871c3cc9fe6d12938c50fca26542124288a7010b582015716bcc459d76d6a3391c002aaa54a82cbf99c0e144d6e9176cab1787a63134a200d9010281825820d7bf7220d36d4bc27f4b1f8ccd931d59782adb6bfd322c98c610fbaf2d1154b058405b35b38c2444ae083006d5d9252ca777a083741214c416d606aefc7219a45284a76860b482aec39fe81e462f2a69b5dba38a89688e2833ce8723db6e7c5b490f05a282010082d8799fd8799f582045cc0b3bd8ab9e439e2177109c91789a9ac697f2bf71f432eae7ca830ce2267202ffff821a0003f12e1a05c78ea5820101829fd8799f581c499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d6795820f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2d8799f582045cc0b3bd8ab9e439e2177109c91789a9ac697f2bf71f432eae7ca830ce2267202ff01ffff821a000599f31a08d48e8cf5f6\"}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 10 Dec 2026 04:46:04 GMT"
+            ],
+            [
+                "content-range",
+                "0-0/*"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-10T04:46:04.760241161Z",
+    "request": {
+        "body": {
+            "json": {
+                "_tx_hashes": [
+                    "2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372"
+                ]
+            }
+        },
+        "call": "tx_cbor",
+        "method": "POST",
+        "path": "/tx_cbor",
+        "query": []
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "4fa8de302f695d9bcedd41ab623d6caec8ad3134890735c082051c7803bc1b92"
+}

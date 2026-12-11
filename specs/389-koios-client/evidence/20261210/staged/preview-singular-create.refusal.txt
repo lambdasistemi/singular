@@ -1,0 +1,8 @@
+singular: --preview is not accepted by registry create
+Usage: singular registry create [--config FILE] [--state-dir DIR] --blueprint
+       FILE --application-policy HEX [--seed TXID#IX] --koios-url URL
+       --network-magic N [--koios-token-file FILE] [--network-time DIR]
+       [--vault FILE [--passphrase-fd N] | --wallet-address ADDR --bundle FILE
+       | --wallet-skey FILE] [--confirm-timeout SECONDS] [--receipt FILE]
+       [--trace LEVEL] [--trace-to SINK] [--trace-format FORMAT]
+Try 'singular registry create --help'.

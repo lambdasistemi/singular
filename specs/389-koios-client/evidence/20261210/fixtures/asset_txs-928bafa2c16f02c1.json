@@ -1,0 +1,87 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"2f29b722f39ba336ee9ed6ce96945abc493fabd78e47df5ac42fe592b9454372\",\"epoch_no\":323,\"block_height\":5364168,\"block_time\":1793608988}, \n {\"tx_hash\":\"cd340123fa24b97f6226da9e1a853bb9a83c137ca14bbecd13778eecb369c452\",\"epoch_no\":323,\"block_height\":5364176,\"block_time\":1793609077}, \n {\"tx_hash\":\"54bd91604e97f5223c57b4296062b7e3c7ca58c482bc2f70fbba45f636c5e6cf\",\"epoch_no\":323,\"block_height\":5364182,\"block_time\":1793609247}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 10 Dec 2026 04:46:04 GMT"
+            ],
+            [
+                "content-range",
+                "0-2/3"
+            ],
+            [
+                "preference-applied",
+                "count=exact"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-10T04:46:04.702523508Z",
+    "request": {
+        "body": null,
+        "call": "asset_txs",
+        "method": "GET",
+        "path": "/asset_txs",
+        "query": [
+            [
+                "_asset_name",
+                "f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2"
+            ],
+            [
+                "_asset_policy",
+                "499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679"
+            ],
+            [
+                "_history",
+                "true"
+            ],
+            [
+                "limit",
+                "1000"
+            ],
+            [
+                "offset",
+                "0"
+            ],
+            [
+                "order",
+                "block_height.asc,tx_hash.asc"
+            ]
+        ]
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "71643e8ed9975bb8c2c11ca298b1228650f50ef7d704c5c59e54e2641b0c24ec"
+}

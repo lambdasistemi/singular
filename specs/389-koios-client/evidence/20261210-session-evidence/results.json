@@ -1,0 +1,37 @@
+[
+  {
+    "name": "inspect-alice",
+    "command": "singular registry inspect --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key alice --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work --trace how --trace-to file:inspect-alice.trace.jsonl --trace-format json",
+    "exit": 0,
+    "wall_ms": 5276,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "create",
+    "command": "open-datum create --state-dir $SCRATCH/state-create --blueprint $BLUEPRINT --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vq2u4w5csels9wjklr9spzu99vzr62mustljsuhqpsx9eeg5qgklt --bundle $SCRATCH/create.bundle --receipt $SCRATCH/create.receipt.json --trace how --trace-to file:create.trace.jsonl --trace-format json",
+    "exit": 19,
+    "wall_ms": 21464,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "insert",
+    "command": "open-datum insert --state-dir $SCRATCH/state-insert --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --key smoke-389 --payload $SCRATCH/payload-plain.json --deposit 3000000 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vzlcj7zj886kuevmet4hp5axftgcz7vqaqx5qvd846rnz7c327df2 --bundle $SCRATCH/insert.bundle --receipt $SCRATCH/insert.receipt.json --trace how --trace-to file:insert.trace.jsonl --trace-format json",
+    "exit": 19,
+    "wall_ms": 21959,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "update",
+    "command": "open-datum update --state-dir $SCRATCH/state-update --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --payload $SCRATCH/payload-plain.json --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/update.bundle --receipt $SCRATCH/update.receipt.json --trace how --trace-to file:update.trace.jsonl --trace-format json",
+    "exit": 10,
+    "wall_ms": 2720,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  },
+  {
+    "name": "terminate",
+    "command": "open-datum terminate --state-dir $SCRATCH/state-terminate --blueprint $BLUEPRINT --state-token 499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679.f82a18780201a3d9dff0f6c8ed00127feae27ed20d51b45de6f8be2a5ff3bbe2 --holding f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742#0 --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --wallet-address addr_test1vrjxqyugvuvqp6tt2fwmjkzefndvnzfc9lv8w9rkulx0q3stdygzq --bundle $SCRATCH/terminate.bundle --receipt $SCRATCH/terminate.receipt.json --trace how --trace-to file:terminate.trace.jsonl --trace-format json",
+    "exit": 10,
+    "wall_ms": 3518,
+    "built_from": "126ed263f3730298b068e5004b01dba74a4460e4"
+  }
+]

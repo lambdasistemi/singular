@@ -1,0 +1,9 @@
+control	case	verifier_exit	failed_checks	first_failure
+untouched-copy	insert	0		
+field-removed-from-a-refusal-before-any-session	insert	1	evidence-present	the receipt lacks the sessionEvidence field
+null-changed-to-false	insert	1	evidence-present	the trace opened no session, so the field must be JSON null; it is of type boolean: false
+null-changed-to-an-empty-list	insert	1	evidence-present	the trace opened no session, so the field must be JSON null; it is of type array: []
+evidence-invented-for-a-session-never-opened	update	1	evidence-present|every-evidence-session-is-one-the-provider-opened|receipt-binding-is-the-binding-the-trace-names	the trace opened no session, so the field must be JSON null; it is of type array: [{"session":"koios-invented","networkMagic":1,"binding":{"kind":"Unbound"},"facts":[],"rawSources":[]}]
+field-removed-from-a-refusal-update	update	1	evidence-present	the receipt lacks the sessionEvidence field
+field-removed-from-a-refusal-terminate	terminate	1	evidence-present	the receipt lacks the sessionEvidence field
+evidence-absent	inspect-alice	1	evidence-present|a-session-without-evidence-made-no-http-exchange	the receipt lacks the sessionEvidence field

@@ -23,6 +23,7 @@ import Singular.Registry.NetworkTime
     )
 import System.Directory (canonicalizePath)
 import System.FilePath ((</>))
+import System.IO.Error (ioeGetErrorType)
 
 {- | A file or directory of the network data this package ships (devnet and
 preprod time recordings, genesis files and evaluation parameters), named
@@ -39,6 +40,9 @@ data TimeSource = TimeSource NetworkTimeManifest ByteString ByteString
 {- | Magic 1 defaults to the reviewed package. Other networks require an
 explicit source. Resolving the directory once keeps an atomic facade link
 from mixing files from different immutable publications.
+
+A failure is named by its class: an exception's text carries a path, and the
+parser's text carries the file's own content.
 -}
 loadPinnedSource
     :: Word32 -> Maybe FilePath -> IO (Either ReadFailure TimeSource)
@@ -55,9 +59,15 @@ loadPinnedSource magic selected = case selected of
             genesis <- BS.readFile (directory </> "shelley-genesis.json")
             eras <- BS.readFile (directory </> "era-history.cbor")
             pure $ case eitherDecodeStrict' manifestBytes of
-                Left failure ->
-                    Left (NetworkTimeRefusal (TimeSourceMismatch (Text.pack failure)))
+                Left _ ->
+                    Left (NetworkTimeRefusal (TimeSourceMismatch "time manifest"))
                 Right manifest -> Right (TimeSource manifest genesis eras)
         pure $ case result of
-            Left failure -> Left (BackendReadFailure (Text.pack (show failure)))
+            Left failure ->
+                Left
+                    ( BackendReadFailure
+                        ( "time source unreadable: "
+                            <> Text.pack (show (ioeGetErrorType failure))
+                        )
+                    )
             Right source -> source

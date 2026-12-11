@@ -25,6 +25,7 @@ import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VaultSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
+import Singular.Provider.Koios.PublicEvidenceSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified
     ( spec
     )
@@ -255,6 +256,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Provider.Koios.Provider" [Provider])
         Singular.Provider.Koios.ProviderSpec.spec
+    describe
+        (tagged "Singular.Provider.Koios.PublicEvidence" [Provider])
+        Singular.Provider.Koios.PublicEvidenceSpec.spec
     describe
         (tagged "Singular.Provider.Koios.ReferenceScripts" [Provider])
         Singular.Provider.Koios.ReferenceScriptsSpec.spec

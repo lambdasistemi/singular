@@ -8,6 +8,8 @@ module Singular.Provider.Koios.Provider
     ( koiosProvider
     , ProviderRuntime (..)
     , ProviderEvent (..)
+    , ReadEnd (..)
+    , SubmissionId (..)
     , TimeSource (..)
     ) where
 
@@ -62,9 +64,29 @@ data ProviderEvent
     | SessionClosed SessionId
     | RawExchange SessionId Client.RawRequest Client.Exchange
     | -- | A submission's exchange, outside any session, with its attempts
-      SubmissionExchange Client.RawRequest Client.Exchange
+      SubmissionExchange SubmissionId Client.RawRequest Client.Exchange
+    | -- | The submission of this identity ends.
+      SubmissionSettled SubmissionId ReadEnd
     | RawTime SessionId TimeSource
     | RawTimeFailure SessionId ReadFailure
+    | -- | A read of this session begins: the exchanges until its end are its own.
+      ReadStarted SessionId
+    | -- | The read that began last in this session ends.
+      ReadSettled SessionId ReadEnd
+
+{- | The identity of one submission. Submissions overlap, and an exchange belongs
+to the submission whose identity it carries and to no other.
+-}
+newtype SubmissionId = SubmissionId Integer
+    deriving stock (Eq, Ord, Show)
+
+{- | How a read ended. The client goes on only past an answer it took as the
+whole of what it asked, so a read that returned a value took every answer it
+made, and a read that returned a failure refused one or refused for its own
+reasons. Only an answered read has published answers.
+-}
+data ReadEnd = ReadAnswered | ReadRefused
+    deriving stock (Eq, Show)
 
 {- | Scope effects are explicit. Pure State implementations keep their open
 session set and events in State; IO implementations release on exceptions.
@@ -74,6 +96,8 @@ data ProviderRuntime m = ProviderRuntime
         :: forall a. (SessionId -> m a) -> (SessionId -> m ()) -> m a
     , sessionOpen :: SessionId -> m Bool
     , recordEvent :: ProviderEvent -> m ()
+    , submissionIdentity :: m SubmissionId
+    -- ^ A fresh identity for a submission
     , measureRead
         :: forall a. SessionId -> Text -> (a -> ProviderEvent) -> m a -> m a
     }
@@ -124,7 +148,7 @@ koiosProvider runtime configured loadSource client =
                                     identity
                                     "network-time"
                                     (timeEvent identity)
-                                    loadSource
+                                    (fmap validated loadSource)
                             Right <$> action (session identity source)
                         )
                         (recordEvent runtime . SessionClosed)
@@ -135,39 +159,50 @@ koiosProvider runtime configured loadSource client =
                     -- The shared signed-only raw submitter is the allowlisted
                     -- transport composition. Submission is outside a read scope.
                     let submitted = txIdTx (signedTx signed)
-                    result <- Client.submitTx recordingClient signed
-                    pure $ case result of
-                        Left failure -> SubmitFailed (Text.pack (show failure))
-                        Right (Client.SubmitAccepted key)
-                            | key == submitted -> SubmitAccepted key
-                            | otherwise ->
+                    identity <- submissionIdentity runtime
+                    result <- Client.submitTx (recordingClient identity) signed
+                    let outcome = case result of
+                            Left failure -> SubmitFailed (Text.pack (show failure))
+                            Right (Client.SubmitAccepted key)
+                                | key == submitted -> SubmitAccepted key
+                                | otherwise ->
+                                    SubmitUncertain
+                                        ( "the node accepted "
+                                            <> Wire.txIdHex key
+                                            <> ", not the transaction submitted, "
+                                            <> Wire.txIdHex submitted
+                                            <> "; it may or may not be on chain"
+                                        )
+                            Right (Client.SubmitRefused reason) -> SubmitRefused reason
+                            Right (Client.SubmitRefusedAfterUnanswered reason attempts) ->
                                 SubmitUncertain
-                                    ( "the node accepted "
-                                        <> Wire.txIdHex key
-                                        <> ", not the transaction submitted, "
-                                        <> Wire.txIdHex submitted
-                                        <> "; it may or may not be on chain"
+                                    ( "refused after "
+                                        <> Text.pack (show attempts)
+                                        <> " attempts, the earlier ones without an answer, \
+                                           \so the transaction may or may not be on chain: "
+                                        <> reason
                                     )
-                        Right (Client.SubmitRefused reason) -> SubmitRefused reason
-                        Right (Client.SubmitRefusedAfterUnanswered reason attempts) ->
-                            SubmitUncertain
-                                ( "refused after "
-                                    <> Text.pack (show attempts)
-                                    <> " attempts, the earlier ones without an answer, \
-                                       \so the transaction may or may not be on chain: "
-                                    <> reason
-                                )
+                    -- the answer of a submission is published only when the node
+                    -- accepted the transaction submitted
+                    recordEvent
+                        runtime
+                        ( SubmissionSettled identity $ case outcome of
+                            SubmitAccepted _ -> ReadAnswered
+                            _ -> ReadRefused
+                        )
+                    pure outcome
         }
   where
     -- A submission belongs to no read session; its exchange is recorded
     -- on its own, with the attempts it took.
-    recordingClient =
+    recordingClient identity =
         client
             { Client.koiosTransport = Client.Transport $ \request -> do
                 response <- Client.exchange (Client.koiosTransport client) request
                 recordEvent
                     runtime
                     ( SubmissionExchange
+                        identity
                         request
                             { Client.rawHeaders =
                                 filter ((/= "authorization") . fst) (Client.rawHeaders request)
@@ -176,7 +211,18 @@ koiosProvider runtime configured loadSource client =
                     )
                 pure response
             }
-    timeEvent identity = either (RawTimeFailure identity) (RawTime identity)
+    timeEvent identity = either (RawTimeFailure identity) (RawTime identity . fst)
+    -- The pinned source is read and validated together, content and digests
+    -- included. Its raw bytes are evidence only of a source that validated; a
+    -- source that is read and refused is named by the class of its failure.
+    validated loaded = do
+        source@(TimeSource manifest genesis eras) <- loaded
+        let Network magic = configured
+        context <-
+            first
+                NetworkTimeRefusal
+                (validateNetworkTime magic manifest genesis eras)
+        pure (source, context)
     session identity source =
         let scopedClient =
                 client
@@ -201,13 +247,8 @@ koiosProvider runtime configured loadSource client =
                         (first backendFailure . fmap (`Evidenced` Nothing))
                         action
                     )
-            localTime = pure $ do
-                TimeSource manifest genesis eras <- source
-                let Network magic = configured
-                first NetworkTimeRefusal $
-                    fmap
-                        (`Evidenced` Nothing)
-                        (validateNetworkTime magic manifest genesis eras)
+            localTime =
+                pure (fmap (\(_, context) -> Evidenced context Nothing) source)
             readHistory asset range = do
                 open <- sessionOpen runtime identity
                 if not open
@@ -215,7 +256,7 @@ koiosProvider runtime configured loadSource client =
                     else
                         fmap
                             (fmap (guardStream identity))
-                            (assetHistory scopedClient asset range)
+                            (settled identity (assetHistory scopedClient asset range))
         in  Session
                 { sessionNetwork = configured
                 , sessionId = identity
@@ -259,7 +300,22 @@ koiosProvider runtime configured loadSource client =
                 }
     guarded identity action = do
         open <- sessionOpen runtime identity
-        if open then action else pure (Left (ReleasedSession identity))
+        if open
+            then settled identity action
+            else pure (Left (ReleasedSession identity))
+    -- The exchanges a read made are recorded as they happen, before the client
+    -- has taken their answers; the read's end is what says whether it did, and
+    -- an exchange outside a read that began and ended has no say.
+    settled identity action = do
+        recordEvent runtime (ReadStarted identity)
+        result <- action
+        recordEvent
+            runtime
+            ( ReadSettled
+                identity
+                (either (const ReadRefused) (const ReadAnswered) result)
+            )
+        pure result
     guardStream identity stream = HistoryStream $ do
         open <- sessionOpen runtime identity
         if open
@@ -270,11 +326,11 @@ koiosProvider runtime configured loadSource client =
                             (\pair -> pair `seq` Data.Bifunctor.second (guardStream identity) pair)
                         )
                     )
-                    (nextBlock stream)
+                    (settled identity (nextBlock stream))
             else pure (Left (HistoryReadFailure (ReleasedSession identity)))
 
 backendFailure :: Client.ClientFailure -> ReadFailure
-backendFailure = BackendReadFailure . Text.pack . show
+backendFailure = BackendReadFailure . Client.publicFailure
 
 observation :: Wire.Tip -> TipObservation
 observation tip =
@@ -290,7 +346,20 @@ queryOutputs
     => Client.Koios m -> OutputQuery -> ExceptT ReadFailure m Outputs
 queryOutputs client = \case
     AtAddress address -> fetch (Client.addressUtxos client [address]) >>= mergeOutputs
-    HoldingAsset asset -> fetch (Client.assetUtxos client [asset]) >>= mergeOutputs
+    HoldingAsset asset -> do
+        found <- fetch (Client.assetUtxos client [asset])
+        case filter (not . holdsAsset asset . snd) found of
+            [] -> mergeOutputs found
+            (TxIn key (TxIx index), _) : _ ->
+                throwError
+                    ( BackendReadFailure
+                        ( "asset_utxos returned the output "
+                            <> Wire.txIdHex key
+                            <> "#"
+                            <> Text.pack (show index)
+                            <> " without the requested asset"
+                        )
+                    )
     HoldingPolicy policy -> do
         names <- fetch (Client.policyAssetNames client policy)
         if length names /= Set.size (Set.fromList names)
@@ -624,3 +693,9 @@ inclusionOf client asked = do
                             <> " and tx_info does not answer it"
                         )
                     )
+
+-- | Whether an output holds a positive quantity of exactly this asset.
+holdsAsset :: Asset -> TxOut ConwayEra -> Bool
+holdsAsset (policy, name) output = case output ^. valueTxOutL of
+    MaryValue _ (MultiAsset assets) ->
+        maybe False (> 0) (Map.lookup policy assets >>= Map.lookup name)

@@ -9,7 +9,9 @@ One decorator per read interface, both emitting the same typed events
 ("Singular.Registry.Trace"): every call through the provider is timed where
 it happens and traced as 'Queried', with the call's name, the source that
 answered it, the session it ran in, its elapsed time and its end. A failure
-carries its type or its constructor, never its text.
+thrown carries its type, never its message; a refusal returned as a value
+carries its constructor and its rendering, the text the session records for
+the same refusal.
 
 The enclosing scope decides where the events go: it wraps the provider with
 its own tracer, with its context already added by @contramap@, so the reads
@@ -28,6 +30,7 @@ module Singular.Registry.ProviderTrace
 
 import Control.Tracer (Tracer)
 import Data.Text (Text)
+import Data.Text qualified as T
 
 import Singular.Registry.Evidence (Evidenced (..), SessionId (..))
 import Singular.Registry.LedgerProvider
@@ -106,7 +109,17 @@ tracedLedgerProvider source tracer inner =
                 , queryElapsed = ms
                 , queryEnd = ended size end
                 , queryWork = Nothing
+                , queryRefusal = refusalOf end
                 }
+
+{- | The rendering of a refusal a read returned as a value: what the session
+records in the fact of the same read. A thrown exception has none, and its
+message never reaches the trace.
+-}
+refusalOf :: (Show f) => Either ErrorClass (Either f a) -> Maybe Text
+refusalOf = \case
+    Right (Left failure) -> Just (T.pack (show failure))
+    _ -> Nothing
 
 -- | How a read that answers with a value or a failure ended.
 ended

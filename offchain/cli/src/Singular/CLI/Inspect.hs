@@ -50,6 +50,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy.Char8 qualified as BL
 import Data.Foldable (fold)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -72,7 +73,10 @@ import Singular.CLI.Version (releaseTag)
 import Singular.Reader qualified as R
 import Singular.Registry.Address (renderRegistryAddress)
 import Singular.Registry.Application (datumToJson)
-import Singular.Registry.Capabilities (Capabilities (..))
+import Singular.Registry.Capabilities
+    ( Capabilities (..)
+    , sessionReceipts
+    )
 import Singular.Registry.ContractTable
     ( ApplicationIdentity (..)
     , Installed (..)
@@ -200,8 +204,9 @@ runReader
 runReader command env args present = do
     traceWith (envTracer env) (Trace [] (What (CommandStarted command)))
     elapsed <- startTimer
-    (result, work) <-
-        readAnswer `catch` unavailable (present request Nothing)
+    opened <- newIORef Nothing
+    (result, work, evidence) <-
+        readAnswer opened `catch` unavailable opened (present request Nothing)
     when (inspectionAnswer result == "refused") $
         traceWith
             (envTracer env)
@@ -225,6 +230,7 @@ runReader command env args present = do
                   ]
                     <> inspectionFields result
                     <> measured
+                    <> ["sessionEvidence" .= evidence]
                 )
     if readerJson args
         then BL.putStrLn (encode document)
@@ -243,7 +249,7 @@ runReader command env args present = do
     RegistryIdentity (StatePolicyId policy) _ = R.readerRegistry request
     noWork =
         Left "the provider supplied no measured transport trace for this read"
-    readAnswer =
+    readAnswer opened =
         loadContractTable >>= \case
             Left why ->
                 pure
@@ -252,6 +258,7 @@ runReader command env args present = do
                         Nothing
                         (R.Unavailable R.NetworkRead (R.Failed ("release table: " <> why)))
                     , noWork
+                    , Null
                     )
             Right table ->
                 let published = applicationOf table policy
@@ -263,6 +270,7 @@ runReader command env args present = do
                         env
                         (readerProvider args)
                         ( \caps -> do
+                            writeIORef opened (Just caps)
                             acquired <- LP.acquire
                                 (snd (capReads caps))
                                 (LP.Latest (R.requestedNetwork request))
@@ -270,6 +278,7 @@ runReader command env args present = do
                                     answer <- R.readNeutralKeyFromSession session table request
                                     pure (LP.sessionId session, answer)
                             sources <- capTrace caps
+                            evidence <- sessionReceipts caps
                             let (answer, work) = case acquired of
                                     Right (identity, value) -> (value, summaryOf identity sources)
                                     Left (LP.WrongNetwork served requested) -> (R.Refused (R.WrongNetwork requested served), noWork)
@@ -277,13 +286,14 @@ runReader command env args present = do
                                         ( R.Unavailable R.NetworkRead (R.Failed (T.pack (show failure)))
                                         , noWork
                                         )
-                            pure (presented answer, work)
+                            pure (presented answer, work, evidence)
                         )
-                        `catch` unavailable presented
-    unavailable presented (failure :: SomeException)
+                        `catch` unavailable opened presented
+    unavailable opened presented (failure :: SomeException)
         | Just (_ :: SomeAsyncException) <- fromException failure =
             throwIO failure
-        | otherwise =
+        | otherwise = do
+            evidence <- readIORef opened >>= maybe (pure Null) sessionReceipts
             pure
                 ( presented
                     ( R.Unavailable
@@ -291,6 +301,7 @@ runReader command env args present = do
                         (R.Failed (T.pack (displayException failure)))
                     )
                 , noWork
+                , evidence
                 )
 
 -- | The lines naming the serving release, after the answer's own.

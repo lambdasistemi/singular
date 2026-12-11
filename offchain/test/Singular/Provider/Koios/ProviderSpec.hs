@@ -3,7 +3,11 @@
 module Singular.Provider.Koios.ProviderSpec (spec) where
 
 import Cardano.Crypto.Hash (hashFromBytes)
-import Cardano.Ledger.Address (AccountAddress (..), AccountId (..))
+import Cardano.Ledger.Address
+    ( AccountAddress (..)
+    , AccountId (..)
+    , Addr (..)
+    )
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Api.PParams (emptyPParams)
@@ -28,7 +32,10 @@ import Cardano.Ledger.Core
     , mkBasicTxBody
     , txIdTxBody
     )
-import Cardano.Ledger.Credential (Credential (ScriptHashObj))
+import Cardano.Ledger.Credential
+    ( Credential (ScriptHashObj)
+    , StakeReference (StakeRefNull)
+    )
 import Cardano.Ledger.Hashes (unsafeMakeSafeHash)
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
@@ -40,15 +47,29 @@ import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Concurrent
-    ( newEmptyMVar
+    ( forkIO
+    , newEmptyMVar
     , putMVar
     , readMVar
+    , takeMVar
     , threadDelay
     , tryPutMVar
     )
-import Control.Exception (finally, try)
-import Control.Monad (forM_, void)
-import Control.Monad.State.Strict (State, gets, modify', runState)
+import Control.Exception
+    ( IOException
+    , SomeException
+    , finally
+    , throwIO
+    , try
+    )
+import Control.Monad (forM_, void, when)
+import Control.Monad.State.Strict
+    ( State
+    , execState
+    , gets
+    , modify'
+    , runState
+    )
 import Control.Tracer (Tracer (..), nullTracer, traceWith)
 import Data.Aeson
     ( Value (..)
@@ -67,8 +88,14 @@ import Data.ByteString.Char8 qualified as BS8
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (fold, toList)
 import Data.Functor.Identity (runIdentity)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (permutations, sort, sortOn, subsequences)
+import Data.IORef
+    ( atomicModifyIORef'
+    , modifyIORef'
+    , newIORef
+    , readIORef
+    , writeIORef
+    )
+import Data.List (isInfixOf, permutations, sort, sortOn, subsequences)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
@@ -81,9 +108,10 @@ import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
-import Lens.Micro ((&), (.~), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
+import PlutusTx.Builtins.Internal (BuiltinByteString (..))
 import Singular.Provider.Koios.Client qualified as Client
-import Singular.Provider.Koios.Evidence (providerEventJson)
+import Singular.Provider.Koios.Evidence (publicEvidence)
 import Singular.Provider.Koios.FakeServer
     ( Seen (..)
     , countAt
@@ -153,6 +181,10 @@ import Singular.Registry.SessionEvidence
     )
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signedTx)
+import Singular.Registry.StateToken
+    ( IdentityRefusal (..)
+    , findStateOutput
+    )
 import Singular.Registry.SyntheticTime (syntheticTime)
 import Singular.Registry.Terminal (newCapabilities)
 import Singular.Registry.TimeSource (loadPinnedSource)
@@ -166,6 +198,12 @@ import Singular.Registry.Trace
     )
 import Singular.Registry.TraceRender (backendPhaseLog)
 import Singular.Registry.TxBuilder.BookingFixture (payer)
+import Singular.Registry.TxBuilder.Internal (mkInlineDatum, toPlcData)
+import Singular.Registry.Types
+    ( CageDatum (..)
+    , OnChainRoot (..)
+    , OnChainTokenState (..)
+    )
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
 import Singular.State.Lineage (registryAsset)
 import Singular.State.Preimage (activeTokenName)
@@ -404,6 +442,66 @@ spec = describe "Koios ledger provider constructor" $ do
         map (fmap workRows . queryWork) queries
             `shouldBe` [Just (toInteger finalRows + 2)]
     it
+        "publishes the bytes of an answer a read took and the status and size alone of one it refused"
+        $ do
+            source <- timeSource
+            let published body =
+                    exchangeResults . publicEvidence . providerEvents $
+                        execState
+                            ( acquire
+                                ( koiosProvider
+                                    stateRuntime
+                                    (Network 1)
+                                    (pure (Right source))
+                                    ( Client.Koios
+                                        recordedConfig
+                                        (Client.Transport (const (pure (okJson [] body))))
+                                    )
+                                )
+                                (Latest (Network 1))
+                                servedNetwork
+                            )
+                            initialProviderState
+            map (KM.member "bodyHex") (published "[{\"networkmagic\":\"42\"}]")
+                `shouldBe` [True]
+            let refused = published "[{\"networkmagic\":\"not a number\"}]"
+            map (KM.member "bodyHex") refused `shouldBe` [False]
+            map (KM.lookup "bodyOmitted") refused `shouldBe` [Just (Bool True)]
+    it
+        "publishes nothing of a read that never ended, whatever answers it took, and keeps the answers of the next read that did"
+        $ do
+            source <- timeSource
+            let (parent, _, _) = dependentPair True
+                statuses =
+                    TE.encodeUtf8
+                        ( "[{\"tx_hash\":\""
+                            <> Wire.txIdHex (keyOf parent)
+                            <> "\",\"num_confirmations\":3}]"
+                        )
+                transport raw = case Client.rawCall raw of
+                    Wire.CallTxStatus -> pure (okJson [] statuses)
+                    Wire.CallTxInfo -> throwIO (userError "the connection broke")
+                    _ -> pure (okJson [] "[{\"networkmagic\":\"42\"}]")
+            events <- newIORef []
+            runtime <-
+                newIORuntime
+                    (Tracer (const (pure ())))
+                    (\event -> modifyIORef' events (event :))
+            let provider =
+                    koiosProvider
+                        runtime
+                        (Network 1)
+                        (pure (Right source))
+                        (Client.Koios recordedConfig (Client.Transport transport))
+            result <- acquire provider (Latest (Network 1)) $ \session -> do
+                aborted <- raises (inclusion session [keyOf parent])
+                served <- servedNetwork session
+                pure (aborted, fmap value served)
+            result `shouldBe` Right (True, Right (Network 42))
+            published <-
+                exchangeResults . publicEvidence . reverse <$> readIORef events
+            map (KM.member "bodyHex") published `shouldBe` [False, True]
+    it
         "reads the network even when local time material is unavailable, and refuses after release"
         $ do
             let client =
@@ -617,6 +715,23 @@ spec = describe "Koios ledger provider constructor" $ do
               ]
                 `shouldSatisfy` ( \calls -> Wire.CallTxStatus `elem` calls && Wire.CallTxInfo `elem` calls
                                 )
+
+    it
+        "publishes the bytes of every answer a complete history read took, page by page"
+        $ do
+            source <- timeSource
+            let (parent, child, output) = dependentPair True
+                p = keyOf parent
+                r = keyOf child
+                client =
+                    synthetic [(parent, []), (child, [(TxIn p (TxIx 0), output)])] [r, p]
+                (result, state) = runHistory source client
+                published = exchangeResults (publicEvidence (providerEvents state))
+            result `shouldSatisfy` either (const False) (not . null)
+            length published
+                `shouldBe` length [() | RawExchange{} <- providerEvents state]
+            published `shouldSatisfy` (not . null)
+            published `shouldSatisfy` all (KM.member "bodyHex")
 
     it
         "orders a complete block by asset spends across a page despite opposite hash order"
@@ -1187,6 +1302,54 @@ spec = describe "Koios ledger provider constructor" $ do
                 `shouldBe` Left (NetworkTimeRefusal (UnknownTimeNetwork 42))
 
     it
+        "names a pinned source that cannot be read by the class of its failure, never by a path or a file's content"
+        $ withSystemTempDirectory "time-source"
+        $ \directory -> do
+            missing <- loadPinnedSource 42 (Just (directory </> "absent"))
+            void missing
+                `shouldBe` Left (BackendReadFailure "time source unreadable: does not exist")
+            let garbled = directory </> "garbled"
+            createDirectoryIfMissing True garbled
+            forM_
+                ["time-manifest.json", "shelley-genesis.json", "era-history.cbor"]
+                $ \name ->
+                    BS.writeFile
+                        (garbled </> name)
+                        "SYNTHETIC-MANIFEST-d57a30 is no document"
+            unreadable <- loadPinnedSource 42 (Just garbled)
+            void unreadable
+                `shouldBe` Left (NetworkTimeRefusal (TimeSourceMismatch "time manifest"))
+
+    it
+        "leaves the facts, the trace and the refusal of a time source that cannot be read no path of the machine"
+        $ withSystemTempDirectory "time-source"
+        $ \directory -> do
+            let marker = "SYNTHETIC-PATH-MARKER-5b21e0"
+                missing = directory </> marker
+            caps <-
+                newCapabilities
+                    nullTracer
+                    ProviderSettings
+                        { providerUrl = "http://127.0.0.1:1/api/v1"
+                        , providerMagic = 1
+                        , providerTokenFile = Nothing
+                        , providerTimeDirectory = Just missing
+                        }
+            let (network, provider) = capReads caps
+            result <-
+                acquire provider (Latest network) (fmap void . networkTime)
+            facts <- capFacts caps
+            trace <- capTrace caps
+            case result of
+                Right (Left (BackendReadFailure reason)) ->
+                    reason `shouldBe` "time source unreadable: does not exist"
+                _ -> expectationFailure "the unreadable source was not refused by name"
+            facts `shouldSatisfy` (not . null)
+            forM_
+                [show result, show facts, show (encode trace), show (encode facts)]
+                $ \public ->
+                    public `shouldNotSatisfy` isInfixOf marker
+    it
         "uses the same constructor in pure State, refuses released reads and binds raw time and parameters"
         $ do
             source <- timeSource
@@ -1269,6 +1432,268 @@ spec = describe "Koios ledger provider constructor" $ do
                 )
         Set.null (openSessions state) `shouldBe` True
 
+    it
+        "refuses an asset_utxos row that does not hold the asked asset, naming the call and the output"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                plain = (TxIn (keyOf funding) (TxIx 0), plainOutput)
+                client = outputClient [token] [token, plain] [parent, funding]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                plainReference = Wire.txIdHex (keyOf funding) <> "#0"
+                (result, state) =
+                    runState
+                        ( acquire provider (Latest (Network 1)) $ \session ->
+                            traverse
+                                (fmap (fmap value) . outputs session)
+                                [ HoldingAsset asset
+                                , AnyOf (HoldingAsset asset NE.:| [AtAddress payer])
+                                ]
+                        )
+                        initialProviderState
+            case result of
+                Right
+                    [Left (BackendReadFailure direct), Left (BackendReadFailure composed)] ->
+                        forM_ [direct, composed] $ \reason -> do
+                            reason `shouldSatisfy` Text.isInfixOf "asset_utxos"
+                            reason `shouldSatisfy` Text.isInfixOf plainReference
+                other -> expectationFailure ("not refused by name: " <> show other)
+            Set.null (openSessions state) `shouldBe` True
+
+    it
+        "returns rows that hold the asked asset unchanged, whatever else of its policy they hold"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                sibling = AssetName "sibling"
+                both =
+                    tokenOutput
+                        & valueTxOutL
+                            .~ MaryValue
+                                (Coin 2_000_000)
+                                ( MultiAsset
+                                    ( Map.singleton
+                                        (fst asset)
+                                        (Map.fromList [(snd asset, 1), (sibling, 7)])
+                                    )
+                                )
+                held = (TxIn (keyOf parent) (TxIx 0), both)
+                client = outputClient [held] [held] [parent]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                (result, _) =
+                    runState
+                        ( acquire provider (Latest (Network 1)) $ \session ->
+                            fmap (fmap value) (outputs session (HoldingAsset asset))
+                        )
+                        initialProviderState
+            result `shouldBe` Right (Right [held])
+
+    it
+        "a refusal of the asset read reaches the state read as a provider failure, not an empty registry"
+        $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                plain = (TxIn (keyOf funding) (TxIx 0), plainOutput)
+                client = outputClient [token] [token, plain] [parent, funding]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                (result, _) =
+                    runState
+                        (acquire provider (Latest (Network 1)) (findStateOutput asset))
+                        initialProviderState
+            case result of
+                Right (Left (IdentityUnreadable (BackendReadFailure _))) -> pure ()
+                other -> expectationFailure ("not a provider read failure: " <> show other)
+
+    forM_
+        [
+            ( "a sibling asset name under the asked policy"
+            , [(fst asset, [(AssetName "sibling", 1)])]
+            )
+        , ("the asked name at quantity zero", [(fst asset, [(snd asset, 0)])])
+        ,
+            ( "the asked name under another policy"
+            , [(PolicyID (scriptHashOfByte 12), [(snd asset, 1)])]
+            )
+        ,
+            ( "another asset beside none of the asked one"
+            , [(PolicyID (scriptHashOfByte 13), [(AssetName "other", 5)])]
+            )
+        ]
+        $ \(what, held) -> it ("refuses a row holding " <> what) $ do
+            source <- timeSource
+            let (parent, _, tokenOutput) = dependentPair True
+                (funding, _, plainOutput) = dependentPair False
+                offender =
+                    plainOutput
+                        & valueTxOutL
+                            .~ MaryValue
+                                (Coin 2_000_000)
+                                (MultiAsset (Map.fromList [(p, Map.fromList ns) | (p, ns) <- held]))
+                token = (TxIn (keyOf parent) (TxIx 0), tokenOutput)
+                bad = (TxIn (keyOf funding) (TxIx 0), offender)
+                client = outputClient [token] [token, bad] [parent, funding]
+                provider = koiosProvider stateRuntime (Network 1) (pure (Right source)) client
+                (result, _) =
+                    runState
+                        ( acquire
+                            provider
+                            (Latest (Network 1))
+                            (\session -> fmap (fmap value) (outputs session (HoldingAsset asset)))
+                        )
+                        initialProviderState
+            case result of
+                Right (Left (BackendReadFailure reason)) -> do
+                    reason `shouldSatisfy` Text.isInfixOf "asset_utxos"
+                    reason
+                        `shouldSatisfy` Text.isInfixOf (Wire.txIdHex (keyOf funding) <> "#0")
+                other -> expectationFailure ("not refused by name: " <> show other)
+
+    describe "the state read over the loopback Koios server" $ do
+        let genuineState =
+                OnChainTokenState
+                    { stateRoot = OnChainRoot "state-root-32-bytes"
+                    , stateMaxFee = 2000000
+                    , stateProcessTime = 300000
+                    , stateRetractTime = 600000
+                    , stateAppPolicy = BuiltinByteString "app-policy-bytes"
+                    , stateActivePolicy = BuiltinByteString "active-policy-bytes"
+                    }
+            stateAddress =
+                Addr
+                    Ledger.Testnet
+                    (ScriptHashObj (let PolicyID hash = fst asset in hash))
+                    StakeRefNull
+            heldToken =
+                MaryValue
+                    (Coin 2_000_000)
+                    (MultiAsset (Map.singleton (fst asset) (Map.singleton (snd asset) 1)))
+            stateOutput =
+                mkBasicTxOut stateAddress heldToken
+                    & Out.datumTxOutL .~ mkInlineDatum (toPlcData (StateDatum genuineState))
+            stateReference =
+                TxIn
+                    (keyOf (let (parent, _, _) = dependentPair True in parent))
+                    (TxIx 0)
+            servedRow pair@(_, output) = case outputRow pair of
+                Object fields ->
+                    Object
+                        $ KM.insert
+                            "address"
+                            (String (Wire.renderAddress (output ^. Out.addrTxOutL)))
+                        $ case output ^. Out.datumTxOutL of
+                            Datum binary ->
+                                KM.insert
+                                    "inline_datum"
+                                    ( object
+                                        [ "bytes"
+                                            .= TE.decodeUtf8
+                                                ( B16.encode
+                                                    (serialize' (eraProtVerHigh @ConwayEra) (binaryDataToData binary))
+                                                )
+                                        ]
+                                    )
+                                    fields
+                            _ -> fields
+                _ -> error "output row is not an object"
+            withQuantity quantity = \case
+                Object fields ->
+                    Object
+                        ( KM.insert
+                            "asset_list"
+                            ( toJSON
+                                [ object
+                                    [ "policy_id" .= Wire.policyHex (fst asset)
+                                    , "asset_name" .= Wire.assetNameHex (snd asset)
+                                    , "quantity" .= (quantity :: Text)
+                                    ]
+                                ]
+                            )
+                            fields
+                        )
+                other -> other
+            readOver rows = do
+                source <- timeSource
+                let scene seen _ = case seenPath seen of
+                        "/genesis" -> respond 200 [] (jsonBytes [object ["networkmagic" .= (1 :: Int)]])
+                        "/asset_utxos" -> case pageAnswer rows 0 20 of
+                            Client.Exchange _ (Right a) _ -> respond 200 (Client.answerHeaders a) (Client.answerBody a)
+                            _ -> respond 500 [] "no answer"
+                        _ -> respond 404 [] "none"
+                withFakeKoios scene $ \url _ -> do
+                    transport <- newHttpTransport (defaultHttpConfig url) >>= requireRight
+                    runtime <- newIORuntime nullTracer (const (pure ()))
+                    facts <- newIORef []
+                    let provider =
+                            observeProvider
+                                unverifiedVerifier
+                                (\fact -> modifyIORef' facts (<> [fact]))
+                                $ koiosProvider
+                                    runtime
+                                    (Network 1)
+                                    (pure (Right source))
+                                    (Client.Koios recordedConfig transport)
+                    answer <-
+                        acquire provider (Latest (Network 1)) (findStateOutput asset)
+                    (,) answer <$> readIORef facts
+        it
+            "identifies a genuine state output by its address, token and datum, with Unverified and Unbound evidence"
+            $ do
+                (answer, facts) <- readOver [servedRow (stateReference, stateOutput)]
+                case answer of
+                    Right (Right (found, output, state)) -> do
+                        found `shouldBe` stateReference
+                        output ^. Out.addrTxOutL `shouldBe` stateAddress
+                        output ^. valueTxOutL `shouldBe` heldToken
+                        state `shouldBe` genuineState
+                    other ->
+                        expectationFailure
+                            ( "the state output was not identified: "
+                                <> either show (const "a refusal") other
+                            )
+                facts `shouldSatisfy` (not . null)
+                map factVerdict facts `shouldBe` replicate (length facts) "Unverified"
+                map factBinding facts `shouldBe` replicate (length facts) Unbound
+        it
+            "does not identify the token held at another address without a state datum, so the control above can fail"
+            $ do
+                let (parent, _, plainToken) = dependentPair True
+                (answer, _) <-
+                    readOver [servedRow (TxIn (keyOf parent) (TxIx 0), plainToken)]
+                case answer of
+                    Right (Left StateOutputMissing) -> pure ()
+                    other ->
+                        expectationFailure
+                            ( "not the missing-state refusal: "
+                                <> either show (const "another outcome") other
+                            )
+        forM_
+            [ ("-1", "a negative quantity")
+            , (Text.pack (show (2 ^ (64 :: Int) :: Integer)), "a quantity of 2^64")
+            ]
+            $ \(quantity, what) ->
+                it
+                    ( "ends the state read as an unreadable identity naming the call and the output when the row carries "
+                        <> what
+                    )
+                    $ do
+                        (answer, _) <-
+                            readOver
+                                [withQuantity quantity (servedRow (stateReference, stateOutput))]
+                        case answer of
+                            Right (Left (IdentityUnreadable (BackendReadFailure reason))) -> do
+                                reason `shouldSatisfy` Text.isInfixOf "CallAssetUtxos"
+                                reason
+                                    `shouldSatisfy` Text.isInfixOf "Undecodable at $[0]['asset_list'][0].quantity"
+                            other ->
+                                expectationFailure
+                                    ( "not an unreadable identity naming the call: "
+                                        <> either show (const "another outcome") other
+                                    )
+
     it "keeps policy identity when asset names are equal" $ do
         source <- timeSource
         let (parent, _, output) = dependentPair True
@@ -1298,7 +1723,10 @@ spec = describe "Koios ledger provider constructor" $ do
             source <- timeSource
             let (parent, _, output) = dependentPair True
                 reference = TxIn (keyOf parent) (TxIx 0)
-                conflicting = output & valueTxOutL .~ MaryValue (Coin 123) (MultiAsset Map.empty)
+                conflicting =
+                    output
+                        & valueTxOutL
+                            %~ (\(MaryValue _ held) -> MaryValue (Coin 123) held)
                 client =
                     outputClient
                         [(reference, output), (reference, conflicting)]
@@ -1855,6 +2283,155 @@ spec = describe "Koios ledger provider constructor" $ do
         attemptsNamed twice `shouldBe` [2]
 
     it
+        "publishes the bytes of a submission the node accepted and the status and size alone of any other answer"
+        $ do
+            let submitted = keyOf (signedTx signedTransaction)
+                text = "SYNTHETIC-SUBMISSION-MARKER-3ac9d1" :: BS.ByteString
+                published state =
+                    [ result
+                    | Object event <- publicEvidence (providerEvents state)
+                    , Just (String "submission-exchange") <- [KM.lookup "kind" event]
+                    , Just (Object result) <- [KM.lookup "result" event]
+                    ]
+            (_, accepted) <-
+                submitExchanged
+                    (okJson [] (LBS.toStrict (encode (Wire.txIdHex submitted))))
+            map (KM.member "bodyHex") (published accepted) `shouldBe` [True]
+            forM_
+                [ Client.singleExchange (Right (Client.Answer 400 [] text))
+                , Client.singleExchange (Right (Client.Answer 500 [] text))
+                , okJson [] (LBS.toStrict (encode (Wire.txIdHex (txIdOfByte 0xaa))))
+                ]
+                $ \answered -> do
+                    (_, state) <- submitExchanged answered
+                    map (KM.member "bodyHex") (published state) `shouldBe` [False]
+                    map (KM.lookup "bodyOmitted") (published state)
+                        `shouldBe` [Just (Bool True)]
+                    LBS.toStrict (encode (publicEvidence (providerEvents state)))
+                        `shouldNotSatisfy` BS.isInfixOf text
+
+    it
+        "publishes nothing of a submission that never ended, whatever the node answered, and keeps the answer of the next one"
+        $ do
+            source <- timeSource
+            let submitted = keyOf (signedTx signedTransaction)
+                text = "SYNTHETIC-SUBMISSION-MARKER-aborted-71f2" :: BS.ByteString
+            calls <- newIORef (0 :: Int)
+            events <- newIORef []
+            let sink event = do
+                    count <- readIORef calls
+                    case event of
+                        SubmissionSettled _ _
+                            | count == 1 ->
+                                throwIO (userError "cut between the answer and its end")
+                        _ -> modifyIORef' events (event :)
+                transport _ = do
+                    modifyIORef' calls (+ 1)
+                    count <- readIORef calls
+                    pure $
+                        if count == 1
+                            then Client.singleExchange (Right (Client.Answer 400 [] text))
+                            else okJson [] (LBS.toStrict (encode (Wire.txIdHex submitted)))
+            runtime <- newIORuntime nullTracer sink
+            let provider =
+                    koiosProvider
+                        runtime
+                        (Network 1)
+                        (pure (Right source))
+                        (Client.Koios recordedConfig (Client.Transport transport))
+            cut <- raises (submitTx provider (Network 1) signedTransaction)
+            answer <- submitTx provider (Network 1) signedTransaction
+            cut `shouldBe` True
+            answer `shouldBe` SubmitAccepted submitted
+            published <- publicEvidence . reverse <$> readIORef events
+            let results =
+                    [ result
+                    | Object event <- published
+                    , Just (String "submission-exchange") <- [KM.lookup "kind" event]
+                    , Just (Object result) <- [KM.lookup "result" event]
+                    ]
+            map (KM.member "bodyHex") results `shouldBe` [False, True]
+            LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf text
+
+    it
+        "publishes nothing of a refused submission that overlaps an accepted one, whichever of them ends last"
+        $ do
+            source <- timeSource
+            let submitted = keyOf (signedTx signedTransaction)
+                text = "SYNTHETIC-SUBMISSION-MARKER-overlap-5e83" :: BS.ByteString
+                awaiting counter wanted = do
+                    reached <- timeout 10000000 (waitFor counter wanted)
+                    maybe
+                        (expectationFailure "the overlapping submissions never met")
+                        pure
+                        reached
+                waitFor counter wanted = do
+                    now <- readIORef counter
+                    if now >= wanted
+                        then pure ()
+                        else threadDelay 1000 >> waitFor counter wanted
+            events <- newIORef []
+            entered <- newIORef (0 :: Int)
+            exchanged <- newIORef (0 :: Int)
+            acceptedSettled <- newEmptyMVar
+            let sink event = do
+                    case event of
+                        SubmissionSettled _ _ -> do
+                            -- both exchanges are recorded before either submission ends,
+                            -- and the refused one is the last to end
+                            awaiting exchanged 2
+                            when (isRefusal event) (readMVar acceptedSettled)
+                        _ -> pure ()
+                    modifyIORef' events (event :)
+                    case event of
+                        SubmissionExchange{} -> modifyIORef' exchanged (+ 1)
+                        SubmissionSettled _ ReadAnswered -> void (tryPutMVar acceptedSettled ())
+                        _ -> pure ()
+                isRefusal = \case
+                    SubmissionSettled _ ReadRefused -> True
+                    _ -> False
+                transport _ = do
+                    ticket <- atomicModifyIORef' entered (\n -> (n + 1, n + 1))
+                    -- both submissions have begun before either node answers
+                    awaiting entered 2
+                    pure $
+                        if ticket == 1
+                            then Client.singleExchange (Right (Client.Answer 400 [] text))
+                            else okJson [] (LBS.toStrict (encode (Wire.txIdHex submitted)))
+            runtime <- newIORuntime nullTracer sink
+            let provider =
+                    koiosProvider
+                        runtime
+                        (Network 1)
+                        (pure (Right source))
+                        (Client.Koios recordedConfig (Client.Transport transport))
+                submit = do
+                    done <- newEmptyMVar
+                    _ <-
+                        forkIO
+                            ( caught (submitTx provider (Network 1) signedTransaction)
+                                >>= putMVar done
+                            )
+                    pure done
+                caught :: IO a -> IO (Either SomeException a)
+                caught = try
+            first <- submit
+            second <- submit
+            answers <-
+                mapM takeMVar [first, second] >>= mapM (either (fail . show) pure)
+            length [() | SubmitAccepted _ <- answers] `shouldBe` 1
+            published <- publicEvidence . reverse <$> readIORef events
+            let results =
+                    [ result
+                    | Object event <- published
+                    , Just (String "submission-exchange") <- [KM.lookup "kind" event]
+                    , Just (Object result) <- [KM.lookup "result" event]
+                    ]
+            length results `shouldBe` 2
+            length (filter (KM.member "bodyHex") results) `shouldBe` 1
+            LBS.toStrict (encode published) `shouldNotSatisfy` BS.isInfixOf text
+
+    it
         "cancels a stalled constructor window read under the public IO confirmation bound"
         $ do
             source <- timeSource
@@ -2099,13 +2676,11 @@ spec = describe "Koios ledger provider constructor" $ do
                 case result of
                     Right (Left (BackendReadFailure reason)) ->
                         reason
-                            `shouldBe` Text.pack
-                                ( show
-                                    ( Client.ClientFailure
-                                        Wire.CallTxInfo
-                                        1
-                                        (Client.NotRecorded "missing-query")
-                                    )
+                            `shouldBe` Client.publicFailure
+                                ( Client.ClientFailure
+                                    Wire.CallTxInfo
+                                    1
+                                    (Client.NotRecorded "missing-query")
                                 )
                     _ ->
                         expectationFailure "missing recorded answer became an output success"
@@ -2235,8 +2810,7 @@ submitExchanged exchanged = do
 attemptsNamed :: ProviderState -> [Int]
 attemptsNamed state =
     [ round n
-    | event <- providerEvents state
-    , Object fields <- [providerEventJson event]
+    | Object fields <- publicEvidence (providerEvents state)
     , Just (Number n) <- [KM.lookup "attempts" fields]
     ]
 
@@ -2292,11 +2866,25 @@ eventJson = \case
             , "session" .= identity
             , "refusal" .= show failure
             ]
-    SubmissionExchange request exchange ->
+    ReadStarted (SessionId identity) ->
+        object ["kind" .= ("read-started" :: Text), "session" .= identity]
+    ReadSettled (SessionId identity) end ->
+        object
+            [ "kind" .= ("read-settled" :: Text)
+            , "session" .= identity
+            , "end" .= show end
+            ]
+    SubmissionExchange _ request exchange ->
         object
             [ "kind" .= ("submission-exchange" :: Text)
             , "call" .= Wire.callName (Client.rawCall request)
             , "attempts" .= Client.exchangeAttempts exchange
+            ]
+    SubmissionSettled (SubmissionId number) end ->
+        object
+            [ "kind" .= ("submission-settled" :: Text)
+            , "submission" .= number
+            , "end" .= show end
             ]
     RawExchange (SessionId identity) request exchange ->
         let response = case Client.exchangeResult exchange of
@@ -2323,6 +2911,22 @@ eventJson = \case
                 , "attempts" .= Client.exchangeAttempts exchange
                 , "fixture" .= response
                 ]
+
+-- | Whether an action ends by an IO exception.
+raises :: IO a -> IO Bool
+raises action = either handled (const False) <$> try action
+  where
+    handled :: IOException -> Bool
+    handled _ = True
+
+-- | The result of each raw exchange of a public evidence.
+exchangeResults :: [Value] -> [KM.KeyMap Value]
+exchangeResults evidence =
+    [ result
+    | Object event <- evidence
+    , Just (String "raw-exchange") <- [KM.lookup "kind" event]
+    , Just (Object result) <- [KM.lookup "result" event]
+    ]
 
 seenJson :: Seen -> Value
 seenJson seen =

@@ -14,6 +14,7 @@ import Singular.Provider.Koios.Client qualified as Client
 import Singular.Provider.Koios.Provider
     ( ProviderEvent (..)
     , ProviderRuntime (..)
+    , SubmissionId (..)
     )
 import Singular.Registry.Evidence (SessionId (..))
 import Singular.Registry.Trace
@@ -44,6 +45,7 @@ newIORuntime
 newIORuntime tracer sink = do
     prefix <- isoNow
     state <- newIORef (0 :: Integer, Set.empty)
+    submissions <- newIORef (0 :: Integer)
     let identityText (SessionId identity) = identity
         observe event = do
             sink event
@@ -68,6 +70,10 @@ newIORuntime tracer sink = do
                                         (\(number, open) -> ((number, Set.delete identity open), ()))
                               )
             , sessionOpen = \identity -> Set.member identity . snd <$> readIORef state
+            , submissionIdentity =
+                atomicModifyIORef'
+                    submissions
+                    (\number -> (number + 1, SubmissionId number))
             , recordEvent = observe
             , measureRead = \identity name event action -> do
                 (result, _) <-
@@ -82,6 +88,7 @@ newIORuntime tracer sink = do
                                     , queryElapsed = ms
                                     , queryEnd = either QueryFailed (endOf . snd) end
                                     , queryWork = either (const Nothing) (workOf . snd) end
+                                    , queryRefusal = Nothing
                                     }
                         )
                         ( do

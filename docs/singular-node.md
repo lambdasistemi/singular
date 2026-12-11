@@ -643,8 +643,18 @@ With `--trace-format json`, or a `file:PATH` sink, each event is one JSON
 object on its own line, written as it happens: its `level` (`what` or `how`),
 its `scope` (outermost first) and its `event` with that event's fields, in
 full. The last line of every stream is `command-ended`, naming the command,
-the outcome class of its receipt and its elapsed time. No event carries a signing key or the text of a failure: a failure
-names only its type.
+the outcome class of its receipt and its elapsed time. No event carries a signing key or the message of a thrown
+exception: such a failure names only its type. A read the provider refuses by returning a refusal also carries, in a
+`refusal` field beside its class, the public rendering of that refusal, the same text the receipt's session evidence and the
+command's reason give: the failure, the call, the attempts and, when the service answered, its status. A message or body
+the service, the parser or the connection produced is never part of it. The raw exchange a receipt keeps holds an
+answer's headers and bytes only when the read that made it ended answered; for an answer the client refused, whatever its
+status, it names the status and the size of the body and nothing else. A failure of the machine's own files, an unreadable
+token file or time source, is named by its class, never by a path or by what the file held. The exchange of a submission
+follows the rule of a read: its answer's headers and bytes are part of the evidence only when the node accepted the
+transaction that was submitted, each submission settled by its own end even when submissions overlap. The pinned time source's own
+bytes, its genesis and era history, are part of a receipt only when the session validated the source, digests and content
+included; a source that is read and refused is named by the class of its refusal and its bytes are not published.
 
 ```sh
 open-datum fold --pending "$pending" --state-dir ./reg --blueprint onchain/plutus.json \

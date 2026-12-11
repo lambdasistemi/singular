@@ -40,6 +40,7 @@ import Data.ByteString.Lazy qualified as LBS
     ( fromStrict
     , toStrict
     )
+import Data.List (isInfixOf)
 import Data.Text qualified as Text (isInfixOf, pack)
 import Data.Text.Encoding (encodeUtf8)
 import Lens.Micro ((^.))
@@ -53,7 +54,9 @@ import Ouroboros.Consensus.HardFork.History.Summary
 import Singular.Registry.NetworkTime
     ( NetworkTime
     , NetworkTimeFailure
-        ( TimeBeforeHistory
+        ( InvalidEraHistory
+        , InvalidTimeGenesis
+        , TimeBeforeHistory
         , TimePastHorizon
         , TimeSourceMismatch
         , UnknownTimeNetwork
@@ -63,6 +66,8 @@ import Singular.Registry.NetworkTime
         )
     , NetworkTimeManifest
         ( NetworkTimeManifest
+        , timeEraHistorySha256
+        , timeGenesisSha256
         , timeHorizonSlot
         , timeProtocolMajor
         , timeSystemStartMs
@@ -74,6 +79,7 @@ import Singular.Registry.NetworkTime
         , validitySelectedUpper
         )
     , capValidityUpper
+    , generatedNetworkTime
     , ledgerHorizon
     , minimumValidityWindow
     , posixMsCeilingSlot
@@ -85,9 +91,11 @@ import Singular.Registry.TimeSource (networkDataFile)
 import Test.Hspec
     ( Spec
     , describe
+    , expectationFailure
     , it
     , shouldBe
     , shouldNotBe
+    , shouldNotSatisfy
     , shouldSatisfy
     )
 
@@ -559,5 +567,51 @@ spec = describe "Validity conversions from recorded preprod network data" $ do
         let altered = manifest{timeHorizonSlot = timeHorizonSlot manifest + 1}
         refusal (validateNetworkTime 1 altered genesis history)
             `shouldBe` Just (TimeSourceMismatch "conversion horizon")
+
+    it
+        "names a genesis that is no document by its class, and keeps the file's content out of the failure"
+        $ do
+            (manifest, _, history, _) <- loadNetworkFixture "devnet"
+            let garbled = encodeUtf8 (Text.pack (genesisMarker <> " is no genesis"))
+                pinned =
+                    manifest{timeGenesisSha256 = convert (hash garbled :: Digest SHA256)}
+            forM_
+                [ generatedNetworkTime
+                    42
+                    (timeProtocolMajor manifest)
+                    "source"
+                    garbled
+                    history
+                , validateNetworkTime 42 pinned garbled history
+                ]
+                $ \result -> case refusal result of
+                    Just failure@(InvalidTimeGenesis _) ->
+                        show failure `shouldNotSatisfy` isInfixOf genesisMarker
+                    other -> expectationFailure ("not a refused genesis: " <> show other)
+
+    it
+        "names an era history that is no document by its class, and keeps the file's content out of the failure"
+        $ do
+            (manifest, genesis, _, _) <- loadNetworkFixture "devnet"
+            let garbled = encodeUtf8 (Text.pack (historyMarker <> " is no history"))
+                pinned =
+                    manifest
+                        { timeEraHistorySha256 = convert (hash garbled :: Digest SHA256)
+                        }
+            forM_
+                [ generatedNetworkTime
+                    42
+                    (timeProtocolMajor manifest)
+                    "source"
+                    genesis
+                    garbled
+                , validateNetworkTime 42 pinned genesis garbled
+                ]
+                $ \result -> case refusal result of
+                    Just failure@(InvalidEraHistory _) ->
+                        show failure `shouldNotSatisfy` isInfixOf historyMarker
+                    other -> expectationFailure ("not a refused history: " <> show other)
   where
+    genesisMarker = "SYNTHETIC-GENESIS-d57a30"
+    historyMarker = "SYNTHETIC-HISTORY-8c1f4e"
     refusal = either Just (const Nothing)

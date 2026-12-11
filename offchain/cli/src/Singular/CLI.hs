@@ -32,7 +32,7 @@ import Singular.CLI.Command
     )
 import Singular.CLI.Finish (finishFor)
 import Singular.CLI.Inspect (neutralInspection, runReader)
-import Singular.CLI.Session (Env (..), openWriteSigner)
+import Singular.CLI.Session (Env (..), withOpenedSigner)
 import Singular.CLI.State (Host, neutralHost, runStateCreate)
 import Singular.CLI.Submit (submitBundleFor)
 import Singular.Registry.Application (Application)
@@ -60,7 +60,7 @@ runHosted host program env = \case
             (envTracer env)
             "registry create"
             (stateCreateReceipt a)
-            ( openWriteSigner (stateCreateWrite a) >>= \ws ->
+            ( withOpenedSigner (stateCreateWrite a) $ \ws ->
                 runStateCreate
                     "registry create"
                     env

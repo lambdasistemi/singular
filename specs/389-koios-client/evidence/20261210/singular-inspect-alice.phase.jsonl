@@ -1,0 +1,17 @@
+{"binding":"Unbound","phase":"view","session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:32.451Z"}
+{"duration_ms":0.317,"outcome":"ok","phase":"query","query":"network-time","session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:32.452Z"}
+{"answer_size":1,"bytes":7598,"calls":1,"duration_ms":397.284,"outcome":"ok","phase":"query","query":"genesis","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:32.849Z"}
+{"answer_size":0,"bytes":2,"calls":1,"duration_ms":262.585,"outcome":"ok","phase":"query","query":"asset_utxos","rows":0,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:33.113Z"}
+{"answer_size":1,"bytes":956,"calls":1,"duration_ms":342.713,"outcome":"ok","phase":"query","query":"asset_utxos","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:33.456Z"}
+{"answer_size":3,"bytes":430,"calls":1,"duration_ms":244.998,"outcome":"ok","phase":"query","query":"asset_txs","rows":3,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:33.701Z"}
+{"answer_size":1,"bytes":77322,"calls":1,"duration_ms":417.892,"outcome":"ok","phase":"query","query":"tx_info","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:34.120Z"}
+{"answer_size":1,"bytes":2280,"calls":1,"duration_ms":56.402,"outcome":"ok","phase":"query","query":"tx_cbor","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:34.179Z"}
+{"answer_size":1,"bytes":119980,"calls":1,"duration_ms":211.828,"outcome":"ok","phase":"query","query":"tx_info","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:34.392Z"}
+{"answer_size":1,"bytes":77322,"calls":1,"duration_ms":393.18,"outcome":"ok","phase":"query","query":"tx_info","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:34.789Z"}
+{"answer_size":1,"bytes":2280,"calls":1,"duration_ms":106.88,"outcome":"ok","phase":"query","query":"tx_cbor","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:34.898Z"}
+{"answer_size":1,"bytes":2754,"calls":1,"duration_ms":253.789,"outcome":"ok","phase":"query","query":"tx_cbor","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:35.152Z"}
+{"answer_size":1,"bytes":114752,"calls":1,"duration_ms":437.428,"outcome":"ok","phase":"query","query":"tx_info","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:35.591Z"}
+{"answer_size":1,"bytes":119980,"calls":1,"duration_ms":510.777,"outcome":"ok","phase":"query","query":"tx_info","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:36.105Z"}
+{"answer_size":1,"bytes":2754,"calls":1,"duration_ms":332.417,"outcome":"ok","phase":"query","query":"tx_cbor","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:36.441Z"}
+{"answer_size":1,"bytes":2262,"calls":1,"duration_ms":60.771,"outcome":"ok","phase":"query","query":"tx_cbor","rows":1,"session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:36.503Z"}
+{"phase":"view-release","session":"koios-2026-12-10T05:06:32.451Z-0","ts":"2026-12-10T05:06:36.505Z"}

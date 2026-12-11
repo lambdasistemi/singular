@@ -1,0 +1,10 @@
+open-datum: --preview is not accepted by create
+Usage: open-datum create [--config FILE] [--state-dir DIR] --blueprint FILE
+       [--seed TXID#IX] [--process-time MS] [--reclaim-time MS]
+       [--booking-width MS] [--registration-cost LOVELACE] [--minimum-tip
+       LOVELACE] --koios-url URL --network-magic N [--koios-token-file FILE]
+       [--network-time DIR] [--vault FILE [--passphrase-fd N] |
+       --wallet-address ADDR --bundle FILE | --wallet-skey FILE]
+       [--confirm-timeout SECONDS] [--receipt FILE] [--trace LEVEL]
+       [--trace-to SINK] [--trace-format FORMAT]
+Try 'open-datum create --help'.

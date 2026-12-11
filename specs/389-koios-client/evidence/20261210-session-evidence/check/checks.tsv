@@ -1,0 +1,60 @@
+inspect-alice	evidence-present	PASS	the trace opened 1 session(s) and the field is of type array with 1 session(s) and 7 fact(s)
+inspect-alice	every-evidence-session-is-one-the-provider-opened	PASS	receipt sessions the trace never opened: []
+inspect-alice	trace-and-phase-log-saw-the-same-sessions	PASS	trace 1, phase log 1
+inspect-alice	every-session-is-unbound-in-the-observations-and-in-the-receipt	PASS	binding kinds
+inspect-alice	receipt-binding-is-the-binding-the-trace-names	PASS	per session
+inspect-alice	facts-belong-to-their-session-network-and-binding	PASS	network 1
+inspect-alice	every-fact-is-unverified-with-its-reason-or-refused-with-its-refusal	PASS	verdicts {"Unverified":7}
+inspect-alice	no-fact-has-a-kind-this-check-does-not-know	PASS	[]
+inspect-alice	every-read-the-provider-traced-has-a-fact	PASS	traced provider reads: 0; facts: 7 (facts exceed traced reads where a builder reads through the capabilities directly, or one composed query records a fact per component)
+inspect-alice	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor	PASS	traced failure classes: []
+inspect-alice	the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced	PASS	traced exchanges: 14; raw exchanges in the receipt: 14
+inspect-alice	a-session-without-evidence-made-no-http-exchange	PASS	sessions without evidence: []
+create	evidence-present	PASS	the trace opened 6 session(s) and the field is of type array with 5 session(s) and 40 fact(s)
+create	every-evidence-session-is-one-the-provider-opened	PASS	receipt sessions the trace never opened: []
+create	trace-and-phase-log-saw-the-same-sessions	PASS	trace 6, phase log 6
+create	every-session-is-unbound-in-the-observations-and-in-the-receipt	PASS	binding kinds
+create	receipt-binding-is-the-binding-the-trace-names	PASS	per session
+create	facts-belong-to-their-session-network-and-binding	PASS	network 1
+create	every-fact-is-unverified-with-its-reason-or-refused-with-its-refusal	PASS	verdicts {"Unverified":40}
+create	no-fact-has-a-kind-this-check-does-not-know	PASS	[]
+create	every-read-the-provider-traced-has-a-fact	PASS	traced provider reads: 33; facts: 40 (facts exceed traced reads where a builder reads through the capabilities directly, or one composed query records a fact per component)
+create	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor	PASS	traced failure classes: []
+create	the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced	PASS	traced exchanges: 52; raw exchanges in the receipt: 52
+create	a-session-without-evidence-made-no-http-exchange	PASS	sessions without evidence: ["Z-5"]
+insert	evidence-present	PASS	the trace opened 5 session(s) and the field is of type array with 4 session(s) and 48 fact(s)
+insert	every-evidence-session-is-one-the-provider-opened	PASS	receipt sessions the trace never opened: []
+insert	trace-and-phase-log-saw-the-same-sessions	PASS	trace 5, phase log 5
+insert	every-session-is-unbound-in-the-observations-and-in-the-receipt	PASS	binding kinds
+insert	receipt-binding-is-the-binding-the-trace-names	PASS	per session
+insert	facts-belong-to-their-session-network-and-binding	PASS	network 1
+insert	every-fact-is-unverified-with-its-reason-or-refused-with-its-refusal	PASS	verdicts {"Unverified":48}
+insert	no-fact-has-a-kind-this-check-does-not-know	PASS	[]
+insert	every-read-the-provider-traced-has-a-fact	PASS	traced provider reads: 37; facts: 48 (facts exceed traced reads where a builder reads through the capabilities directly, or one composed query records a fact per component)
+insert	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor	PASS	traced failure classes: []
+insert	the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced	PASS	traced exchanges: 62; raw exchanges in the receipt: 62
+insert	a-session-without-evidence-made-no-http-exchange	PASS	sessions without evidence: ["Z-4"]
+update	evidence-present	PASS	the trace opened 3 session(s) and the field is of type array with 3 session(s) and 7 fact(s)
+update	every-evidence-session-is-one-the-provider-opened	PASS	receipt sessions the trace never opened: []
+update	trace-and-phase-log-saw-the-same-sessions	PASS	trace 3, phase log 3
+update	every-session-is-unbound-in-the-observations-and-in-the-receipt	PASS	binding kinds
+update	receipt-binding-is-the-binding-the-trace-names	PASS	per session
+update	facts-belong-to-their-session-network-and-binding	PASS	network 1
+update	every-fact-is-unverified-with-its-reason-or-refused-with-its-refusal	PASS	verdicts {"Refused":2,"Unverified":5}
+update	no-fact-has-a-kind-this-check-does-not-know	PASS	[]
+update	every-read-the-provider-traced-has-a-fact	PASS	traced provider reads: 7; facts: 7 (facts exceed traced reads where a builder reads through the capabilities directly, or one composed query records a fact per component)
+update	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor	PASS	traced failure classes: ["MissingOutput","MissingOutput"]
+update	the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced	PASS	traced exchanges: 10; raw exchanges in the receipt: 10
+update	a-session-without-evidence-made-no-http-exchange	PASS	sessions without evidence: []
+terminate	evidence-present	PASS	the trace opened 3 session(s) and the field is of type array with 3 session(s) and 7 fact(s)
+terminate	every-evidence-session-is-one-the-provider-opened	PASS	receipt sessions the trace never opened: []
+terminate	trace-and-phase-log-saw-the-same-sessions	PASS	trace 3, phase log 3
+terminate	every-session-is-unbound-in-the-observations-and-in-the-receipt	PASS	binding kinds
+terminate	receipt-binding-is-the-binding-the-trace-names	PASS	per session
+terminate	facts-belong-to-their-session-network-and-binding	PASS	network 1
+terminate	every-fact-is-unverified-with-its-reason-or-refused-with-its-refusal	PASS	verdicts {"Refused":2,"Unverified":5}
+terminate	no-fact-has-a-kind-this-check-does-not-know	PASS	[]
+terminate	every-read-the-provider-traced-has-a-fact	PASS	traced provider reads: 7; facts: 7 (facts exceed traced reads where a builder reads through the capabilities directly, or one composed query records a fact per component)
+terminate	every-failure-the-provider-traced-has-a-refused-fact-with-the-traced-constructor	PASS	traced failure classes: ["MissingOutput","MissingOutput"]
+terminate	the-raw-exchanges-in-the-receipt-are-the-exchanges-the-provider-traced	PASS	traced exchanges: 10; raw exchanges in the receipt: 10
+terminate	a-session-without-evidence-made-no-http-exchange	PASS	sessions without evidence: []

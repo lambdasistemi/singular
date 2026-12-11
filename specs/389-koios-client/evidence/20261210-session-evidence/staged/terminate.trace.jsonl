@@ -1,0 +1,33 @@
+{"command":"terminate","event":"command-started","level":"what","scope":[]}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-0","view":"session"}
+{"elapsedMs":0.189,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-0","size":null,"source":"Koios"}
+{"elapsedMs":662.409,"event":"exchange","level":"how","name":"cli_protocol_params","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-0","size":1,"source":"Koios","work":{"bytes":19560,"calls":1,"rows":1}}
+{"elapsedMs":938.753,"event":"query","level":"how","name":"protocolParameters","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-0","size":null,"source":"Koios"}
+{"elapsedMs":4.0e-3,"event":"query","level":"how","name":"networkTime","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-0","size":null,"source":"Koios"}
+{"elapsedMs":939.041,"event":"query","level":"how","name":"protocolMajorGuard","outcome":"answered","scope":[],"session":null,"size":1,"source":"local"}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-0","view":"session"}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","view":"session"}
+{"elapsedMs":0.198,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","size":null,"source":"Koios"}
+{"elapsedMs":271.398,"event":"exchange","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","size":1,"source":"Koios","work":{"bytes":214,"calls":1,"rows":1}}
+{"elapsedMs":271.804,"event":"query","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","size":null,"source":"Koios"}
+{"elapsedMs":335.441,"event":"exchange","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","size":1,"source":"Koios","work":{"bytes":214,"calls":1,"rows":1}}
+{"elapsedMs":335.829,"event":"query","level":"how","name":"tip","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","size":null,"source":"Koios"}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-1","view":"session"}
+{"elapsedMs":608.673,"event":"fetched","level":"how","outcome":"done","reads":["journal transactions"],"scope":[],"source":"Koios"}
+{"binding":"Unbound","event":"backend-view-opened","level":"how","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","view":"session"}
+{"elapsedMs":0.258,"event":"exchange","level":"how","name":"network-time","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":null,"source":"Koios"}
+{"elapsedMs":342.796,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":1,"source":"Koios","work":{"bytes":46794,"calls":1,"rows":1}}
+{"elapsedMs":293.9,"event":"exchange","level":"how","name":"address_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":2,"source":"Koios","work":{"bytes":1913,"calls":1,"rows":2}}
+{"elapsedMs":639.268,"errorClass":"MissingOutput","event":"query","level":"how","name":"outputs","outcome":"failed","refusal":"MissingOutput (TxIn (TxId {unTxId = SafeHash \"f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742\"}) (TxIx {unTxIx = 0}))","scope":[{"transaction":"terminate"}],"session":"koios-2026-12-10T15:10:33.994Z-2","source":"Koios"}
+{"elapsedMs":334.474,"event":"exchange","level":"how","name":"reference_script_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":1,"source":"Koios","work":{"bytes":166,"calls":1,"rows":1}}
+{"elapsedMs":77.065,"event":"exchange","level":"how","name":"utxo_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":1,"source":"Koios","work":{"bytes":442,"calls":1,"rows":1}}
+{"elapsedMs":120.563,"event":"exchange","level":"how","name":"tx_cbor","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":1,"source":"Koios","work":{"bytes":20436,"calls":1,"rows":1}}
+{"elapsedMs":533.509,"event":"query","level":"how","name":"outputs","outcome":"answered","scope":[{"transaction":"terminate"}],"session":"koios-2026-12-10T15:10:33.994Z-2","size":1,"source":"Koios"}
+{"elapsedMs":311.134,"event":"exchange","level":"how","name":"tx_info","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":1,"source":"Koios","work":{"bytes":46794,"calls":1,"rows":1}}
+{"elapsedMs":353.009,"event":"exchange","level":"how","name":"address_utxos","outcome":"answered","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","size":2,"source":"Koios","work":{"bytes":1913,"calls":1,"rows":2}}
+{"elapsedMs":666.803,"errorClass":"MissingOutput","event":"query","level":"how","name":"outputs","outcome":"failed","refusal":"MissingOutput (TxIn (TxId {unTxId = SafeHash \"f1ee3c1bc45b479526673a5245c833d370fb48fea4337c1b15ac89a2d3ae2742\"}) (TxIx {unTxIx = 0}))","scope":[{"transaction":"terminate"}],"session":"koios-2026-12-10T15:10:33.994Z-2","source":"Koios"}
+{"elapsedMs":1839.925,"errorClass":"CommandFailure","event":"tx-built","level":"how","outcome":"failed","scope":[{"transaction":"terminate"}],"step":"terminate"}
+{"event":"backend-view-released","level":"how","scope":[],"session":"koios-2026-12-10T15:10:33.994Z-2","view":"session"}
+{"elapsedMs":1840.997,"errorClass":"CommandFailure","event":"fetched","level":"how","outcome":"failed","reads":["wallet outputs","live holding","reference scripts"],"scope":[{"transaction":"terminate"}],"source":"Koios"}
+{"errorClass":"CommandFailure","event":"refused","kind":"client","level":"what","scope":[{"transaction":"terminate"}]}
+{"command":"terminate","elapsedMs":3401.724,"event":"command-ended","level":"what","outcome":"client-refusal","scope":[]}

@@ -16,6 +16,7 @@ import Data.Text qualified as Text
 import Singular.Provider.Koios.Provider
     ( ProviderEvent
     , ProviderRuntime (..)
+    , SubmissionId (..)
     )
 import Singular.Registry.Evidence (SessionId (..))
 
@@ -23,10 +24,11 @@ data ProviderState = ProviderState
     { nextSessionNumber :: Integer
     , openSessions :: Set.Set SessionId
     , providerEvents :: [ProviderEvent]
+    , nextSubmissionNumber :: Integer
     }
 
 initialProviderState :: ProviderState
-initialProviderState = ProviderState 0 Set.empty []
+initialProviderState = ProviderState 0 Set.empty [] 0
 
 {- | Every acquisition allocates a fresh identity, then releases it before
 returning. No IORef, external clock or process state is involved.
@@ -61,6 +63,10 @@ stateRuntimeIn select replace =
                 )
             pure result
         , sessionOpen = \identity -> gets (Set.member identity . openSessions . select)
+        , submissionIdentity = do
+            number <- gets (nextSubmissionNumber . select)
+            update (\state -> state{nextSubmissionNumber = number + 1})
+            pure (SubmissionId number)
         , recordEvent = \event ->
             update
                 (\state -> state{providerEvents = providerEvents state <> [event]})
