@@ -36,6 +36,9 @@ flowchart LR
   hand. A key the recording carries and the facade does not emit fails the test.
 - **values-from-the-block**: the time is the start of the block's slot in seconds, and the epoch is the epoch of that
   slot, computed the way the facade already computes them for `/api/v1/tip` and `/api/v1/asset_txs`.
+- **no-invented-location**: when the facade cannot compute the epoch or the time of a block, the `tx_cbor` or `tx_info`
+  answer fails, as the `tip` answer does today. It never omits the row or a key and never writes a placeholder value.
+- **follower-unaffected**: the archive document the chain follower publishes for each block gains no new way to fail.
 - **can-fail**: the test fails on the base commit and passes after the change. It uses no network.
 - **hosted**: the test runs in a hosted CI job.
 
