@@ -962,15 +962,20 @@ compatibilityRows = describe "the compatibility record" $ do
                 -- A release of another contract is not asked: its commands do not serve
                 -- the contract the record reads as this release's, and they answer
                 -- differently by design.
-                ownReleases = case recordOwn record of
-                    Just own | Released tags <- contractsOf table own -> NE.toList tags
-                    _ -> []
-                servesOwn = filter (`elem` ownReleases) listed
-            servesOwn `shouldMatchList` ownReleases
-            forM_
-                (installedTag table record : "v99.0.0" : above <> servesOwn)
-                $ \tag ->
-                    disagreements tag table record `shouldBe` []
+                ownReleases =
+                    maybe [] singularReleases (recordOwn record >>= applicationOf table)
+                -- The same releases read from the rows by value, not through the lookup.
+                rowsForOwn =
+                    [ r
+                    | row <- applicationRows table
+                    , Just (appliedStatePolicy row) == recordOwn record
+                    , r <- singularReleases row
+                    ]
+                asked = installedTag table record : "v99.0.0" : above <> ownReleases
+            ownReleases `shouldMatchList` rowsForOwn
+            forM_ rowsForOwn (`shouldSatisfy` (`elem` asked))
+            forM_ asked $ \tag ->
+                disagreements tag table record `shouldBe` []
     it
         "reads as this release the contract the library derives from the packaged state program"
         $ withRecord
