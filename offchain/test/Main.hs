@@ -47,6 +47,7 @@ import Singular.Registry.OneViewSpec qualified (spec)
 import Singular.Registry.PhaseLogSpec qualified (spec)
 import Singular.Registry.PlainJsonSpec qualified (spec)
 import Singular.Registry.Private.ArchiveSpec qualified (spec)
+import Singular.Registry.Private.FacadeRowsSpec qualified (spec)
 import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
@@ -154,6 +155,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.Private.Archive" [History, Recovery])
         Singular.Registry.Private.ArchiveSpec.spec
+    describe
+        (tagged "Singular.Registry.Private.FacadeRows" [Provider])
+        Singular.Registry.Private.FacadeRowsSpec.spec
     describe
         (tagged "Singular.Registry.Private.SmokeObserver" [Provider])
         Singular.Registry.Private.SmokeObserverSpec.spec
