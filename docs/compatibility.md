@@ -21,7 +21,7 @@ Every row is computed from the release table, which the releases after v0.15.0 c
 
 | Where the rows come from | Value |
 |---|---|
-| The release table, `offchain/singular-ledger-provider/data/contracts/state-contracts.json`, SHA-256 | `e451ee737500fb25ab92a2eafd05db68c619ea48ffd8ac8459c8e1e8473e8ac9` |
+| The release table, `offchain/singular-ledger-provider/data/contracts/state-contracts.json`, SHA-256 | `5c63c15ce0a36eb6d3eea466631e5a28cf9a7fc9ceb4c31a3e56da41707667d2` |
 | Application policy of the request validator with the state validator's hash applied, in the blueprint this release carries | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` |
 | State contract these commands derive | `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` |
 
@@ -29,7 +29,7 @@ The commands of this release print the same answer. The off-chain test suite com
 
 ## Release by release
 
-The table names 24 releases and 8 state contracts. Each release has one row, oldest first. A release the table leaves out is listed with its reason: its contract is not recorded, so no release is known to serve its registries.
+The table names 25 releases and 9 state contracts. Each release has one row, oldest first. A release the table leaves out is listed with its reason: its contract is not recorded, so no release is known to serve its registries.
 
 | Release | State contract | Registries made by it are served by |
 |---|---|---|
@@ -57,8 +57,9 @@ The table names 24 releases and 8 state contracts. Each release has one row, old
 | v0.19.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
 | v1.0.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
 | v1.1.0 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
+| v1.2.0 | `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` | this release |
 
-No release listed above is read as this release.
+This release serves the registries of 1 release listed above.
 
 ## Contracts with no release
 
@@ -75,7 +76,7 @@ A registry is made by a state script and an application. A state script that tak
 | Applied state policy | Application policy | Singular releases | Application releases | Registries made by it are served by |
 |---|---|---|---|---|
 | `499291dbc77fb84b590e4f2d728788aa06191627a2c5c95b6bc4d679` | `67bb50e5aab678b9955e1d8981050a14e0f93da912b3a8b4a7161ca7` | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | v0.17.0, v0.18.0, v0.19.0, v1.0.0, v1.1.0 | the release [v1.1.0](https://github.com/lambdasistemi/singular/releases/tag/v1.1.0) |
-| `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` | none | none | this release |
+| `f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a` | `e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5` | v1.2.0 | v1.2.0 | this release |
 
 ## Regenerate this page
 
