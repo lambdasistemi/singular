@@ -462,8 +462,13 @@ test-suite cage-tests
     Singular.Registry.PlainJsonSpec
     Singular.Registry.Private.Archive
     Singular.Registry.Private.ArchiveSpec
+    Singular.Registry.Private.EpochParameters
+    Singular.Registry.Private.Facade
+    Singular.Registry.Private.FacadeRowsSpec
     Singular.Registry.Private.SmokeObserver
     Singular.Registry.Private.SmokeObserverSpec
+    Singular.Registry.Private.Source
+    Singular.Registry.Private.TimePublication
     Singular.Registry.ProviderSpec
     Singular.Registry.RawChainFixture
     Singular.Registry.ReferencedOutputsSpec
@@ -507,6 +512,7 @@ test-suite cage-tests
     , cardano-crypto-class
     , cardano-ledger-allegra
     , cardano-ledger-alonzo
+    , cardano-ledger-byron
     , cardano-ledger-api
     , cardano-ledger-binary
     , cardano-ledger-conway
@@ -518,6 +524,8 @@ test-suite cage-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
+    , case-insensitive
+    , chain-follower
     , cborg
     , containers
     , contra-tracer
@@ -525,11 +533,14 @@ test-suite cage-tests
     , directory
     , filepath
     , hspec
+    , http-types
     , memory
     , microlens
     , mtl
     , mts:mpf-write
     , ouroboros-consensus
+    , ouroboros-consensus:cardano
+    , ouroboros-consensus:protocol
     , ouroboros-network:api
     , plutus-core
     , plutus-ledger-api
@@ -549,6 +560,8 @@ test-suite cage-tests
     , text
     , time
     , unix
+    , wai
+    , warp
 
   -- #389: the loopback Koios server (warp) needs the threaded runtime.
   ghc-options:      -threaded "-with-rtsopts=-T"

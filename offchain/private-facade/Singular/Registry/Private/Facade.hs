@@ -10,6 +10,9 @@ module Singular.Registry.Private.Facade
     , GenesisFunding (..)
     , ProtocolStart (..)
     , HeaderPoint
+    , SlotLocator
+    , networkLocator
+    , archiveAnswer
     , withGeneratedFacade
     , withGeneratedFacadeAt
     , withRestartableGeneratedFacade
@@ -792,17 +795,7 @@ answer server request body
                 (timeFactsOf source)
             )
         archive <- readIORef (serverArchive server)
-        context <-
-            either
-                throwIO
-                pure
-                ( generatedNetworkTime
-                    42
-                    (getVersion (pvMajor (sourceParameters source ^. ppProtocolVersionL)))
-                    "private HTTP LSQ"
-                    (serverGenesis server)
-                    (sourceEraHistory source)
-                )
+        context <- networkTimeFrom server (timeFactsOf source)
         let json value = pure (status200, [], encode value, sourceValue source)
             archiveRows blocks values = do
                 blockValues <-
@@ -838,8 +831,7 @@ answer server request body
                     ) -> do
                         let EpochNo epoch = sourceEpoch source
                         header <- pointHash point
-                        milliseconds <-
-                            either throwIO pure (slotStartMs context slot)
+                        seconds <- slotSeconds context slot
                         json
                             ( toJSON
                                 [ object
@@ -847,7 +839,7 @@ answer server request body
                                     , "hash" .= header
                                     , "block_height" .= height
                                     , "epoch_no" .= epoch
-                                    , "block_time" .= (milliseconds `div` 1000)
+                                    , "block_time" .= seconds
                                     ]
                                 ]
                             )
@@ -1208,8 +1200,9 @@ answerOutputs server request body = do
                 )
 
 {- | These endpoints consume confirmed full-block material only. A fresh
-whole-UTxO/parameter acquisition contributes no fact to their answer.
-Current output visibility is checked separately by address_utxos.
+acquisition contributes the time facts that place a block, and only when an
+asked transaction is in the archive; it reads no UTxO. Current output
+visibility is checked separately by address_utxos.
 -}
 answerArchive
     :: Server
@@ -1218,6 +1211,55 @@ answerArchive
     -> IO (Status, [(HeaderName, ByteString)], LBS.ByteString, Value)
 answerArchive server request body = do
     archive <- readIORef (serverArchive server)
+    archiveAnswer
+        ( networkLocator
+            <$> (readTimeSourceFacts (serverLSQ server) >>= networkTimeFrom server)
+        )
+        archive
+        request
+        body
+
+{- | The network's own conversions for a slot of the generated chain, from the
+time facts a fresh acquisition returned; no UTxO is read for them.
+-}
+networkTimeFrom :: Server -> TimeSourceFacts -> IO NetworkTime
+networkTimeFrom server facts =
+    either
+        throwIO
+        pure
+        ( generatedNetworkTime
+            42
+            ( getVersion
+                (pvMajor (timeSourceParameters facts ^. ppProtocolVersionL))
+            )
+            "private HTTP LSQ"
+            (serverGenesis server)
+            (timeSourceEraHistory facts)
+        )
+
+{- | Where a slot of the chain lies in time: the epoch it belongs to and the
+second its slot starts, counted from the Unix epoch. A slot the network cannot
+place has no answer.
+-}
+type SlotLocator = SlotNo -> IO (Word64, Integer)
+
+networkLocator :: NetworkTime -> SlotLocator
+networkLocator context slot = do
+    epoch <- epochFor context slot
+    seconds <- slotSeconds context slot
+    pure (epoch, seconds)
+
+{- | The answer of the archive endpoints for the archive and the locator they
+are given. The locator is asked only by the endpoints whose rows place a block
+in time.
+-}
+archiveAnswer
+    :: IO SlotLocator
+    -> Archive
+    -> Request
+    -> ByteString
+    -> IO (Status, [(HeaderName, ByteString)], LBS.ByteString, Value)
+archiveAnswer locator archive request body = do
     asked <- jsonField "_tx_hashes" body
     let material =
             [ (block, tx)
@@ -1240,19 +1282,29 @@ answerArchive server request body = do
             pure (status200, headers, encode value, origin)
     case rawPathInfo request of
         "/api/v1/tx_info" -> do
-            hashes <- traverse (archivedHash . archivedPoint . fst) material
+            placed <- placedBlocks locator material
             rows
-                [ transactionValue blockHashText block tx
-                | ((block, tx), blockHashText) <- zip material hashes
+                [ transactionValueWith
+                    ["epoch_no" .= epoch, "tx_timestamp" .= seconds]
+                    blockHashText
+                    block
+                    tx
+                | ((block, tx), (blockHashText, epoch, seconds)) <- zip material placed
                 ]
-        "/api/v1/tx_cbor" ->
+        "/api/v1/tx_cbor" -> do
+            placed <- placedBlocks locator material
             rows
                 [ object
                     [ "tx_hash" .= Wire.txIdHex (archivedId tx)
                     , "cbor" .= hex (archivedCBOR tx)
                     , "valid_contract" .= archivedValid tx
+                    , "block_hash" .= blockHashText
+                    , "block_height" .= archivedHeight block
+                    , "epoch_no" .= epoch
+                    , "absolute_slot" .= archivedSlot block
+                    , "tx_timestamp" .= seconds
                     ]
-                | (_, tx) <- material
+                | ((block, tx), (blockHashText, epoch, seconds)) <- zip material placed
                 ]
         "/api/v1/tx_status" -> do
             let latest = maximum (0 : map archivedHeight (archiveBlocks archive))
@@ -1274,6 +1326,12 @@ answerArchive server request body = do
                 , origin
                 )
         _ -> fail "private facade archive endpoint is not mapped"
+
+-- | The second a slot starts, counted from the Unix epoch, as the network places it.
+slotSeconds :: NetworkTime -> SlotNo -> IO Integer
+slotSeconds context slot = do
+    milliseconds <- either throwIO pure (slotStartMs context slot)
+    pure (milliseconds `div` 1000)
 
 epochFor :: NetworkTime -> SlotNo -> IO Word64
 epochFor context slot = do
@@ -1394,28 +1452,60 @@ outputValue historical (TxIn identity (TxIx index)) output =
   where
     MaryValue (Coin amount) (MultiAsset assets) = output ^. valueTxOutL
 
+-- | The blocks of the rows, placed; the locator is asked only when there is a row.
+placedBlocks
+    :: IO SlotLocator
+    -> [(ArchivedBlock, ArchivedTransaction)]
+    -> IO [(Text, Word64, Integer)]
+placedBlocks _ [] = pure []
+placedBlocks locator material = do
+    locate <- locator
+    traverse (placeBlock locate . fst) material
+
+{- | The hash of a block with the epoch and the second it starts in, which the
+rows naming its transactions carry. A block the locator cannot place has no
+answer.
+-}
+placeBlock
+    :: SlotLocator -> ArchivedBlock -> IO (Text, Word64, Integer)
+placeBlock locate block = do
+    blockHashText <- archivedHash (archivedPoint block)
+    (epoch, seconds) <- locate (archivedSlot block)
+    pure (blockHashText, epoch, seconds)
+
+-- | What the archive document of a followed block holds for a transaction.
 transactionValue
     :: Text -> ArchivedBlock -> ArchivedTransaction -> Value
-transactionValue blockHashText block tx =
-    object
-        [ "tx_hash" .= Wire.txIdHex (archivedId tx)
-        , "block_height" .= archivedHeight block
-        , "block_hash" .= blockHashText
-        , "absolute_slot" .= archivedSlot block
-        , "inputs"
-            .= [ outputValue True reference output
-               | (reference, output) <- Map.toAscList (archivedInputs tx)
+transactionValue = transactionValueWith []
+
+-- | The transaction as a tx_info row, with the given keys besides its own.
+transactionValueWith
+    :: [(Key, Value)]
+    -> Text
+    -> ArchivedBlock
+    -> ArchivedTransaction
+    -> Value
+transactionValueWith extra blockHashText block tx =
+    object $
+        extra
+            <> [ "tx_hash" .= Wire.txIdHex (archivedId tx)
+               , "block_height" .= archivedHeight block
+               , "block_hash" .= blockHashText
+               , "absolute_slot" .= archivedSlot block
+               , "inputs"
+                    .= [ outputValue True reference output
+                       | (reference, output) <- Map.toAscList (archivedInputs tx)
+                       ]
+               , "reference_inputs"
+                    .= [ outputValue True reference output
+                       | (reference, output) <- Map.toAscList (archivedReferences tx)
+                       ]
+               , "outputs"
+                    .= [ outputValue True reference output
+                       | (reference, output) <- archivedBodyOutputs tx
+                       ]
+               , "valid_contract" .= archivedValid tx
                ]
-        , "reference_inputs"
-            .= [ outputValue True reference output
-               | (reference, output) <- Map.toAscList (archivedReferences tx)
-               ]
-        , "outputs"
-            .= [ outputValue True reference output
-               | (reference, output) <- archivedBodyOutputs tx
-               ]
-        , "valid_contract" .= archivedValid tx
-        ]
 
 blockValue :: ArchivedBlock -> IO Value
 blockValue block = do
