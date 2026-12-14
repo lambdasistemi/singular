@@ -959,12 +959,16 @@ compatibilityRows = describe "the compatibility record" $ do
                 above = case tagNumbers newest of
                     major : minor : _ -> [tagOf [major, minor + 1, 0], tagOf [major + 1, 0, 0]]
                     _ -> []
+                -- A release of another contract is not asked: its commands do not serve
+                -- the contract the record reads as this release's, and they answer
+                -- differently by design.
+                ownReleases = case recordOwn record of
+                    Just own | Released tags <- contractsOf table own -> NE.toList tags
+                    _ -> []
+                servesOwn = filter (`elem` ownReleases) listed
+            servesOwn `shouldMatchList` ownReleases
             forM_
-                ( installedTag table record
-                    : "v99.0.0"
-                    : above
-                        <> [r | installedTag table record == packageTag, r <- listed]
-                )
+                (installedTag table record : "v99.0.0" : above <> servesOwn)
                 $ \tag ->
                     disagreements tag table record `shouldBe` []
     it
