@@ -959,14 +959,23 @@ compatibilityRows = describe "the compatibility record" $ do
                 above = case tagNumbers newest of
                     major : minor : _ -> [tagOf [major, minor + 1, 0], tagOf [major + 1, 0, 0]]
                     _ -> []
-            forM_
-                ( installedTag table record
-                    : "v99.0.0"
-                    : above
-                        <> [r | installedTag table record == packageTag, r <- listed]
-                )
-                $ \tag ->
-                    disagreements tag table record `shouldBe` []
+                -- A release of another contract is not asked: its commands do not serve
+                -- the contract the record reads as this release's, and they answer
+                -- differently by design.
+                ownReleases =
+                    maybe [] singularReleases (recordOwn record >>= applicationOf table)
+                -- The same releases read from the rows by value, not through the lookup.
+                rowsForOwn =
+                    [ r
+                    | row <- applicationRows table
+                    , Just (appliedStatePolicy row) == recordOwn record
+                    , r <- singularReleases row
+                    ]
+                asked = installedTag table record : "v99.0.0" : above <> ownReleases
+            ownReleases `shouldMatchList` rowsForOwn
+            forM_ rowsForOwn (`shouldSatisfy` (`elem` asked))
+            forM_ asked $ \tag ->
+                disagreements tag table record `shouldBe` []
     it
         "reads as this release the contract the library derives from the packaged state program"
         $ withRecord
