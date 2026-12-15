@@ -89,6 +89,7 @@ removedVariables =
     , "CKERI_NETWORK_MAGIC"
     , "SINGULAR_VAULT"
     , "SINGULAR_PASSPHRASE"
+    , "SINGULAR_WALLET_SKEY"
     ]
 
 removedKeys :: [String]
@@ -208,8 +209,7 @@ spec = describe "the wallet command tree and its shared settings" $ do
                 let said = signerOf (parseInvocationFrom sources line')
                 said `shouldSatisfy` isInfixOf "SignerVault \"file.vault\""
                 said `shouldSatisfy` isInfixOf "bob"
-        it
-            "the payment key file comes from the wallet configuration file the shared settings name" $
+        it "the key file comes from the wallet file" $
             withSystemTempDirectory "wallet-mount" $ \dir -> do
                 let file = dir </> "wallet.yaml"
                     line' = create <> ["--wallet-config", file]
@@ -256,6 +256,20 @@ spec = describe "the wallet command tree and its shared settings" $ do
                     create
                 )
                 `shouldSatisfy` isInfixOf "SignerKeyFile \"alice.skey\""
+        it "the old key variable beside the shared one is refused by name" $
+            parseInvocationFrom
+                ( Sources
+                    ( chain
+                        <> [ ("SINGULAR_WALLET_SKEY", "old.skey")
+                           , ("CWT_SIGNING_KEY", "new.skey")
+                           ]
+                    )
+                    (Right [])
+                )
+                create
+                `shouldSatisfy` \case
+                    Left (RemovedSetting "SINGULAR_WALLET_SKEY") -> True
+                    _ -> False
         it "is refused under its old flag, by name" $
             parseInvocationFrom
                 (Sources chain (Right []))

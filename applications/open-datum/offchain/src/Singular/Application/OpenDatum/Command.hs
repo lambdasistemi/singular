@@ -638,8 +638,9 @@ parseOpenDatumCommandWithEnvironment environment args =
 
 refuseObsoleteEnvironment :: [(String, String)] -> Either CLIError ()
 refuseObsoleteEnvironment environment =
-    when (isJust (lookup "SINGULAR_NODE_SOCKET" environment)) $
-        Left (RemovedSetting "SINGULAR_NODE_SOCKET")
+    forM_ ["SINGULAR_NODE_SOCKET", "SINGULAR_WALLET_SKEY"] $ \name ->
+        when (isJust (lookup name environment)) $
+            Left (RemovedSetting name)
 
 {- | A whole command line: the command, and the tracing it asks for with
 @--trace@, @--trace-to@ and @--trace-format@. Every command takes the three.
@@ -722,6 +723,8 @@ renderCLIError :: CLIError -> String
 renderCLIError = \case
     RemovedSetting "--wallet-skey" ->
         "--wallet-skey was removed: the payment key file is a setting of the wallet library, given as --signing-key FILE, as CWT_SIGNING_KEY, or in the wallet configuration file"
+    RemovedSetting "SINGULAR_WALLET_SKEY" ->
+        "SINGULAR_WALLET_SKEY was removed: the payment key file is a setting of the wallet library, given as --signing-key FILE, as CWT_SIGNING_KEY, or in the wallet configuration file"
     RemovedSetting name ->
         name
             <> " was removed: singular uses Koios through --koios-url and optional --koios-token-file"

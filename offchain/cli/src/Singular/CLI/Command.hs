@@ -586,6 +586,8 @@ renderCLIErrorFor :: String -> CLIError -> String
 renderCLIErrorFor program = \case
     RemovedSetting "--wallet-skey" ->
         "--wallet-skey was removed: the payment key file is a setting of the wallet library, given as --signing-key FILE, as CWT_SIGNING_KEY, or in the wallet configuration file"
+    RemovedSetting "SINGULAR_WALLET_SKEY" ->
+        "SINGULAR_WALLET_SKEY was removed: the payment key file is a setting of the wallet library, given as --signing-key FILE, as CWT_SIGNING_KEY, or in the wallet configuration file"
     RemovedSetting name
         | name == "SINGULAR_NODE_SOCKET" || take 2 name == "--" ->
             name
@@ -821,6 +823,7 @@ retiredEnvironment =
     , "CKERI_NETWORK_MAGIC"
     , "SINGULAR_VAULT"
     , "SINGULAR_PASSPHRASE"
+    , "SINGULAR_WALLET_SKEY"
     ]
 
 {- | The retired settings that are still set, for a command line that is not

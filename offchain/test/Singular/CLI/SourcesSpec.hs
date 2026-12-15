@@ -341,8 +341,7 @@ spec = describe "the settings given by the environment and a config file" $ do
             forM_ typedOnly $ \name ->
                 read' (object [Key.fromString name .= String "x"])
                     `shouldSatisfy` mentions ["cannot come from a file", name]
-        it
-            "refuse the payment key file as a wallet setting, naming where it is given" $
+        it "refuse the key file as a wallet setting" $
             read' (object ["signing-key" .= String "alice.skey"])
                 `shouldSatisfy` mentions
                     [ "is a wallet setting, not a setting of this file"
@@ -350,8 +349,7 @@ spec = describe "the settings given by the environment and a config file" $ do
                     , "CWT_SIGNING_KEY"
                     , "wallet configuration file"
                     ]
-        it
-            "refuse the removed key of the payment key file, by name, naming where it is given" $
+        it "refuse the removed key file name" $
             read' (object ["wallet-skey" .= String "alice.skey"])
                 `shouldSatisfy` mentions
                     [ "wallet-skey"

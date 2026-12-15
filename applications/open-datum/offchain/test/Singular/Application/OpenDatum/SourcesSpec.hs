@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -219,20 +220,33 @@ spec = describe "the settings given by the environment and a config file" $ do
                     `shouldSatisfy` either
                         (const False)
                         (isInfixOf "SignerKeyFile \"file.skey\"" . show)
-        it
-            "is refused under its old flag by name, naming where it is given now" $ do
-            parseOpenDatumInvocation [] (bare <> ["--wallet-skey", "alice.skey"])
+        it "the old key variable beside the shared one is refused by name" $
+            parseOpenDatumInvocation
+                [ ("SINGULAR_WALLET_SKEY", "old.skey")
+                , ("CWT_SIGNING_KEY", "new.skey")
+                ]
+                bare
                 `shouldSatisfy` either
-                    ( \refusal ->
-                        all
-                            (`isInfixOf` renderCLIError refusal)
-                            [ "--wallet-skey"
-                            , "--signing-key"
-                            , "CWT_SIGNING_KEY"
-                            , "wallet configuration file"
-                            ]
+                    ( \case
+                        RemovedSetting "SINGULAR_WALLET_SKEY" -> True
+                        _ -> False
                     )
                     (const False)
+        it
+            "is refused under its old flag by name, naming where it is given now"
+            $ do
+                parseOpenDatumInvocation [] (bare <> ["--wallet-skey", "alice.skey"])
+                    `shouldSatisfy` either
+                        ( \refusal ->
+                            all
+                                (`isInfixOf` renderCLIError refusal)
+                                [ "--wallet-skey"
+                                , "--signing-key"
+                                , "CWT_SIGNING_KEY"
+                                , "wallet configuration file"
+                                ]
+                        )
+                        (const False)
     describe "the vault" $ do
         let bare =
                 words "insert"
