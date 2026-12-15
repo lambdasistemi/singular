@@ -196,7 +196,7 @@ import Singular.Registry.TxBuilder.Internal
     , scriptHashBytes
     )
 import Singular.Registry.Wallet
-    ( Wallet (walletAddr, walletSignKey)
+    ( Wallet (walletAddr)
     , bech32Address
     , loadWallet
     )
@@ -516,7 +516,12 @@ commandLine rig registry args
             <> ["--wallet-skey" | wantsKey]
             <> [rigKey rig | wantsKey]
   where
-    wantsKey = not (any (`elem` args) ["--wallet-address", "--bundle", "--signing-key-vault"])
+    wantsKey =
+        not
+            ( any
+                (`elem` args)
+                ["--wallet-address", "--bundle", "--signing-key-vault"]
+            )
 
 -- ---------------------------------------------------------
 -- --application-policy (#528)
@@ -638,7 +643,7 @@ externalArgs rig bundlePath =
     ]
 
 selfPayment :: Wallet -> Cage.Outputs -> SignedTx
-selfPayment wallet held = signTx (walletSignKey wallet) (mkBasicTx body)
+selfPayment wallet held = signTx wallet (mkBasicTx body)
   where
     fee = Coin 1_000_000
     value = foldMap ((^. valueTxOutL) . snd) held

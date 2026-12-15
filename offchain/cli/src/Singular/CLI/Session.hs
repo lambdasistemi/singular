@@ -46,6 +46,7 @@ module Singular.CLI.Session
     , StagedRun (..)
     , StagedEnd (..)
     , openSigner
+    , walletOfOpenedKey
     , openWriteSigner
     , withOpenedSigner
     , reportSeen
@@ -111,6 +112,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.Foldable (toList)
+import Data.Functor.Identity (runIdentity)
 import Data.IORef
     ( IORef
     , modifyIORef'
@@ -127,6 +129,7 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
+import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 import System.IO (SeekMode (..))
 import System.Posix.IO
@@ -142,6 +145,7 @@ import System.Posix.IO.ByteString (fdWrite)
 import System.Posix.Unistd (fileSynchronise)
 import System.Timeout (timeout)
 
+import Cardano.Crypto.DSIGN (rawDeserialiseVerKeyDSIGN)
 import Cardano.Crypto.Hash.Blake2b (Blake2b_256)
 import Cardano.Crypto.Hash.Class (hashToBytes, hashWith)
 import Cardano.Ledger.Address (Addr (..))
@@ -153,13 +157,41 @@ import Cardano.Ledger.Api.Tx.Body
     , referenceInputsTxBodyL
     , vldtTxBodyL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..))
+import Cardano.Ledger.BaseTypes (Network (..), StrictMaybe (..))
 import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Core (eraProtVerHigh)
+import Cardano.Ledger.Credential
+    ( Credential (..)
+    , StakeReference (..)
+    )
 import Cardano.Ledger.Hashes (extractHash)
+import Cardano.Ledger.Keys (VKey (..), hashKey)
 import Cardano.Ledger.TxIn (TxId (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Sign
+    ( DetachedWitness (..)
+    , TxBodyBytes (..)
+    , signTxBody
+    )
+import Cardano.Wallet.Tools.Vault.Payload
+    ( IdentitySelector (..)
+    , OpenedKey
+    , signerFromKey
+    , verificationKey
+    )
+import Cardano.Wallet.Tools.Wallet.Passphrase
+    ( PassphraseChoice (..)
+    , passphraseVariable
+    , variableRefusal
+    )
+import Cardano.Wallet.Tools.Wallet.Settings qualified as Lib
+    ( SignerSource (..)
+    )
+import Cardano.Wallet.Tools.Wallet.Signer qualified as Lib
+    ( openSigner
+    , resolveSigner
+    )
 import Singular.Registry.Ledger (Coin (..), ConwayEra)
 
 import Singular.CLI.Command
@@ -172,6 +204,7 @@ import Singular.CLI.Failure
     , Reported (..)
     , failWith
     , failWithFields
+    , ioReason
     , markedLike
     , reportedOf
     )
@@ -185,12 +218,6 @@ import Singular.CLI.Harness
     , harnessSubmission
     , holdAfterSubmit
     , holdBeforeLock
-    )
-import Singular.CLI.Passphrase
-    ( Confirmation (AskOnce)
-    , readPassphrase
-    , renderPassphraseRefusal
-    , sourceFor
     )
 import Singular.CLI.Receipt
     ( BundleState (..)
@@ -208,8 +235,7 @@ import Singular.CLI.Receipt
     )
 import Singular.CLI.Reconcile (reconcileBundles, renderPoint)
 import Singular.CLI.Sign
-    ( SignRefusal (..)
-    , bundleWitnesses
+    ( bundleWitnesses
     , renderSignRefusal
     )
 import Singular.CLI.Submit (submitInMemory)
@@ -234,7 +260,6 @@ import Singular.CLI.Trace
     , what
     , within
     )
-import Singular.CLI.Vault (ioReason, openVault)
 import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Bundle
     ( Bundle (..)
@@ -278,7 +303,6 @@ import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
     , loadWallet
-    , walletFromSignKey
     )
 
 -- | The environment over Koios, its mechanics and reads traced into this tracer.
@@ -649,7 +673,7 @@ signerWallet dir magic = \case
         let addr = walletAddr wallet
         (,,) addr Nothing . Just
             <$> newStagedRun dir (T.pack (bech32Address addr)) (SignFromVault wallet)
-    SignerVault vault _ -> unopenedVault vault
+    SignerVault vault _ _ -> unopenedVault vault
 
 -- | A staged run with nothing collected yet.
 newStagedRun :: FilePath -> Text -> StagedEnd -> IO StagedRun
@@ -668,6 +692,28 @@ newStagedRun dir signer end = do
             , srToken = token
             , srSeen = seen
             }
+
+{- | The wallet a key of the wallet library signs for: its enterprise address on
+the network the magic names, and the library's signer for the signatures. The
+key stays inside the signing function, never printed.
+-}
+walletOfOpenedKey :: Word32 -> OpenedKey -> Wallet
+walletOfOpenedKey magic key =
+    Wallet
+        { walletAddr =
+            Addr network (KeyHashObj (hashKey (VKey verification))) StakeRefNull
+        , walletNetwork = network
+        , walletSignBody = \body ->
+            let DetachedWitness rawKey rawSignature =
+                    runIdentity (signTxBody (signerFromKey key) (TxBodyBytes body))
+            in  (rawKey, rawSignature)
+        }
+  where
+    network = if magic == 764824073 then Mainnet else Testnet
+    verification =
+        fromMaybe
+            (error "walletOfOpenedKey: the key has no verification key")
+            (rawDeserialiseVerKeyDSIGN (verificationKey key))
 
 {- | A vault the command did not open: only the four registry writes open
 one, before anything else of the run, so any other command signing from
@@ -694,23 +740,27 @@ their address.
 -}
 openSigner :: Word32 -> Signer -> IO (Either String (Signer, Addr))
 openSigner magic = \case
-    SignerVault vault descriptor -> do
-        chosen <- sourceFor magic descriptor
-        asked <- either (pure . Left) (readPassphrase AskOnce) chosen
-        case asked of
-            Left refusal -> pure (Left (renderPassphraseRefusal refusal))
-            Right passphrase -> do
-                sealed <- try @IOException (BS.readFile vault)
-                pure $ case sealed of
-                    Left _ -> Left (notOpened vault)
-                    Right bytes -> case openVault passphrase bytes of
-                        Left _ -> Left (notOpened vault)
-                        Right key ->
-                            let wallet = walletFromSignKey magic key
-                            in  Right
+    SignerVault vault descriptor identity -> do
+        variable <- fmap BC.pack <$> lookupEnv passphraseVariable
+        let source =
+                Lib.SignerVault
+                    vault
+                    (PassphraseChoice descriptor variable)
+                    (IdentitySelector <$> identity)
+        case Lib.resolveSigner magic source of
+            Left refusal ->
+                Left <$> variableRefusal [passphraseVariable] refusal
+            Right resolved ->
+                Lib.openSigner resolved >>= \case
+                    Left why -> pure (Left (vault <> ": " <> T.unpack why))
+                    Right (key, _) ->
+                        let wallet = walletOfOpenedKey magic key
+                        in  pure
+                                ( Right
                                     ( SignerVaultOpened (OpenedVault wallet)
                                     , walletAddr wallet
                                     )
+                                )
     opened@(SignerVaultOpened (OpenedVault wallet)) ->
         pure (Right (opened, walletAddr wallet))
     external@(SignerExternal given _) ->
@@ -721,8 +771,6 @@ openSigner magic = \case
             Left io -> Left (path <> ": " <> ioReason io)
             Right (Left (ErrorCall said)) -> Left (takeWhile (/= '\n') said)
             Right (Right wallet) -> Right (keyFile, walletAddr wallet)
-  where
-    notOpened = renderSignRefusal . SignVaultNotOpened
 
 {- | Open the vault a write names, once and before anything else of the run
 is read or written, by 'openSigner'; a refusal is a client refusal. Every
@@ -730,7 +778,7 @@ other signer is left as it is.
 -}
 openWriteSigner :: WriteSettings -> IO WriteSettings
 openWriteSigner ws = case writeSigner ws of
-    vault@(SignerVault _ _) ->
+    vault@(SignerVault{}) ->
         openSigner (providerMagic (writeProvider ws)) vault
             >>= either
                 (failWith ClientRefusal)
@@ -1322,7 +1370,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
             (\ms end -> TxSigned step txid (Just fee) ms (ended end))
             $ do
                 signing <- case wcWallet wc of
-                    Just loaded -> pure (signTx (walletSignKey loaded) unsigned)
+                    Just loaded -> pure (signTx loaded unsigned)
                     Nothing ->
                         failWith
                             ClientRefusal
@@ -1757,7 +1805,7 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
         either
             (failWith ClientRefusal . renderSignRefusal)
             pure
-            (bundleWitnesses bundle (walletSignKey wallet))
+            (bundleWitnesses bundle wallet)
     sent <-
         try @CommandFailure
             (submitInMemory env settings bundle bytes witnesses)
@@ -1937,4 +1985,4 @@ loadSignerWallet magic = \case
         either (failWith ClientRefusal) pure (signerAddress given)
             >>= \addr -> pure (addr, Nothing)
     SignerVaultOpened (OpenedVault wallet) -> pure (walletAddr wallet, Nothing)
-    SignerVault vault _ -> unopenedVault vault
+    SignerVault vault _ _ -> unopenedVault vault

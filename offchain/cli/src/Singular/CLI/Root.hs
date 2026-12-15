@@ -49,6 +49,7 @@ import Singular.CLI.Command
     , refuseRetiredSettings
     , renderCLIErrorFor
     )
+import Singular.CLI.Failure (ioReason)
 import Singular.CLI.Options (builtinCommand)
 import Singular.CLI.Packaged
     ( Packaged (..)
@@ -58,7 +59,6 @@ import Singular.CLI.Packaged
     )
 import Singular.CLI.Session (Env, koiosEnv)
 import Singular.CLI.Trace (Trace, withTracing)
-import Singular.CLI.Vault (ioReason)
 import Singular.CLI.WalletMount (runWalletTree)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, hIsTerminalDevice, hPutStrLn, stderr)

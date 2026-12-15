@@ -751,7 +751,7 @@ data Answer = Accepted Text | Refused Text Text
 -- | Sign with the wallet, submit, and wait only when it was accepted.
 answerTo :: Env -> ConwayTx -> IO Answer
 answerTo env tx = do
-    let signed = signTx (walletSignKey (envWallet env)) tx
+    let signed = signTx (envWallet env) tx
     capSubmit (envCaps env) signed >>= \case
         SubmitAccepted txid -> do
             capConfirm (envCaps env) (signedTx signed)
@@ -839,7 +839,7 @@ keepBatch out env session tx = do
     timeDirectory <- measurementFlag env "--network-time"
     inputs <- forM (Set.toAscList (evaluationInputs tx)) $ \reference ->
         (,) reference <$> outputAt session reference
-    let signed = signedTx (signTx (walletSignKey (envWallet env)) tx)
+    let signed = signedTx (signTx (envWallet env) tx)
     BatchMeasurement.keep destination timeDirectory signed inputs
     (stateIn, _, root) <- findState env session
     replayed <- seedOf env session stateIn root

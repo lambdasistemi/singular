@@ -183,7 +183,7 @@ import Singular.Registry.Private.EpochParameters (epochParameters)
 import Singular.Registry.Private.Source
 import Singular.Registry.Private.TimePublication (publishTime)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Wait (tryOutcome)
 import System.Directory
     ( createDirectoryIfMissing
@@ -516,7 +516,7 @@ bootstrapGenesis server = withinStartup $ do
                 (MaryValue (Coin amount) (MultiAsset Map.empty))
         transaction =
             signedTx
-                ( signTx
+                ( signTxWithKey
                     genesisSignKey
                     ( mkBasicTx
                         ( mkBasicTxBody

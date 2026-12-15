@@ -150,7 +150,7 @@ stateCreateLeaf =
                 [ "singular registry create --blueprint plutus.json \\"
                 , "    --application-policy <policy> \\"
                 , "    " <> preprodExample <> " \\"
-                , "    --vault alice.vault"
+                , "    --signing-key-vault alice.vault"
                 ]
             , leafNotes = exitStatuses
             }

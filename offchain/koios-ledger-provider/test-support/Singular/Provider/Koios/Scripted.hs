@@ -46,14 +46,14 @@ import Singular.Provider.Koios.Client
     , Transport (..)
     , singleExchange
     )
-import Singular.Registry.Signing (SignedTx, signTx)
+import Singular.Registry.Signing (SignedTx, signTxWithKey)
 
 {- | An empty transaction with a real witness from a deterministic test key.
 It exercises signed serialization, not ledger acceptance or funding.
 -}
 signedTransaction :: SignedTx
 signedTransaction =
-    signTx
+    signTxWithKey
         (genKeyDSIGN (mkSeedFromBytes (BS.replicate 32 1)))
         (mkBasicTx mkBasicTxBody)
 

@@ -20,10 +20,12 @@ module Singular.CLI.Failure
     , failWith
     , failWithFields
     , Env (..)
+    , ioReason
     ) where
 
 import Control.Exception
     ( Exception (..)
+    , IOException
     , SomeException (..)
     , throwIO
     )
@@ -31,6 +33,11 @@ import Control.Tracer (Tracer)
 import Data.Aeson (Value)
 import Data.Text (Text)
 import Data.Typeable (cast)
+import System.IO.Error
+    ( ioeGetErrorString
+    , isDoesNotExistError
+    , isPermissionError
+    )
 
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.Trace (Trace)
@@ -109,3 +116,12 @@ data Env = Env
         -> (Capabilities Cage.NoWitness IO -> IO a)
         -> IO a
     }
+
+{- | Why a file operation failed, as a person says it: the cause alone,
+never the library's name for it.
+-}
+ioReason :: IOException -> String
+ioReason e
+    | isDoesNotExistError e = "it does not exist"
+    | isPermissionError e = "permission denied"
+    | otherwise = ioeGetErrorString e

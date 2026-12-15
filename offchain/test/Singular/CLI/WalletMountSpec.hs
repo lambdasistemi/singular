@@ -92,7 +92,12 @@ removedVariables =
 
 removedKeys :: [String]
 removedKeys =
-    ["koios-url", "koios-token-file", "network-magic", "network-time", "vault"]
+    [ "koios-url"
+    , "koios-token-file"
+    , "network-magic"
+    , "network-time"
+    , "vault"
+    ]
 
 spec :: Spec
 spec = describe "the wallet command tree and its shared settings" $ do
@@ -171,7 +176,10 @@ spec = describe "the wallet command tree and its shared settings" $ do
         it "comes from the variable of the shared settings" $
             signerOf
                 ( parseInvocationFrom
-                    (Sources (chain <> [("CWT_SIGNING_KEY_VAULT", "alice.vault")]) (Right []))
+                    ( Sources
+                        (chain <> [("CWT_SIGNING_KEY_VAULT", "alice.vault")])
+                        (Right [])
+                    )
                     create
                 )
                 `shouldSatisfy` isInfixOf "SignerVault \"alice.vault\""

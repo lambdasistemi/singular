@@ -173,7 +173,6 @@ library registry-cli
     Singular.CLI.ManagedState
     Singular.CLI.Options
     Singular.CLI.Packaged
-    Singular.CLI.Passphrase
     Singular.CLI.Payload
     Singular.CLI.Plan
     Singular.CLI.Promise
@@ -193,7 +192,6 @@ library registry-cli
     Singular.CLI.Submit
     Singular.CLI.Trace
     Singular.CLI.TrieTrace
-    Singular.CLI.Vault
     Singular.CLI.Version
     Singular.CLI.WalletMount
 
@@ -229,6 +227,7 @@ library registry-cli
     , opt-env-conf                      ^>=0.13
     , path
     , plutus-core
+    , cardano-wallet-tools
     , cardano-wallet-tools:wallet
     , safe-coloured-text
     , singular-registry
@@ -523,6 +522,7 @@ test-suite cage-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools
     , cardano-wallet-tools:wallet
     , case-insensitive
     , chain-follower
@@ -742,6 +742,10 @@ executable vault-seal
   build-depends:
     , base                              >=4.14 && <5
     , bytestring
+    , base16-bytestring
+    , cardano-crypto-class
+    , cardano-wallet-tools
+    , text
     , singular-ledger-provider
     , singular-registry:registry-cli
 

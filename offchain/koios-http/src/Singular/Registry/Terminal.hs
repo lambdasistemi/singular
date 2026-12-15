@@ -183,7 +183,7 @@ withWritesObserved = withReadsObserved
 submitWithWallet
     :: Wallet -> Capabilities w IO -> ConwayTx -> IO ConwayTx
 submitWithWallet wallet capabilities unsigned = do
-    let signed = signTx (walletSignKey wallet) unsigned
+    let signed = signTx wallet unsigned
     capSubmit capabilities signed >>= \case
         SubmitAccepted _ -> pure ()
         SubmitRefused reason -> throwIO (ErrorCall ("tx rejected: " <> show reason))

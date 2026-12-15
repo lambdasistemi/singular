@@ -79,7 +79,7 @@ path until the command opens it, once, into 'SignerVaultOpened'.
 data Signer
     = SignerKeyFile FilePath
     | SignerExternal Text FilePath
-    | SignerVault FilePath (Maybe Int)
+    | SignerVault FilePath (Maybe Int) (Maybe Text)
     | SignerVaultOpened OpenedVault
     deriving stock (Eq, Show)
 
@@ -154,7 +154,8 @@ commonFlagGroup =
     , "--confirm-timeout"
     , "--wallet-address"
     , "--bundle"
-    , "--vault"
+    , "--signing-key-vault"
+    , "--vault-identity"
     , "--passphrase-fd"
     , "--outputs-at"
     , "--fund-input"
@@ -384,8 +385,9 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
     let keyNamed = flagValue "--wallet-skey" flags
         addressNamed = flagValue "--wallet-address" flags
         bundleNamed = flagValue "--bundle" flags
-        vaultNamed = flagValue "--vault" flags
+        vaultNamed = flagValue "--signing-key-vault" flags
         descriptorNamed = flagValue "--passphrase-fd" flags
+        identityNamed = flagValue "--vault-identity" flags
     case (keyNamed, addressNamed) of
         (Just _, Just _) ->
             Left
@@ -398,13 +400,13 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
         (Just _, Just _, _) ->
             Left
                 ( bad
-                    "--vault"
+                    "--signing-key-vault"
                     "cannot be combined with --wallet-skey: a write takes exactly one signer"
                 )
         (Just _, _, Just _) ->
             Left
                 ( bad
-                    "--vault"
+                    "--signing-key-vault"
                     "cannot be combined with --wallet-address: a write takes exactly one signer"
                 )
         _ -> Right ()
@@ -412,7 +414,13 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
         Left
             ( bad
                 "--passphrase-fd"
-                "is meaningless without --vault: name the vault too"
+                "is meaningless without --signing-key-vault: name the vault too"
+            )
+    when (isJust identityNamed && isNothing vaultNamed) $
+        Left
+            ( bad
+                "--vault-identity"
+                "is meaningless without --signing-key-vault: name the vault too"
             )
     case (addressNamed, bundleNamed) of
         (Just _, Nothing) ->
@@ -470,11 +478,13 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
             SignerExternal given bundle
                 <$ first (bad "--wallet-address") (signerAddress given)
         (Nothing, Nothing, Nothing, Just vault) ->
-            SignerVault vault <$> case descriptorNamed of
+            ( SignerVault vault <$> case descriptorNamed of
                 Nothing -> Right Nothing
                 Just spelling -> case readMaybe spelling of
                     Just n | n >= 0 -> Right (Just n)
                     _ -> Left (bad "--passphrase-fd" "not a descriptor number")
+            )
+                <*> Right (Text.pack <$> identityNamed)
         _ ->
             Left
                 (unsafe ("partially configured write: no signer; " <> writeNeeds))
@@ -493,7 +503,7 @@ signer, last.
 writeNeeds :: String
 writeNeeds =
     "a write needs --koios-url, --network-magic and a signer: \
-    \--vault FILE (recommended), or --wallet-address ADDR with \
+    \--signing-key-vault FILE (recommended), or --wallet-address ADDR with \
     \--bundle FILE, or --wallet-skey FILE (a supported signer)"
 
 {- | The form the payload file of a command is written in: what

@@ -33,7 +33,7 @@ import Singular.Registry.Private.Facade
     )
 import Singular.Registry.ProviderSettings (ProviderSettings)
 import Singular.Registry.Terminal (withWritesObserved)
-import Singular.Registry.Wallet (Wallet (..))
+import Singular.Registry.Wallet (Wallet (..), walletFromSignKey)
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -52,7 +52,7 @@ withDevnetSource
     -> IO a
 withDevnetSource action = do
     directory <- genesisDir
-    let wallet = Wallet genesisAddr genesisSignKey Testnet
+    let wallet = (walletFromSignKey 42 genesisSignKey){walletAddr = genesisAddr}
         run observer =
             withGeneratedFacade FundGenesis directory observer $ \start facade ->
                 withRecordedWrites (facadeSettings facade) $ \caps ->

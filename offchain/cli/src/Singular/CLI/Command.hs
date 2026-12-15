@@ -387,7 +387,7 @@ commandOver program environment (Raw ws allFlags) = do
     -- command that writes nothing refuses it by name rather than ignore it.
     refuseWalletSettings words' flags =
         unless (words' `elem` registryWrites) $
-            forM_ ["--vault", "--passphrase-fd"] $ \flag ->
+            forM_ ["--signing-key-vault", "--vault-identity", "--passphrase-fd"] $ \flag ->
                 when (isJust (lookup flag flags)) $
                     Left
                         ( BadValue
@@ -427,7 +427,8 @@ commandOver program environment (Raw ws allFlags) = do
         , "--network-magic"
         , "--koios-token-file"
         , "--network-time"
-        , "--vault"
+        , "--signing-key-vault"
+        , "--vault-identity"
         , "--passphrase-fd"
         , "--wallet-address"
         , "--bundle"
@@ -769,6 +770,10 @@ loadInvocationSourcesFor binary environment args =
                             (programName (binaryProgram binary))
                             environment
                             (rawFlags raw)
+                            ( takesSigner
+                                (binaryProgram binary)
+                                (fst (resolvePath (binaryProgram binary) (rawWords raw)))
+                            )
                     else pure (Right [])
             pure $ case shared of
                 Right said ->
@@ -786,7 +791,9 @@ loadInvocationSourcesFor binary environment args =
 when set: the node socket, and every name the network and the Koios provider
 were read from before the wallet library's shared settings took them over.
 The shared settings are @CWT_KOIOS_URL@, @CWT_KOIOS_TOKEN_FILE@,
-@CWT_NETWORK_MAGIC@ and @CWT_NETWORK_TIME@.
+@CWT_NETWORK_MAGIC@ and @CWT_NETWORK_TIME@. The vault
+and its passphrase moved the same way: @CWT_SIGNING_KEY_VAULT@ and
+@CWT_PASSPHRASE@.
 -}
 retiredEnvironment :: [String]
 retiredEnvironment =
@@ -798,6 +805,8 @@ retiredEnvironment =
     , "CKERI_KOIOS_URL"
     , "CKERI_KOIOS_TOKEN_FILE"
     , "CKERI_NETWORK_MAGIC"
+    , "SINGULAR_VAULT"
+    , "SINGULAR_PASSPHRASE"
     ]
 
 {- | The retired settings that are still set, for a command line that is not
@@ -826,6 +835,14 @@ refuseRetiredSettings environment =
 {- | Whether a command reads the shared settings of the wallet library: it
 declares one of the flags they own.
 -}
+takesSigner :: Program -> [String] -> Bool
+takesSigner program path = case leafAt program path of
+    Just leaf ->
+        any
+            ((== "--signing-key-vault") . flagName)
+            (shapeFlags (leafShape leaf))
+    Nothing -> False
+
 takesSharedSettings :: Program -> [String] -> Bool
 takesSharedSettings program path = case leafAt program path of
     Just leaf ->

@@ -110,7 +110,7 @@ import Singular.Registry.Signing
     ( SignedTx
     , assembleSigned
     , detachedWitness
-    , signTx
+    , signTxWithKey
     , signedTx
     )
 import Singular.Registry.Submit
@@ -545,7 +545,7 @@ spec = do
                 let body = twoSignerBody
                     -- an envelope that already holds a witness nobody
                     -- supplied for the assembly: another signer's
-                    preWitnessed = signedTx (signTx strangerKey body)
+                    preWitnessed = signedTx (signTxWithKey strangerKey body)
                     sealed = assembleSigned preWitnessed [keyWitnessOf fixedKey body]
                 witnessKeysOf sealed `shouldBe` [verKeyOf fixedKey]
                 witnessKeysOf sealed `shouldNotContain` [verKeyOf strangerKey]

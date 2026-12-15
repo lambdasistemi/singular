@@ -144,7 +144,7 @@ run out flags = do
                         )
                         >>= either (fail . show) pure
                 evaluated <- Services.evaluateTx session tx
-                let signed = signTx (walletSignKey wallet) tx
+                let signed = signTx wallet tx
                     bytes = serialize' (signedTx signed)
                 BS.writeFile (outputDirectory <> "/" <> name <> ".cbor") bytes
                 node <- submit caps (signedTx signed) (capSubmit caps signed)
@@ -232,7 +232,7 @@ publishMissing caps wallet scripts = do
     case referencesPublication next of
         Nothing -> pure []
         Just publication -> do
-            let signed = signTx (walletSignKey wallet) (publicationTx publication)
+            let signed = signTx wallet (publicationTx publication)
             accepted <- capSubmit caps signed
             answer <- case accepted of
                 SubmitAccepted identity -> do

@@ -21,14 +21,14 @@ one. A path inside it means what the same path on a command line means:
 relative to where the command runs.
 
 A signer is one of a choice, so a setting that sits in one is never joined to
-the others: a vault from the environment or the file with a key file or an
+the others: a vault from the environment or the wallet configuration file with a key file or an
 external signer on the line is refused, naming both, and a preview, which
 signs nothing, takes none from either.
 
 A passphrase is not a setting of either: the vault's stays on a descriptor or
 a prompt, and a file that names one is refused. The environment variable
-@SINGULAR_PASSPHRASE@ is read where the vault is opened, not here, and only for
-a development network ("Singular.CLI.Passphrase").
+@CWT_PASSPHRASE@ is read where the vault is opened, not here, and only for
+a development network (the wallet library's rule).
 -}
 module Singular.CLI.Sources
     ( Sources (..)
@@ -287,6 +287,13 @@ configFromValue program path = \case
     entry (key, value) = case Key.toString key of
         name
             | name `elem` keys -> (,) name <$> text name value
+            | name == "vault" ->
+                Left
+                    ( here
+                        ( show name
+                            <> " was the vault; it is a wallet setting now, not a setting of this file: give --signing-key-vault, set CWT_SIGNING_KEY_VAULT, or put the key \"signing-key-vault\" in the wallet configuration file"
+                        )
+                    )
             | Just variable <- sharedVariable name ->
                 Left
                     ( here

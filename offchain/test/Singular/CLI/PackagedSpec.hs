@@ -12,11 +12,22 @@ name, and Singular's commands keep working beside them.
 -}
 module Singular.CLI.PackagedSpec (spec) where
 
+import Cardano.Wallet.Tools.Vault.File (createVaultFile)
+import Cardano.Wallet.Tools.Vault.Passphrase (mkPassphrase)
+import Cardano.Wallet.Tools.Vault.Payload
+    ( OpenedKey (..)
+    , generatePaymentSigningKey
+    )
+import Cardano.Wallet.Tools.Vault.Scrypt
+    ( sealVault
+    , vaultWorkFactorCap
+    )
 import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Exception (bracket_, try)
 import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (fromLeft)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Text qualified as T
@@ -46,27 +57,20 @@ import Singular.CLI.Packaged
     , neutralPackaged
     , readPackaged
     )
-import Singular.CLI.Passphrase (mkPassphrase)
 import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session
     ( Env (..)
     , koiosEnv
     , openSigner
     , openWriteSigner
+    , walletOfOpenedKey
     )
 import Singular.CLI.Sources (noSources)
 import Singular.CLI.Trace (Ended (..), TxEvent (..), txUnder)
-import Singular.CLI.Vault
-    ( createVaultFile
-    , freshSignKey
-    , sealVault
-    , vaultWorkFactor
-    )
 import Singular.Registry.RunStreams (captured)
 import Singular.Registry.Wallet
     ( bech32Address
     , walletAddr
-    , walletFromSignKey
     )
 import System.Directory (doesFileExist)
 import System.Environment (setEnv, unsetEnv)
@@ -199,11 +203,15 @@ withVault use = withSystemTempDirectory "packaged" $ \dir -> do
     let vault = dir </> "alice.vault"
     passphrase <-
         either (fail . show) pure (mkPassphrase "the right passphrase")
-    key <- freshSignKey
+    key <- generatePaymentSigningKey
     sealed <-
-        sealVault vaultWorkFactor passphrase key >>= either (fail . show) pure
+        sealVault vaultWorkFactorCap passphrase key
+            >>= either (fail . show) pure
     createVaultFile vault sealed >>= either (fail . show) pure
-    use dir vault (bech32Address (walletAddr (walletFromSignKey 42 key)))
+    use
+        dir
+        vault
+        (bech32Address (walletAddr (walletOfOpenedKey 42 (OpenedPlain key))))
 
 -- | The words of a refusal, with the program's name in the places a refusal puts it: the first word, the usage line, the hint.
 programWords :: String -> String -> [String]
@@ -592,7 +600,7 @@ signerOpenedOnce = describe "signer opened once" $ do
         $ withVault
         $ \dir vault address -> do
             fd <- descriptorOf dir "open.pass" "the right passphrase"
-            opened <- openSigner 42 (SignerVault vault (Just fd))
+            opened <- openSigner 42 (SignerVault vault (Just fd) Nothing)
             fmap (bech32Address . snd) opened `shouldBe` Right address
             case opened of
                 Right (SignerVaultOpened _, _) -> pure ()
@@ -604,14 +612,14 @@ signerOpenedOnce = describe "signer opened once" $ do
         $ withVault
         $ \dir vault _ -> do
             fd <- descriptorOf dir "once.pass" "the right passphrase"
-            first <- openSigner 42 (SignerVault vault (Just fd))
+            first <- openSigner 42 (SignerVault vault (Just fd) Nothing)
             first `shouldSatisfy` either (const False) (const True)
     it
         "refuses a wrong passphrase with the sentence the write commands give"
         $ withVault
         $ \dir vault _ -> do
             wrong <- descriptorOf dir "wrong.pass" "another passphrase"
-            refused <- openSigner 42 (SignerVault vault (Just wrong))
+            refused <- openSigner 42 (SignerVault vault (Just wrong) Nothing)
             sentence <- case refused of
                 Left why -> pure why
                 Right _ -> fail "a wrong passphrase opened the vault"
@@ -627,20 +635,21 @@ signerOpenedOnce = describe "signer opened once" $ do
     it "leaves a vault already open as it is, with its address" $
         withVault $ \dir vault address -> do
             fd <- descriptorOf dir "reopen.pass" "the right passphrase"
-            Right (signer, _) <- openSigner 42 (SignerVault vault (Just fd))
+            Right (signer, _) <-
+                openSigner 42 (SignerVault vault (Just fd) Nothing)
             reopened <- openSigner 42 signer
             fmap (bech32Address . snd) reopened `shouldBe` Right address
     describe "the development passphrase of the wallet library" $ do
         it "is CWT_PASSPHRASE on a development network" $
             withVault $ \_ vault address ->
                 withPassphraseVariable "the right passphrase" $ do
-                    opened <- openSigner 42 (SignerVault vault Nothing)
+                    opened <- openSigner 42 (SignerVault vault Nothing Nothing)
                     fmap (bech32Address . snd) opened `shouldBe` Right address
         it "is refused on a public network, naming the variable" $
             withVault $ \_ vault _ ->
                 withPassphraseVariable "the right passphrase" $ do
-                    refused <- openSigner 1 (SignerVault vault Nothing)
-                    either id (const "") refused
+                    refused <- openSigner 1 (SignerVault vault Nothing Nothing)
+                    fromLeft "" refused
                         `shouldSatisfy` ("CWT_PASSPHRASE" `isInfixOf`)
   where
     settingsFor vault fd =

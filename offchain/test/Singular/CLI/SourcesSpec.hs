@@ -264,7 +264,11 @@ spec = describe "the settings given by the environment and a config file" $ do
                 )
                 $ withEnvironment [("CWT_SIGNING_KEY_VAULT", "alice.vault")] line'
                     `shouldSatisfy` refusedNaming
-                        ["--signing-key-vault", "the variable CWT_SIGNING_KEY_VAULT", flag, "unset the variable"]
+                        [ "--signing-key-vault"
+                        , "the variable CWT_SIGNING_KEY_VAULT"
+                        , flag
+                        , "unset the variable"
+                        ]
             it ("typed with " <> flag <> " is the refusal it always was") $
                 meaning (line' <> ["--signing-key-vault", "alice.vault"])
                     `shouldSatisfy` \case
@@ -408,11 +412,14 @@ spec = describe "the settings given by the environment and a config file" $ do
                 ( nub
                     [ (flagName f, flagEnvironment f)
                     | f <- shared
-                    , flagName f `elem` map fst vaultSettings <> map (\(a, _, _) -> a) sharedSettings
+                    , flagName f
+                        `elem` map fst vaultSettings <> map (\(a, _, _) -> a) sharedSettings
                     ]
                 )
-                `shouldBe` sort [(flag, Just variable) | (flag, variable) <- vaultSettings]
+                `shouldBe` sort
+                    ( [(flag, Just variable) | (flag, variable) <- vaultSettings]
                         <> [(flag, Just variable) | (flag, variable, _) <- sharedSettings]
+                    )
         it "names each variable and key after its flag" $
             forM_ standing $ \f -> do
                 let name = drop 2 (flagName f)

@@ -99,6 +99,7 @@ pinnedCommonValued =
     , "--wallet-address"
     , "--bundle"
     , "--signing-key-vault"
+    , "--vault-identity"
     , "--passphrase-fd"
     , "--outputs-at"
     , "--fund-input"
@@ -436,7 +437,7 @@ settings = describe "settings" $ do
             `shouldBe` Right
                 ( WriteSettings
                     validProvider
-                    (SignerVault "alice.vault" (Just 3))
+                    (SignerVault "alice.vault" (Just 3) Nothing)
                     Nothing
                 )
     it "reads a vault write whose passphrase is asked at the terminal" $
@@ -449,7 +450,7 @@ settings = describe "settings" $ do
             `shouldBe` Right
                 ( WriteSettings
                     validProvider
-                    (SignerVault "alice.vault" Nothing)
+                    (SignerVault "alice.vault" Nothing Nothing)
                     Nothing
                 )
     it "refuses a vault with a key file, as two signer modes" $

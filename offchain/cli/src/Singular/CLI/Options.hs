@@ -828,14 +828,13 @@ leafExtras leaf =
         [] -> ["  " <> name]
 
 {- | The standing settings an example may leave to the config file: those of
-the command except the vault, which is how the example signs and stays in it.
+the command.
 -}
 exampleSettings :: Leaf -> [Flag]
 exampleSettings leaf =
     [ f
     | f <- nub (shapeFlags (leafShape leaf))
     , isJust (flagConfig f)
-    , flagName f /= "--vault"
     ]
 
 {- | An example command again with the standing settings it names left to the

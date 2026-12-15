@@ -1,3 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
+
 {- |
 Module      : Singular.CLI.WalletMount
 Description : The wallet command tree of cardano-wallet-tools, mounted under @wallet@
@@ -24,6 +26,7 @@ module Singular.CLI.WalletMount
     , withEnvironment
     ) where
 
+import Cardano.Wallet.Tools.Vault.Payload (IdentitySelector (..))
 import Cardano.Wallet.Tools.Wallet
     ( ProviderSettings (..)
     , WalletMount (..)
@@ -35,7 +38,11 @@ import Cardano.Wallet.Tools.Wallet
     , walletVersion
     , withWalletSettings
     )
-import Cardano.Wallet.Tools.Wallet.Settings (providerSettingsParser)
+import Cardano.Wallet.Tools.Wallet.Settings
+    ( SignerSource (..)
+    , providerSettingsParser
+    , signerSourceParser
+    )
 import Control.Applicative (optional)
 import Control.Exception (bracket)
 import Control.Monad (forM_, unless)
@@ -122,13 +129,21 @@ withEnvironment wanted act =
 configuration file and the network and provider settings.
 -}
 sharedFlags :: [String]
-sharedFlags =
+sharedFlags = providerFlags <> ["--signing-key-vault", "--vault-identity"]
+
+-- | The flags of the network and provider group, and the wallet configuration file.
+providerFlags :: [String]
+providerFlags =
     [ "--wallet-config"
     , "--koios-url"
     , "--koios-token-file"
     , "--network-time"
     , "--network-magic"
     ]
+
+-- | The flags of the signer group: the vault, its identity, and its passphrase descriptor.
+signerFlags :: [String]
+signerFlags = ["--signing-key-vault", "--vault-identity", "--passphrase-fd"]
 
 {- | What the shared settings give a command line, as the variables of the
 shared settings: the library's own parser reads the flags of the line, the
@@ -143,8 +158,9 @@ sharedEnvironment
     :: String
     -> [(String, String)]
     -> [(String, Maybe String)]
+    -> Bool
     -> IO (Either String [(String, String)])
-sharedEnvironment program environment flags = do
+sharedEnvironment program environment flags signs = do
     named <- case [path | ("--wallet-config", Just path) <- flags] of
         path : _ -> pure (Just path)
         [] -> pure (lookup "CWT_CONFIG_FILE" environment)
@@ -163,14 +179,19 @@ sharedEnvironment program environment flags = do
                     Nothing
                     ( withWalletSettings
                         mount
-                        (optional (allOrNothing providerSettingsParser))
+                        ( (,)
+                            <$> optional (allOrNothing providerSettingsParser)
+                            <*> if signs
+                                then optional signerSourceParser
+                                else pure Nothing
+                        )
                     )
                     (parseArgs line)
                     (EnvMap.parse environment)
                     Nothing
             pure $ case resolved of
-                Right (Just settings) -> Right (said settings)
-                Right Nothing -> Right []
+                Right (provider, signer) ->
+                    Right (maybe [] said provider <> maybe [] saidSigner signer)
                 Left errors ->
                     Left
                         ( T.unpack
@@ -187,8 +208,15 @@ sharedEnvironment program environment flags = do
         concat
             [ [name, value]
             | (name, Just value) <- flags
-            , name `elem` sharedFlags
+            , name `elem` providerFlags <> (if signs then signerFlags else [])
             ]
+    saidSigner = \case
+        SignerVault path _ identity ->
+            ("CWT_SIGNING_KEY_VAULT", path)
+                : [ ("CWT_VAULT_IDENTITY", T.unpack label)
+                  | Just (IdentitySelector label) <- [identity]
+                  ]
+        SignerKeyFile _ -> []
     said settings =
         catMaybes
             [ Just ("CWT_KOIOS_URL", koiosUrl settings)

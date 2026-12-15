@@ -89,7 +89,7 @@ import Singular.Registry.RawChainFixture
     ( ChainFacts (..)
     , advanceChain
     )
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Trace (Evaluation (..))
 import Singular.Registry.TrieState (RegistryIdentity (..))
 import Singular.Registry.TxBuilder.Internal (mkInlineDatum)
@@ -1460,7 +1460,8 @@ signingHash :: SignKeyDSIGN Ed25519DSIGN -> KeyHash Guard
 signingHash = hashKey . VKey . deriveVerKeyDSIGN
 
 signedBy :: [SignKeyDSIGN Ed25519DSIGN] -> ConwayTx -> ConwayTx
-signedBy keys tx = foldl' (\current key -> signedTx (signTx key current)) tx keys
+signedBy keys tx =
+    foldl' (\current key -> signedTx (signTxWithKey key current)) tx keys
 
 serializedBytes :: ConwayTx -> Integer
 serializedBytes tx = toInteger (LBS.length (serialize (eraProtVerHigh @ConwayEra) tx))

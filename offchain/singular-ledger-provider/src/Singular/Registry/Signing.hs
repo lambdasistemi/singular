@@ -1,4 +1,5 @@
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE TypeApplications #-}
 
 {- |
 Module      : Singular.Registry.Signing
@@ -13,6 +14,8 @@ module Singular.Registry.Signing
     ( SignedTx
     , detachedWitness
     , signTx
+    , signTxWithKey
+    , walletWitness
     , signedTx
     , assembleSigned
     ) where
@@ -20,10 +23,15 @@ module Singular.Registry.Signing
 import Cardano.Crypto.DSIGN
     ( Ed25519DSIGN
     , SignKeyDSIGN
+    , SignedDSIGN (..)
     , deriveVerKeyDSIGN
+    , rawDeserialiseSigDSIGN
+    , rawDeserialiseVerKeyDSIGN
     )
-import Cardano.Ledger.Api.Tx (addrTxWitsL, txIdTx, witsTxL)
-import Cardano.Ledger.Core (extractHash)
+import Cardano.Ledger.Api.Tx (addrTxWitsL, bodyTxL, txIdTx, witsTxL)
+import Cardano.Ledger.Binary (serialize')
+import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh, extractHash)
 import Cardano.Ledger.Keys
     ( KeyRole (..)
     , VKey (..)
@@ -33,8 +41,10 @@ import Cardano.Ledger.Keys
     )
 import Cardano.Ledger.TxIn (TxId (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
-import Lens.Micro ((%~), (&), (.~))
+import Lens.Micro ((%~), (&), (.~), (^.))
+import Singular.Registry.Wallet (Wallet (..), walletFromSignKey)
 
 -- | A transaction carrying a witness from the key that signed its body.
 newtype SignedTx = SignedTx ConwayTx
@@ -54,11 +64,34 @@ detachedWitness key tx =
             (asWitness (VKey (deriveVerKeyDSIGN key)))
             (signedDSIGN key (extractHash bodyHash))
 
--- | Add a payment-key witness, preserving the body and other witnesses.
-signTx :: SignKeyDSIGN Ed25519DSIGN -> ConwayTx -> SignedTx
-signTx key tx =
+{- | The verification-key witness the wallet signs for a transaction: the
+wallet signs the bytes of the body, as the ledger holds them, and the
+witness is made of the raw key and signature it answers. Pure.
+-}
+walletWitness :: Wallet -> ConwayTx -> WitVKey Witness
+walletWitness wallet tx =
+    WitVKey
+        (asWitness (VKey vkey))
+        (SignedDSIGN signature)
+  where
+    (rawKey, rawSignature) =
+        walletSignBody
+            wallet
+            (serialize' (eraProtVerHigh @ConwayEra) (tx ^. bodyTxL))
+    vkey =
+        fromMaybe
+            (error "walletWitness: the wallet's key is not a verification key")
+            (rawDeserialiseVerKeyDSIGN rawKey)
+    signature =
+        fromMaybe
+            (error "walletWitness: the wallet's signature is not a signature")
+            (rawDeserialiseSigDSIGN rawSignature)
+
+-- | Add the wallet's witness, preserving the body and other witnesses.
+signTx :: Wallet -> ConwayTx -> SignedTx
+signTx wallet tx =
     SignedTx
-        (tx & witsTxL . addrTxWitsL %~ Set.insert (detachedWitness key tx))
+        (tx & witsTxL . addrTxWitsL %~ Set.insert (walletWitness wallet tx))
 
 -- | The signed ledger transaction, for identity and durable journalling.
 signedTx :: SignedTx -> ConwayTx
@@ -78,3 +111,10 @@ here.
 assembleSigned :: ConwayTx -> [WitVKey Witness] -> SignedTx
 assembleSigned tx witnesses =
     SignedTx (tx & witsTxL . addrTxWitsL .~ Set.fromList witnesses)
+
+{- | Add the witness of a bare signing key, for the harnesses that hold a
+genesis key and no wallet: the same witness 'signTx' adds for a wallet of
+that key.
+-}
+signTxWithKey :: SignKeyDSIGN Ed25519DSIGN -> ConwayTx -> SignedTx
+signTxWithKey key = signTx (walletFromSignKey 42 key)

@@ -22,7 +22,8 @@ module Singular.CLI.Declared
     , networkMagic
     , koiosTokenFile
     , networkTime
-    , vault
+    , signingKeyVault
+    , vaultIdentity
     , passphraseFd
     , walletAddress
     , bundle
@@ -67,6 +68,10 @@ module Singular.CLI.Declared
     , environmentPassphrase
     ) where
 
+import Cardano.Wallet.Tools.Wallet.Passphrase
+    ( passphraseVariable
+    , publicNetworks
+    )
 import Data.List (intercalate)
 
 import Singular.CLI.Options
@@ -77,7 +82,6 @@ import Singular.CLI.Options
     , switch'
     , valued
     )
-import Singular.CLI.Passphrase (passphraseVariable, publicNetworks)
 
 -- | The variable that names the registry when @--state-token@ is absent.
 stateTokenVariable :: String
@@ -181,13 +185,22 @@ walletConfig =
         , flagDefault = Just "$XDG_CONFIG_HOME/cwt/config.yaml"
         }
 
-vault :: Flag
-vault =
-    standing
+signingKeyVault :: Flag
+signingKeyVault =
+    shared
         ( valued
-            "--vault"
+            "--signing-key-vault"
             "FILE"
-            "Signer, recommended route: sign from this encrypted wallet vault."
+            "Signer, recommended route: sign from this encrypted wallet vault, a setting of the wallet library."
+        )
+
+vaultIdentity :: Flag
+vaultIdentity =
+    shared
+        ( valued
+            "--vault-identity"
+            "LABEL"
+            "The identity to sign with, in a vault that holds several."
         )
 
 passphraseFd :: Flag
@@ -195,11 +208,11 @@ passphraseFd =
     ( valued
         "--passphrase-fd"
         "N"
-        "Read the vault passphrase, one line, from this inherited file descriptor; it wins over SINGULAR_PASSPHRASE."
+        "Read the vault passphrase, one line, from this inherited file descriptor; it wins over CWT_PASSPHRASE."
     )
         { flagDefault =
             Just
-                "SINGULAR_PASSPHRASE on a development network, else ask on the terminal with the echo off"
+                "CWT_PASSPHRASE on a development network, else ask on the terminal with the echo off"
         }
 
 walletAddress :: Flag
@@ -408,7 +421,7 @@ key file, a supported signer, last.
 signerShape :: Shape
 signerShape =
     OneOf
-        [ Each [Needs vault, Takes passphraseFd]
+        [ Each [Needs signingKeyVault, Takes vaultIdentity, Takes passphraseFd]
         , Each [Needs walletAddress, Needs bundle]
         , Needs walletSkey
         ]
@@ -433,7 +446,7 @@ spendingShape = Each [Takes fundInput, Takes maxOutlay]
 
 signerParagraph :: String
 signerParagraph =
-    "A write is signed by exactly one signer: --vault (the recommended route), \
+    "A write is signed by exactly one signer: --signing-key-vault (the recommended route), \
     \--wallet-address with --bundle (written for an external signer, ending \
     \as waiting-for-signatures), or --wallet-skey (a key file, a supported signer). \
     \Naming two is refused."

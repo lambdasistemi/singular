@@ -122,7 +122,7 @@ import Singular.Registry.Private.Archive
 import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -712,7 +712,7 @@ lovelaceOf held = sum [let Coin c = out ^. coinTxOutL in c | (_, out) <- held]
 sendRaw :: Context -> ConwayTx -> IO ()
 sendRaw devnet body = do
     let caps = contextCapabilities devnet
-        sealed = signTx genesisSignKey body
+        sealed = signTxWithKey genesisSignKey body
     capSubmit caps sealed >>= \case
         SubmitAccepted _ -> capConfirm caps (signedTx sealed)
         other -> fail ("the raw send was not accepted: " <> show other)
