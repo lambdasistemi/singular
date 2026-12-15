@@ -35,9 +35,6 @@ let
       # #299: the packaged `singular registry` commands the release
       # archive documents and the demo1-cli-check CI step runs.
       "singular"
-      # #641: the test-harness tool that seals a devnet key into a vault for
-      # the packaged bundle control.
-      "vault-seal"
       # The wallet page of the documentation, from the mounted tree.
       "wallet-docs"
     ];

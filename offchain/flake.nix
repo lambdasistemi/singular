@@ -465,9 +465,9 @@
           # locked cardano-node on its PATH: the release bundle carries this
           # executable and the node beside it.
           devnet-unwrapped = components.exes.devnet;
-          # #641: a test-harness tool the packaged bundle control seals its
-          # devnet keys with; never evidence of anything.
-          inherit (components.exes) vault-seal wallet-docs;
+          # The wallet page of the documentation, printed from the mounted tree:
+          # docs/wallet.md must equal it (nix run .#wallet-docs-check).
+          inherit (components.exes) wallet-docs;
           singular-test-harness = harnessComponents.exes.singular;
           # #326 R4: a SignedTx is constructible only through signTx.
           inherit (haskellChecks) signed-tx-control;

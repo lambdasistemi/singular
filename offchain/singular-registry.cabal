@@ -744,25 +744,6 @@ executable singular
 
   ghc-options:      -threaded -with-rtsopts=-N
 
--- A test-harness tool for the packaged controls, never evidence: seals a
--- devnet key file into a wallet vault with the production sealing.
-executable vault-seal
-  import:           warnings
-  default-language: GHC2021
-  hs-source-dirs:   test/vault-seal
-  main-is:          Main.hs
-
-  build-depends:
-    , base                              >=4.14 && <5
-    , bytestring
-    , base16-bytestring
-    , cardano-crypto-class
-    , cardano-wallet-tools
-    , text
-    , singular-ledger-provider
-
-  ghc-options:      -threaded -with-rtsopts=-N
-
 -- The documentation page of the mounted wallet tree, with the words
 -- @singular wallet@ for the invocation: docs/wallet.md must equal its output.
 executable wallet-docs
