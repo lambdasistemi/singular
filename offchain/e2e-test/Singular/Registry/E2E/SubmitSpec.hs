@@ -67,7 +67,7 @@ import Cardano.Wallet.Tools.Ledger.Envelope
     , witnessEnvelope
     )
 import Control.Exception (finally)
-import Control.Monad (forM, forM_, unless)
+import Control.Monad (forM, forM_, unless, when)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -76,7 +76,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
-import Data.Either (fromRight)
+import Data.Either (fromRight, isLeft)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict qualified as Map
@@ -379,39 +379,72 @@ spec =
                     receipt <-
                         either fail pure . Aeson.eitherDecodeStrict
                             =<< BS.readFile receiptPath
-                    let steps = submissionSteps receipt
-                        cases = map (textAt "case") steps
                     unless (code == ExitFailure 11) $
                         expectationFailure
                             ("exit " <> show code <> ", receipt " <> show (Aeson.encode receipt))
-                    textAt "outcome" receipt `shouldBe` Just "ledger-refusal"
-                    -- the refused step is the first, and it is rejected, with the
-                    -- node's own words; no step is included
-                    take 1 cases `shouldBe` [Just "rejected"]
-                    cases `shouldSatisfy` notElem (Just "included")
-                    fromMaybe "" (textAt "reason" receipt)
-                        `shouldSatisfy` Text.isInfixOf "TxCmdTxSubmitValidationError"
-                    -- the node saw each post once, and none of them is on the chain
+                    -- the node saw exactly one post, of the transaction the
+                    -- wrapper sent, and that transaction is not on the chain
                     posts <- postedSince devnet mark
-                    map postedStatus posts `shouldSatisfy` all (== 400)
+                    rejectionHolds posts receipt `shouldBe` Right ()
                     archived <- archivedIdentities devnet
                     forM_ posts $ \posted ->
                         Set.member (postedIdentity posted) archived `shouldBe` False
-                    -- the control: the same assertion fails on a receipt that
-                    -- says included
-                    let claimedIncluded =
-                            map
-                                ( \case
-                                    Aeson.Object o ->
-                                        Aeson.Object
-                                            (KeyMap.insert "case" (Aeson.String "included") o)
-                                    other -> other
-                                )
-                                steps
-                    map (textAt "case") claimedIncluded
-                        `shouldSatisfy` notElem (Just "rejected")
-                    map (textAt "case") claimedIncluded
-                        `shouldSatisfy` elem (Just "included")
+                    -- the controls: the one assertion, on receipts it must refuse
+                    rejectionHolds posts (inEverySubmission "case" "included" receipt)
+                        `shouldSatisfy` isLeft
+                    rejectionHolds
+                        posts
+                        (inEverySubmission "tx" (Text.replicate 64 "0") receipt)
+                        `shouldSatisfy` isLeft
+                    rejectionHolds [] receipt `shouldSatisfy` isLeft
+
+{- | What a refused registry write must show: the facade received exactly one
+post, answered 400, and the receipt's one step of that very transaction is
+rejected, no step is included, the run ended as a ledger refusal and its words
+are the node's verdict.
+-}
+rejectionHolds :: [Posted] -> Aeson.Value -> Either String ()
+rejectionHolds posts receipt = do
+    posted <- case posts of
+        [one] | postedStatus one == 400 -> Right one
+        _ -> Left "the facade did not receive exactly one post answered 400"
+    let steps = submissionSteps receipt
+    case [s | s <- steps, textAt "tx" s == Just (postedIdentity posted)] of
+        [step]
+            | textAt "case" step == Just "rejected" -> Right ()
+            | otherwise ->
+                Left "the step of the refused transaction is not rejected"
+        _ ->
+            Left "the receipt does not carry one step of the refused transaction"
+    when (any ((== Just "included") . textAt "case") steps) $
+        Left "a step is reported included"
+    when (textAt "outcome" receipt /= Just "ledger-refusal") $
+        Left "the run did not end as a ledger refusal"
+    unless
+        ( Text.isInfixOf
+            "TxCmdTxSubmitValidationError"
+            (fromMaybe "" (textAt "reason" receipt))
+        )
+        $ Left "the reason is not the node's verdict"
+
+-- | A receipt whose every step carries this value under this key.
+inEverySubmission :: Text -> Text -> Aeson.Value -> Aeson.Value
+inEverySubmission key value = \case
+    Aeson.Object o ->
+        Aeson.Object
+            ( KeyMap.mapWithKey
+                (\k v -> if k == "submissions" then steps v else v)
+                o
+            )
+    other -> other
+  where
+    steps = \case
+        Aeson.Array xs -> Aeson.Array (fmap set xs)
+        other -> other
+    set = \case
+        Aeson.Object o ->
+            Aeson.Object (KeyMap.insert (Key.fromText key) (Aeson.String value) o)
+        other -> other
 
 {- | A run the plan refused before any send: status 10, the run's own words, and
 every transaction told as not sent.
