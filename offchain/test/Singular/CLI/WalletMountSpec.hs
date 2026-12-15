@@ -208,7 +208,8 @@ spec = describe "the wallet command tree and its shared settings" $ do
                 let said = signerOf (parseInvocationFrom sources line')
                 said `shouldSatisfy` isInfixOf "SignerVault \"file.vault\""
                 said `shouldSatisfy` isInfixOf "bob"
-        it "the payment key file comes from the wallet configuration file the shared settings name" $
+        it
+            "the payment key file comes from the wallet configuration file the shared settings name" $
             withSystemTempDirectory "wallet-mount" $ \dir -> do
                 let file = dir </> "wallet.yaml"
                     line' = create <> ["--wallet-config", file]

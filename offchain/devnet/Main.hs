@@ -295,12 +295,12 @@ run command arguments = do
                     (\name -> Data.Maybe.isJust (lookup name environment))
                     [ "SINGULAR_KOIOS_URL"
                     , "SINGULAR_NETWORK_MAGIC"
-                    , "SINGULAR_WALLET_SKEY"
+                    , "CWT_SIGNING_KEY"
                     ]
         placeholders =
             [ ("SINGULAR_KOIOS_URL", "http://127.0.0.1:1/api/v1")
             , ("SINGULAR_NETWORK_MAGIC", "42")
-            , ("SINGULAR_WALLET_SKEY", "private-fixture-not-yet-opened")
+            , ("CWT_SIGNING_KEY", "private-fixture-not-yet-opened")
             ]
     _ <-
         either
@@ -323,7 +323,7 @@ run command arguments = do
                             ( "SINGULAR_NETWORK_TIME"
                             , fromMaybe "" (providerTimeDirectory settings)
                             )
-                        , ("SINGULAR_WALLET_SKEY", key)
+                        , ("CWT_SIGNING_KEY", key)
                         ,
                             ( "SINGULAR_RUNNER_EVIDENCE"
                             , evidence </> "terminal-runner-trace.json"

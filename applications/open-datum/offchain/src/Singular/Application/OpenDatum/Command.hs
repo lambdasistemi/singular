@@ -82,6 +82,7 @@ import Singular.CLI.Command
     , StateCreateArgs (..)
     , StateFoldArgs (..)
     , WriteSettings (..)
+    , loadSharedSources
     )
 import Singular.CLI.FlagGroup
     ( Signer (..)
@@ -119,7 +120,6 @@ import Singular.CLI.RegistryReading
 import Singular.CLI.Sources
     ( Sources (..)
     , applySources
-    , loadSources
     , missingHint
     , noSources
     , sourceConflict
@@ -668,10 +668,12 @@ parseOpenDatumInvocationFrom sources args = do
         filled = applySources (openDatumProgram openDatumVersion) sources raw
         (tracing, rest) =
             partition ((`elem` traceFlags) . fst) (rawFlags filled)
+        -- the wallet configuration file is read by the shared settings, not by the command
+        shown = filter ((/= "--wallet-config") . fst) rest
     request <-
         traceRequestFrom BadValue [(name, v) | (name, Just v) <- tracing]
     refuseObsoleteEnvironment environment
-    command <- case ( commandFrom environment filled{rawFlags = rest}
+    command <- case ( commandFrom environment filled{rawFlags = shown}
                     , sourceConfig sources
                     ) of
         (Right help@(OpenHelp _), _) -> Right help
@@ -683,12 +685,17 @@ parseOpenDatumInvocationFrom sources args = do
 loadOpenDatumSources :: [(String, String)] -> [String] -> IO Sources
 loadOpenDatumSources environment args =
     case readFlags invocationFlags args of
-        Right raw -> loadSources (openDatumProgram openDatumVersion) environment raw
+        Right raw ->
+            loadSharedSources (openDatumProgram openDatumVersion) environment raw
         Left _ -> pure (noSources environment)
 
 -- | The valued flags a whole command line carries.
 invocationFlags :: [String]
-invocationFlags = commonFlagGroup <> extraValuedFlags <> traceFlags
+invocationFlags =
+    commonFlagGroup
+        <> extraValuedFlags
+        <> traceFlags
+        <> ["--wallet-config"]
 
 -- | The valued flags this binary owns beyond the common group: the request commands'.
 extraValuedFlags :: [String]
@@ -713,6 +720,8 @@ registryRefused = \case
 -- | One line naming the refusal.
 renderCLIError :: CLIError -> String
 renderCLIError = \case
+    RemovedSetting "--wallet-skey" ->
+        "--wallet-skey was removed: the payment key file is a setting of the wallet library, given as --signing-key FILE, as CWT_SIGNING_KEY, or in the wallet configuration file"
     RemovedSetting name ->
         name
             <> " was removed: singular uses Koios through --koios-url and optional --koios-token-file"

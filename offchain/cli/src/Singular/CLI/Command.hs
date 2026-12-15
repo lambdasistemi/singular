@@ -40,6 +40,7 @@ module Singular.CLI.Command
     , commandOver
     , readInvocationFrom
     , loadInvocationSourcesFor
+    , loadSharedSources
     , loadInvocationSources
     , parseWithGroup
     , renderCLIError
@@ -767,33 +768,38 @@ loadInvocationSourcesFor
     :: InvocationBinary -> [(String, String)] -> [String] -> IO Sources
 loadInvocationSourcesFor binary environment args =
     case readLineFor binary args of
-        Right raw -> do
-            sources <- loadSources (binaryProgram binary) environment raw
-            shared <-
-                if takesSharedSettings
-                    (binaryProgram binary)
-                    (fst (resolvePath (binaryProgram binary) (rawWords raw)))
-                    then
-                        sharedEnvironment
-                            (programName (binaryProgram binary))
-                            environment
-                            (rawFlags raw)
-                            ( takesSigner
-                                (binaryProgram binary)
-                                (fst (resolvePath (binaryProgram binary) (rawWords raw)))
-                            )
-                    else pure (Right [])
-            pure $ case shared of
-                Right said ->
-                    sources
-                        { sourceEnvironment =
-                            said
-                                <> filter
-                                    ((`notElem` map fst said) . fst)
-                                    (sourceEnvironment sources)
-                        }
-                Left why -> sources{sourceConfig = Left why}
+        Right raw -> loadSharedSources (binaryProgram binary) environment raw
         Left _ -> pure (noSources environment)
+
+{- | The settings the environment and the files give for a line that was read:
+the program's own file, and the wallet library's shared settings, which its
+own parser reads from the flags, the variables and the wallet configuration
+file and which are said again as the variables of the shared settings.
+-}
+loadSharedSources
+    :: Program -> [(String, String)] -> Raw -> IO Sources
+loadSharedSources program environment raw = do
+    sources <- loadSources program environment raw
+    let path = fst (resolvePath program (rawWords raw))
+    shared <-
+        if takesSharedSettings program path
+            then
+                sharedEnvironment
+                    (programName program)
+                    environment
+                    (rawFlags raw)
+                    (takesSigner program path)
+            else pure (Right [])
+    pure $ case shared of
+        Right said ->
+            sources
+                { sourceEnvironment =
+                    said
+                        <> filter
+                            ((`notElem` map fst said) . fst)
+                            (sourceEnvironment sources)
+                }
+        Left why -> sources{sourceConfig = Left why}
 
 {- | The environment variables the program has retired, each refused by name
 when set: the node socket, and every name the network and the Koios provider

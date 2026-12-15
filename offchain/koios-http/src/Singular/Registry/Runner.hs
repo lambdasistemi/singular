@@ -42,6 +42,11 @@ runnerSettings args environment = do
     case [argument | argument <- args, obsolete argument] of
         argument : _ -> Left ("obsolete provider setting: " <> argument)
         [] -> pure ()
+    case lookup "SINGULAR_WALLET_SKEY" environment of
+        Just _ ->
+            Left
+                "obsolete signer setting: SINGULAR_WALLET_SKEY; the payment key file is --signing-key or CWT_SIGNING_KEY"
+        Nothing -> pure ()
     case lookup "SINGULAR_NODE_SOCKET" environment of
         Just _ -> Left "obsolete provider setting: SINGULAR_NODE_SOCKET"
         Nothing -> pure ()
@@ -54,16 +59,16 @@ runnerSettings args environment = do
             (readMaybe magicText :: Maybe Word32)
     Control.Monad.when (magic == 764824073) $
         Left "these submitting runners refuse mainnet network magic764824073"
-    key <- required "--signing-key" "SINGULAR_WALLET_SKEY"
+    key <- required "--signing-key" "CWT_SIGNING_KEY"
     token <- selected "--koios-token-file" "SINGULAR_KOIOS_TOKEN_FILE"
     time <- selected "--network-time" "SINGULAR_NETWORK_TIME"
     pure (RunnerSettings (ProviderSettings url magic token time) key)
   where
     obsolete argument =
-        argument `elem` ["--backend", "--node-socket"]
+        argument `elem` ["--backend", "--node-socket", "--wallet-skey"]
             || any
                 (\prefix -> Data.Maybe.isJust (stripPrefix prefix argument))
-                ["--backend=", "--node-socket="]
+                ["--backend=", "--node-socket=", "--wallet-skey="]
     selected flag variable = do
         chosen <- named flag args
         case chosen <|> lookup variable environment of

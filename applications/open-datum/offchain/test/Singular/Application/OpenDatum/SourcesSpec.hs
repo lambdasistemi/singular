@@ -23,10 +23,12 @@ import Data.List (isInfixOf, nub, sort)
 import Data.Maybe (fromMaybe, isJust)
 import Singular.Application.OpenDatum.Command
     ( CLIError (..)
+    , loadOpenDatumSources
     , openDatumRefusalHint
     , openDatumVersion
     , parseOpenDatumInvocation
     , parseOpenDatumInvocationFrom
+    , renderCLIError
     )
 import Singular.Application.OpenDatum.Help (openDatumProgram)
 import Singular.CLI.Options
@@ -40,6 +42,8 @@ import Singular.CLI.Options
     )
 import Singular.CLI.Sources (Sources (..))
 import Singular.Registry.AddressOracle (addressOf)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 program :: Program
@@ -200,6 +204,35 @@ spec = describe "the settings given by the environment and a config file" $ do
                             all
                                 (`isInfixOf` page)
                                 ([flag, "env: " <> variable] <> [key <> ": " | not (null key)])
+    describe "the payment key file" $ do
+        let bare =
+                words "insert"
+                    <> concat [[f, v] | (f, _, _, v) <- takenBy "insert"]
+                    <> ["--key", "alice", "--payload", "payload.json"]
+        it "comes from the wallet configuration file the shared settings name" $
+            withSystemTempDirectory "open-datum-wallet-config" $ \dir -> do
+                let file = dir </> "wallet.yaml"
+                    line' = bare <> ["--wallet-config", file]
+                writeFile file "signing-key: file.skey\n"
+                sources <- loadOpenDatumSources [] line'
+                fmap fst (parseOpenDatumInvocationFrom sources line')
+                    `shouldSatisfy` either
+                        (const False)
+                        (isInfixOf "SignerKeyFile \"file.skey\"" . show)
+        it
+            "is refused under its old flag by name, naming where it is given now" $ do
+            parseOpenDatumInvocation [] (bare <> ["--wallet-skey", "alice.skey"])
+                `shouldSatisfy` either
+                    ( \refusal ->
+                        all
+                            (`isInfixOf` renderCLIError refusal)
+                            [ "--wallet-skey"
+                            , "--signing-key"
+                            , "CWT_SIGNING_KEY"
+                            , "wallet configuration file"
+                            ]
+                    )
+                    (const False)
     describe "the vault" $ do
         let bare =
                 words "insert"
