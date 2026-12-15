@@ -14,7 +14,7 @@ expectations are written from the library's receipt of each case, not from what
 the seam prints; the exit status of the library maps onto the class the write
 ends as.
 -}
-module Singular.CLI.WriteSubmitSpec (spec, submitResultSpec) where
+module Singular.CLI.WriteSubmitSpec (spec) where
 
 import Cardano.Crypto.Hash.Class (hashToBytes)
 import Cardano.Ledger.Api.Tx (mkBasicTx, txIdTx)
@@ -54,8 +54,12 @@ identity = BS.replicate 32 0xab
 point :: Point
 point = Point 1234 (BS.replicate 32 0xcd) 3
 
+-- | Both halves of the seam: the receipt entries, and the submitter's answers.
 spec :: Spec
-spec = describe "a registry write's submissions are the library's receipt" $ do
+spec = receiptSpec >> submitResultSpec
+
+receiptSpec :: Spec
+receiptSpec = describe "a registry write's submissions are the library's receipt" $ do
     it
         "a transaction this run sent states its chain point and confirmations"
         $ submissionOf (Entry identity (Confirmed Sent (Just point)) ["mint"])

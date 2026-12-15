@@ -22,7 +22,7 @@ import Singular.CLI.StateCommandSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
 import Singular.CLI.WalletMountSpec qualified (spec)
-import Singular.CLI.WriteSubmitSpec qualified (spec, submitResultSpec)
+import Singular.CLI.WriteSubmitSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
 import Singular.Provider.Koios.PublicEvidenceSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified
@@ -238,9 +238,7 @@ main = hspec $ do
         Singular.CLI.BundleCheckSpec.spec
     describe
         (tagged "Singular.CLI.WriteSubmit" [Cli, Submit])
-        ( Singular.CLI.WriteSubmitSpec.spec
-            >> Singular.CLI.WriteSubmitSpec.submitResultSpec
-        )
+        Singular.CLI.WriteSubmitSpec.spec
     describe
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec
