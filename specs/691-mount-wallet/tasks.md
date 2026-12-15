@@ -1,26 +1,28 @@
 # Tasks
 
 ## dependency-pins
-- [ ] pin-wallet-tools-and-lockness
+- [x] pin-wallet-tools-and-lockness
 
 ## wallet-mount
-- [ ] mount-wallet-command
-- [ ] version-names-wallet-library
-- [ ] remove-top-level-submit
+- [x] mount-wallet-command
+- [x] version-names-wallet-library
+- [x] remove-top-level-submit
 
 ## registry-on-shared-settings
-- [ ] registry-reads-shared-settings
-- [ ] removed-settings-refused-by-name
-- [ ] registry-writes-use-wallet-signer-and-submitter
+- [x] registry-reads-shared-settings
+- [x] removed-settings-refused-by-name
+- [x] registry-writes-use-wallet-signer-and-submitter
+- [x] key-file-signer-through-the-library
+- [x] devnet-facade-answers-rejections-in-the-submit-shape
 
 ## delete-replaced-code
-- [ ] delete-replaced-modules
-- [ ] bundle-reader-profile-v1
+- [x] delete-replaced-modules
+- [x] bundle-reader-profile-v1
 
 ## devnet-send-and-docs
-- [ ] devnet-wallet-send-leg
-- [ ] generated-wallet-docs-page
-- [ ] runbooks-and-skill-rewritten
+- [x] devnet-wallet-send-leg
+- [x] generated-wallet-docs-page
+- [x] runbooks-and-skill-rewritten
 
 ## release-pin
-- [ ] pin-wallet-tools-v0.2.0-tag
+- [x] pin-wallet-tools-v0.2.0-tag
