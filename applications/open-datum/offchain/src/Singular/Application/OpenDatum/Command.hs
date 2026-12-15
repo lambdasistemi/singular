@@ -126,6 +126,7 @@ import Singular.CLI.Sources
     )
 import Singular.CLI.Trace (TraceRequest (..))
 import Singular.CLI.Version (releaseVersion)
+import Singular.CLI.WalletMount (walletIdentityLine)
 import Singular.Registry.Config.Application
     ( RegistryEconomics (..)
     )
@@ -289,7 +290,11 @@ commandFrom environment (Raw ws allFlags) = do
                 then
                     Right
                         ( OpenHelp
-                            (identityLine (openDatumProgram openDatumVersion) environment <> "\n")
+                            ( identityLine (openDatumProgram openDatumVersion) environment
+                                <> "\n"
+                                <> walletIdentityLine
+                                <> "\n"
+                            )
                         )
                 else case ws of
                     [] -> Right askedFor

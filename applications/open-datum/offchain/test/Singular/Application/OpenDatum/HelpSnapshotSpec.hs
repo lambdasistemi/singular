@@ -16,6 +16,7 @@ Set @HELP_SNAPSHOT_RECORD=1@ to write the snapshots instead of comparing.
 -}
 module Singular.Application.OpenDatum.HelpSnapshotSpec (spec) where
 
+import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Monad (forM_, unless)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Text qualified as T (pack, replace, unpack)
@@ -122,13 +123,16 @@ spec = describe "the help pages" $ do
                 pageOf path `shouldSatisfy` isInfixOf "Example:"
             unless (null (leafExamples leaf)) $
                 pageOf path `shouldSatisfy` isInfixOf "Example:"
-    it "answer --version with the identity alone" $
+    it "answer --version with the identity and the wallet library" $
         parseOpenDatumCommand ["--version"]
             `shouldBe` Right
                 ( OpenHelp
                     ( "open-datum "
                         <> showVersion openDatumVersion
                         <> " (commit unknown)\n"
+                        <> "cardano-wallet-tools "
+                        <> showVersion walletVersion
+                        <> "\n"
                     )
                 )
     it "name the commit the build carries" $
