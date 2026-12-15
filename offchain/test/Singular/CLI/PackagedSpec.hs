@@ -19,18 +19,21 @@ import Cardano.Wallet.Tools.Vault.Payload
     , generatePaymentSigningKey
     )
 import Cardano.Wallet.Tools.Vault.Scrypt
-    ( sealVault
+    ( openVault
+    , sealVault
     , vaultWorkFactorCap
     )
 import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Exception (bracket_, try)
 import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
+import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
-import Data.Either (fromLeft)
+import Data.Either (fromLeft, isLeft)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Version (makeVersion, showVersion)
 import Singular.CLI.Command
     ( CLIError (..)
@@ -199,10 +202,17 @@ descriptorOf dir name passphrase = do
 
 -- | A sealed vault on the development network, and the address of its key.
 withVault :: (FilePath -> FilePath -> String -> IO a) -> IO a
-withVault use = withSystemTempDirectory "packaged" $ \dir -> do
+withVault = withVaultSealedWith "the right passphrase"
+
+-- | The same, sealed under this passphrase, given as the bytes the library reads it as.
+withVaultSealedWith
+    :: BS.ByteString
+    -> (FilePath -> FilePath -> String -> IO a)
+    -> IO a
+withVaultSealedWith secret use = withSystemTempDirectory "packaged" $ \dir -> do
     let vault = dir </> "alice.vault"
     passphrase <-
-        either (fail . show) pure (mkPassphrase "the right passphrase")
+        either (fail . show) pure (mkPassphrase secret)
     key <- generatePaymentSigningKey
     sealed <-
         sealVault vaultWorkFactorCap passphrase key
@@ -645,6 +655,21 @@ signerOpenedOnce = describe "signer opened once" $ do
                 withPassphraseVariable "the right passphrase" $ do
                     opened <- openSigner 42 (SignerVault vault Nothing Nothing)
                     fmap (bech32Address . snd) opened `shouldBe` Right address
+        it "reads a non-ASCII passphrase as the library does, UTF-8" $
+            withVaultSealedWith (TE.encodeUtf8 (T.pack unicodePassphrase)) $
+                \_ vault address ->
+                    withPassphraseVariable unicodePassphrase $ do
+                        opened <- openSigner 42 (SignerVault vault Nothing Nothing)
+                        fmap (bech32Address . snd) opened `shouldBe` Right address
+        it
+            "control: the single-byte reading of the same variable does not open that vault" $
+            withVaultSealedWith (TE.encodeUtf8 (T.pack unicodePassphrase)) $
+                \_ vault _ -> do
+                    sealed <- BC.readFile vault
+                    old <-
+                        either (fail . show) pure $
+                            mkPassphrase (BC.pack unicodePassphrase)
+                    openVault Nothing old sealed `shouldSatisfy` isLeft
         it "is refused on a public network, naming the variable" $
             withVault $ \_ vault _ ->
                 withPassphraseVariable "the right passphrase" $ do
@@ -836,3 +861,7 @@ declarationShapes = describe
                     `shouldSatisfy` any ("registry own" `isInfixOf`)
                 refusal (composePackaged (through ["ghost"]))
                     `shouldSatisfy` any ("ghost" `isInfixOf`)
+
+-- | A development passphrase that is not ASCII.
+unicodePassphrase :: String
+unicodePassphrase = "pässwörd ünï"

@@ -130,6 +130,7 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
@@ -776,7 +777,8 @@ their address.
 openSigner :: Word32 -> Signer -> IO (Either String (Signer, Addr))
 openSigner magic = \case
     SignerVault vault descriptor identity -> do
-        variable <- fmap BC.pack <$> lookupEnv passphraseVariable
+        variable <-
+            fmap (TE.encodeUtf8 . T.pack) <$> lookupEnv passphraseVariable
         let source =
                 Lib.SignerVault
                     vault
