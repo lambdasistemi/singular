@@ -75,7 +75,8 @@ wallet_identity_required() {
 # version_identity_ok PROGRAM RELEASE COMMIT PRINTED: succeeds when the whole of
 # what `PROGRAM --version` printed is its own line, `PROGRAM RELEASE (commit
 # COMMIT)`, then the wallet library's, `cardano-wallet-tools VERSION-commit-HEX`
-# (a stamped commit: never `-commit-unknown`, never absent, never a third line).
+# (a release number of three numbers and a stamped 40-character commit: never
+# `-commit-unknown`, never absent, never a third line).
 # The own line alone is accepted for the programs that do not embed the library
 # (devnet) and for a release published before the line existed.
 version_identity_ok() {
@@ -87,5 +88,5 @@ version_identity_ok() {
     return
   fi
   [ "$program" != devnet ] && [ "$count" -eq 2 ] \
-    && [[ "$(printf '%s\n' "$printed" | sed -n 2p)" =~ ^cardano-wallet-tools\ [0-9][0-9.]*-commit-[0-9a-f]{7,40}$ ]]
+    && [[ "$(printf '%s\n' "$printed" | sed -n 2p)" =~ ^cardano-wallet-tools\ [0-9]+\.[0-9]+\.[0-9]+-commit-[0-9a-f]{40}$ ]]
 }

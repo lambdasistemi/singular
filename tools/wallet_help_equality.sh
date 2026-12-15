@@ -107,7 +107,7 @@ if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
   exit 2
 fi
 identity=$("$singular" --version | sed -n 2p)
-if [[ "$identity" != "cardano-wallet-tools "*"-commit-$pinned" ]]; then
+if ! [[ "$identity" =~ ^cardano-wallet-tools\ [0-9]+\.[0-9]+\.[0-9]+-commit-$pinned$ ]]; then
   echo "refused: singular --version does not name the wallet library at the pinned commit $pinned: '$identity'" >&2
   failures=$((failures + 1))
 fi

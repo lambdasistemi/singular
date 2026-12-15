@@ -46,8 +46,21 @@ case "\$*" in "bundle --help") exit 3 ;; esac
 exec "$cwt" "\$@"
 PARTIAL
 chmod +x "$scratch/altered" "$scratch/silent" "$scratch/unstamped" "$scratch/partial" "$scratch/extraversion"
+# a singular whose wallet library names a malformed release number, an empty one,
+# or a commit that is not the whole one
+for variant in "badversion:0.." "emptyversion:" "shortcommit"; do
+  name=${variant%%:*}
+  cat >"$scratch/$name" <<VARIANT
+#!/usr/bin/env bash
+"$singular" "\$@" | sed -e '$(case $name in
+    shortcommit) printf 's/-commit-\\([0-9a-f]\\{7\\}\\)[0-9a-f]*/-commit-\\1/' ;;
+    *) printf 's/^cardano-wallet-tools [0-9.]*-commit-/cardano-wallet-tools %s-commit-/' "${variant#*:}" ;;
+  esac)'
+VARIANT
+  chmod +x "$scratch/$name"
+done
 
-for control in altered silent unstamped extraversion; do
+for control in altered silent unstamped extraversion badversion emptyversion shortcommit; do
   if SINGULAR="$scratch/$control" CWT="$cwt" bash "$check" "$root" >"$scratch/out" 2>&1; then
     echo "control failed: the check passed a $control program" >&2
     cat "$scratch/out" >&2
