@@ -180,26 +180,15 @@ done
   || fail members "COMMIT says $(cat "$bundle/COMMIT"), not $commit"
 pass members "$entries"
 
-# The identity a program prints: its own line, then the wallet library it embeds
-# with the commit the library was built from. A line without that commit, or a
-# third line, is not the identity.
-wallet_line_ok() { # wallet_line_ok LINE
-  [[ $1 =~ ^cardano-wallet-tools\ [0-9][0-9.]*-[0-9a-f]{7,40}$ ]]
-}
-# identity
+# identity: the whole of what --version prints, by the rule of the release (release_bundles.sh)
+# shellcheck source=/dev/null
+. "${RELEASE_BUNDLES_CONF:-$(cd "$(dirname "$0")" && pwd)/release_bundles.sh}"
 for program in $cli_programs; do
-  expected="$program $version (commit $commit)"
   status=0
   printed="$("$bundle/bin/$program" --version 2>"$work/version.err")" || status=$?
   [ "$status" -eq 0 ] || fail identity "$program --version exited $status"
-  lines=2
-  [ "$program" != devnet ] || lines=1
-  [ "$(printf '%s\n' "$printed" | wc -l)" -eq "$lines" ] \
-    || fail identity "$program --version printed [$printed], not $lines line(s)"
-  [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "$expected" ] \
-    || fail identity "$program --version printed [$printed], not [$expected] first"
-  [ "$program" = devnet ] || wallet_line_ok "$(printf '%s\n' "$printed" | sed -n 2p)" \
-    || fail identity "$program --version names no wallet library commit: [$printed]"
+  version_identity_ok "$program" "$version" "$commit" "$printed" \
+    || fail identity "$program --version printed [$printed], not its own line$([ "$program" = devnet ] || printf ' and the wallet library with its commit')"
   [ ! -s "$work/version.err" ] \
     || fail identity "$program --version wrote to standard error: $(head -n 1 "$work/version.err")"
 done

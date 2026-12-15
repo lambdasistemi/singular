@@ -502,6 +502,7 @@
                   bash ${./tools/verify_release_bundles.test.sh} \
                     ${./tools/verify_release_bundles.sh} ${./tools/release_bundles.sh} \
                     ${./tools/release_bundle_smoke.sh} ${./tools/release_bundle_smoke_controls.sh} "$@"
+                  bash ${./tools/release_identity_controls.sh} ${./tools/release_bundles.sh}
                 '';
               }
             );
