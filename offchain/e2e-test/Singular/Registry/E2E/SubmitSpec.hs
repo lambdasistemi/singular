@@ -367,6 +367,10 @@ spec =
                             , "--receipt"
                             , receiptPath
                             ]
+                                <> concat
+                                    [ ["--network-time", time]
+                                    | Just time <- [providerTimeDirectory settings]
+                                    ]
                     mark <- markPosted devnet
                     code <-
                         quietly
