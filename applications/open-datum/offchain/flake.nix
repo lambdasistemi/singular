@@ -110,6 +110,7 @@
           exe = openDatumComponents.exes.open-datum;
           program = "open-datum";
           inherit commit;
+          walletCommit = import ../../../offchain/nix/wallet-pin.nix { inherit (pkgs) lib; } ./cabal.project;
         };
         registryComponents = project.project.hsPkgs.singular-registry.components;
 

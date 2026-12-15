@@ -195,6 +195,7 @@ library registry-cli
     Singular.CLI.TrieTrace
     Singular.CLI.Vault
     Singular.CLI.Version
+    Singular.CLI.WalletMount
 
   autogen-modules: Paths_singular_registry
   other-modules:
@@ -228,6 +229,7 @@ library registry-cli
     , opt-env-conf                      ^>=0.13
     , path
     , plutus-core
+    , cardano-wallet-tools:wallet
     , safe-coloured-text
     , singular-registry
     , singular-registry:koios-http
@@ -427,11 +429,8 @@ test-suite cage-tests
     Singular.CLI.InvocationSpec
     Singular.CLI.StateCommandSpec
     Singular.CLI.JournalTransitionsSpec
-    Singular.CLI.SignSpec
     Singular.CLI.BundleCheckSpec
-    Singular.CLI.SubmitSpec
     Singular.CLI.TrieRefusalSpec
-    Singular.CLI.VaultSpec
     Singular.CLI.VersionSpec
     Singular.CLI.WalletMountSpec
     Singular.PhaseLogFixture
@@ -504,7 +503,6 @@ test-suite cage-tests
   build-depends:
     , aeson
     , aeson-pretty
-    , age
     , async
     , base                              >=4.14 && <5
     , base16-bytestring

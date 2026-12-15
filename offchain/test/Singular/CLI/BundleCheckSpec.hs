@@ -202,7 +202,7 @@ theCommandLine = describe "the command line" $ do
 -- | The shared invocation reader gives the node settings from the environment and the configuration file.
 theSettings :: Spec
 theSettings = describe
-    "the settings the environment and the configuration file give"
+    "the settings the environment gives"
     $ do
         let line = ["bundle-check", "bundle.json"]
             wanted =
@@ -218,19 +218,10 @@ theSettings = describe
         it "are read from the environment variables" $
             commandOf
                 ( Sources
-                    [ ("SINGULAR_KOIOS_URL", fixtureUrl)
-                    , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
+                    [ ("CWT_KOIOS_URL", fixtureUrl)
+                    , ("CWT_NETWORK_MAGIC", show (magic :: Int))
                     ]
                     (Right [])
-                )
-                `shouldBe` wanted
-        it "are read from the keys of the configuration file" $
-            commandOf
-                ( Sources
-                    []
-                    ( Right
-                        [("koios-url", fixtureUrl), ("network-magic", show (magic :: Int))]
-                    )
                 )
                 `shouldBe` wanted
         it "give the line over the environment" $
@@ -238,8 +229,8 @@ theSettings = describe
                 fst
                 ( parseInvocationFrom
                     ( Sources
-                        [ ("SINGULAR_KOIOS_URL", "http://other.invalid")
-                        , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
+                        [ ("CWT_KOIOS_URL", "http://other.invalid")
+                        , ("CWT_NETWORK_MAGIC", show (magic :: Int))
                         ]
                         (Right [])
                     )

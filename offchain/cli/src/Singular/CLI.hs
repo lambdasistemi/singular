@@ -25,16 +25,11 @@ import Singular.CLI.Command
     ( BundleCheckArgs (..)
     , Command (..)
     , StateCreateArgs (..)
-    , SubmitArgs (..)
-    , walletAddressCommandFor
-    , walletCreateCommandFor
-    , walletSignCommandFor
     )
 import Singular.CLI.Finish (finishFor)
 import Singular.CLI.Inspect (neutralInspection, runReader)
 import Singular.CLI.Session (Env (..), withOpenedSigner)
 import Singular.CLI.State (Host, neutralHost, runStateCreate)
-import Singular.CLI.Submit (submitBundleFor)
 import Singular.Registry.Application (Application)
 import System.Exit (ExitCode (..))
 
@@ -67,17 +62,6 @@ runHosted host program env = \case
                     host
                     a{stateCreateWrite = ws}
             )
-    WalletCreate a -> walletCreateCommandFor program a
-    WalletAddress a -> walletAddressCommandFor program a
-    WalletSign a -> walletSignCommandFor program a
-    SubmitBundle a ->
-        submitBundleFor
-            program
-            env
-            (submitProvider a)
-            (submitBundlePath a)
-            (submitWitnessPaths a)
-            (submitReceipt a)
     BundleCheck a ->
         bundleCheck
             program

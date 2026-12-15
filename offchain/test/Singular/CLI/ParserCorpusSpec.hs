@@ -122,14 +122,10 @@ spec = describe "the command lines in use" $ do
                 , "Help"
                 , "RegistryInspect"
                 , "StateCreate"
-                , "SubmitBundle"
-                , "WalletAddress"
-                , "WalletCreate"
-                , "WalletSign"
                 ]
-        length entries `shouldBe` 675
+        length entries `shouldBe` 178
         length [() | e <- entries, "refused" `isPrefix` expectedResult e]
-            `shouldBe` 538
+            `shouldBe` 141
   where
     isPrefix p s = take (length p) s == p
     acceptedKind entry = case parseEntry entry of

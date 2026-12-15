@@ -12,6 +12,7 @@ name, and Singular's commands keep working beside them.
 -}
 module Singular.CLI.PackagedSpec (spec) where
 
+import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Exception (try)
 import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
@@ -19,14 +20,12 @@ import Data.ByteString.Char8 qualified as BC
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Text qualified as T
-import Data.Version (makeVersion)
+import Data.Version (makeVersion, showVersion)
 import Singular.CLI.Command
     ( CLIError (..)
     , InvocationBinary (..)
-    , WalletArgs (..)
     , WriteSettings (..)
     , usage
-    , walletCreateCommand
     )
 import Singular.CLI.Declared (nodeShape, signerShape)
 import Singular.CLI.Failure (CommandFailure (..))
@@ -47,6 +46,7 @@ import Singular.CLI.Packaged
     , neutralPackaged
     , readPackaged
     )
+import Singular.CLI.Passphrase (mkPassphrase)
 import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session
     ( Env (..)
@@ -56,8 +56,18 @@ import Singular.CLI.Session
     )
 import Singular.CLI.Sources (noSources)
 import Singular.CLI.Trace (Ended (..), TxEvent (..), txUnder)
+import Singular.CLI.Vault
+    ( createVaultFile
+    , freshSignKey
+    , sealVault
+    , vaultWorkFactor
+    )
 import Singular.Registry.RunStreams (captured)
-import Singular.Registry.Wallet (bech32Address)
+import Singular.Registry.Wallet
+    ( bech32Address
+    , walletAddr
+    , walletFromSignKey
+    )
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -182,15 +192,17 @@ descriptorOf dir name passphrase = do
     Fd n <- openFd (dir </> name) ReadOnly defaultFileFlags
     pure (fromIntegral n)
 
--- | A sealed vault on the development network, and the address @wallet create@ printed for it.
+-- | A sealed vault on the development network, and the address of its key.
 withVault :: (FilePath -> FilePath -> String -> IO a) -> IO a
 withVault use = withSystemTempDirectory "packaged" $ \dir -> do
-    fd <- descriptorOf dir "create.pass" "the right passphrase"
     let vault = dir </> "alice.vault"
-    (code, out, _) <-
-        captured (walletCreateCommand (WalletArgs vault 42 (Just fd)))
-    code `shouldBe` ExitSuccess
-    use dir vault (takeWhile (/= '\n') (BC.unpack out))
+    passphrase <-
+        either (fail . show) pure (mkPassphrase "the right passphrase")
+    key <- freshSignKey
+    sealed <-
+        sealVault vaultWorkFactor passphrase key >>= either (fail . show) pure
+    createVaultFile vault sealed >>= either (fail . show) pure
+    use dir vault (bech32Address (walletAddr (walletFromSignKey 42 key)))
 
 -- | The words of a refusal, with the program's name in the places a refusal puts it: the first word, the usage line, the hint.
 programWords :: String -> String -> [String]
@@ -214,7 +226,6 @@ spec = describe "an application's commands in the packaged front door" $ do
     helpFromDeclarations
     refusalsNameTheProgram
     singularCommandsUnderTheApplication
-    inRunRefusals
     groupOrder
     declarationShapes
     noShadowing
@@ -410,7 +421,7 @@ helpFromDeclarations = describe "help from the declarations" $ do
             take 1 (lines overview) `shouldBe` ["standin 9.8.7 (commit unknown)"]
             mapM_
                 (\word -> overview `shouldSatisfy` (word `isInfixOf`))
-                ["note", "stand", "wallet", "submit", "Stand-in footer."]
+                ["note", "stand", "wallet", "Stand-in footer."]
             overview
                 `shouldNotSatisfy` ("Every command takes --trace" `isInfixOf`)
             (_, registry, _) <- run (application seen) [] ["registry", "--help"]
@@ -436,7 +447,9 @@ helpFromDeclarations = describe "help from the declarations" $ do
         seen <- newIORef []
         (code, line, _) <- run (application seen) [] ["--version"]
         code `shouldBe` ExitSuccess
-        line `shouldBe` "standin 9.8.7 (commit unknown)\n"
+        take 1 (lines line) `shouldBe` ["standin 9.8.7 (commit unknown)"]
+        drop 1 (lines line)
+            `shouldBe` ["cardano-wallet-tools " <> showVersion walletVersion]
 
 refusalsNameTheProgram :: Spec
 refusalsNameTheProgram = describe "refusals name the program" $ do
@@ -475,8 +488,6 @@ singularCommandsUnderTheApplication = describe "Singular's commands under an app
             )
             [ ["registry", "create"]
             , ["registry", "inspect"]
-            , ["wallet", "address"]
-            , ["wallet", "sign"]
             , ["submit", "bundle.json"]
             ]
     it "refuse a flag only an application command declares" $ do
@@ -488,37 +499,16 @@ singularCommandsUnderTheApplication = describe "Singular's commands under an app
                 take 1 (lines err)
                     `shouldBe` ["standin: --label is not accepted by " <> command]
             )
-            [ ("wallet address", ["wallet", "address", "--label", "x"])
-            , ("registry inspect", ["registry", "inspect", "--label", "x"])
-            , ("submit", ["submit", "bundle.json", "--label", "x"])
+            [ ("registry inspect", ["registry", "inspect", "--label", "x"])
             ]
         readIORef seen `shouldReturn` []
-    it "run as in singular" $
-        withVault $ \dir vault address -> do
-            seen <- newIORef []
-            fd <- descriptorOf dir "address.pass" "the right passphrase"
-            (code, out, _) <-
-                run
-                    (application seen)
-                    []
-                    [ "wallet"
-                    , "address"
-                    , "--vault"
-                    , vault
-                    , "--network-magic"
-                    , "42"
-                    , "--passphrase-fd"
-                    , show fd
-                    ]
-            code `shouldBe` ExitSuccess
-            out `shouldBe` address <> "\n"
-    it "keep Singular's help pages" $ do
+    it "mount the wallet tree under the program's own name" $ do
         seen <- newIORef []
         (code, page, _) <- run (application seen) [] ["wallet", "--help"]
         code `shouldBe` ExitSuccess
         mapM_
             (\word -> page `shouldSatisfy` (word `isInfixOf`))
-            ["Usage: standin wallet", "create", "address", "sign"]
+            ["standin wallet", "submit", "send"]
 
 noShadowing :: Spec
 noShadowing = describe "no shadowing" $ do
@@ -724,77 +714,6 @@ groupOrder = describe "no declared command is unreachable" $ do
         refusal (composePackaged orphan)
             `shouldSatisfy` any ("outer" `isInfixOf`)
 
-inRunRefusals :: Spec
-inRunRefusals = describe
-    "what Singular's commands say while they run starts with the program's name"
-    $ do
-        let said program = firstWord . lines
-              where
-                firstWord ls = take 1 [w | l <- ls, w <- take 1 (words l), w == program <> ":"]
-        it
-            "in a refusal of wallet address, wallet create, wallet sign and a receipt that cannot be written"
-            $ withVault
-            $ \dir vault _ -> do
-                seen <- newIORef []
-                let attempts =
-                        [ \fd ->
-                            [ "wallet"
-                            , "address"
-                            , "--vault"
-                            , vault
-                            , "--network-magic"
-                            , "42"
-                            , "--passphrase-fd"
-                            , show fd
-                            ]
-                        , \fd ->
-                            [ "wallet"
-                            , "create"
-                            , "--vault"
-                            , vault
-                            , "--network-magic"
-                            , "42"
-                            , "--passphrase-fd"
-                            , show fd
-                            ]
-                        , \fd ->
-                            [ "wallet"
-                            , "sign"
-                            , dir </> "absent.bundle"
-                            , "--vault"
-                            , vault
-                            , "--passphrase-fd"
-                            , show fd
-                            ]
-                        , const
-                            [ "submit"
-                            , dir </> "absent.bundle"
-                            , "--witnesses"
-                            , dir
-                            , "--koios-url"
-                            , "http://fixture.invalid"
-                            , "--network-magic"
-                            , "42"
-                            , "--receipt"
-                            , dir </> "no" </> "such" </> "receipt.json"
-                            ]
-                        ]
-                mapM_
-                    ( \(n, line) -> do
-                        singularFd <-
-                            descriptorOf dir ("singular" <> show n) "another passphrase"
-                        applicationFd <-
-                            descriptorOf dir ("standin" <> show n) "another passphrase"
-                        (_, _, singularErr) <- run neutralPackaged [] (line singularFd)
-                        (_, _, err) <- run (application seen) [] (line applicationFd)
-                        singularErr `shouldSatisfy` (not . null)
-                        said "singular" singularErr `shouldBe` ["singular:"]
-                        said standIn err `shouldBe` [standIn <> ":"]
-                        take 1 (words err) `shouldBe` [standIn <> ":"]
-                        drop 1 (words err) `shouldBe` drop 1 (words singularErr)
-                    )
-                    (zip [1 :: Int ..] attempts)
-
 {- | Every declaration over a small universe of groups and commands, each
 declared in two orders: composing refuses it, or each command it declares is
 reached by its path and listed in its group's help. The universe holds a path
@@ -810,7 +729,7 @@ declarationShapes = describe
                 [ ["outer"]
                 , ["outer", "inner"]
                 , ["registry"]
-                , ["submit"]
+                , ["wallet"]
                 , ["ghost", "deep"]
                 , ["outer", "ping"]
                 ]
@@ -818,7 +737,7 @@ declarationShapes = describe
                 [ (["outer"], "ping")
                 , (["outer", "inner"], "ping")
                 , (["registry"], "ping")
-                , (["submit"], "ping")
+                , (["wallet"], "ping")
                 , (["outer", "ping"], "deeper")
                 , (["ghost"], "ping")
                 , ([], "top")

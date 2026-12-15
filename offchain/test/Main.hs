@@ -17,12 +17,9 @@ import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
-import Singular.CLI.SignSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
-import Singular.CLI.SubmitSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
-import Singular.CLI.VaultSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
 import Singular.CLI.WalletMountSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
@@ -244,17 +241,8 @@ main = hspec $ do
         (tagged "Singular.Registry.Reader" [Provider])
         Singular.Registry.ReaderSpec.spec
     describe
-        (tagged "Singular.CLI.Sign" [Cli, Wallet])
-        Singular.CLI.SignSpec.spec
-    describe
-        (tagged "Singular.CLI.Submit" [Cli, Submit])
-        Singular.CLI.SubmitSpec.spec
-    describe
         (tagged "Singular.CLI.BundleCheck" [Cli, Submit])
         Singular.CLI.BundleCheckSpec.spec
-    describe
-        (tagged "Singular.CLI.Vault" [Cli, Wallet])
-        Singular.CLI.VaultSpec.spec
     describe
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec

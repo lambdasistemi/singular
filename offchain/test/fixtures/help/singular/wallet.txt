@@ -1,20 +1,30 @@
 singular VERSION (commit unknown)
 
-Usage: singular wallet COMMAND
+Usage: singular wallet [--config FILE]
 
-Keep a signing key in an encrypted vault
+Cardano wallet operator: keep a signing key in an age vault, check and sign
 
-The wallet commands are local: they take no provider, blueprint or registry
-setting, and refuse each by name. The passphrase is read from the terminal
-with the echo off, as one line from --passphrase-fd, or on a development
-network from the variable SINGULAR_PASSPHRASE; it is never an argument or a
-key of the config file, and no output, refusal or trace names it.
+The wallet commands of cardano-wallet-tools, mounted unchanged: seal, sign-tx,
+bundle check, create, address, sign, submit and send, with their own flags,
+variables, configuration file, help pages and exit statuses. Submitting a
+signed bundle is singular wallet submit.
+
+Run singular wallet --help for the commands, and singular wallet COMMAND
+--help for one.
 
 Available settings:
   Show this help text
   switch: -h|--help
 
-Available commands:
-  create    Create a vault with a fresh key      
-  address   Print the address of a vault's key   
-  sign      Sign a bundle of transactions offline
+  A JSON file giving the settings the command line and the environment leave
+  out.
+  option: --config FILE
+  env: SINGULAR_CONFIG FILE
+  default: singular.json in the working directory, if there is one
+
+Example:
+  singular wallet submit bundle.json --witnesses witnesses
+
+Output and exit status:
+  Output and exit statuses are the wallet library's: each command's help page
+  lists them.

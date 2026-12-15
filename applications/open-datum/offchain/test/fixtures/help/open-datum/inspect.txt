@@ -3,8 +3,8 @@ open-datum VERSION (commit unknown)
 Usage: open-datum inspect [--config FILE] [--registry ADDRESS] [--state-token
        POLICY.NAME] [--key KEY | --key-hex HEX] --koios-url URL
        [--network-magic N] [--koios-token-file FILE] [--network-time DIR]
-       [--json] [--query-work] [--trace LEVEL] [--trace-to SINK]
-       [--trace-format FORMAT]
+       [--wallet-config FILE] [--json] [--query-work] [--trace LEVEL]
+       [--trace-to SINK] [--trace-format FORMAT]
 
 Read a key's holding, termination or authenticated absence
 
@@ -53,33 +53,27 @@ Available settings:
 
   Base URL of the Koios API used to read the chain and to submit.
   option: --koios-url URL
-  env: SINGULAR_KOIOS_URL URL
-  config:
-    koios-url: # or null
-      <string>
+  env: CWT_KOIOS_URL URL
 
   The network: 1 for preprod, 42 for the generated development network.
   option: --network-magic N
-  env: SINGULAR_NETWORK_MAGIC N
-  config:
-    network-magic: # or null
-      <string>
+  env: CWT_NETWORK_MAGIC N
 
   File holding a Koios bearer token; its contents are never printed.
   option: --koios-token-file FILE
-  env: SINGULAR_KOIOS_TOKEN_FILE FILE
-  config:
-    koios-token-file: # or null
-      <string>
+  env: CWT_KOIOS_TOKEN_FILE FILE
 
   Directory with the pinned time-manifest.json, shelley-genesis.json and
   era-history.cbor.
   option: --network-time DIR
-  env: SINGULAR_NETWORK_TIME DIR
-  config:
-    network-time: # or null
-      <string>
+  env: CWT_NETWORK_TIME DIR
   default: the preprod recording packaged with the program
+
+  The wallet configuration file the network, provider and vault settings are
+  read from.
+  option: --wallet-config FILE
+  env: CWT_CONFIG_FILE FILE
+  default: $XDG_CONFIG_HOME/cwt/config.yaml
 
   Print the answer as JSON instead of human text.
   switch: --json
@@ -127,6 +121,12 @@ Where settings come from:
   from where the command runs. A passphrase is never read from the file; the
   environment gives one only on a development network, as SINGULAR_PASSPHRASE.
 
+  The network, the Koios provider and the wallet configuration file are
+  settings of the wallet library, shared with singular wallet: the flag, then
+  the variable named above, then the key of the same name in the wallet
+  configuration file (the file named by --wallet-config or CWT_CONFIG_FILE,
+  else $XDG_CONFIG_HOME/cwt/config.yaml), then the default.
+
 Environment:
   SINGULAR_LOG  A file the protocol phases are appended to, one line each.
 
@@ -134,7 +134,8 @@ Example:
   open-datum inspect --registry <address> --key my-key --koios-url https://preprod.koios.rest/api/v1
 
   With those settings in singular.json instead:
-  open-datum inspect --key my-key
+  open-datum inspect --key my-key \
+      --koios-url https://preprod.koios.rest/api/v1
 
 Output and exit status:
   Human text by default; --json prints one object. Exit 0: an answer (live,

@@ -14,6 +14,7 @@ module Singular.CLI.Help
     , singularUsageLine
     ) where
 
+import Cardano.Wallet.Tools.Wallet (walletSummary)
 import Data.Version (Version)
 import Singular.CLI.Declared
     ( blueprint
@@ -23,7 +24,6 @@ import Singular.CLI.Declared
     , exitStatuses
     , keyShape
     , nodeShape
-    , passphraseFd
     , preprodExample
     , receipt
     , registryNodeShape
@@ -41,7 +41,6 @@ import Singular.CLI.Options
     , Program (..)
     , Shape (..)
     , helpText
-    , standing
     , switch'
     , usageText
     , valued
@@ -53,10 +52,10 @@ singularProgram version =
     Program
         { programName = "singular"
         , programSummary =
-            "Create and read a Singular registry on Cardano, and sign and submit bundles."
+            "Create and read a Singular registry on Cardano, and keep keys and send bundles with the wallet commands."
         , programVersion = version
         , programNodes =
-            [registryGroup, walletGroup, submitLeaf, bundleCheckLeaf]
+            [registryGroup, walletLeaf, bundleCheckLeaf]
         , programFooter =
             [ ""
             , "Every command takes --trace, --trace-to and --trace-format to narrate"
@@ -86,19 +85,25 @@ registryGroup =
         ]
         [stateCreateLeaf, inspectLeaf]
 
-walletGroup :: Node
-walletGroup =
-    Group
-        "wallet"
-        "Keep a signing key in an encrypted vault"
-        [ "The wallet commands are local: they take no provider, blueprint or \
-          \registry setting, and refuse each by name. The passphrase is read from \
-          \the terminal with the echo off, as one line from --passphrase-fd, or on a \
-          \development network from the variable SINGULAR_PASSPHRASE; it is never \
-          \an argument or a key of the config file, and no output, refusal or trace \
-          \names it."
-        ]
-        [walletCreateLeaf, walletAddressLeaf, walletSignLeaf]
+walletLeaf :: Node
+walletLeaf =
+    Runs
+        Leaf
+            { leafName = "wallet"
+            , leafSummary = walletSummary
+            , leafDescription =
+                [ "The wallet commands of cardano-wallet-tools, mounted unchanged: seal, sign-tx, bundle check, create, address, sign, submit and send, with their own flags, variables, configuration file, help pages and exit statuses. Submitting a signed bundle is singular wallet submit."
+                , "Run singular wallet --help for the commands, and singular wallet COMMAND --help for one."
+                ]
+            , leafShape = Each []
+            , leafWord = Nothing
+            , leafEnvironment = []
+            , leafExamples =
+                ["singular wallet submit bundle.json --witnesses witnesses"]
+            , leafNotes =
+                [ "Output and exit statuses are the wallet library's: each command's help page lists them."
+                ]
+            }
 
 -- ---------------------------------------------------------------------------
 -- state
@@ -153,141 +158,6 @@ stateCreateLeaf =
 -- ---------------------------------------------------------------------------
 -- wallet and submit
 
-walletCreateLeaf :: Node
-walletCreateLeaf =
-    Runs
-        Leaf
-            { leafName = "create"
-            , leafSummary = "Create a vault with a fresh key"
-            , leafDescription =
-                [ "Draws a fresh payment signing key from the operating system's \
-                  \entropy, seals it into a new vault file under the passphrase, \
-                  \and prints the key's enterprise address for the network. It \
-                  \refuses a path that exists and leaves its bytes untouched; a \
-                  \failed write removes what it made. The passphrase is asked twice at the terminal, or read from \
-                  \--passphrase-fd or, on a development network, from \
-                  \SINGULAR_PASSPHRASE."
-                ]
-            , leafShape =
-                Each
-                    [ Needs vaultToCreate
-                    , Needs networkMagicOfAddress
-                    , Takes passphraseFd
-                    , tracingShape
-                    ]
-            , leafWord = Nothing
-            , leafEnvironment = [environmentLog, environmentPassphrase]
-            , leafExamples =
-                ["singular wallet create --vault alice.vault --network-magic 1"]
-            , leafNotes =
-                [ "Prints the address on one line of standard output."
-                , "Exit status 0 on success, 1 when the vault could not be made, 2 for a command line it refused."
-                ]
-            }
-
-walletAddressLeaf :: Node
-walletAddressLeaf =
-    Runs
-        Leaf
-            { leafName = "address"
-            , leafSummary = "Print the address of a vault's key"
-            , leafDescription =
-                [ "Opens the vault and prints the same address wallet create \
-                  \printed for the same network. The passphrase is asked once at the terminal, or read from \
-                  \--passphrase-fd or, on a development network, from \
-                  \SINGULAR_PASSPHRASE."
-                ]
-            , leafShape =
-                Each
-                    [ Needs vaultToOpen
-                    , Needs networkMagicOfAddress
-                    , Takes passphraseFd
-                    , tracingShape
-                    ]
-            , leafWord = Nothing
-            , leafEnvironment = [environmentLog, environmentPassphrase]
-            , leafExamples =
-                ["singular wallet address --vault alice.vault --network-magic 1"]
-            , leafNotes =
-                [ "Prints the address on one line of standard output."
-                , "Exit status 0 on success, 1 when the vault could not be opened, 2 for a command line it refused."
-                ]
-            }
-
-walletSignLeaf :: Node
-walletSignLeaf =
-    Runs
-        Leaf
-            { leafName = "sign"
-            , leafSummary = "Sign a bundle of transactions offline"
-            , leafDescription =
-                [ "Witnesses a bundle of unsigned transactions from the vault, \
-                  \offline: one witness file per transaction, named by the \
-                  \transaction's identity and created exclusively. The network \
-                  \comes from the bundle. A bundle whose identities, deadlines or \
-                  \signers disagree with its transactions, or whose signers do not \
-                  \include this vault's address, is refused by name and nothing is \
-                  \written. No provider setting is read."
-                ]
-            , leafShape =
-                Each
-                    [ Needs vaultToOpen
-                    , Takes passphraseFd
-                    , Takes witnessDirectory
-                    , tracingShape
-                    ]
-            , leafWord =
-                Just
-                    ( "BUNDLE"
-                    , "The bundle of unsigned transactions a write with --bundle wrote."
-                    )
-            , leafEnvironment = [environmentLog, environmentPassphrase]
-            , leafExamples =
-                [ "singular wallet sign bundle.json --vault alice.vault --out witnesses"
-                ]
-            , leafNotes =
-                [ "Writes one .witness file per transaction; prints nothing on standard output."
-                , "Exit status 0 on success, 1 when the bundle was refused, 2 for a command line it refused."
-                ]
-            }
-
-submitLeaf :: Node
-submitLeaf =
-    Runs
-        Leaf
-            { leafName = "submit"
-            , leafSummary = "Send a signed bundle, print its receipt"
-            , leafDescription =
-                [ "Sends a bundle its signers witnessed. Each witness file, or each \
-                  \.witness file of a directory, is matched to a transaction by its \
-                  \signature, and every check runs before the first send: a witness \
-                  \for no transaction or for a key no transaction needs, a missing \
-                  \witness, an input found nowhere and a body the tip has expired \
-                  \(rebuild the bundle) are refused by name."
-                , "The transactions the chain does not hold are sent in the bundle's \
-                  \order, each confirmed before the next; an uncertain answer stops \
-                  \the run as partial and nothing is sent again, so running it again \
-                  \sends only the rest. It takes no wallet key and no vault, and \
-                  \keeps no state."
-                ]
-            , leafShape =
-                Each
-                    [ Needs witnesses
-                    , nodeShape
-                    , Takes receipt
-                    , tracingShape
-                    ]
-            , leafWord = Just ("BUNDLE", "The bundle of unsigned transactions.")
-            , leafEnvironment = [environmentLog]
-            , leafExamples =
-                [ "singular submit bundle.json --witnesses witnesses \\"
-                , "    " <> preprodExample
-                ]
-            , leafNotes =
-                "The receipt is read back from the chain and printed as JSON on standard output."
-                    : drop 1 exitStatuses
-            }
-
 bundleCheckLeaf :: Node
 bundleCheckLeaf =
     Runs
@@ -326,35 +196,6 @@ stateApplicationPolicy =
         "--application-policy"
         "HEX"
         "The policy of the application the registry is for: 56 hex characters, a 28-byte hash. It is the one parameter of the state validator."
-
-vaultToCreate :: Flag
-vaultToCreate =
-    standing
-        ( valued
-            "--vault"
-            "FILE"
-            "The new vault file to create; an existing path is refused."
-        )
-
-vaultToOpen :: Flag
-vaultToOpen = standing (valued "--vault" "FILE" "The vault to open.")
-
-networkMagicOfAddress :: Flag
-networkMagicOfAddress =
-    valued "--network-magic" "N" "The network the address is built for."
-
-witnessDirectory :: Flag
-witnessDirectory =
-    (valued "--out" "DIR" "Directory the witness files are written to.")
-        { flagDefault = Just "the bundle's directory"
-        }
-
-witnesses :: Flag
-witnesses =
-    valued
-        "--witnesses"
-        "FILE"
-        "A witness file from wallet sign, or a directory of them; give it once for each."
 
 inspectLeaf :: Node
 inspectLeaf =

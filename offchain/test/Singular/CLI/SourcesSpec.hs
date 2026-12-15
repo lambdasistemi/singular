@@ -23,7 +23,7 @@ import Data.Aeson.Key qualified as Key (fromString)
 import Data.Char (toUpper)
 import Data.Either (isLeft, isRight)
 import Data.List (isInfixOf, nub, sort)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Singular.CLI.Command
     ( CLIError (..)
     , parseInvocation
@@ -70,29 +70,32 @@ registryAddress =
         (error "SourcesSpec: no address for the token")
         (addressOf 42 token)
 
+-- | The settings of the wallet library: flag, variable and a value each; no key of singular.json.
+sharedSettings :: [(String, String, String)]
+sharedSettings =
+    [ ("--koios-url", "CWT_KOIOS_URL", "http://koios.example")
+    , ("--network-time", "CWT_NETWORK_TIME", "/times")
+    , ("--network-magic", "CWT_NETWORK_MAGIC", "42")
+    , ("--koios-token-file", "CWT_KOIOS_TOKEN_FILE", "koios.token")
+    ]
+
 -- | The standing settings but the vault: flag, variable, key and a value each.
-settings :: [(String, String, String, String)]
-settings =
-    [
-        ( "--koios-url"
-        , "SINGULAR_KOIOS_URL"
-        , "koios-url"
-        , "http://koios.example"
-        )
-    , ("--network-time", "SINGULAR_NETWORK_TIME", "network-time", "/times")
-    , ("--network-magic", "SINGULAR_NETWORK_MAGIC", "network-magic", "42")
-    , ("--blueprint", "SINGULAR_BLUEPRINT", "blueprint", "plutus.json")
+standingSettings :: [(String, String, String, String)]
+standingSettings =
+    [ ("--blueprint", "SINGULAR_BLUEPRINT", "blueprint", "plutus.json")
     , ("--state-dir", "SINGULAR_STATE_DIR", "state-dir", "/state")
-    ,
-        ( "--koios-token-file"
-        , "SINGULAR_KOIOS_TOKEN_FILE"
-        , "koios-token-file"
-        , "koios.token"
-        )
     , ("--trace", "SINGULAR_TRACE", "trace", "how")
     , ("--trace-to", "SINGULAR_TRACE_TO", "trace-to", "stderr")
     , ("--trace-format", "SINGULAR_TRACE_FORMAT", "trace-format", "json")
     ]
+
+-- | Every setting typed on a line: the standing ones and the shared ones.
+settings :: [(String, String, String, String)]
+settings =
+    standingSettings
+        <> [ (flag, variable, "", value)
+           | (flag, variable, value) <- sharedSettings
+           ]
 
 -- | Registry settings used by the reader rather than the create command.
 readerSettings :: [(String, String, String, String)]
@@ -131,8 +134,32 @@ spec :: Spec
 spec = describe "the settings given by the environment and a config file" $ do
     it "has a command line with every setting typed that is accepted" $
         meaning (foldWith settings) `shouldSatisfy` isRight
-    describe "each setting but the vault" $
-        forM_ settings $ \setting@(flag, variable, key, value) -> do
+    describe "each shared setting" $
+        forM_ sharedSettings $ \(flag, variable, value) -> do
+            let others = filter ((/= flag) . flagOf) settings
+            it (flag <> " left out is read from " <> variable) $
+                withEnvironment [(variable, value)] (foldWith others)
+                    `shouldBe` meaning (foldWith settings)
+            it (flag <> " has no key in singular.json") $
+                withFile [(drop 2 flag, value)] (foldWith others)
+                    `shouldBe` meaning (foldWith others)
+            it
+                (flag <> " names itself, its variable and its wallet key when missing")
+                $ refusalHint (MissingFlag flag)
+                    `shouldSatisfy` \ls ->
+                        any
+                            ( \l ->
+                                all
+                                    (`isInfixOf` l)
+                                    [ flag
+                                    , variable
+                                    , "\"" <> drop 2 flag <> "\""
+                                    , "wallet configuration file"
+                                    ]
+                            )
+                            ls
+    describe "each standing setting but the vault" $
+        forM_ standingSettings $ \setting@(flag, variable, key, value) -> do
             let others = filter ((/= flag) . flagOf) settings
             it (flag <> " left out is read from " <> variable) $
                 withEnvironment [(variable, value)] (foldWith others)
@@ -168,20 +195,20 @@ spec = describe "the settings given by the environment and a config file" $ do
                 withFile [(key, value)] line `shouldBe` meaning complete
     describe "precedence" $ do
         let at url =
-                [ if f == "--koios-url" then (f, v, k, url) else s
+                [ if f == "--blueprint" then (f, v, k, url) else s
                 | s@(f, v, k, _) <- settings
                 ]
-            without = filter ((/= "--koios-url") . flagOf) settings
-            environment = [("SINGULAR_KOIOS_URL", "http://env.example")]
-            file = [("koios-url", "http://file.example")]
+            without = filter ((/= "--blueprint") . flagOf) settings
+            environment = [("SINGULAR_BLUEPRINT", "env.json")]
+            file = [("blueprint", "file.json")]
         it "gives the flag over the variable and the file" $
             fmap
                 show
                 ( parseInvocationFrom
                     (Sources environment (Right file))
-                    (foldWith (at "http://flag.example"))
+                    (foldWith (at "flag.json"))
                 )
-                `shouldBe` meaning (foldWith (at "http://flag.example"))
+                `shouldBe` meaning (foldWith (at "flag.json"))
         it "gives the variable over the file" $
             fmap
                 show
@@ -189,17 +216,10 @@ spec = describe "the settings given by the environment and a config file" $ do
                     (Sources environment (Right file))
                     (foldWith without)
                 )
-                `shouldBe` meaning (foldWith (at "http://env.example"))
+                `shouldBe` meaning (foldWith (at "env.json"))
         it "gives the file when the line and the environment leave it out" $
             withFile file (foldWith without)
-                `shouldBe` meaning (foldWith (at "http://file.example"))
-    describe "only the settings a command takes" $ do
-        it "gives wallet create no Koios address" $
-            withEnvironment
-                [("SINGULAR_KOIOS_URL", "http://koios.example")]
-                ["wallet", "create", "--vault", "new.vault", "--network-magic", "1"]
-                `shouldBe` meaning
-                    ["wallet", "create", "--vault", "new.vault", "--network-magic", "1"]
+                `shouldBe` meaning (foldWith (at "file.json"))
     describe "the vault" $ do
         let signed = meaning (foldWith settings)
             rivalsOnTheLine =
@@ -285,28 +305,13 @@ spec = describe "the settings given by the environment and a config file" $ do
                 [("SINGULAR_VAULT", "alice.vault")]
                 (foldBase settings <> ["--wallet-skey", "alice.skey", "--help"])
                 `shouldSatisfy` isRight
-        forM_
-            [ ["wallet", "address", "--network-magic", "1"]
-            , ["wallet", "create", "--network-magic", "1"]
-            , ["wallet", "sign", "bundle.json", "--out", "witnesses"]
-            ]
-            $ \command ->
-                it
-                    (unwords (take 2 command) <> " takes it from the variable and the file")
-                    $ do
-                        let typed = take 2 command <> ["--vault", "alice.vault"] <> drop 2 command
-                        meaning typed `shouldSatisfy` isRight
-                        withEnvironment [("SINGULAR_VAULT", "alice.vault")] command
-                            `shouldBe` meaning typed
-                        withFile [("vault", "alice.vault")] command
-                            `shouldBe` meaning typed
     describe "an empty setting" $ do
-        let without = filter ((/= "--koios-url") . flagOf) settings
+        let without = filter ((/= "--blueprint") . flagOf) settings
         it "is not a setting in the environment" $
-            withEnvironment [("SINGULAR_KOIOS_URL", "")] (foldWith without)
+            withEnvironment [("SINGULAR_BLUEPRINT", "")] (foldWith without)
                 `shouldBe` meaning (foldWith without)
         it "is not a setting in the file" $
-            withFile [("koios-url", "")] (foldWith without)
+            withFile [("blueprint", "")] (foldWith without)
                 `shouldBe` meaning (foldWith without)
     describe "a file that cannot be used" $ do
         it "is refused for a command that runs, before any missing flag" $
@@ -327,23 +332,23 @@ spec = describe "the settings given by the environment and a config file" $ do
         it "are the settings, numbers allowed" $
             read'
                 ( object
-                    [ "koios-url" .= String "http://koios.example"
-                    , "network-magic" .= Number 42
+                    [ "blueprint" .= String "plutus.json"
+                    , "state-dir" .= Number 42
                     ]
                 )
                 `shouldSatisfy` \case
                     Right pairs ->
                         sort pairs
-                            == [ ("koios-url", "http://koios.example")
-                               , ("network-magic", "42")
+                            == [ ("blueprint", "plutus.json")
+                               , ("state-dir", "42")
                                ]
                     Left _ -> False
         it "may be null, which is no setting" $
-            read' (object ["koios-url" .= Null])
-                `shouldBe` Right [("koios-url", "")]
+            read' (object ["blueprint" .= Null])
+                `shouldBe` Right [("blueprint", "")]
         it "name the nearest setting for a misspelling" $
-            read' (object ["koios_url" .= String "x"])
-                `shouldSatisfy` mentions ["demo.json", "did you mean \"koios-url\""]
+            read' (object ["blueprin" .= String "x"])
+                `shouldSatisfy` mentions ["demo.json", "did you mean \"blueprint\""]
         it "refuse a passphrase in words about passphrases" $
             read' (object ["passphrase" .= String "x"])
                 `shouldSatisfy` mentions ["passphrase is never read from a file"]
@@ -359,8 +364,8 @@ spec = describe "the settings given by the environment and a config file" $ do
                 read' (object [Key.fromString name .= String "x"])
                     `shouldSatisfy` mentions ["cannot come from a file", name]
         it "refuse a value that is not text or a number" $ do
-            read' (object ["koios-url" .= Bool True]) `shouldSatisfy` isLeft
-            read' (object ["koios-url" .= Array mempty]) `shouldSatisfy` isLeft
+            read' (object ["blueprint" .= Bool True]) `shouldSatisfy` isLeft
+            read' (object ["blueprint" .= Array mempty]) `shouldSatisfy` isLeft
         it "refuse a file that is not one object" $
             read' (Array mempty) `shouldSatisfy` isLeft
     describe "the file a command names" $ do
@@ -376,7 +381,7 @@ spec = describe "the settings given by the environment and a config file" $ do
             withSystemTempDirectory "sources" $ \dir -> do
                 writeFile
                     (dir </> "demo.json")
-                    "{\"koios-url\": \"http://koios.example\"}"
+                    "{\"blueprint\": \"plutus.json\"}"
                 writeFile (dir </> "broken.json") "not json"
                 found <-
                     loadSourcesAt
@@ -385,7 +390,7 @@ spec = describe "the settings given by the environment and a config file" $ do
                         []
                         (Raw [] [("--config", Just (dir </> "demo.json"))])
                 sourceConfig found
-                    `shouldBe` Right [("koios-url", "http://koios.example")]
+                    `shouldBe` Right [("blueprint", "plutus.json")]
                 missing <-
                     loadSourcesAt
                         (dir </> "none.json")
@@ -412,10 +417,26 @@ spec = describe "the settings given by the environment and a config file" $ do
                 sourceConfig absent `shouldBe` Right []
     describe "the declaration" $ do
         let everyFlag = nub (concatMap (shapeFlags . leafShape) (programLeaves program))
-            standing = [f | f <- everyFlag, isJust (flagEnvironment f)]
-        it "gives exactly these twelve settings three forms" $
+            standing = [f | f <- everyFlag, isJust (flagConfig f)]
+            shared =
+                [ f
+                | f <- everyFlag
+                , isJust (flagEnvironment f)
+                , isNothing (flagConfig f)
+                ]
+        it "gives exactly these eight settings three forms" $
             sort (nub (map flagName standing))
-                `shouldBe` sort ("--vault" : map flagOf (settings <> readerSettings))
+                `shouldBe` sort ("--vault" : map flagOf (standingSettings <> readerSettings))
+        it
+            "gives the shared settings the variables of the wallet library and no key"
+            $ sort
+                ( nub
+                    [ (flagName f, flagEnvironment f)
+                    | f <- shared
+                    , flagName f `elem` map (\(a, _, _) -> a) sharedSettings
+                    ]
+                )
+                `shouldBe` sort [(flag, Just variable) | (flag, variable, _) <- sharedSettings]
         it "names each variable and key after its flag" $
             forM_ standing $ \f -> do
                 let name = drop 2 (flagName f)

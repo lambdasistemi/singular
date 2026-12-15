@@ -16,6 +16,7 @@ Set @HELP_SNAPSHOT_RECORD=1@ to write the snapshots instead of comparing.
 -}
 module Singular.CLI.HelpSnapshotSpec (spec) where
 
+import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Monad (forM_, unless)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Text qualified as T (pack, replace, unpack)
@@ -79,12 +80,12 @@ spec = describe "the help pages" $ do
             `shouldSatisfy` \paths ->
                 [] `elem` paths
                     && ["registry", "create"] `elem` paths
-                    && ["wallet", "sign"] `elem` paths
-                    && ["submit"] `elem` paths
+                    && ["wallet"] `elem` paths
+                    && ["submit"] `notElem` paths
                     && ["bundle-check"] `elem` paths
                     && ["registry"] `elem` paths
                     && ["registry", "create"] `elem` paths
-                    && length paths == 10
+                    && length paths == 6
     it "refuses the removed registry address command" $
         parseCommand ["registry", "address"]
             `shouldBe` Left (UnknownCommand ["registry", "address"])
@@ -122,13 +123,16 @@ spec = describe "the help pages" $ do
     it "give every command that writes an example" $
         forM_ writes $ \path ->
             pageOf path `shouldSatisfy` isInfixOf "Example:"
-    it "answer --version with the identity alone" $
+    it "answer --version with the identity and the wallet library" $
         parseCommand ["--version"]
             `shouldBe` Right
                 ( Help
                     ( "singular "
                         <> showVersion singularVersion
                         <> " (commit unknown)\n"
+                        <> "cardano-wallet-tools "
+                        <> showVersion walletVersion
+                        <> "\n"
                     )
                 )
     it "name the commit the build carries" $
@@ -166,17 +170,13 @@ spec = describe "the help pages" $ do
             `shouldReturn` ["--blueprint"]
         completionsFor program ["w"] 0 `shouldReturn` ["wallet"]
     it "complete only the flags of the command asked about" $ do
-        flagsInferred <- completionsFor program ["wallet", "sign", "--"] 2
-        flagsInferred `shouldSatisfy` elem "--vault"
+        flagsInferred <-
+            completionsFor program ["registry", "inspect", "--"] 2
+        flagsInferred `shouldSatisfy` elem "--key"
         flagsInferred `shouldSatisfy` notElem "--blueprint"
   where
     leaves = concatMap (collect [])
     collect prefix = \case
         Runs leaf -> [(prefix <> [leafName leaf], leaf)]
         Group name _ _ kids -> concatMap (collect (prefix <> [name])) kids
-    writes =
-        [ ["registry", "create"]
-        , ["wallet", "create"]
-        , ["wallet", "sign"]
-        , ["submit"]
-        ]
+    writes = [["registry", "create"]]

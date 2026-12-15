@@ -24,7 +24,14 @@ import Data.Aeson.Key qualified as Key (fromString)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Version (showVersion)
-import Singular.CLI.Command (CLIError (..), Command (..), loadInvocationSources, parseInvocation, parseInvocationFrom, singularVersion)
+import Singular.CLI.Command
+    ( CLIError (..)
+    , Command (..)
+    , loadInvocationSources
+    , parseInvocation
+    , parseInvocationFrom
+    , singularVersion
+    )
 import Singular.CLI.Help (singularProgram)
 import Singular.CLI.Inspect (ReaderArgs (..))
 import Singular.CLI.Options (Program)

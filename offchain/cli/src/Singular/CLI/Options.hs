@@ -34,6 +34,8 @@ module Singular.CLI.Options
     , valued
     , switch'
     , standing
+    , shared
+    , walletPrefix
     , configFlag
     , defaultConfigFile
     , settingPrefix
@@ -201,6 +203,27 @@ standing flag =
 -- | The start of every environment variable that names a setting.
 settingPrefix :: String
 settingPrefix = "SINGULAR_"
+
+{- | A setting of the wallet library's shared settings: its flag, and the
+variable of the library, under its own prefix. It has no key in Singular's
+file: the library's wallet configuration file gives it, and the line, the
+environment and that file are read by the library ("Singular.CLI.WalletMount").
+-}
+shared :: Flag -> Flag
+shared flag =
+    flag
+        { flagEnvironment = Just (walletPrefix <> map shout name)
+        , flagConfig = Nothing
+        }
+  where
+    name = drop 2 (flagName flag)
+    shout = \case
+        '-' -> '_'
+        c -> toUpper c
+
+-- | The start of every variable of the wallet library's settings.
+walletPrefix :: String
+walletPrefix = "CWT_"
 
 {- | The flag that names the configuration file, and the variable that does.
 The file cannot name itself.
@@ -761,9 +784,22 @@ leafExtras leaf =
         ]
   where
     standings =
-        [ f | f <- nub (shapeFlags (leafShape leaf)), isJust (flagEnvironment f)
+        [ f | f <- nub (shapeFlags (leafShape leaf)), isJust (flagConfig f)
         ]
-    settingSources
+    walletSettings =
+        [ f
+        | f <- nub (shapeFlags (leafShape leaf))
+        , isJust (flagEnvironment f)
+        , isNothing (flagConfig f)
+        , flagName f /= flagName configFlag
+        ]
+    settingSources = ownSources <> walletSources
+    walletSources
+        | null walletSettings = []
+        | otherwise =
+            paragraph
+                "The network, the Koios provider and the wallet configuration file are settings of the wallet library, shared with singular wallet: the flag, then the variable named above, then the key of the same name in the wallet configuration file (the file named by --wallet-config or CWT_CONFIG_FILE, else $XDG_CONFIG_HOME/cwt/config.yaml), then the default."
+    ownSources
         | null standings = []
         | otherwise =
             paragraph
@@ -798,7 +834,7 @@ exampleSettings :: Leaf -> [Flag]
 exampleSettings leaf =
     [ f
     | f <- nub (shapeFlags (leafShape leaf))
-    , isJust (flagEnvironment f)
+    , isJust (flagConfig f)
     , flagName f /= "--vault"
     ]
 

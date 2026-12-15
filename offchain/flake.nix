@@ -81,6 +81,7 @@
           exe = components.exes.singular;
           program = "singular";
           inherit commit;
+          walletCommit = import ./nix/wallet-pin.nix { inherit (pkgs) lib; } ./cabal.project;
         };
 
         inherit (project.project.hsPkgs.singular-registry) components;

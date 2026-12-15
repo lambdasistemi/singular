@@ -58,25 +58,25 @@ registryAddress =
         (error "SourcesSpec: no address for the token")
         (addressOf 42 token)
 
--- | The standing settings but the vault: flag, variable, key and a value each.
+-- | The standing settings but the vault: flag, variable, key and a value each; a setting of the wallet library has no key.
 settings :: [(String, String, String, String)]
 settings =
     [
         ( "--koios-url"
-        , "SINGULAR_KOIOS_URL"
-        , "koios-url"
+        , "CWT_KOIOS_URL"
+        , ""
         , "http://koios.example"
         )
-    , ("--network-time", "SINGULAR_NETWORK_TIME", "network-time", "/times")
-    , ("--network-magic", "SINGULAR_NETWORK_MAGIC", "network-magic", "42")
+    , ("--network-time", "CWT_NETWORK_TIME", "", "/times")
+    , ("--network-magic", "CWT_NETWORK_MAGIC", "", "42")
     , ("--blueprint", "SINGULAR_BLUEPRINT", "blueprint", "plutus.json")
     , ("--state-dir", "SINGULAR_STATE_DIR", "state-dir", "/state")
     , ("--state-token", "SINGULAR_STATE_TOKEN", "state-token", token)
     , ("--registry", "SINGULAR_REGISTRY", "registry", registryAddress)
     ,
         ( "--koios-token-file"
-        , "SINGULAR_KOIOS_TOKEN_FILE"
-        , "koios-token-file"
+        , "CWT_KOIOS_TOKEN_FILE"
+        , ""
         , "koios.token"
         )
     , ("--trace", "SINGULAR_TRACE", "trace", "how")
@@ -175,8 +175,8 @@ spec = describe "the settings given by the environment and a config file" $ do
         let whole = line "insert" (takenBy "insert")
         meaning whole `shouldSatisfy` isRight
         withFile
-            [(k, v) | (_, _, k, v) <- takenBy "insert"]
-            (line "insert" [])
+            [(k, v) | (_, _, k, v) <- takenBy "insert", not (null k)]
+            (line "insert" [s | s@(_, _, k, _) <- takenBy "insert", null k])
             `shouldBe` meaning whole
     forM_ (map fst commands) $ \name ->
         describe ("open-datum " <> name) $ do
@@ -187,7 +187,9 @@ spec = describe "the settings given by the environment and a config file" $ do
                     (line name [])
                     `shouldBe` meaning (line name taken)
             it "takes the settings it declares from the file" $
-                withFile [(k, v) | (_, _, k, v) <- taken] (line name [])
+                withFile
+                    [(k, v) | (_, _, k, v) <- taken, not (null k)]
+                    (line name (filter (\(_, _, k, _) -> null k) taken))
                     `shouldBe` meaning (line name taken)
             it "has a line with every setting typed that is accepted" $
                 meaning (line name taken) `shouldSatisfy` isRight
@@ -195,7 +197,9 @@ spec = describe "the settings given by the environment and a config file" $ do
                 forM_ taken $ \(flag, variable, key, _) ->
                     helpText program [] (words name)
                         `shouldSatisfy` \page ->
-                            all (`isInfixOf` page) [flag, "env: " <> variable, key <> ": "]
+                            all
+                                (`isInfixOf` page)
+                                ([flag, "env: " <> variable] <> [key <> ": " | not (null key)])
     describe "the vault" $ do
         let bare =
                 words "insert"
@@ -267,9 +271,10 @@ spec = describe "the settings given by the environment and a config file" $ do
                             ]
     describe "the declaration" $ do
         let everyFlag = nub (concatMap (shapeFlags . leafShape) (programLeaves program))
-        it "gives the same twelve settings three forms as singular" $
-            sort (nub [flagName f | f <- everyFlag, isJust (flagEnvironment f)])
-                `shouldBe` sort ("--vault" : map flagOf settings)
+        it "gives the same eight settings three forms as singular" $
+            sort (nub [flagName f | f <- everyFlag, isJust (flagConfig f)])
+                `shouldBe` sort
+                    ("--vault" : [flagOf s | s@(_, _, k, _) <- settings, not (null k)])
     describe "a missing setting" $
         it "names its flag, its variable and its key" $
             openDatumRefusalHint (MissingFlag "--koios-url")
@@ -277,7 +282,11 @@ spec = describe "the settings given by the environment and a config file" $ do
                     ( \l ->
                         all
                             (`isInfixOf` l)
-                            ["--koios-url", "SINGULAR_KOIOS_URL", "\"koios-url\""]
+                            [ "--koios-url"
+                            , "CWT_KOIOS_URL"
+                            , "\"koios-url\""
+                            , "wallet configuration file"
+                            ]
                     )
     describe "a file that cannot be used" $ do
         it "is refused for a command that runs" $

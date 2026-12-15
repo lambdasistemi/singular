@@ -52,6 +52,7 @@ import Data.ByteString.Lazy.Char8 qualified as LC
 import Data.List
     ( intercalate
     , isInfixOf
+    , isPrefixOf
     , nub
     , partition
     , sort
@@ -79,6 +80,7 @@ import Singular.CLI.Options
     , programLeaves
     , resolvePath
     , shapeFlags
+    , walletPrefix
     )
 
 {- | What a file gives: each key with its value, as the text a command line
@@ -267,6 +269,14 @@ configFromValue program path = \case
     here why = "the config file " <> path <> " " <> why
     everyFlag = nub (concatMap (shapeFlags . leafShape) (programLeaves program))
     keys = sort (nub [k | f <- everyFlag, Just k <- [flagConfig f]])
+    sharedVariable name =
+        listToMaybe
+            [ variable
+            | f <- everyFlag
+            , drop 2 (flagName f) == name
+            , Just variable <- [flagEnvironment f]
+            , walletPrefix `isPrefixOf` variable
+            ]
     others =
         sort
             ( nub
@@ -277,6 +287,17 @@ configFromValue program path = \case
     entry (key, value) = case Key.toString key of
         name
             | name `elem` keys -> (,) name <$> text name value
+            | Just variable <- sharedVariable name ->
+                Left
+                    ( here
+                        ( show name
+                            <> " is a wallet setting, not a setting of this file: give --"
+                            <> name
+                            <> ", set "
+                            <> variable
+                            <> ", or put the key in the wallet configuration file"
+                        )
+                    )
             | name `elem` others ->
                 Left
                     ( here
@@ -313,6 +334,18 @@ missingHint program name =
          | f <- nub (concatMap (shapeFlags . leafShape) (programLeaves program))
          , flagName f == name
          ] of
+        f : _
+            | Just variable <- flagEnvironment f
+            , walletPrefix `isPrefixOf` variable
+            , Nothing <- flagConfig f ->
+                [ "Give it as "
+                    <> name
+                    <> ", or set the variable "
+                    <> variable
+                    <> ", or put the key \""
+                    <> drop 2 name
+                    <> "\" in the wallet configuration file (the file named by --wallet-config or CWT_CONFIG_FILE, else $XDG_CONFIG_HOME/cwt/config.yaml)."
+                ]
         f : _
             | Just variable <- flagEnvironment f
             , Just key <- flagConfig f ->

@@ -18,6 +18,7 @@ module Singular.CLI.Declared
     , registry
     , stateTokenVariable
     , koiosUrl
+    , walletConfig
     , networkMagic
     , koiosTokenFile
     , networkTime
@@ -71,6 +72,7 @@ import Data.List (intercalate)
 import Singular.CLI.Options
     ( Flag (..)
     , Shape (..)
+    , shared
     , standing
     , switch'
     , valued
@@ -129,7 +131,7 @@ registry =
 
 koiosUrl :: Flag
 koiosUrl =
-    standing
+    shared
         ( valued
             "--koios-url"
             "URL"
@@ -138,7 +140,7 @@ koiosUrl =
 
 networkMagic :: Flag
 networkMagic =
-    standing
+    shared
         ( valued
             "--network-magic"
             "N"
@@ -147,7 +149,7 @@ networkMagic =
 
 koiosTokenFile :: Flag
 koiosTokenFile =
-    standing
+    shared
         ( valued
             "--koios-token-file"
             "FILE"
@@ -156,7 +158,7 @@ koiosTokenFile =
 
 networkTime :: Flag
 networkTime =
-    standing
+    shared
         ( valued
             "--network-time"
             "DIR"
@@ -164,6 +166,20 @@ networkTime =
         )
             { flagDefault = Just "the preprod recording packaged with the program"
             }
+
+-- | The wallet configuration file the shared settings are read from.
+walletConfig :: Flag
+walletConfig =
+    ( shared
+        ( valued
+            "--wallet-config"
+            "FILE"
+            "The wallet configuration file the network, provider and vault settings are read from."
+        )
+    )
+        { flagEnvironment = Just "CWT_CONFIG_FILE"
+        , flagDefault = Just "$XDG_CONFIG_HOME/cwt/config.yaml"
+        }
 
 vault :: Flag
 vault =
@@ -364,6 +380,7 @@ nodeShape =
         , Needs networkMagic
         , Takes koiosTokenFile
         , Takes networkTime
+        , Takes walletConfig
         ]
 
 {- | What names the registry a command acts on: its address, or its state token
@@ -382,6 +399,7 @@ registryNodeShape =
         , Takes networkMagic
         , Takes koiosTokenFile
         , Takes networkTime
+        , Takes walletConfig
         ]
 
 {- | The signers of a write, the recommended route (the vault) first and the
