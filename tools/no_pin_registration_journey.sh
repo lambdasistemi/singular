@@ -338,8 +338,8 @@ cat "$listings/bob-before-fold.txt"
 
 # Both readers start from the address alone in empty, signer-free directories.
 registry="$(field create-first .registry)"
-read_command read-neutral-live "$singular" registry inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
-read_command read-app-live "$open_datum" inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
+read_command read-neutral-live "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-app-live "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
 
 # A different registry has a live holding at the same application address
 # while the first key is read. Count that coexistence from the chain, and the
@@ -354,7 +354,7 @@ as alice book-other-registry "$open_datum" insert --blueprint plutus.json \
 as bob fold-other-registry "$open_datum" fold --blueprint plutus.json \
   --state-token "$later_token" --pending "$(field book-other-registry .pending)"
 view_unspent reading-with-other-holdings
-read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
+read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
 check "a known live key uses one measured asset query beside another registry's holdings; altered counts and foreign holdings fail" \
   reading_evidence measurement
 
@@ -381,7 +381,7 @@ public_pending="$(jq -er --arg sp "$state_policy" --arg active "$active_name" --
     | select(any(.assets[]; .policy == $sp and .name == $active and .quantity == 1))]
   | if length == 1 then .[0].ref else error("no unique public termination request") end' "$chain_dir/after-termination-booking.unspent.json")"
 check "the termination request found on chain is the one the controller booked" equal "$public_pending" "$(field terminate .pending)"
-read_command read-app-pending "$open_datum" inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
+read_command read-app-pending "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
 
 # Bob uses a fresh process home and working directory with only copies of
 # his own key and the public release. Neither Alice's files nor Bob's earlier
@@ -394,10 +394,10 @@ as bob-public termination-fold "$open_datum" fold --blueprint plutus.json \
   --state-token "$token" --pending "$public_pending"
 view_tx termination-fold "$(tx_of termination-fold fold)"
 view_unspent after-termination-fold
-read_command read-neutral-terminal "$singular" registry inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
-read_command read-app-terminal "$open_datum" inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
-read_command read-neutral-never "$singular" registry inspect --registry "$registry" --key journey-never-registered --koios-url "$provider_url"
-read_command read-app-never "$open_datum" inspect --registry "$registry" --key journey-never-registered --koios-url "$provider_url"
+read_command read-neutral-terminal "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-app-terminal "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-neutral-never "$singular" registry inspect --registry "$registry" --key journey-never-registered "${node[@]}"
+read_command read-app-never "$open_datum" inspect --registry "$registry" --key journey-never-registered "${node[@]}"
 check "no unspent output carries the terminated key's active token" \
   none_unspent_with "$chain_dir/after-termination-fold.unspent.json" "$state_policy" "$active_name"
 control "the live state token is not a burned active token" \
