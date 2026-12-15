@@ -294,6 +294,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             validWriteFlags
             `shouldBe` Right (WriteSettings validProvider (SignerKeyFile "key.skey") Nothing)
     it "reads an external write from an address and a bundle file" $
@@ -302,6 +303,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             externalWriteFlags
             `shouldSatisfy` isRight
     it "refuses two signer modes together" $
@@ -310,6 +312,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (externalWriteFlags <> [("--signing-key", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
@@ -322,6 +325,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (validProviderFlags <> [("--wallet-address", Just signerSpelling)])
             `shouldBe` Left
                 ( BadValue
@@ -336,6 +340,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (validProviderFlags <> [("--bundle", Just "run.bundle")])
             `shouldBe` Left
                 ( BadValue
@@ -348,6 +353,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (externalWriteFlags <> [("--preview", Nothing)])
             `shouldBe` Left
                 ( BadValue
@@ -360,6 +366,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             ( validProviderFlags
                 <> [("--wallet-address", Just scriptSpelling), ("--bundle", Just "b")]
             )
@@ -371,7 +378,7 @@ settings = describe "settings" $ do
                     )
                 )
     it "refuses a partial write before anything else" $
-        parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings []
+        parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings [] []
             `shouldBe` Left
                 ( UnsafeSettings
                     ( "partially configured write: missing --koios-url"
@@ -387,6 +394,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             validProviderFlags
             `shouldBe` Left
                 ( UnsafeSettings
@@ -402,6 +410,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             [ ("--koios-url", Just "u")
             , ("--network-magic", Just "abc")
             , ("--signing-key", Just "k")
@@ -413,6 +422,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             [ ("--koios-url", Just "u")
             , ("--network-magic", Just "764824073")
             , ("--signing-key", Just "k")
@@ -424,6 +434,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             (validWriteFlags <> [("--confirm-timeout", Just "soon")])
             `shouldBe` Left
                 (BadValue "--confirm-timeout" "is not a whole number of seconds")
@@ -433,11 +444,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             (vaultWriteFlags <> [("--passphrase-fd", Just "3")])
             `shouldBe` Right
                 ( WriteSettings
                     validProvider
-                    (SignerVault "alice.vault" (Just 3) Nothing)
+                    (SignerVault "alice.vault" (Just 3) Nothing Nothing)
                     Nothing
                 )
     it "reads a vault write whose passphrase is asked at the terminal" $
@@ -446,11 +458,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             vaultWriteFlags
             `shouldBe` Right
                 ( WriteSettings
                     validProvider
-                    (SignerVault "alice.vault" Nothing Nothing)
+                    (SignerVault "alice.vault" Nothing Nothing Nothing)
                     Nothing
                 )
     it "refuses a vault with a key file, as two signer modes" $
@@ -459,6 +472,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (vaultWriteFlags <> [("--signing-key", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
@@ -471,6 +485,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (externalWriteFlags <> [("--signing-key-vault", Just "alice.vault")])
             `shouldBe` Left
                 ( BadValue
@@ -483,6 +498,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (validWriteFlags <> [("--passphrase-fd", Just "3")])
             `shouldBe` Left
                 ( BadValue
@@ -495,6 +511,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (vaultWriteFlags <> [("--passphrase-fd", Just "stdin")])
             `shouldBe` Left (BadValue "--passphrase-fd" "not a descriptor number")
 

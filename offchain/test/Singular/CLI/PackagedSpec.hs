@@ -43,7 +43,11 @@ import Singular.CLI.Command
     )
 import Singular.CLI.Declared (nodeShape, signerShape)
 import Singular.CLI.Failure (CommandFailure (..))
-import Singular.CLI.FlagGroup (Signer (..), parseFlagGroup)
+import Singular.CLI.FlagGroup
+    ( DevelopmentPassphrase (..)
+    , Signer (..)
+    , parseFlagGroup
+    )
 import Singular.CLI.Options
     ( Leaf (..)
     , Shape (..)
@@ -165,6 +169,7 @@ postCommand seen =
                     BadValue
                     UnsafeSettings
                     WriteSettings
+                    []
                     flags
             pure $ \env -> do
                 modifyIORef' seen (<> ["post"])
@@ -610,7 +615,7 @@ signerOpenedOnce = describe "signer opened once" $ do
         $ withVault
         $ \dir vault address -> do
             fd <- descriptorOf dir "open.pass" "the right passphrase"
-            opened <- openSigner 42 (SignerVault vault (Just fd) Nothing)
+            opened <- openSigner 42 (SignerVault vault (Just fd) Nothing Nothing)
             fmap (bech32Address . snd) opened `shouldBe` Right address
             case opened of
                 Right (SignerVaultOpened _, _) -> pure ()
@@ -622,14 +627,15 @@ signerOpenedOnce = describe "signer opened once" $ do
         $ withVault
         $ \dir vault _ -> do
             fd <- descriptorOf dir "once.pass" "the right passphrase"
-            first <- openSigner 42 (SignerVault vault (Just fd) Nothing)
+            first <- openSigner 42 (SignerVault vault (Just fd) Nothing Nothing)
             first `shouldSatisfy` either (const False) (const True)
     it
         "refuses a wrong passphrase with the sentence the write commands give"
         $ withVault
         $ \dir vault _ -> do
             wrong <- descriptorOf dir "wrong.pass" "another passphrase"
-            refused <- openSigner 42 (SignerVault vault (Just wrong) Nothing)
+            refused <-
+                openSigner 42 (SignerVault vault (Just wrong) Nothing Nothing)
             sentence <- case refused of
                 Left why -> pure why
                 Right _ -> fail "a wrong passphrase opened the vault"
@@ -646,23 +652,23 @@ signerOpenedOnce = describe "signer opened once" $ do
         withVault $ \dir vault address -> do
             fd <- descriptorOf dir "reopen.pass" "the right passphrase"
             Right (signer, _) <-
-                openSigner 42 (SignerVault vault (Just fd) Nothing)
+                openSigner 42 (SignerVault vault (Just fd) Nothing Nothing)
             reopened <- openSigner 42 signer
             fmap (bech32Address . snd) reopened `shouldBe` Right address
     describe "the development passphrase of the wallet library" $ do
-        it "is CWT_PASSPHRASE on a development network" $
-            withVault $ \_ vault address ->
-                withPassphraseVariable "the right passphrase" $ do
-                    opened <- openSigner 42 (SignerVault vault Nothing Nothing)
-                    fmap (bech32Address . snd) opened `shouldBe` Right address
-        it "reads a non-ASCII passphrase as the library does, UTF-8" $
+        it "is the one the settings resolved, on a development network" $
+            withVault $ \_ vault address -> do
+                opened <-
+                    openSigner
+                        42
+                        (carrying vault "the right passphrase")
+                fmap (bech32Address . snd) opened `shouldBe` Right address
+        it "reads a non-ASCII passphrase as UTF-8" $
             withVaultSealedWith (TE.encodeUtf8 (T.pack unicodePassphrase)) $
-                \_ vault address ->
-                    withPassphraseVariable unicodePassphrase $ do
-                        opened <- openSigner 42 (SignerVault vault Nothing Nothing)
-                        fmap (bech32Address . snd) opened `shouldBe` Right address
-        it
-            "control: the single-byte reading of the same variable does not open that vault" $
+                \_ vault address -> do
+                    opened <- openSigner 42 (carrying vault unicodePassphrase)
+                    fmap (bech32Address . snd) opened `shouldBe` Right address
+        it "control: the single-byte reading fails" $
             withVaultSealedWith (TE.encodeUtf8 (T.pack unicodePassphrase)) $
                 \_ vault _ -> do
                     sealed <- BC.readFile vault
@@ -671,18 +677,50 @@ signerOpenedOnce = describe "signer opened once" $ do
                             mkPassphrase (BC.pack unicodePassphrase)
                     openVault Nothing old sealed `shouldSatisfy` isLeft
         it "is refused on a public network, naming the variable" $
+            withVault $ \_ vault _ -> do
+                refused <-
+                    openSigner 1 (carrying vault "the right passphrase")
+                fromLeft "" refused
+                    `shouldSatisfy` ("CWT_PASSPHRASE" `isInfixOf`)
+        it "reads no environment: the process variable is not the choice" $
             withVault $ \_ vault _ ->
                 withPassphraseVariable "the right passphrase" $ do
-                    refused <- openSigner 1 (SignerVault vault Nothing Nothing)
-                    fromLeft "" refused
-                        `shouldSatisfy` ("CWT_PASSPHRASE" `isInfixOf`)
+                    refused <-
+                        openSigner 42 (carrying vault "another passphrase")
+                    refused `shouldSatisfy` isLeft
+        it "is fed from the settings' environment by the write reader" $
+            withVault $ \_ vault address -> do
+                write <-
+                    either (fail . show) pure $
+                        parseFlagGroup
+                            MissingFlag
+                            BadValue
+                            UnsafeSettings
+                            WriteSettings
+                            [("CWT_PASSPHRASE", "the right passphrase")]
+                            [ ("--koios-url", Just "http://fixture.invalid")
+                            , ("--network-magic", Just "42")
+                            , ("--signing-key-vault", Just vault)
+                            ]
+                case write of
+                    WriteSettings _ signer _ -> do
+                        opened <- openSigner 42 signer
+                        fmap (bech32Address . snd) opened
+                            `shouldBe` Right address
   where
+    carrying vault value =
+        SignerVault
+            vault
+            Nothing
+            Nothing
+            (Just (DevelopmentPassphrase (TE.encodeUtf8 (T.pack value))))
     settingsFor vault fd =
         parseFlagGroup
             MissingFlag
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             [ ("--koios-url", Just "http://fixture.invalid")
             , ("--network-magic", Just "42")
             , ("--signing-key-vault", Just vault)

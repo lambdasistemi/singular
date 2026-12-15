@@ -22,6 +22,7 @@ import Control.Monad (forM_)
 import Data.Either (isRight)
 import Data.List (isInfixOf, nub, sort)
 import Data.Maybe (fromMaybe, isJust)
+import Data.Text qualified as T
 import Singular.Application.OpenDatum.Command
     ( CLIError (..)
     , loadOpenDatumSources
@@ -163,6 +164,13 @@ withEnvironment environment =
     fmap show
         . parseOpenDatumInvocationFrom (Sources environment (Right []))
 
+-- | A rendering without the passphrase a vault signer carries.
+carriedAway :: String -> String
+carriedAway =
+    T.unpack
+        . T.replace (T.pack " (Just <passphrase>)") (T.pack " Nothing")
+        . T.pack
+
 refusedNaming :: [String] -> Either CLIError String -> Bool
 refusedNaming needles (Left (ConfigRefused why)) = all (`isInfixOf` why) needles
 refusedNaming _ _ = False
@@ -285,12 +293,15 @@ spec = describe "the settings given by the environment and a config file" $ do
     describe "the passphrase" $ do
         let environmentEntry = "CWT_PASSPHRASE The vault passphrase"
         it
-            "is not a setting: CWT_PASSPHRASE in the environment changes no command line"
+            "is not a setting: CWT_PASSPHRASE in the environment adds no flag to a command line, a vault signer only carries it"
             $ forM_ (map fst commands)
             $ \name ->
-                withEnvironment
-                    [("CWT_PASSPHRASE", "weak")]
-                    (line name (takenBy name))
+                fmap
+                    carriedAway
+                    ( withEnvironment
+                        [("CWT_PASSPHRASE", "weak")]
+                        (line name (takenBy name))
+                    )
                     `shouldBe` meaning (line name (takenBy name))
         it
             "is listed for development networks only on the help of every command that opens a vault"

@@ -471,6 +471,7 @@ commandOver program environment (Raw ws allFlags) = do
                 BadValue
                 UnsafeSettings
                 WriteSettings
+                environment
                 flags
         seeded <- case optional "--seed" flags of
             Nothing -> Right Nothing

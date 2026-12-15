@@ -99,7 +99,7 @@ resolveSignerDir rootOpt magic token signer = do
                 (pure . addressPartition)
                 (signerAddress given)
         SignerVaultOpened (OpenedVault wallet) -> pure (walletPartition wallet)
-        SignerVault vault _ _ -> unopenedVault vault
+        SignerVault vault _ _ _ -> unopenedVault vault
     root <- resolveStateRoot rootOpt
     pure (managedDir root magic token identity)
 

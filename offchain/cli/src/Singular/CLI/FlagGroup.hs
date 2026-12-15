@@ -28,6 +28,8 @@ module Singular.CLI.FlagGroup
     , commonSwitches
     , Signer (..)
     , OpenedVault (..)
+    , DevelopmentPassphrase (..)
+    , developmentPassphraseIn
     , signerAddress
     , anyAddress
     , tokenizeWith
@@ -43,15 +45,18 @@ module Singular.CLI.FlagGroup
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, forM_, when)
 import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
 import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as TE
 import Data.Word (Word32)
 import Text.Read (readMaybe)
 
 import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
 import Cardano.Ledger.Credential (Credential (..))
+import Cardano.Wallet.Tools.Wallet.Passphrase (passphraseVariable)
 import Codec.Binary.Bech32 qualified as Bech32
 
 import Singular.CLI.Trace
@@ -79,9 +84,33 @@ path until the command opens it, once, into 'SignerVaultOpened'.
 data Signer
     = SignerKeyFile FilePath
     | SignerExternal Text FilePath
-    | SignerVault FilePath (Maybe Int) (Maybe Text)
+    | SignerVault
+        FilePath
+        (Maybe Int)
+        (Maybe Text)
+        (Maybe DevelopmentPassphrase)
     | SignerVaultOpened OpenedVault
     deriving stock (Eq, Show)
+
+{- | The development passphrase the shared settings resolved, as the wallet
+library reads it: the bytes of the variable's value in UTF-8. It is carried
+to the point the vault is opened, so that point reads no environment. It
+shows as a placeholder, so no rendering of a signer carries it.
+-}
+newtype DevelopmentPassphrase = DevelopmentPassphrase ByteString
+    deriving stock (Eq)
+
+instance Show DevelopmentPassphrase where
+    show _ = "<passphrase>"
+
+{- | The development passphrase the settings' environment holds, as the wallet
+library reads it.
+-}
+developmentPassphraseIn
+    :: [(String, String)] -> Maybe DevelopmentPassphrase
+developmentPassphraseIn environment =
+    DevelopmentPassphrase . TE.encodeUtf8 . Text.pack
+        <$> lookup passphraseVariable environment
 
 {- | A vault opened for one run: the wallet its key derives, held in memory
 for the command's lifetime. It shows as its address alone and compares by
@@ -378,10 +407,12 @@ parseFlagGroup
     -- ^ the unsafe-settings refusal
     -> (ProviderSettings -> Signer -> Maybe Int -> w)
     -- ^ the write settings the calling binary keeps
+    -> [(String, String)]
+    -- ^ the settings' environment, the shared settings' resolution
     -> [(String, Maybe String)]
     -- ^ the tokenized flags
     -> Either e w
-parseFlagGroup missing bad unsafe mkWrite flags = do
+parseFlagGroup missing bad unsafe mkWrite environment flags = do
     let keyNamed = flagValue "--signing-key" flags
         addressNamed = flagValue "--wallet-address" flags
         bundleNamed = flagValue "--bundle" flags
@@ -485,6 +516,7 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
                     _ -> Left (bad "--passphrase-fd" "not a descriptor number")
             )
                 <*> Right (Text.pack <$> identityNamed)
+                <*> Right (developmentPassphraseIn environment)
         _ ->
             Left
                 (unsafe ("partially configured write: no signer; " <> writeNeeds))

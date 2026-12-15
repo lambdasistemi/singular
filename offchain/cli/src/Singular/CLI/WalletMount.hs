@@ -38,6 +38,10 @@ import Cardano.Wallet.Tools.Wallet
     , walletVersion
     , withWalletSettings
     )
+import Cardano.Wallet.Tools.Wallet.Passphrase
+    ( PassphraseChoice (..)
+    , passphraseVariable
+    )
 import Cardano.Wallet.Tools.Wallet.Settings
     ( SignerSource (..)
     , providerSettingsParser
@@ -48,6 +52,7 @@ import Control.Exception (bracket)
 import Control.Monad (forM_, unless)
 import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Version (showVersion)
 import OptEnvConf
     ( allOrNothing
@@ -218,11 +223,14 @@ sharedEnvironment program environment flags signs = do
             , name `elem` providerFlags <> (if signs then signerFlags else [])
             ]
     saidSigner = \case
-        SignerVault path _ identity ->
+        SignerVault path choice identity ->
             ("CWT_SIGNING_KEY_VAULT", path)
                 : [ ("CWT_VAULT_IDENTITY", T.unpack label)
                   | Just (IdentitySelector label) <- [identity]
                   ]
+                    <> [ (passphraseVariable, T.unpack (TE.decodeUtf8 bytes))
+                       | Just bytes <- [chosenVariable choice]
+                       ]
         SignerKeyFile path -> [("CWT_SIGNING_KEY", path)]
     said settings =
         catMaybes

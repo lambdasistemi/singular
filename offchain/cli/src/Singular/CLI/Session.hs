@@ -130,11 +130,9 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
-import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 import System.IO (SeekMode (..))
 import System.Posix.IO
@@ -226,7 +224,8 @@ import Singular.CLI.Failure
     , reportedOf
     )
 import Singular.CLI.FlagGroup
-    ( OpenedVault (..)
+    ( DevelopmentPassphrase (..)
+    , OpenedVault (..)
     , Signer (..)
     , signerAddress
     )
@@ -678,7 +677,7 @@ signerWallet dir magic = \case
         let addr = walletAddr wallet
         (,,) addr Nothing . Just
             <$> newStagedRun dir (T.pack (bech32Address addr)) (SignFromVault wallet)
-    SignerVault vault _ _ -> unopenedVault vault
+    SignerVault vault _ _ _ -> unopenedVault vault
 
 -- | A staged run with nothing collected yet.
 newStagedRun :: FilePath -> Text -> StagedEnd -> IO StagedRun
@@ -776,13 +775,14 @@ their address.
 -}
 openSigner :: Word32 -> Signer -> IO (Either String (Signer, Addr))
 openSigner magic = \case
-    SignerVault vault descriptor identity -> do
-        variable <-
-            fmap (TE.encodeUtf8 . T.pack) <$> lookupEnv passphraseVariable
+    SignerVault vault descriptor identity development -> do
         let source =
                 Lib.SignerVault
                     vault
-                    (PassphraseChoice descriptor variable)
+                    ( PassphraseChoice
+                        descriptor
+                        ((\(DevelopmentPassphrase bytes) -> bytes) <$> development)
+                    )
                     (IdentitySelector <$> identity)
         case Lib.resolveSigner magic source of
             Left refusal ->
@@ -2014,4 +2014,4 @@ loadSignerWallet magic = \case
         either (failWith ClientRefusal) pure (signerAddress given)
             >>= \addr -> pure (addr, Nothing)
     SignerVaultOpened (OpenedVault wallet) -> pure (walletAddr wallet, Nothing)
-    SignerVault vault _ _ -> unopenedVault vault
+    SignerVault vault _ _ _ -> unopenedVault vault

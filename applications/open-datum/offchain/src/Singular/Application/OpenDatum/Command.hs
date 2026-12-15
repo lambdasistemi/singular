@@ -419,6 +419,7 @@ commandFrom environment (Raw ws allFlags) = do
                 BadValue
                 UnsafeSettings
                 WriteSettings
+                environment
                 flags
         seeded <- case optional "--seed" flags of
             Nothing -> Right Nothing
@@ -484,6 +485,7 @@ commandFrom environment (Raw ws allFlags) = do
                 BadValue
                 UnsafeSettings
                 WriteSettings
+                env
                 flags
         pending <- namedRefs flags
         limit <- discoveryLimit flags
@@ -501,7 +503,7 @@ commandFrom environment (Raw ws allFlags) = do
     holdingArgs env flags = do
         bp <- required "--blueprint" flags
         settings <-
-            parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings flags
+            parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings env flags
         ref <-
             required "--holding" flags
                 >>= first (BadValue "--holding") . parseOutRef . T.pack
@@ -524,6 +526,7 @@ commandFrom environment (Raw ws allFlags) = do
                 BadValue
                 UnsafeSettings
                 WriteSettings
+                env
                 flags
         pending <- pendingRefs flags
         access <- registryAccess env flags
@@ -554,6 +557,7 @@ commandFrom environment (Raw ws allFlags) = do
                 BadValue
                 UnsafeSettings
                 WriteSettings
+                env
                 flags
         payload <- required "--payload" flags
         schema <- payloadSchemaFrom BadValue flags
