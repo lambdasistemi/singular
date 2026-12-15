@@ -1,0 +1,165 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+{- |
+Module      : Singular.CLI.WalletMountSpec
+Description : The wallet commands are the shared wallet tree; the settings are its settings
+License     : Apache-2.0
+
+@singular wallet@ is the wallet command tree of cardano-wallet-tools, and
+nothing else in the program is a wallet command: a top-level @submit@ is an
+unknown command. The network, the Koios provider and the vault of every
+command, the registry commands included, come from the wallet library's shared
+settings (its flags, its @CWT_@ variables and its configuration file); the
+names Singular used for them are refused by name when present, so that a
+stale shell variable is never silently ignored. The identity line names the
+wallet library next to Singular.
+-}
+module Singular.CLI.WalletMountSpec (spec) where
+
+import Cardano.Wallet.Tools.Wallet (walletVersion)
+import Control.Monad (forM_)
+import Data.Either (isLeft)
+import Data.List (isInfixOf)
+import Data.Version (showVersion)
+import Singular.CLI.Command
+    ( CLIError (..)
+    , Command (..)
+    , loadInvocationSources
+    , parseInvocation
+    , parseInvocationFrom
+    )
+import Singular.CLI.Inspect (ReaderArgs (..))
+import Singular.CLI.Sources (Sources (..))
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Hspec
+
+-- | A registry inspect that names its registry and no chain setting.
+inspectLine :: [String]
+inspectLine =
+    [ "registry"
+    , "inspect"
+    , "--key"
+    , "reader-key"
+    , "--state-token"
+    , replicate 56 'a' <> "." <> replicate 64 'b'
+    ]
+
+-- | What the wallet library's shared settings give a command.
+provider :: ProviderSettings
+provider =
+    ProviderSettings
+        { providerUrl = "http://shared.example/api/v1"
+        , providerMagic = 42
+        , providerTokenFile = Nothing
+        , providerTimeDirectory = Nothing
+        }
+
+-- | The provider a parsed inspect carries.
+providerOf :: Either CLIError (Command, a) -> Maybe ProviderSettings
+providerOf = \case
+    Right (RegistryInspect a, _) -> Just (readerProvider a)
+    _ -> Nothing
+
+-- | Every name Singular took the network and the provider from, and the vault.
+removedVariables :: [String]
+removedVariables =
+    [ "SINGULAR_KOIOS_URL"
+    , "SINGULAR_KOIOS_TOKEN_FILE"
+    , "SINGULAR_NETWORK_MAGIC"
+    , "SINGULAR_NETWORK_TIME"
+    , "CKERI_KOIOS_URL"
+    , "CKERI_KOIOS_TOKEN_FILE"
+    , "CKERI_NETWORK_MAGIC"
+    ]
+
+removedKeys :: [String]
+removedKeys = ["koios-url", "koios-token-file", "network-magic", "network-time"]
+
+spec :: Spec
+spec = describe "the wallet command tree and its shared settings" $ do
+    describe "a top-level submit" $
+        it "is an unknown command" $
+            parseInvocation
+                []
+                [ "submit"
+                , "bundle.json"
+                , "--witnesses"
+                , "witnesses"
+                , "--koios-url"
+                , "http://koios.example"
+                , "--network-magic"
+                , "42"
+                ]
+                `shouldSatisfy` \case
+                    Left (UnknownCommand ["submit"]) -> True
+                    _ -> False
+    describe "--version" $
+        it "names the wallet library version beside Singular's own" $
+            case parseInvocation [] ["--version"] of
+                Right (Help text, _) -> do
+                    length (lines text) `shouldSatisfy` (>= 2)
+                    text `shouldSatisfy` isInfixOf "cardano-wallet-tools"
+                    text `shouldSatisfy` isInfixOf (showVersion walletVersion)
+                other -> expectationFailure (show (fmap fst other))
+    describe "the network and the provider of a registry command" $ do
+        it "come from the shared settings' variables" $
+            providerOf
+                ( parseInvocationFrom
+                    ( Sources
+                        [ ("CWT_KOIOS_URL", "http://shared.example/api/v1")
+                        , ("CWT_NETWORK_MAGIC", "42")
+                        ]
+                        (Right [])
+                    )
+                    inspectLine
+                )
+                `shouldBe` Just provider
+        it "come from the wallet configuration file the shared settings name" $
+            withSystemTempDirectory "wallet-mount" $ \dir -> do
+                let file = dir </> "wallet.yaml"
+                writeFile
+                    file
+                    ( unlines
+                        [ "koios-url: http://shared.example/api/v1"
+                        , "network-magic: 42"
+                        ]
+                    )
+                sources <- loadInvocationSources [] (inspectLine <> ["--wallet-config", file])
+                providerOf
+                    (parseInvocationFrom sources (inspectLine <> ["--wallet-config", file]))
+                    `shouldBe` Just provider
+    describe "a removed name that is still set" $ do
+        forM_ removedVariables $ \name ->
+            it (name <> " is refused by name") $
+                parseInvocationFrom
+                    ( Sources
+                        [ (name, "x")
+                        , ("CWT_KOIOS_URL", "http://shared.example/api/v1")
+                        , ("CWT_NETWORK_MAGIC", "42")
+                        ]
+                        (Right [])
+                    )
+                    inspectLine
+                    `shouldSatisfy` \case
+                        Left (RemovedSetting n) -> n == name
+                        _ -> False
+        forM_ removedKeys $ \key ->
+            it ("the singular.json key " <> key <> " is refused by name") $
+                parseInvocationFrom
+                    ( Sources
+                        [ ("CWT_KOIOS_URL", "http://shared.example/api/v1")
+                        , ("CWT_NETWORK_MAGIC", "42")
+                        ]
+                        (Right [(key, "x")])
+                    )
+                    inspectLine
+                    `shouldSatisfy` \case
+                        Left (RemovedSetting n) -> key `isInfixOf` n
+                        Left (ConfigRefused why) -> key `isInfixOf` why
+                        _ -> False
+    describe "a registry command without the shared settings" $
+        it "is refused" $
+            parseInvocation [] inspectLine `shouldSatisfy` isLeft

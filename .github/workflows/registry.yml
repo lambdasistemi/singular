@@ -582,6 +582,9 @@ jobs:
         run: nix run --quiet .#cli-flags-check
       - name: The flags check refuses each disagreement by name
         run: nix run --quiet .#cli-flags-controls
+      # #691: the wallet commands are the shared tree, mounted unchanged.
+      - name: singular wallet help equals cwt help
+        run: nix run --quiet .#wallet-help-equality
       # #638: the wallet vault promises of the packaged binary, through a
       # passphrase descriptor with no `cardano-cli` on the path — each
       # control planted-defect falsified, then green on the real binary.

@@ -433,6 +433,7 @@ test-suite cage-tests
     Singular.CLI.TrieRefusalSpec
     Singular.CLI.VaultSpec
     Singular.CLI.VersionSpec
+    Singular.CLI.WalletMountSpec
     Singular.PhaseLogFixture
     Singular.Provider.Koios.ProviderSpec
     Singular.Provider.Koios.PublicEvidenceSpec
@@ -524,6 +525,7 @@ test-suite cage-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools:wallet
     , case-insensitive
     , chain-follower
     , cborg

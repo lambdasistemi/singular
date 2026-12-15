@@ -24,6 +24,7 @@ import Singular.CLI.SubmitSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VaultSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
+import Singular.CLI.WalletMountSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
 import Singular.Provider.Koios.PublicEvidenceSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified
@@ -257,6 +258,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec
+    describe
+        (tagged "Singular.CLI.WalletMount" [Cli, Wallet])
+        Singular.CLI.WalletMountSpec.spec
     describe
         (tagged "Singular.Provider.Koios.Provider" [Provider])
         Singular.Provider.Koios.ProviderSpec.spec

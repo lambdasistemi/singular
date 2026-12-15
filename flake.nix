@@ -694,6 +694,24 @@
               }
             );
           };
+          # #691: `singular wallet <command> --help` equals `cwt <command> --help`
+          # for every command of the mounted tree:
+          # `nix run --quiet .#wallet-help-equality`.
+          wallet-help-equality = {
+            type = "app";
+            meta.description = "Check the wallet help equals the shared tree's";
+            program = pkgs.lib.getExe (
+              pkgs.writeShellApplication {
+                name = "wallet-help-equality";
+                runtimeInputs = flagsTools;
+                text = ''
+                  bash ${./tools/wallet_help_equality.sh} "$PWD"
+                  WALLET_HELP_CHECK=${./tools/wallet_help_equality.sh} \
+                    bash ${./tools/wallet_help_equality_controls.sh} "$PWD"
+                '';
+              }
+            );
+          };
           # Its controls: `nix run --quiet .#cli-flags-controls`.
           cli-flags-controls = {
             type = "app";
