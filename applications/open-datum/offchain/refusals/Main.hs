@@ -119,7 +119,9 @@ import Cardano.Wallet.Tools.Ledger.Bundle
     , BundleTransaction (..)
     , checkBundle
     , decodeBundle
-    , decodeTransactionEnvelope
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
     )
 import Singular.Application.OpenDatum.Requests.Fold
     ( openDatumApplication

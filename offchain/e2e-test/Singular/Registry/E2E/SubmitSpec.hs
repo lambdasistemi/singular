@@ -119,8 +119,8 @@ spec =
     aroundAll withSource $
         describe "Submitting a signed bundle with the mounted wallet tree" $ do
             it
-                "refuses a witness for another body and a missing witness, \
-                \sending nothing"
+                "refuses a witness for another body and a missing witness, each \
+                \by its own sentence, and tells every transaction not sent"
                 $ \devnet -> do
                     held <- heldBy devnet
                     bound <- far devnet
@@ -130,13 +130,17 @@ spec =
                     loneFile <- writeBundle devnet "lone.json" lone
                     bothFile <- writeBundle devnet "both.json" both
                     -- the second body's witness is for no body of the lone bundle
-                    (refusedForeign, _) <-
+                    (refusedForeign, foreignReceipt) <-
                         runSubmit devnet "foreign" [witnesses !! 1] loneFile
-                    refusedForeign `shouldBe` ExitFailure 10
+                    expectRefusedBeforeSending
+                        refusedForeign
+                        foreignReceipt
+                        "verifies against no transaction of the bundle"
                     -- the second body has no witness
-                    (missing, _) <-
+                    (missing, absent) <-
                         runSubmit devnet "missing" (take 1 witnesses) bothFile
-                    missing `shouldBe` ExitFailure 10
+                    expectRefusedBeforeSending missing absent "none was given"
+                    -- the archive holds neither the lone body nor either of both
                     archived <- archivedIdentities devnet
                     forM_ (identitiesOf both) $ \identity ->
                         Set.member (hexOf identity) archived `shouldBe` False
@@ -148,18 +152,20 @@ spec =
                     held <- heldBy devnet
                     tip <- tipSlot devnet
                     bound <- far devnet
-                    let expired = bundleOf devnet (chainOf devnet held [bound, tip])
+                    -- the first body differs from the live bundle's: its own bound
+                    let expired = bundleOf devnet (chainOf devnet held [bound + 1, tip])
                     expiredFile <- writeBundle devnet "expired.json" expired
                     expiredWitnesses <- writeWitnesses devnet "expired" expired
-                    (code, _) <-
+                    (code, refusal) <-
                         runSubmit devnet "expired" expiredWitnesses expiredFile
-                    code `shouldBe` ExitFailure 10
+                    expectRefusedBeforeSending code refusal "rebuild the bundle"
                     let live = bundleOf devnet (chainOf devnet held [bound, bound])
                     liveFile <- writeBundle devnet "live.json" live
                     liveWitnesses <- writeWitnesses devnet "live" live
                     (liveCode, receipt) <-
                         runSubmit devnet "live" liveWitnesses liveFile
                     liveCode `shouldBe` ExitSuccess
+                    textAt "outcome" receipt `shouldBe` Just "success"
                     archived <- archivedIdentities devnet
                     map (textAt "identity") (transactionsOf receipt)
                         `shouldBe` map (Just . hexOf) (identitiesOf live)
@@ -167,8 +173,10 @@ spec =
                         `shouldBe` [Just "sent", Just "sent"]
                     map ((`Set.member` archived) . hexOf) (identitiesOf live)
                         `shouldBe` [True, True]
-                    map ((`Set.member` archived) . hexOf) (drop 1 (identitiesOf expired))
-                        `shouldBe` [False]
+                    -- no body of the refused bundle reached the chain, the first
+                    -- one included: it is not the live bundle's first
+                    map ((`Set.member` archived) . hexOf) (identitiesOf expired)
+                        `shouldBe` [False, False]
                     forM_ (transactionsOf receipt) $ \entry -> do
                         carrying <-
                             blocksCarrying devnet (fromMaybe "" (textAt "identity" entry))
@@ -183,16 +191,32 @@ spec =
                     witnesses <- writeWitnesses devnet "twice" bundle
                     (first, _) <- runSubmit devnet "first" witnesses file
                     first `shouldBe` ExitSuccess
-                    blocksBefore <- archiveBlockCount devnet
+                    transactionsBefore <- archivedTransactionCount devnet
                     (second, receipt) <- runSubmit devnet "second" witnesses file
                     second `shouldBe` ExitSuccess
+                    textAt "outcome" receipt `shouldBe` Just "success"
                     map (textAt "how") (transactionsOf receipt)
                         `shouldBe` [Just "found", Just "found"]
                     forM_ (identitiesOf bundle) $ \identity -> do
                         carrying <- blocksCarrying devnet (hexOf identity)
                         length carrying `shouldBe` 1
-                    blocksAfter <- archiveBlockCount devnet
-                    blocksAfter `shouldSatisfy` (>= blocksBefore)
+                    -- nothing new landed, and a second send of a landed body
+                    -- would have been answered by the node as a refusal (11)
+                    archivedTransactionCount devnet
+                        `shouldReturn` transactionsBefore
+
+{- | A run the plan refused before any send: status 10, the run's own words, and
+every transaction told as not sent.
+-}
+expectRefusedBeforeSending
+    :: ExitCode -> Aeson.Value -> Text -> Expectation
+expectRefusedBeforeSending code receipt sentence = do
+    code `shouldBe` ExitFailure 10
+    textAt "outcome" receipt `shouldBe` Just "refused"
+    fromMaybe "" (textAt "reason" receipt)
+        `shouldSatisfy` Text.isInfixOf sentence
+    map (textAt "outcome") (transactionsOf receipt)
+        `shouldSatisfy` (\told -> not (null told) && all (== Just "not-sent") told)
 
 -- | Run @singular wallet submit@ in process against the devnet's Koios endpoint.
 runSubmit
@@ -345,9 +369,10 @@ fee = Coin 1_000_000
 -- The archive and the receipt
 -- ---------------------------------------------------------
 
-archiveBlockCount :: Context -> IO Int
-archiveBlockCount devnet =
-    length . archiveBlocks <$> facadeArchive (contextFacade devnet)
+archivedTransactionCount :: Context -> IO Int
+archivedTransactionCount devnet =
+    length . concatMap archivedTransactions . archiveBlocks
+        <$> facadeArchive (contextFacade devnet)
 
 -- | The (slot, block hash) of every block of the archive that carries the identity.
 blocksCarrying :: Context -> Text -> IO [(Integer, Text)]
