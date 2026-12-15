@@ -34,6 +34,7 @@ import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Mary.Value (MaryValue)
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
+import Cardano.Node.Client.E2E.Setup (genesisSignKey)
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
@@ -90,9 +91,13 @@ import Singular.CLI.WalletMount (runWalletTree)
 import Singular.CLI.WriteSubmit (signBundle)
 import Singular.Provider.Koios.Wire (txIdHex)
 import Singular.Registry.Capabilities (Capabilities (..))
-import Singular.Registry.E2E.Fixture (withDevnetSource)
+import Singular.Registry.E2E.Fixture (Posted (..), withDevnetObserved)
 import Singular.Registry.Evidence (NoWitness)
-import Singular.Registry.LedgerProvider (Outputs, TipObservation (..))
+import Singular.Registry.LedgerProvider
+    ( Outputs
+    , SubmitResult (..)
+    , TipObservation (..)
+    )
 import Singular.Registry.Private.Archive
     ( ArchivedBlock (..)
     , ArchivedTransaction (..)
@@ -101,6 +106,7 @@ import Singular.Registry.Private.Archive
 import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -111,6 +117,8 @@ data Context = Context
     { contextFacade :: Facade
     , contextWallet :: Wallet
     , contextCapabilities :: Capabilities NoWitness IO
+    , contextPosted :: IO [Posted]
+    -- ^ what the facade received on its submit endpoint so far
     , contextDirectory :: FilePath
     }
 
@@ -129,18 +137,25 @@ spec =
                     witnesses <- writeWitnesses devnet "both" both
                     loneFile <- writeBundle devnet "lone.json" lone
                     bothFile <- writeBundle devnet "both.json" both
+                    beforeRefusals <- markPosted devnet
                     -- the second body's witness is for no body of the lone bundle
                     (refusedForeign, foreignReceipt) <-
                         runSubmit devnet "foreign" [witnesses !! 1] loneFile
                     expectRefusedBeforeSending
+                        (identitiesOf lone)
                         refusedForeign
                         foreignReceipt
                         "verifies against no transaction of the bundle"
                     -- the second body has no witness
                     (missing, absent) <-
                         runSubmit devnet "missing" (take 1 witnesses) bothFile
-                    expectRefusedBeforeSending missing absent "none was given"
+                    expectRefusedBeforeSending
+                        (identitiesOf both)
+                        missing
+                        absent
+                        "none was given"
                     -- the archive holds neither the lone body nor either of both
+                    postedSince devnet beforeRefusals `shouldReturn` []
                     archived <- archivedIdentities devnet
                     forM_ (identitiesOf both) $ \identity ->
                         Set.member (hexOf identity) archived `shouldBe` False
@@ -156,15 +171,24 @@ spec =
                     let expired = bundleOf devnet (chainOf devnet held [bound + 1, tip])
                     expiredFile <- writeBundle devnet "expired.json" expired
                     expiredWitnesses <- writeWitnesses devnet "expired" expired
+                    beforeExpired <- markPosted devnet
                     (code, refusal) <-
                         runSubmit devnet "expired" expiredWitnesses expiredFile
-                    expectRefusedBeforeSending code refusal "rebuild the bundle"
+                    expectRefusedBeforeSending
+                        (identitiesOf expired)
+                        code
+                        refusal
+                        "rebuild the bundle"
+                    postedSince devnet beforeExpired `shouldReturn` []
+                    afterRefusal <- markPosted devnet
                     let live = bundleOf devnet (chainOf devnet held [bound, bound])
                     liveFile <- writeBundle devnet "live.json" live
                     liveWitnesses <- writeWitnesses devnet "live" live
                     (liveCode, receipt) <-
                         runSubmit devnet "live" liveWitnesses liveFile
                     liveCode `shouldBe` ExitSuccess
+                    postedSince devnet afterRefusal
+                        >>= (`shouldSatisfy` oncePerIdentity (identitiesOf live))
                     textAt "outcome" receipt `shouldBe` Just "success"
                     archived <- archivedIdentities devnet
                     map (textAt "identity") (transactionsOf receipt)
@@ -189,9 +213,13 @@ spec =
                     let bundle = bundleOf devnet (chainOf devnet held [bound, bound])
                     file <- writeBundle devnet "twice.json" bundle
                     witnesses <- writeWitnesses devnet "twice" bundle
+                    beforeFirst <- markPosted devnet
                     (first, _) <- runSubmit devnet "first" witnesses file
                     first `shouldBe` ExitSuccess
+                    postedSince devnet beforeFirst
+                        >>= (`shouldSatisfy` oncePerIdentity (identitiesOf bundle))
                     transactionsBefore <- archivedTransactionCount devnet
+                    afterFirst <- markPosted devnet
                     (second, receipt) <- runSubmit devnet "second" witnesses file
                     second `shouldBe` ExitSuccess
                     textAt "outcome" receipt `shouldBe` Just "success"
@@ -204,17 +232,44 @@ spec =
                     -- would have been answered by the node as a refusal (11)
                     archivedTransactionCount devnet
                         `shouldReturn` transactionsBefore
+                    postedSince devnet afterFirst `shouldReturn` []
+
+            it
+                "the observation of the facade sees a deliberate second post: a \
+                \body sent twice is two posts, and is not one accepted post"
+                $ \devnet -> do
+                    held <- heldBy devnet
+                    bound <- far devnet
+                    body <- case chained devnet held bound of
+                        first : _ -> pure first
+                        [] -> fail "a payment was expected"
+                    let caps = contextCapabilities devnet
+                        sealed = signTxWithKey genesisSignKey body
+                        identity = bodyIdentity body
+                    mark <- markPosted devnet
+                    capSubmit caps sealed >>= \case
+                        SubmitAccepted _ -> capConfirm caps (signedTx sealed)
+                        other -> fail ("the first post was not accepted: " <> show other)
+                    -- the deliberate second post of a body that has landed
+                    _ <- capSubmit caps sealed
+                    posts <- postedSince devnet mark
+                    map postedIdentity posts `shouldBe` [hexOf identity, hexOf identity]
+                    posts `shouldSatisfy` not . oncePerIdentity [identity]
+                    -- while the one accepted post is what the clean check accepts
+                    take 1 posts `shouldSatisfy` oncePerIdentity [identity]
 
 {- | A run the plan refused before any send: status 10, the run's own words, and
 every transaction told as not sent.
 -}
 expectRefusedBeforeSending
-    :: ExitCode -> Aeson.Value -> Text -> Expectation
-expectRefusedBeforeSending code receipt sentence = do
+    :: [ByteString] -> ExitCode -> Aeson.Value -> Text -> Expectation
+expectRefusedBeforeSending identities code receipt sentence = do
     code `shouldBe` ExitFailure 10
     textAt "outcome" receipt `shouldBe` Just "refused"
     fromMaybe "" (textAt "reason" receipt)
         `shouldSatisfy` Text.isInfixOf sentence
+    map (textAt "identity") (transactionsOf receipt)
+        `shouldBe` map (Just . hexOf) identities
     map (textAt "outcome") (transactionsOf receipt)
         `shouldSatisfy` (\told -> not (null told) && all (== Just "not-sent") told)
 
@@ -311,9 +366,9 @@ signerOf devnet = Text.pack (bech32Address (walletAddr (contextWallet devnet)))
 -- ---------------------------------------------------------
 
 withSource :: (Context -> IO ()) -> IO ()
-withSource action = withDevnetSource $ \_ facade wallet caps ->
+withSource action = withDevnetObserved $ \_ facade wallet caps posted ->
     withSystemTempDirectory "e2e-submit" $ \directory ->
-        action (Context facade wallet caps directory)
+        action (Context facade wallet caps posted directory)
 
 heldBy :: Context -> IO Outputs
 heldBy devnet =
@@ -434,3 +489,19 @@ transactionsOf :: Aeson.Value -> [Aeson.Value]
 transactionsOf v = case fieldAt "transactions" v of
     Just (Aeson.Array xs) -> toList xs
     _ -> []
+
+-- | How many submissions the facade has received so far.
+markPosted :: Context -> IO Int
+markPosted devnet = length <$> contextPosted devnet
+
+-- | The submissions the facade received after the mark, in order.
+postedSince :: Context -> Int -> IO [Posted]
+postedSince devnet mark = drop mark <$> contextPosted devnet
+
+{- | The submissions are exactly one accepted post for each identity, in the
+order of the identities, and no other.
+-}
+oncePerIdentity :: [ByteString] -> [Posted] -> Bool
+oncePerIdentity identities posted =
+    [(hexOf identity, 200) | identity <- identities]
+        == [(postedIdentity p, postedStatus p) | p <- posted]

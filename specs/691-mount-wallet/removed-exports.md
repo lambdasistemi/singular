@@ -47,3 +47,10 @@ Singular.Registry.Bundle, Singular.Registry.Submit, Singular.CLI.Submit and Sing
 | offchain/deployment-test/.../KoiosRegistryRuntimeSpec.hs:66 | Singular.Registry.Signing (signTx) on a bare key | `signTxWithKey key tx` for a harness key, or `signTx wallet tx` with a `Wallet` (see the signing hook above) |
 The library's bundle types have the same fields as Singular's had (command, network magic, state token, signers, transactions with identity, envelope, deadline, effects); `checkBundle :: Bundle -> Either BundleRefusal ()` refuses with the library's `BundleRefusal`.
 Not replaced, on purpose: `Singular.Registry.Submit` (the planner and `submitInMemory`) and `Singular.CLI.Sign`: the library's `Cardano.Wallet.Tools.Wallet.Command.Submit.submitBundle` and `Cardano.Wallet.Tools.Ledger.SignBundle.bundleWitnesses` do those jobs; no cardano-keri code imports them.
+
+## The vault-opening flow of cardano-keri's key source (KeySource.hs:102-122 at f98ba515)
+It is `sourceFor magic descriptor` (choose where the passphrase comes from), `readVaultFile vault`, `readPassphrase AskOnce source`, `openVault passphrase bytes`, then `walletFromSignKey magic key`. The library does the four steps in one call, and the replacement is that call:
+1. `Cardano.Wallet.Tools.Wallet.Signer.resolveSigner magic (SignerVault vault (PassphraseChoice descriptor variable) identity)` (`PassphraseChoice` from Cardano.Wallet.Tools.Wallet.Passphrase; `variable` is the value of `CWT_PASSPHRASE` or nothing);
+2. `Cardano.Wallet.Tools.Wallet.Signer.openSigner resolved`, giving the library's `OpenedKey` or a refusal sentence;
+3. `Singular.CLI.Session.walletOfOpenedKey magic openedKey`, giving the `Wallet` that `signTx` takes.
+Steps that were separate and are separate still, where a caller needs them alone: `passphraseSourceFor magic choice` gives a `ReadFrom`; `readPassphrase AskOnce source` becomes `readPassphraseFrom AskOnce readFrom` (Cardano.Wallet.Tools.Wallet.Passphrase; `Confirmation (AskOnce)` and `PassphraseRefusal` are in Cardano.Wallet.Tools.Vault.Passphrase); `openVault passphrase bytes` is `openVault` of Cardano.Wallet.Tools.Vault.Scrypt.
