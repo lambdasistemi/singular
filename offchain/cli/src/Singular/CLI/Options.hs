@@ -466,7 +466,8 @@ classify accepted ws fs = go ws []
         c : rest | c == marker -> Just rest
         _ -> Nothing
     refuse token
-        | name `elem` ["--backend", "--node-socket"] = Left (Removed name)
+        | name `elem` ["--backend", "--node-socket", "--wallet-skey"] =
+            Left (Removed name)
         | name `elem` (acceptedSwitches accepted <> acceptedEarly accepted)
             && name /= "--json" =
             Right [(name, Nothing)]

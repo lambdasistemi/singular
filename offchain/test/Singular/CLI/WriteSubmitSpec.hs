@@ -39,11 +39,13 @@ import Test.Hspec
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.WriteSubmit
     ( endingClass
-    , libraryProvider
     , submissionOf
     )
 import Singular.Registry.LedgerProvider (SubmitResult (..))
-import Singular.Registry.LibrarySubmit (submitResultOf)
+import Singular.Registry.LibrarySubmit
+    ( libraryProvider
+    , submitResultOf
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 
 identity :: BS.ByteString
@@ -151,12 +153,12 @@ submitResultSpec = describe "the answer of the library's submitter" $ do
                 SubmitUncertain _ -> True
                 _ -> False
     it
-        "is the ledger's verdict: refused, with the verdict's words, never accepted" $
-        submitResultOf own (L.Rejected "BadInputsUTxO")
+        "is the ledger's verdict: refused, with the verdict's words, never accepted"
+        $ submitResultOf own (L.Rejected "BadInputsUTxO")
             `shouldBe` SubmitRefused "BadInputsUTxO"
     it
-        "is no answer: unknown, with the reason, neither refused nor accepted" $
-        submitResultOf own (L.NotKnown "connection reset")
+        "is no answer: unknown, with the reason, neither refused nor accepted"
+        $ submitResultOf own (L.NotKnown "connection reset")
             `shouldBe` SubmitUncertain "connection reset"
   where
     own = txIdTx (mkBasicTx mkBasicTxBody :: ConwayTx)

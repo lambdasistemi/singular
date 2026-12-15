@@ -48,7 +48,7 @@ import Singular.Registry.TxBuilder.Internal
     ( addrKeyHashBytes
     , scriptHashBytes
     )
-import Singular.Registry.Wallet (Wallet (..), loadWallet)
+import Singular.Registry.Wallet (Wallet (..))
 
 import Cardano.Ledger.Address (Addr)
 import Singular.CLI.FlagGroup
@@ -59,6 +59,7 @@ import Singular.CLI.FlagGroup
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.Session
     ( failWith
+    , loadKeyFileWallet
     , refuseTakenBundle
     , unopenedVault
     )
@@ -90,7 +91,7 @@ resolveSignerDir
     :: Maybe FilePath -> Word32 -> Asset -> Signer -> IO FilePath
 resolveSignerDir rootOpt magic token signer = do
     identity <- case signer of
-        SignerKeyFile keyPath -> walletPartition <$> loadWallet magic keyPath
+        SignerKeyFile keyPath -> walletPartition <$> loadKeyFileWallet magic keyPath
         SignerExternal given bundle -> do
             refuseTakenBundle bundle
             either

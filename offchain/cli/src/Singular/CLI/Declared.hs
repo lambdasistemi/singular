@@ -27,7 +27,7 @@ module Singular.CLI.Declared
     , passphraseFd
     , walletAddress
     , bundle
-    , walletSkey
+    , signingKey
     , payloadSchema
     , receipt
     , confirmTimeout
@@ -229,12 +229,14 @@ bundle =
         "FILE"
         "Signer, external route: the new file the unsigned transactions are written to; goes with --wallet-address."
 
-walletSkey :: Flag
-walletSkey =
-    valued
-        "--wallet-skey"
-        "FILE"
-        "Signer, supported route: sign with this payment key file. The vault is recommended."
+signingKey :: Flag
+signingKey =
+    shared
+        ( valued
+            "--signing-key"
+            "FILE"
+            "Signer, supported route: sign with this payment key file, a setting of the wallet library. The vault is recommended."
+        )
 
 payloadSchema :: Flag
 payloadSchema =
@@ -423,7 +425,7 @@ signerShape =
     OneOf
         [ Each [Needs signingKeyVault, Takes vaultIdentity, Takes passphraseFd]
         , Each [Needs walletAddress, Needs bundle]
-        , Needs walletSkey
+        , Needs signingKey
         ]
 
 -- | The tracing controls every command takes.
@@ -448,7 +450,7 @@ signerParagraph :: String
 signerParagraph =
     "A write is signed by exactly one signer: --signing-key-vault (the recommended route), \
     \--wallet-address with --bundle (written for an external signer, ending \
-    \as waiting-for-signatures), or --wallet-skey (a key file, a supported signer). \
+    \as waiting-for-signatures), or --signing-key (a key file, a supported signer). \
     \Naming two is refused."
 
 previewParagraph :: String

@@ -7,7 +7,7 @@ Usage: open-datum insert [--config FILE] [--state-dir DIR] --blueprint FILE
        --network-magic N [--koios-token-file FILE] [--network-time DIR]
        [--wallet-config FILE] [--signing-key-vault FILE [--vault-identity
        LABEL] [--passphrase-fd N] | --wallet-address ADDR --bundle FILE |
-       --wallet-skey FILE] [--confirm-timeout SECONDS] [--receipt FILE]
+       --signing-key FILE] [--confirm-timeout SECONDS] [--receipt FILE]
        [--trace LEVEL] [--trace-to SINK] [--trace-format FORMAT]
 
 Book the registration of a key
@@ -21,7 +21,7 @@ or as terminated, is refused before anything is signed.
 
 A write is signed by exactly one signer: --signing-key-vault (the recommended
 route), --wallet-address with --bundle (written for an external signer, ending
-as waiting-for-signatures), or --wallet-skey (a key file, a supported signer).
+as waiting-for-signatures), or --signing-key (a key file, a supported signer).
 Naming two is refused.
 
 Available settings:
@@ -145,9 +145,10 @@ Available settings:
   to; goes with --wallet-address.
   option: --bundle FILE
 
-  Signer, supported route: sign with this payment key file. The vault is
-  recommended.
-  option: --wallet-skey FILE
+  Signer, supported route: sign with this payment key file, a setting of the
+  wallet library. The vault is recommended.
+  option: --signing-key FILE
+  env: CWT_SIGNING_KEY FILE
 
   How long each submission may take to confirm; past it the command stops,
   journalled, and never resubmits.

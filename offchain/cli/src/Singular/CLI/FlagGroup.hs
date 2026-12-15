@@ -144,7 +144,7 @@ commonFlagGroup =
     , "--koios-token-file"
     , "--network-time"
     , "--network-magic"
-    , "--wallet-skey"
+    , "--signing-key"
     , "--seed"
     , "--process-time"
     , "--retract-time"
@@ -192,7 +192,7 @@ tokenizeWith removed bad full = go [] []
     go ws fs (a : rest)
         | "--" `isPrefixOf` a || a == "-h" =
             let (name, inline) = break (== '=') a
-            in  if name `elem` ["--backend", "--node-socket"]
+            in  if name `elem` ["--backend", "--node-socket", "--wallet-skey"]
                     then Left (removed name)
                     else
                         if name `elem` commonSwitches
@@ -382,7 +382,7 @@ parseFlagGroup
     -- ^ the tokenized flags
     -> Either e w
 parseFlagGroup missing bad unsafe mkWrite flags = do
-    let keyNamed = flagValue "--wallet-skey" flags
+    let keyNamed = flagValue "--signing-key" flags
         addressNamed = flagValue "--wallet-address" flags
         bundleNamed = flagValue "--bundle" flags
         vaultNamed = flagValue "--signing-key-vault" flags
@@ -393,7 +393,7 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
             Left
                 ( bad
                     "--wallet-address"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
         _ -> Right ()
     case (vaultNamed, keyNamed, addressNamed) of
@@ -401,7 +401,7 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
             Left
                 ( bad
                     "--signing-key-vault"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
         (Just _, _, Just _) ->
             Left
@@ -504,7 +504,7 @@ writeNeeds :: String
 writeNeeds =
     "a write needs --koios-url, --network-magic and a signer: \
     \--signing-key-vault FILE (recommended), or --wallet-address ADDR with \
-    \--bundle FILE, or --wallet-skey FILE (a supported signer)"
+    \--bundle FILE, or --signing-key FILE (a supported signer)"
 
 {- | The form the payload file of a command is written in: what
 @--payload-schema@ names, and plain when it names nothing. A name that is

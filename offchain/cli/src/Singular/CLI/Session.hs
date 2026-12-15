@@ -47,6 +47,8 @@ module Singular.CLI.Session
     , StagedEnd (..)
     , openSigner
     , walletOfOpenedKey
+    , loadKeyFileWallet
+    , openKeyFileWallet
     , openWriteSigner
     , withOpenedSigner
     , reportSeen
@@ -107,11 +109,13 @@ import Control.Tracer (Tracer (..), traceWith)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bifunctor qualified as Bifunctor
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.Foldable (toList)
+import Data.Functor ((<&>))
 import Data.Functor.Identity (runIdentity)
 import Data.IORef
     ( IORef
@@ -145,7 +149,10 @@ import System.Posix.IO.ByteString (fdWrite)
 import System.Posix.Unistd (fileSynchronise)
 import System.Timeout (timeout)
 
-import Cardano.Crypto.DSIGN (rawDeserialiseVerKeyDSIGN)
+import Cardano.Crypto.DSIGN
+    ( rawDeserialiseVerKeyDSIGN
+    , rawSerialiseSignKeyDSIGN
+    )
 import Cardano.Crypto.Hash.Blake2b (Blake2b_256)
 import Cardano.Crypto.Hash.Class (hashToBytes, hashWith)
 import Cardano.Ledger.Address (Addr (..))
@@ -176,7 +183,8 @@ import Cardano.Wallet.Tools.Sign
     )
 import Cardano.Wallet.Tools.Vault.Payload
     ( IdentitySelector (..)
-    , OpenedKey
+    , OpenedKey (..)
+    , parseSigningKeyEnvelope
     , signerFromKey
     , verificationKey
     )
@@ -298,7 +306,7 @@ import Singular.Registry.WaitTypes (WaitFailure)
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
-    , loadWallet
+    , parseSignKey
     )
 
 -- | The environment over Koios, its mechanics and reads traced into this tracer.
@@ -655,7 +663,7 @@ signerWallet
     -> IO (Addr, Maybe Wallet, Maybe StagedRun)
 signerWallet dir magic = \case
     SignerKeyFile keyPath -> do
-        loaded <- loadWallet magic keyPath
+        loaded <- loadKeyFileWallet magic keyPath
         pure (walletAddr loaded, Just loaded, Nothing)
     SignerExternal given bundlePath -> do
         addr <-
@@ -711,6 +719,37 @@ walletOfOpenedKey magic key =
             (error "walletOfOpenedKey: the key has no verification key")
             (rawDeserialiseVerKeyDSIGN (verificationKey key))
 
+{- | The wallet of a payment key file, signing through the wallet library's
+signer like every other key a write signs with. The library's own key reader
+takes the @cardano-cli@ text envelope alone; the file is read as a write has
+always read it, in the three spellings the documentation names (the envelope,
+its @cborHex@ value as bare hex, the 32 raw key bytes), and the key it holds
+is handed to the library as the envelope it reads. The refusals are the same
+sentences as before; the key is never printed.
+-}
+openKeyFileWallet :: Word32 -> FilePath -> IO (Either String Wallet)
+openKeyFileWallet magic path =
+    try @IOException (BS.readFile path) <&> \case
+        Left io -> Left (path <> ": " <> ioReason io)
+        Right raw -> do
+            key <- Bifunctor.first prefixed (parseSignKey raw)
+            opened <-
+                Bifunctor.first
+                    (const (prefixed "not a payment signing key"))
+                    (parseSigningKeyEnvelope (envelopeOf key))
+            Right (walletOfOpenedKey magic (OpenedPlain opened))
+  where
+    prefixed msg = "wallet signing key " <> path <> ": " <> msg
+    envelopeOf key =
+        "{\"type\":\"PaymentSigningKeyShelley_ed25519\",\"cborHex\":\"5820"
+            <> B16.encode (rawSerialiseSignKeyDSIGN key)
+            <> "\"}"
+
+-- | 'openKeyFileWallet', a refusal being a client refusal.
+loadKeyFileWallet :: Word32 -> FilePath -> IO Wallet
+loadKeyFileWallet magic path =
+    openKeyFileWallet magic path >>= either (failWith ClientRefusal) pure
+
 {- | A vault the command did not open: only the four registry writes open
 one, before anything else of the run, so any other command signing from
 it is refused, naming the vault.
@@ -762,11 +801,10 @@ openSigner magic = \case
     external@(SignerExternal given _) ->
         pure ((,) external <$> signerAddress given)
     keyFile@(SignerKeyFile path) -> do
-        loaded <- try @IOException (try @ErrorCall (loadWallet magic path))
-        pure $ case loaded of
-            Left io -> Left (path <> ": " <> ioReason io)
-            Right (Left (ErrorCall said)) -> Left (takeWhile (/= '\n') said)
-            Right (Right wallet) -> Right (keyFile, walletAddr wallet)
+        opened <- openKeyFileWallet magic path
+        pure $ case opened of
+            Left said -> Left (takeWhile (/= '\n') said)
+            Right wallet -> Right (keyFile, walletAddr wallet)
 
 {- | Open the vault a write names, once and before anything else of the run
 is read or written, by 'openSigner'; a refusal is a client refusal. Every
@@ -1968,7 +2006,7 @@ the loader's own.
 loadSignerWallet :: Word32 -> Signer -> IO (Addr, Maybe Wallet)
 loadSignerWallet magic = \case
     SignerKeyFile keyPath -> do
-        loaded <- loadWallet magic keyPath
+        loaded <- loadKeyFileWallet magic keyPath
         pure (walletAddr loaded, Just loaded)
     SignerExternal given _ ->
         either (failWith ClientRefusal) pure (signerAddress given)

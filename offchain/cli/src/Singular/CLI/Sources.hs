@@ -294,6 +294,13 @@ configFromValue program path = \case
                             <> " was the vault; it is a wallet setting now, not a setting of this file: give --signing-key-vault, set CWT_SIGNING_KEY_VAULT, or put the key \"signing-key-vault\" in the wallet configuration file"
                         )
                     )
+            | name == "wallet-skey" ->
+                Left
+                    ( here
+                        ( show name
+                            <> " was removed: the payment key file is a wallet setting now, not a setting of this file: give --signing-key, set CWT_SIGNING_KEY, or put the key \"signing-key\" in the wallet configuration file"
+                        )
+                    )
             | Just variable <- sharedVariable name ->
                 Left
                     ( here

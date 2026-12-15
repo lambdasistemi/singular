@@ -58,7 +58,7 @@ provider =
     ]
 
 wallet :: [String]
-wallet = ["--wallet-skey", "/keys/payment.skey"]
+wallet = ["--signing-key", "/keys/payment.skey"]
 
 dirAndRelease :: [String]
 dirAndRelease = ["--state-dir", "/srv/actor", "--blueprint", "/srv/plutus.json"]

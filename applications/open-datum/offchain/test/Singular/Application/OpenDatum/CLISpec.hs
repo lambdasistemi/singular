@@ -29,7 +29,7 @@ spec = do
                 , replicate 56 'a' <> "." <> replicate 64 '1'
                 , "--blueprint"
                 , "blueprint.json"
-                , "--wallet-skey"
+                , "--signing-key"
                 , "folder.skey"
                 , "--koios-url"
                 , "http://fixture.invalid"

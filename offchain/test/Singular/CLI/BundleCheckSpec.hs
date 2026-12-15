@@ -180,7 +180,7 @@ theCommandLine = describe "the command line" $ do
             `shouldSatisfy` isLeft
     it "refuses a signer and every flag of another command, naming it"
         $ forM_
-            [ "--wallet-skey"
+            [ "--signing-key"
             , "--signing-key-vault"
             , "--passphrase-fd"
             , "--witnesses"

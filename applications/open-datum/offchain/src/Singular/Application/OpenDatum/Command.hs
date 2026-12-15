@@ -357,7 +357,7 @@ commandFrom environment (Raw ws allFlags) = do
         , "--passphrase-fd"
         , "--wallet-address"
         , "--bundle"
-        , "--wallet-skey"
+        , "--signing-key"
         , "--confirm-timeout"
         , "--trace"
         , "--trace-to"

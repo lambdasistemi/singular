@@ -182,7 +182,7 @@ cases echo =
             , "http://127.0.0.1:1/api/v1"
             , "--network-magic"
             , "42"
-            , "--wallet-skey"
+            , "--signing-key"
             , "unused"
             , "--no-such-flag"
             ]

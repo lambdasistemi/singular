@@ -513,7 +513,7 @@ commandLine rig registry args
                , "--network-magic"
                , show magic
                ]
-            <> ["--wallet-skey" | wantsKey]
+            <> ["--signing-key" | wantsKey]
             <> [rigKey rig | wantsKey]
   where
     wantsKey =

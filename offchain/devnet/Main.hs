@@ -348,7 +348,7 @@ run command arguments = do
     configured argument =
         any
             (\name -> argument == name || (name <> "=") `isPrefixOf` argument)
-            ["--koios-url", "--network-magic", "--wallet-skey"]
+            ["--koios-url", "--network-magic", "--signing-key"]
 
 withFixture :: [String] -> (FilePath -> Facade -> IO a) -> IO a
 withFixture args action = do

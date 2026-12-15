@@ -216,8 +216,8 @@ spec = describe "the wallet command tree and its shared settings" $ do
                     Left (RemovedSetting "--wallet-skey") -> True
                     _ -> False
         it
-            "the refusal of the old payment key flag says where the key file is named now" $
-            renderCLIError (RemovedSetting "--wallet-skey")
+            "the refusal of the old payment key flag says where the key file is named now"
+            $ renderCLIError (RemovedSetting "--wallet-skey")
                 `shouldSatisfy` \said ->
                     all
                         (`isInfixOf` said)
@@ -230,8 +230,8 @@ spec = describe "the wallet command tree and its shared settings" $ do
                 )
                 `shouldSatisfy` isInfixOf "SignerKeyFile \"alice.skey\""
         it
-            "the payment key file comes from the variable of the shared settings" $
-            signerOf
+            "the payment key file comes from the variable of the shared settings"
+            $ signerOf
                 ( parseInvocationFrom
                     ( Sources
                         (chain <> [("CWT_SIGNING_KEY", "alice.skey")])

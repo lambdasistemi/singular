@@ -215,7 +215,7 @@ spec = describe "the settings given by the environment and a config file" $ do
                 `shouldSatisfy` \page ->
                     all (`isInfixOf` page) ["env: CWT_SIGNING_KEY_VAULT"]
         forM_
-            [ ("--wallet-skey", "alice.skey")
+            [ ("--signing-key", "alice.skey")
             ,
                 ( "--wallet-address"
                 , "addr_test1vpd95kj6tfd95kj6tfd95kj6tfd95kj6tfd95kj6tfd95ksypknf7"

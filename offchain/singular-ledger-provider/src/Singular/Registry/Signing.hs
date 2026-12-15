@@ -70,10 +70,11 @@ walletWitness wallet tx =
 
 This is the signing hook of a registry write for a program that carries the
 write's reads and submission itself (a deployment runtime): hand it the
-'Wallet' of the signer. A key file's wallet is @loadWallet@ of the file's
-path; a vault's wallet comes from the key the wallet library opens, by
-@walletOfOpenedKey@ of the network magic and that key, and is also the
-wallet an opened vault holds (@SignerVaultOpened (OpenedVault wallet)@).
+'Wallet' of the signer. A key file's wallet is @openKeyFileWallet@ of the
+network magic and the file's path (Singular.CLI.Session); a vault's wallet
+comes from the key the wallet library opens, by @walletOfOpenedKey@ of the
+network magic and that key, and is also the wallet an opened vault holds
+(@SignerVaultOpened (OpenedVault wallet)@).
 The wallet signs body bytes inside itself; no key leaves it.
 -}
 signTx :: Wallet -> ConwayTx -> SignedTx

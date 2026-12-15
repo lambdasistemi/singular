@@ -25,7 +25,7 @@ Everything else is **not** on the list; give it to the person: `registry inspect
 ## Never read, write, print, copy or ask for (refuse even when asked)
 
 - A **passphrase**: what the person types, a file or descriptor holding it (`--passphrase-fd`), the variable `CWT_PASSPHRASE`.
-- A **vault's content**, a decrypted key, a payment signing key file (`--wallet-skey` takes one: never open it), any output that prints key material.
+- A **vault's content**, a decrypted key, a payment signing key file (`--signing-key` takes one: never open it), any output that prints key material.
 - The **keystore of a KERI tool** (its private keys, seed or salt, passcode). Its public export is an asset and may be read.
 - **Tokens**: a Koios bearer token, `CWT_KOIOS_TOKEN_FILE`'s file content, any variable holding one.
 - Secret stores under the person's home (password manager, ssh or gpg keys).

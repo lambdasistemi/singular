@@ -322,8 +322,13 @@ library koios-http
     , aeson
     , base                              >=4.14 && <5
     , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
     , cardano-ledger-core
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools:wallet
     , contra-tracer
     , haskell-lockness
     , singular-registry

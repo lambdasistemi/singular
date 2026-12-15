@@ -238,7 +238,7 @@ node =
     ]
 
 keyFile :: [String]
-keyFile = ["--wallet-skey", "alice.skey"]
+keyFile = ["--signing-key", "alice.skey"]
 
 vaultFile :: [String]
 vaultFile = ["--signing-key-vault", "alice.vault"]

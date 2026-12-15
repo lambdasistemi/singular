@@ -18,7 +18,6 @@ module Singular.CLI.WriteSubmit
     , submitSigned
     , submissionOf
     , endingClass
-    , libraryProvider
     ) where
 
 import Cardano.Wallet.Tools.Ledger.Bundle (Bundle, bundleBytesHash)
@@ -53,6 +52,7 @@ import System.Exit (ExitCode (..))
 
 import Singular.CLI.Failure (failWith, failWithFields)
 import Singular.CLI.Receipt (OutcomeClass (..))
+import Singular.Registry.LibrarySubmit (libraryProvider)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Wallet (Wallet (..))
 
@@ -154,16 +154,6 @@ endingClass = \case
     ExitFailure 14 -> StaleState
     ExitFailure 16 -> ConcurrentWriter
     ExitFailure _ -> Partial
-
--- | The write's provider settings as the library reads them.
-libraryProvider :: ProviderSettings -> Lib.ProviderSettings
-libraryProvider settings =
-    Lib.ProviderSettings
-        { Lib.koiosUrl = providerUrl settings
-        , Lib.koiosTokenFile = providerTokenFile settings
-        , Lib.koiosNetworkTime = providerTimeDirectory settings
-        , Lib.koiosMagic = providerMagic settings
-        }
 
 hex :: ByteString -> Text
 hex = TE.decodeUtf8 . B16.encode

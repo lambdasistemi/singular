@@ -171,7 +171,7 @@ spec = describe "a registry given by its address" $ do
   where
     node = ["--koios-url", "http://127.0.0.1:8080/api/v1"]
     createReg = ["--state-dir", "/srv/reg", "--blueprint", "/srv/plutus.json"]
-    wallet = ["--wallet-skey", "/keys/payment.skey"]
+    wallet = ["--signing-key", "/keys/payment.skey"]
     verbs =
         [
             ( "insert"

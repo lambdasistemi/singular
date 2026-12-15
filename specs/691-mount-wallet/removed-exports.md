@@ -54,3 +54,11 @@ It is `sourceFor magic descriptor` (choose where the passphrase comes from), `re
 2. `Cardano.Wallet.Tools.Wallet.Signer.openSigner resolved`, giving the library's `OpenedKey` or a refusal sentence;
 3. `Singular.CLI.Session.walletOfOpenedKey magic openedKey`, giving the `Wallet` that `signTx` takes.
 Steps that were separate and are separate still, where a caller needs them alone: `passphraseSourceFor magic choice` gives a `ReadFrom`; `readPassphrase AskOnce source` becomes `readPassphraseFrom AskOnce readFrom` (Cardano.Wallet.Tools.Wallet.Passphrase; `Confirmation (AskOnce)` and `PassphraseRefusal` are in Cardano.Wallet.Tools.Vault.Passphrase); `openVault passphrase bytes` is `openVault` of Cardano.Wallet.Tools.Vault.Scrypt.
+
+## The payment key flag (breaking change for downstream programs; cardano-keri#740 follows)
+`--wallet-skey` is refused by name, in the command line and as the key `wallet-skey` of singular.json; the key file is the wallet library's shared setting `--signing-key FILE` (`CWT_SIGNING_KEY`, or the key `signing-key` of the wallet configuration file). Every registry transaction is signed with the library's signer from that key and sent, one at a time, with the library's submitter (haskell-lockness); the per-step receipt still says `case: included` only for a transaction on the chain.
+| removed or changed | replacement |
+|---|---|
+| `Singular.CLI.Declared.walletSkey` (flag `--wallet-skey`) | `Singular.CLI.Declared.signingKey` (flag `--signing-key`, shared setting) |
+| `loadWallet` on the key file of a write, in `Singular.CLI.Session` | `Singular.CLI.Session.openKeyFileWallet magic path` (`Either String Wallet`), `loadKeyFileWallet` (refusal as a client refusal); the three spellings of a key file are still read |
+| `capSubmit` of `Singular.Registry.Terminal.newCapabilities` sending with Singular's Koios provider | the library's submitter, through `Singular.Registry.LibrarySubmit.librarySubmission`; `submitResultOf` maps its answers: a ledger verdict is `SubmitRefused`, an accepted transaction is `SubmitAccepted` only under its own identity, any other answer is `SubmitUncertain` |

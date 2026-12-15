@@ -194,8 +194,8 @@ probe_ins() {
   for t in "$@"; do a+=(--tx-in "$t"); done
   "$devnet" probe --node-socket "$sock" --network-magic 42 "${a[@]}"
 }
-alice=(--wallet-skey "$work/alice.skey")
-bob=(--wallet-skey "$work/bob.skey")
+alice=(--signing-key "$work/alice.skey")
+bob=(--signing-key "$work/bob.skey")
 
 # say_run NAME STATUS: a command's actual answer — its receipt's outcome and
 # refusal reason when the receipt parses, an explicitly named absence
@@ -563,7 +563,7 @@ if part state-line || part holding-update || part holding-terminate || part term
     }
     sp_spend() {
       local name="$1" ref="$2" key="$3" output
-      "$devnet" spend-reference --tx-in "$ref" --wallet-skey "$key" "${node[@]}" >"$receipts/$name.json"
+      "$devnet" spend-reference --tx-in "$ref" --signing-key "$key" "${node[@]}" >"$receipts/$name.json"
       output="$(field "$name" .control.output)"
       sp_view "$name" "${output%#*}"
       clause "the ordinary reference spend covers the script fee and is included unchanged" \

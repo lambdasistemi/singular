@@ -158,13 +158,13 @@ The record above describes the historical node-backed tools. The current
 ```sh
 nix run ./offchain#deployment -- verify \
   --koios-url "$koios_url" --network-magic 1 \
-  --wallet-skey ./joiner.skey \
+  --signing-key ./joiner.skey \
   --deployment docs/preprod.json
 
 # Historical invocation only; the current source no longer exports register-rows.
 nix run .#register-rows -- \
   --node-socket /run/cardano-node/node.socket --network-magic 1 \
-  --wallet-skey ./joiner.skey \
+  --signing-key ./joiner.skey \
   --deployment docs/preprod.json --spelling <your-name>
 ```
 

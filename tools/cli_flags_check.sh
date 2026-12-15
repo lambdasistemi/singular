@@ -13,7 +13,7 @@
 #     documentation is the generated docs/wallet.md. A command's flags are the
 #     `option:` and `switch:` entries of its "Available settings"; the help
 #     and version switches belong to no command. The write commands are those
-#     whose help lists --wallet-skey.
+#     whose help lists --signing-key.
 #   * the documentation: the settings table of docs/singular-node.md, one
 #     row per flag naming the commands that take it, and every
 #     `singular registry WORD ...` and `open-datum WORD ...`
@@ -141,7 +141,7 @@ for c in "${singular_commands[@]}"; do
   fi
 done
 sort -u -o "$scratch/singular.pairs" "$scratch/singular.pairs"
-mapfile -t singular_writes < <(grep ' --wallet-skey$' "$scratch/singular.pairs" | sed 's/ --wallet-skey$//' | sort -u)
+mapfile -t singular_writes < <(grep ' --signing-key$' "$scratch/singular.pairs" | sed 's/ --signing-key$//' | sort -u)
 
 "$open_datum" --help >"$scratch/help.opendatum" 2>&1 || {
   echo "SETUP-FAIL: '$open_datum --help' exited non-zero" >&2
@@ -163,7 +163,7 @@ for c in "${od_commands[@]}"; do
   fi
 done
 sort -u -o "$scratch/opendatum.pairs" "$scratch/opendatum.pairs"
-mapfile -t od_writes < <(grep ' --wallet-skey$' "$scratch/opendatum.pairs" | sed 's/ --wallet-skey$//' | sort -u)
+mapfile -t od_writes < <(grep ' --signing-key$' "$scratch/opendatum.pairs" | sed 's/ --signing-key$//' | sort -u)
 
 # Namespaced triples "BIN CMD FLAG" for the comparison.
 : >"$scratch/help.pairs"

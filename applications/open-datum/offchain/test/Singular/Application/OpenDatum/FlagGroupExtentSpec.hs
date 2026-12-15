@@ -90,7 +90,7 @@ registryFold =
     , "u"
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "k"
     ]
 
@@ -108,7 +108,7 @@ siblingFold =
     , "u"
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "k"
     ]
 
@@ -123,7 +123,7 @@ registryFoldBare =
     , "u"
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "k"
     ]
 
@@ -138,7 +138,7 @@ registryFoldNoKoios =
     , replicate 56 'a'
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "k"
     ]
 
@@ -154,7 +154,7 @@ siblingFoldBare =
     , "u"
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "k"
     ]
 
@@ -170,7 +170,7 @@ siblingFoldNoKoios =
     , extentToken
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "k"
     ]
 

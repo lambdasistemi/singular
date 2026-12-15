@@ -54,7 +54,7 @@ runnerSettings args environment = do
             (readMaybe magicText :: Maybe Word32)
     Control.Monad.when (magic == 764824073) $
         Left "these submitting runners refuse mainnet network magic764824073"
-    key <- required "--wallet-skey" "SINGULAR_WALLET_SKEY"
+    key <- required "--signing-key" "SINGULAR_WALLET_SKEY"
     token <- selected "--koios-token-file" "SINGULAR_KOIOS_TOKEN_FILE"
     time <- selected "--network-time" "SINGULAR_NETWORK_TIME"
     pure (RunnerSettings (ProviderSettings url magic token time) key)
@@ -77,7 +77,7 @@ runnerSettings args environment = do
                         <> flag
                         <> " (or "
                         <> variable
-                        <> ") is required with --koios-url, --network-magic and --wallet-skey"
+                        <> ") is required with --koios-url, --network-magic and --signing-key"
                     )
                 )
                 Right

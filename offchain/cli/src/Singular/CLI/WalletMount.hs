@@ -129,7 +129,9 @@ withEnvironment wanted act =
 configuration file and the network and provider settings.
 -}
 sharedFlags :: [String]
-sharedFlags = providerFlags <> ["--signing-key-vault", "--vault-identity"]
+sharedFlags =
+    providerFlags
+        <> ["--signing-key", "--signing-key-vault", "--vault-identity"]
 
 -- | The flags of the network and provider group, and the wallet configuration file.
 providerFlags :: [String]
@@ -143,7 +145,12 @@ providerFlags =
 
 -- | The flags of the signer group: the vault, its identity, and its passphrase descriptor.
 signerFlags :: [String]
-signerFlags = ["--signing-key-vault", "--vault-identity", "--passphrase-fd"]
+signerFlags =
+    [ "--signing-key"
+    , "--signing-key-vault"
+    , "--vault-identity"
+    , "--passphrase-fd"
+    ]
 
 {- | What the shared settings give a command line, as the variables of the
 shared settings: the library's own parser reads the flags of the line, the
@@ -216,7 +223,7 @@ sharedEnvironment program environment flags signs = do
                 : [ ("CWT_VAULT_IDENTITY", T.unpack label)
                   | Just (IdentitySelector label) <- [identity]
                   ]
-        SignerKeyFile _ -> []
+        SignerKeyFile path -> [("CWT_SIGNING_KEY", path)]
     said settings =
         catMaybes
             [ Just ("CWT_KOIOS_URL", koiosUrl settings)

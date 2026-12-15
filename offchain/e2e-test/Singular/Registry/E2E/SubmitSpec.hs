@@ -258,6 +258,26 @@ spec =
                     -- while the one accepted post is what the clean check accepts
                     take 1 posts `shouldSatisfy` oncePerIdentity [identity]
 
+            it
+                "a registry write's transaction the ledger refuses is a refusal \
+                \after one post, never accepted and never retried"
+                $ \devnet -> do
+                    bound <- far devnet
+                    -- spends an output no transaction ever created
+                    let missing = TxIn (txIdTx (mkBasicTx mkBasicTxBody :: ConwayTx)) (TxIx 0)
+                        body = payment devnet [missing] bound [inject (Coin 5_000_000)]
+                        caps = contextCapabilities devnet
+                    mark <- markPosted devnet
+                    answer <- capSubmit caps (signTxWithKey genesisSignKey body)
+                    answer `shouldSatisfy` \case
+                        SubmitRefused _ -> True
+                        _ -> False
+                    posts <- postedSince devnet mark
+                    map (\p -> (postedIdentity p, postedStatus p)) posts
+                        `shouldBe` [(hexOf (bodyIdentity body), 400)]
+                    archived <- archivedIdentities devnet
+                    Set.member (hexOf (bodyIdentity body)) archived `shouldBe` False
+
 {- | A run the plan refused before any send: status 10, the run's own words, and
 every transaction told as not sent.
 -}

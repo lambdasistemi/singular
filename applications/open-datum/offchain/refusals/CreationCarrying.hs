@@ -84,7 +84,7 @@ run out flags = do
     url <- need "--koios-url"
     timeDirectory <- need "--network-time"
     magicText <- need "--network-magic"
-    key <- need "--wallet-skey"
+    key <- need "--signing-key"
     blueprintFile <- need "--blueprint"
     outputDirectory <- need "--output-directory"
     magic <-

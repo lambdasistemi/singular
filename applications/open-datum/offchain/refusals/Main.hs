@@ -22,7 +22,7 @@ development network, and prints one JSON object on standard output.
 > no-pin-refusals leave --case CASE --holding TXID#IX
 
 The shared flags are @--koios-url@, @--network-time@, @--network-magic@,
-@--wallet-skey@, @--blueprint@ (the release's validators) and @--state-token@
+@--signing-key@, @--blueprint@ (the release's validators) and @--state-token@
 (the registry).
 
 @spares@ mints two tokens under a script that accepts any use: one parked at the
@@ -295,7 +295,7 @@ main = do
             die
                 "usage: no-pin-refusals (spares|plain-copy|fold|terminate|update|leave) \
                 \--koios-url URL --network-time DIR --network-magic N \
-                \--wallet-skey FILE --blueprint FILE --state-token POLICY.NAME \
+                \--signing-key FILE --blueprint FILE --state-token POLICY.NAME \
                 \[--case CASE] [--pending TXID#IX] [--parked TXID#IX] [--spare TXID#IX] \
                 \[--holding TXID#IX] [--payload FILE]"
 
@@ -304,7 +304,7 @@ withEnv flags action = do
     url <- need "--koios-url"
     timeDir <- need "--network-time"
     magicText <- need "--network-magic"
-    keyPath <- need "--wallet-skey"
+    keyPath <- need "--signing-key"
     blueprintPath <- need "--blueprint"
     tokenText <- need "--state-token"
     magic <-

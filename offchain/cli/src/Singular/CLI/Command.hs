@@ -386,8 +386,14 @@ commandOver program environment (Raw ws allFlags) = do
     -- @--bundle@ is where a write's run goes for signing elsewhere; a
     -- command that writes nothing refuses it by name rather than ignore it.
     refuseWalletSettings words' flags =
-        unless (words' `elem` registryWrites) $
-            forM_ ["--signing-key-vault", "--vault-identity", "--passphrase-fd"] $ \flag ->
+        unless (words' `elem` registryWrites)
+            $ forM_
+                [ "--signing-key"
+                , "--signing-key-vault"
+                , "--vault-identity"
+                , "--passphrase-fd"
+                ]
+            $ \flag ->
                 when (isJust (lookup flag flags)) $
                     Left
                         ( BadValue
@@ -432,7 +438,7 @@ commandOver program environment (Raw ws allFlags) = do
         , "--passphrase-fd"
         , "--wallet-address"
         , "--bundle"
-        , "--wallet-skey"
+        , "--signing-key"
         , "--confirm-timeout"
         , "--trace"
         , "--trace-to"
@@ -488,7 +494,7 @@ commandOver program environment (Raw ws allFlags) = do
                     Left
                         ( BadValue
                             flag
-                            ( if flag == "--wallet-skey"
+                            ( if flag == "--signing-key"
                                 then
                                     "is not accepted by bundle-check: it takes no wallet key and no vault, it reads the chain and signs nothing"
                                 else
@@ -577,6 +583,8 @@ program says it, every other is the same as Singular's.
 -}
 renderCLIErrorFor :: String -> CLIError -> String
 renderCLIErrorFor program = \case
+    RemovedSetting "--wallet-skey" ->
+        "--wallet-skey was removed: the payment key file is a setting of the wallet library, given as --signing-key FILE, as CWT_SIGNING_KEY, or in the wallet configuration file"
     RemovedSetting name
         | name == "SINGULAR_NODE_SOCKET" || take 2 name == "--" ->
             name
