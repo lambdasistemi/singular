@@ -40,6 +40,13 @@ commands_of() {
 
 strip() { sed -e 's/[[:space:]]*$//'; }
 
+# The row of the program's own --version is not part of the tree: a mounted
+# tree is a command of a program, which states its own version, and the
+# reference is not stamped. Its paragraph is left out of both pages.
+without_version_row() {
+  awk -v RS="" -v ORS="\n\n" '$0 !~ /switch: --version/'
+}
+
 compared=0
 failures=0
 
@@ -62,8 +69,8 @@ compare() {
   fi
   seen+=("$label")
   compared=$((compared + 1))
-  printf "%s\n" "$theirs_page" | strip >"$scratch/theirs"
-  printf "%s\n" "$ours_page" | sed -e "s/singular wallet/cwt/g" | strip >"$scratch/ours"
+  printf "%s\n" "$theirs_page" | without_version_row | strip >"$scratch/theirs"
+  printf "%s\n" "$ours_page" | sed -e "s/singular wallet/cwt/g" | without_version_row | strip >"$scratch/ours"
   if ! diff -u "$scratch/theirs" "$scratch/ours" >"$scratch/diff"; then
     echo "differs: singular wallet $label --help is not cwt $label --help" >&2
     cat "$scratch/diff" >&2

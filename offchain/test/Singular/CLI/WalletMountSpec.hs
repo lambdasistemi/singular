@@ -23,6 +23,7 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key (fromString)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
+import Data.Maybe (fromMaybe)
 import Data.Version (showVersion)
 import Singular.CLI.Command
     ( CLIError (..)
@@ -30,12 +31,14 @@ import Singular.CLI.Command
     , loadInvocationSources
     , parseInvocation
     , parseInvocationFrom
+    , refuseRetiredSettings
     , singularVersion
     )
 import Singular.CLI.Help (singularProgram)
 import Singular.CLI.Inspect (ReaderArgs (..))
 import Singular.CLI.Options (Program)
 import Singular.CLI.Sources (Sources (..), configFromValue)
+import Singular.Registry.AddressOracle (addressOf)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -171,3 +174,45 @@ spec = describe "the wallet command tree and its shared settings" $ do
     describe "a registry command without the shared settings" $
         it "is refused" $
             parseInvocation [] inspectLine `shouldSatisfy` isLeft
+    describe "the shared settings are the only source of the network" $ do
+        it "a registry address does not supply the network" $
+            fmap
+                fst
+                ( parseInvocationFrom
+                    (Sources [("CWT_KOIOS_URL", "http://shared.example/api/v1")] (Right []))
+                    (inspectLine <> ["--registry", registryAddress42])
+                )
+                `shouldBe` Left (MissingFlag "--network-magic")
+        it "a network magic out of range is refused, not wrapped" $
+            parseInvocationFrom
+                (Sources [("CWT_KOIOS_URL", "http://shared.example/api/v1")] (Right []))
+                (inspectLine <> ["--network-magic", "4294967338"])
+                `shouldSatisfy` isLeft
+        it "a url alone in the shared settings is refused by the library" $ do
+            sources <-
+                loadInvocationSources
+                    [("CWT_KOIOS_URL", "http://shared.example/api/v1")]
+                    inspectLine
+            sourceConfig sources `shouldSatisfy` isLeft
+        it "a network magic out of range is refused by the library" $ do
+            sources <-
+                loadInvocationSources
+                    [("CWT_KOIOS_URL", "http://shared.example/api/v1")]
+                    (inspectLine <> ["--network-magic", "4294967338"])
+            sourceConfig sources `shouldSatisfy` isLeft
+    describe "a retired setting still set" $
+        forM_ removedVariables $ \name ->
+            it (name <> " is refused for the wallet commands too") $
+                refuseRetiredSettings
+                    [ (name, "x")
+                    , ("CWT_KOIOS_URL", "http://shared.example/api/v1")
+                    , ("CWT_NETWORK_MAGIC", "42")
+                    ]
+                    `shouldReturn` Left (RemovedSetting name)
+
+-- | An address on the development network, as the registry's own address.
+registryAddress42 :: String
+registryAddress42 =
+    fromMaybe
+        (error "WalletMountSpec: no address for the token")
+        (addressOf 42 (replicate 56 'a' <> "." <> replicate 64 'b'))

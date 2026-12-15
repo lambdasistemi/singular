@@ -50,6 +50,9 @@ module Singular.CLI.Command
     , binaryHint
     , refusalHint
     , refusalHintFor
+    , refuseRetiredEnvironment
+    , retiredEnvironment
+    , refuseRetiredSettings
     , maxKeyBytes
     , keyFlags
 
@@ -66,7 +69,7 @@ import Data.ByteString.Short qualified as SBS
     ( ShortByteString
     , toShort
     )
-import Data.List (partition)
+import Data.List (isInfixOf, partition)
 import Data.Maybe (isJust)
 import Data.Text qualified as T (pack)
 import Data.Text.Encoding qualified as TE (encodeUtf8)
@@ -95,7 +98,7 @@ import Singular.CLI.Options
         , acceptedValued
         )
     , Flag (flagName)
-    , Leaf (leafName)
+    , Leaf (leafName, leafShape)
     , Node (..)
     , Program (programName, programNodes)
     , Raw (..)
@@ -103,9 +106,11 @@ import Singular.CLI.Options
     , helpText
     , hintLines
     , identityLine
+    , leafAt
     , readLine
     , refusalAs
     , resolvePath
+    , shapeFlags
     )
 import Singular.CLI.Sources
     ( Sources (sourceConfig, sourceEnvironment)
@@ -119,6 +124,7 @@ import Singular.CLI.Trace (TraceRequest (..))
 import Singular.CLI.Version (releaseVersion)
 import Singular.CLI.WalletMount
     ( sharedEnvironment
+    , sharedFlags
     , walletIdentityLine
     )
 import Singular.Registry.Deployment (parseOutRef)
@@ -755,10 +761,15 @@ loadInvocationSourcesFor binary environment args =
         Right raw -> do
             sources <- loadSources (binaryProgram binary) environment raw
             shared <-
-                sharedEnvironment
-                    (programName (binaryProgram binary))
-                    environment
-                    (rawFlags raw)
+                if takesSharedSettings
+                    (binaryProgram binary)
+                    (fst (resolvePath (binaryProgram binary) (rawWords raw)))
+                    then
+                        sharedEnvironment
+                            (programName (binaryProgram binary))
+                            environment
+                            (rawFlags raw)
+                    else pure (Right [])
             pure $ case shared of
                 Right said ->
                     sources
@@ -788,3 +799,35 @@ retiredEnvironment =
     , "CKERI_KOIOS_TOKEN_FILE"
     , "CKERI_NETWORK_MAGIC"
     ]
+
+{- | The retired settings that are still set, for a command line that is not
+read by the program's own reader: the retired variables of the environment
+and the retired keys of @singular.json@, or of the file the variable
+@SINGULAR_CONFIG@ names, each refused by name. The wallet commands are read by
+the wallet library, and the refusal applies to every command of the program.
+-}
+refuseRetiredSettings
+    :: [(String, String)] -> IO (Either CLIError ())
+refuseRetiredSettings environment =
+    case refuseRetiredEnvironment retiredEnvironment environment of
+        Left refused -> pure (Left refused)
+        Right () -> do
+            sources <-
+                loadSources
+                    (singularProgram singularVersion)
+                    environment
+                    (Raw [] [])
+            pure $ case sourceConfig sources of
+                Left why | "is a wallet setting" `isInfixOf` why -> Left (ConfigRefused why)
+                _ -> Right ()
+
+{- | Whether a command reads the shared settings of the wallet library: it
+declares one of the flags they own.
+-}
+takesSharedSettings :: Program -> [String] -> Bool
+takesSharedSettings program path = case leafAt program path of
+    Just leaf ->
+        any
+            ((`elem` sharedFlags) . flagName)
+            (shapeFlags (leafShape leaf))
+    Nothing -> False

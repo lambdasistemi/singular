@@ -156,7 +156,7 @@ Where settings come from:
   The file is one JSON object whose keys are the setting names without their
   dashes, text or numbers, for example
 
-    {"koios-url": "https://preprod.koios.rest/api/v1", "network-magic": 1}
+    {"blueprint": "plutus.json", "state-dir": "/var/lib/singular"}
 
   It is singular.json in the working directory, or the file named by --config
   or SINGULAR_CONFIG. A path in it means what it means on the command line,

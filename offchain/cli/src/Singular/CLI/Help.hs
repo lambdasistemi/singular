@@ -224,7 +224,7 @@ inspectLeaf =
             , leafWord = Nothing
             , leafEnvironment = [environmentLog]
             , leafExamples =
-                [ "singular registry inspect --registry <address> --key my-key --koios-url https://preprod.koios.rest/api/v1"
+                [ "singular registry inspect --registry <address> --key my-key --koios-url https://preprod.koios.rest/api/v1 --network-magic 1"
                 ]
             , leafNotes =
                 [ "Human text by default; --json prints one object. Exit 0: an answer (active, terminal or never registered). Exit 1: unavailable read. Exit 2: refused evidence or invalid command line. See docs/singular-node.md#reading-a-key."

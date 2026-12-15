@@ -46,6 +46,7 @@ import Singular.CLI.Command
     , binaryHint
     , loadInvocationSourcesFor
     , refusalHintFor
+    , refuseRetiredSettings
     , renderCLIErrorFor
     )
 import Singular.CLI.Options (builtinCommand)
@@ -94,7 +95,12 @@ runSingularVia provider packaged errors environment args =
             said (name <> ": " <> sentence)
             pure (ExitFailure 1)
         Right binary -> case args of
-            "wallet" : _ -> runWalletTree name environment args
+            "wallet" : _ ->
+                refuseRetiredSettings environment >>= \case
+                    Left err -> do
+                        said (name <> ": " <> renderCLIErrorFor name err)
+                        pure (ExitFailure 2)
+                    Right () -> runWalletTree name environment args
             _ ->
                 builtinCommand (binaryProgram binary) args >>= \case
                     Just code -> pure code

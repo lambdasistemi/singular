@@ -47,6 +47,7 @@ import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Word (Word32)
 import Text.Read (readMaybe)
 
 import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
@@ -320,11 +321,16 @@ readProvider flags = do
     magicText <- case flagValue "--network-magic" flags of
         Just v -> Right v
         Nothing -> Left (ProviderMissing "--network-magic")
-    magic <-
-        maybe
-            (Left (ProviderBad "--network-magic" "not a number"))
-            Right
-            (readMaybe magicText)
+    magic <- case readMaybe magicText :: Maybe Integer of
+        Nothing -> Left (ProviderBad "--network-magic" "not a number")
+        Just n
+            | n < 0 || n > fromIntegral (maxBound :: Word32) ->
+                Left
+                    ( ProviderBad
+                        "--network-magic"
+                        "is not a network magic: 0 to 4294967295"
+                    )
+            | otherwise -> Right (fromIntegral n)
     Right
         ProviderSettings
             { providerUrl = url

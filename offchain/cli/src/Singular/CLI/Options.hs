@@ -806,7 +806,7 @@ leafExtras leaf =
                 "A setting with an env and a config line above is given in any of three ways, and the first that is present wins: the flag, then the variable, then the key in the config file, then the default."
                 <> paragraph
                     "The file is one JSON object whose keys are the setting names without their dashes, text or numbers, for example"
-                <> [ "    {\"koios-url\": \"https://preprod.koios.rest/api/v1\", \"network-magic\": 1}"
+                <> [ "    {\"blueprint\": \"plutus.json\", \"state-dir\": \"/var/lib/singular\"}"
                    , ""
                    ]
                 <> paragraph

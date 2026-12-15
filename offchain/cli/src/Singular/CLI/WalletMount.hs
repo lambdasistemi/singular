@@ -40,15 +40,18 @@ import Control.Applicative (optional)
 import Control.Exception (bracket)
 import Control.Monad (forM_, unless)
 import Data.Maybe (catMaybes, fromMaybe)
+import Data.Text qualified as T
 import Data.Version (showVersion)
 import OptEnvConf
-    ( command
+    ( allOrNothing
+    , command
     , commands
     , runParser
     )
 import OptEnvConf.Args (parseArgs)
 import OptEnvConf.Capability (allCapabilities)
 import OptEnvConf.EnvMap qualified as EnvMap
+import OptEnvConf.Error (renderErrors)
 import OptEnvConf.Run (runParserOn)
 import System.Directory (doesFileExist)
 import System.Environment
@@ -59,6 +62,7 @@ import System.Environment
     , withProgName
     )
 import System.Exit (ExitCode)
+import Text.Colour (TerminalCapabilities (..), renderChunksText)
 
 {- | How a program mounts the tree: invoked as its name and @wallet@, with the
 canonical names alone. A prefix of the program's own for the variables
@@ -157,13 +161,26 @@ sharedEnvironment program environment flags = do
                 runParserOn
                     allCapabilities
                     Nothing
-                    (withWalletSettings mount (optional providerSettingsParser))
+                    ( withWalletSettings
+                        mount
+                        (optional (allOrNothing providerSettingsParser))
+                    )
                     (parseArgs line)
                     (EnvMap.parse environment)
                     Nothing
-            pure . Right $ case resolved of
-                Right (Just settings) -> said settings
-                _ -> []
+            pure $ case resolved of
+                Right (Just settings) -> Right (said settings)
+                Right Nothing -> Right []
+                Left errors ->
+                    Left
+                        ( T.unpack
+                            ( T.strip
+                                ( renderChunksText
+                                    WithoutColours
+                                    (renderErrors errors)
+                                )
+                            )
+                        )
   where
     mount = walletMountFor program
     line =

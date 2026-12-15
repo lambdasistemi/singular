@@ -725,6 +725,8 @@ inspectPolicy json policy = withRig $ \rig -> do
             , T.unpack address
             , "--koios-url"
             , "http://fixture.invalid"
+            , "--network-magic"
+            , "42"
             , "--key"
             , "my-key"
             ]
@@ -836,6 +838,8 @@ withReaderHolding use = withRig $ \rig -> do
             , T.unpack address
             , "--koios-url"
             , "http://fixture.invalid"
+            , "--network-magic"
+            , "42"
             , "--key"
             , "my-key"
             ]
@@ -1101,6 +1105,8 @@ inspectAfter followed served created stateRows = do
         , T.unpack (createdAddress created)
         , "--koios-url"
         , T.unpack url
+        , "--network-magic"
+        , "42"
         , "--key"
         , "my-key"
         , "--json"
