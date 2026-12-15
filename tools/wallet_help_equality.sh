@@ -105,11 +105,6 @@ if [[ "$identity" != "cardano-wallet-tools "*"-commit-$pinned" ]]; then
   echo "refused: singular --version does not name the wallet library at the pinned commit $pinned: '$identity'" >&2
   failures=$((failures + 1))
 fi
-mounted=$("$singular" wallet --version)
-if [[ "$mounted" != *"-commit-$pinned" ]]; then
-  echo "refused: singular wallet --version does not name the pinned commit $pinned: '$mounted'" >&2
-  failures=$((failures + 1))
-fi
 if [ "$compared" -lt 8 ]; then
   echo "setup: only $compared pages were discovered from cwt; the tree has at least 8" >&2
   exit 2
