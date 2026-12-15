@@ -314,6 +314,7 @@ library koios-http
   visibility:       public
   hs-source-dirs:   koios-http/src
   exposed-modules:
+    Singular.Registry.LibrarySubmit
     Singular.Registry.Runner
     Singular.Registry.Terminal
 
@@ -321,8 +322,10 @@ library koios-http
     , aeson
     , base                              >=4.14 && <5
     , bytestring
+    , cardano-ledger-core
     , cardano-tx-tools:tx-build
     , contra-tracer
+    , haskell-lockness
     , singular-registry
     , koios-ledger-provider
     , singular-ledger-provider
@@ -528,6 +531,7 @@ test-suite cage-tests
     , cborg
     , containers
     , contra-tracer
+    , haskell-lockness
     , crypton
     , directory
     , filepath

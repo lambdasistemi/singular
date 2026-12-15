@@ -34,6 +34,7 @@ import Singular.CLI.Command
     , parseInvocation
     , parseInvocationFrom
     , refuseRetiredSettings
+    , renderCLIError
     , singularVersion
     )
 import Singular.CLI.Help (singularProgram)
@@ -207,6 +208,38 @@ spec = describe "the wallet command tree and its shared settings" $ do
                 let said = signerOf (parseInvocationFrom sources line')
                 said `shouldSatisfy` isInfixOf "SignerVault \"file.vault\""
                 said `shouldSatisfy` isInfixOf "bob"
+        it "the payment key file is refused under its old flag, by name" $
+            parseInvocationFrom
+                (Sources chain (Right []))
+                (create <> ["--wallet-skey", "alice.skey"])
+                `shouldSatisfy` \case
+                    Left (RemovedSetting "--wallet-skey") -> True
+                    _ -> False
+        it
+            "the refusal of the old payment key flag says where the key file is named now" $
+            renderCLIError (RemovedSetting "--wallet-skey")
+                `shouldSatisfy` \said ->
+                    all
+                        (`isInfixOf` said)
+                        ["--wallet-skey", "--signing-key", "CWT_SIGNING_KEY"]
+        it "the payment key file comes from the flag of the shared settings" $
+            signerOf
+                ( parseInvocationFrom
+                    (Sources chain (Right []))
+                    (create <> ["--signing-key", "alice.skey"])
+                )
+                `shouldSatisfy` isInfixOf "SignerKeyFile \"alice.skey\""
+        it
+            "the payment key file comes from the variable of the shared settings" $
+            signerOf
+                ( parseInvocationFrom
+                    ( Sources
+                        (chain <> [("CWT_SIGNING_KEY", "alice.skey")])
+                        (Right [])
+                    )
+                    create
+                )
+                `shouldSatisfy` isInfixOf "SignerKeyFile \"alice.skey\""
         it "is refused under its old flag, by name" $
             parseInvocationFrom
                 (Sources chain (Right []))

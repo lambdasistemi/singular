@@ -230,7 +230,7 @@ spec = describe "the settings given by the environment and a config file" $ do
     describe "the vault" $ do
         let signed = meaning (foldWith settings)
             rivalsOnTheLine =
-                [ ("--wallet-skey", "alice.skey")
+                [ ("--signing-key", "alice.skey")
                 ,
                     ( "--wallet-address"
                     , "addr_test1vpd95kj6tfd95kj6tfd95kj6tfd95kj6tfd95kj6tfd95ksypknf7"
@@ -282,7 +282,7 @@ spec = describe "the settings given by the environment and a config file" $ do
         it "does not hold up a request for help" $
             withEnvironment
                 [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
-                (foldBase settings <> ["--wallet-skey", "alice.skey", "--help"])
+                (foldBase settings <> ["--signing-key", "alice.skey", "--help"])
                 `shouldSatisfy` isRight
     describe "an empty setting" $ do
         let without = filter ((/= "--blueprint") . flagOf) settings
@@ -334,7 +334,7 @@ spec = describe "the settings given by the environment and a config file" $ do
         it "refuse a setting that is typed on the command line" $ do
             let typedOnly =
                     [ "passphrase-fd"
-                    , "wallet-skey"
+                    , "signing-key"
                     , "wallet-address"
                     , "bundle"
                     , "config"

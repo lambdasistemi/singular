@@ -88,7 +88,7 @@ pinnedCommonValued =
     , "--koios-token-file"
     , "--network-time"
     , "--network-magic"
-    , "--wallet-skey"
+    , "--signing-key"
     , "--seed"
     , "--process-time"
     , "--retract-time"
@@ -262,7 +262,7 @@ validProviderFlags =
 
 -- | Tokenized flags naming a complete write.
 validWriteFlags :: [(String, Maybe String)]
-validWriteFlags = validProviderFlags <> [("--wallet-skey", Just "key.skey")]
+validWriteFlags = validProviderFlags <> [("--signing-key", Just "key.skey")]
 
 -- | The node the valid flags above name.
 validProvider :: ProviderSettings
@@ -310,11 +310,11 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
-            (externalWriteFlags <> [("--wallet-skey", Just "key.skey")])
+            (externalWriteFlags <> [("--signing-key", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
                     "--wallet-address"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
     it "refuses an address without a bundle file" $
         parseFlagGroup
@@ -377,7 +377,7 @@ settings = describe "settings" $ do
                     ( "partially configured write: missing --koios-url"
                         <> "; a write needs --koios-url, --network-magic and a signer: "
                         <> "--signing-key-vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
-                        <> "or --wallet-skey FILE (a supported signer)"
+                        <> "or --signing-key FILE (a supported signer)"
                     )
                 )
     it
@@ -393,7 +393,7 @@ settings = describe "settings" $ do
                     ( "partially configured write: no signer"
                         <> "; a write needs --koios-url, --network-magic and a signer: "
                         <> "--signing-key-vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
-                        <> "or --wallet-skey FILE (a supported signer)"
+                        <> "or --signing-key FILE (a supported signer)"
                     )
                 )
     it "refuses a non-numeric magic as unsafe" $
@@ -404,7 +404,7 @@ settings = describe "settings" $ do
             WriteSettings
             [ ("--koios-url", Just "u")
             , ("--network-magic", Just "abc")
-            , ("--wallet-skey", Just "k")
+            , ("--signing-key", Just "k")
             ]
             `shouldBe` Left (UnsafeSettings "network magic is not a number: abc")
     it "refuses mainnet" $
@@ -415,7 +415,7 @@ settings = describe "settings" $ do
             WriteSettings
             [ ("--koios-url", Just "u")
             , ("--network-magic", Just "764824073")
-            , ("--wallet-skey", Just "k")
+            , ("--signing-key", Just "k")
             ]
             `shouldBe` Left (UnsafeSettings "mainnet is not supported")
     it "refuses a bad confirmation timeout" $
@@ -459,11 +459,11 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
-            (vaultWriteFlags <> [("--wallet-skey", Just "key.skey")])
+            (vaultWriteFlags <> [("--signing-key", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
                     "--signing-key-vault"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
     it "refuses a vault with an external signer, as two signer modes" $
         parseFlagGroup
@@ -554,7 +554,7 @@ validStateCreate =
     , "https://koios.example"
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "key.skey"
     ]
 
