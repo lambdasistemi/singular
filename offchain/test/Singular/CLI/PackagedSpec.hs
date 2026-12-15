@@ -13,7 +13,7 @@ name, and Singular's commands keep working beside them.
 module Singular.CLI.PackagedSpec (spec) where
 
 import Cardano.Wallet.Tools.Wallet (walletVersion)
-import Control.Exception (try)
+import Control.Exception (bracket_, try)
 import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
 import Data.ByteString.Char8 qualified as BC
@@ -69,6 +69,7 @@ import Singular.Registry.Wallet
     , walletFromSignKey
     )
 import System.Directory (doesFileExist)
+import System.Environment (setEnv, unsetEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
@@ -364,7 +365,7 @@ commandsRun = describe "application commands run" $ do
                     []
                     [ "stand"
                     , "post"
-                    , "--vault"
+                    , "--signing-key-vault"
                     , vault
                     , "--passphrase-fd"
                     , show fd
@@ -629,6 +630,18 @@ signerOpenedOnce = describe "signer opened once" $ do
             Right (signer, _) <- openSigner 42 (SignerVault vault (Just fd))
             reopened <- openSigner 42 signer
             fmap (bech32Address . snd) reopened `shouldBe` Right address
+    describe "the development passphrase of the wallet library" $ do
+        it "is CWT_PASSPHRASE on a development network" $
+            withVault $ \_ vault address ->
+                withPassphraseVariable "the right passphrase" $ do
+                    opened <- openSigner 42 (SignerVault vault Nothing)
+                    fmap (bech32Address . snd) opened `shouldBe` Right address
+        it "is refused on a public network, naming the variable" $
+            withVault $ \_ vault _ ->
+                withPassphraseVariable "the right passphrase" $ do
+                    refused <- openSigner 1 (SignerVault vault Nothing)
+                    either id (const "") refused
+                        `shouldSatisfy` ("CWT_PASSPHRASE" `isInfixOf`)
   where
     settingsFor vault fd =
         parseFlagGroup
@@ -638,9 +651,16 @@ signerOpenedOnce = describe "signer opened once" $ do
             WriteSettings
             [ ("--koios-url", Just "http://fixture.invalid")
             , ("--network-magic", Just "42")
-            , ("--vault", Just vault)
+            , ("--signing-key-vault", Just vault)
             , ("--passphrase-fd", Just (show fd))
             ]
+
+-- | Run an action with the development passphrase variable set to this value.
+withPassphraseVariable :: String -> IO a -> IO a
+withPassphraseVariable value =
+    bracket_
+        (setEnv "CWT_PASSPHRASE" value)
+        (unsetEnv "CWT_PASSPHRASE")
 
 -- | What a file holds, nothing when it is not there.
 contentsOf :: FilePath -> IO String

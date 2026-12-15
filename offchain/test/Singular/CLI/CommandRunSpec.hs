@@ -516,7 +516,7 @@ commandLine rig registry args
             <> ["--wallet-skey" | wantsKey]
             <> [rigKey rig | wantsKey]
   where
-    wantsKey = not (any (`elem` args) ["--wallet-address", "--bundle", "--vault"])
+    wantsKey = not (any (`elem` args) ["--wallet-address", "--bundle", "--signing-key-vault"])
 
 -- ---------------------------------------------------------
 -- --application-policy (#528)

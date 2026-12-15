@@ -10,7 +10,7 @@ contracts (@blueprint@), the registry (@state-dir@, @state-token@), the Koios
 token file, the tracing and the vault are typed on every command today. Each
 has three forms: the flag, the variable @SINGULAR_<NAME>@ and the key @<name>@
 of one JSON file. With the first six in the file, @open-datum insert --key
-alice --payload payload.json --vault alice.vault@ is a whole command and
+alice --payload payload.json --signing-key-vault alice.vault@ is a whole command and
 means what the same command with the six flags means. A vault from the
 environment or the file is never joined to a key file or an external signer on
 the line.
@@ -90,8 +90,8 @@ flagOf (f, _, _, _) = f
 -- | Each command with what it needs beside the standing settings.
 commands :: [(String, [String])]
 commands =
-    [ ("create", ["--vault", "alice.vault"])
-    , ("fold", ["--pending", pending, "--vault", "alice.vault"])
+    [ ("create", ["--signing-key-vault", "alice.vault"])
+    , ("fold", ["--pending", pending, "--signing-key-vault", "alice.vault"])
     ,
         ( "insert"
         ,
@@ -99,17 +99,17 @@ commands =
             , "alice"
             , "--payload"
             , "payload.json"
-            , "--vault"
+            , "--signing-key-vault"
             , "alice.vault"
             ]
         )
     ,
         ( "reclaim"
-        , ["--pending", pending, "--vault", "alice.vault"]
+        , ["--pending", pending, "--signing-key-vault", "alice.vault"]
         )
     ,
         ( "cleanup"
-        , ["--pending", pending, "--vault", "alice.vault"]
+        , ["--pending", pending, "--signing-key-vault", "alice.vault"]
         )
     ,
         ( "update"
@@ -118,13 +118,13 @@ commands =
             , pending
             , "--payload"
             , "payload.json"
-            , "--vault"
+            , "--signing-key-vault"
             , "alice.vault"
             ]
         )
     ,
         ( "terminate"
-        , ["--holding", pending, "--vault", "alice.vault"]
+        , ["--holding", pending, "--signing-key-vault", "alice.vault"]
         )
     ]
   where
@@ -170,7 +170,7 @@ withFile pairs =
 spec :: Spec
 spec = describe "the settings given by the environment and a config file" $ do
     -- The command of the Demo 1 runbook: insert --key alice
-    -- --payload payload.json --vault alice.vault, with the settings in the file.
+    -- --payload payload.json --signing-key-vault alice.vault, with the settings in the file.
     it "needs only its own options once the settings are in the file" $ do
         let whole = line "insert" (takenBy "insert")
         meaning whole `shouldSatisfy` isRight
@@ -205,16 +205,15 @@ spec = describe "the settings given by the environment and a config file" $ do
                 words "insert"
                     <> concat [[f, v] | (f, _, _, v) <- takenBy "insert"]
                     <> ["--key", "alice", "--payload", "payload.json"]
-            signed = meaning (bare <> ["--vault", "alice.vault"])
-        it "left out is read from SINGULAR_VAULT and from the key vault" $ do
+            signed = meaning (bare <> ["--signing-key-vault", "alice.vault"])
+        it "left out is read from CWT_SIGNING_KEY_VAULT" $ do
             signed `shouldSatisfy` isRight
-            withEnvironment [("SINGULAR_VAULT", "alice.vault")] bare
+            withEnvironment [("CWT_SIGNING_KEY_VAULT", "alice.vault")] bare
                 `shouldBe` signed
-            withFile [("vault", "alice.vault")] bare `shouldBe` signed
         it "is shown with its variable and its key on the help page" $
             helpText program [] ["insert"]
                 `shouldSatisfy` \page ->
-                    all (`isInfixOf` page) ["env: SINGULAR_VAULT", "vault: "]
+                    all (`isInfixOf` page) ["env: CWT_SIGNING_KEY_VAULT"]
         forM_
             [ ("--wallet-skey", "alice.skey")
             ,
@@ -230,29 +229,20 @@ spec = describe "the settings given by the environment and a config file" $ do
                         <> " on the line, naming both"
                     )
                     $ refusedNaming
-                        ["--vault", "the variable SINGULAR_VAULT", flag]
+                        ["--signing-key-vault", "the variable CWT_SIGNING_KEY_VAULT", flag]
                         ( withEnvironment
-                            [("SINGULAR_VAULT", "alice.vault")]
+                            [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
                             (bare <> [flag, value])
                         )
                         `shouldBe` True
-                it
-                    ( "from the file is refused with "
-                        <> flag
-                        <> " on the line, naming both"
-                    )
-                    $ refusedNaming
-                        ["--vault", "\"vault\" key of singular.json", flag]
-                        (withFile [("vault", "alice.vault")] (bare <> [flag, value]))
-                        `shouldBe` True
     describe "the passphrase" $ do
-        let environmentEntry = "SINGULAR_PASSPHRASE The vault passphrase"
+        let environmentEntry = "CWT_PASSPHRASE The vault passphrase"
         it
-            "is not a setting: SINGULAR_PASSPHRASE in the environment changes no command line"
+            "is not a setting: CWT_PASSPHRASE in the environment changes no command line"
             $ forM_ (map fst commands)
             $ \name ->
                 withEnvironment
-                    [("SINGULAR_PASSPHRASE", "weak")]
+                    [("CWT_PASSPHRASE", "weak")]
                     (line name (takenBy name))
                     `shouldBe` meaning (line name (takenBy name))
         it
@@ -271,10 +261,10 @@ spec = describe "the settings given by the environment and a config file" $ do
                             ]
     describe "the declaration" $ do
         let everyFlag = nub (concatMap (shapeFlags . leafShape) (programLeaves program))
-        it "gives the same eight settings three forms as singular" $
+        it "gives the same seven settings three forms as singular" $
             sort (nub [flagName f | f <- everyFlag, isJust (flagConfig f)])
                 `shouldBe` sort
-                    ("--vault" : [flagOf s | s@(_, _, k, _) <- settings, not (null k)])
+                    [flagOf s | s@(_, _, k, _) <- settings, not (null k)]
     describe "a missing setting" $
         it "names its flag, its variable and its key" $
             openDatumRefusalHint (MissingFlag "--koios-url")

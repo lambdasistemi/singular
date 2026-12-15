@@ -177,7 +177,7 @@ theCommandLine = describe "the command line" $ do
     it "refuses a signer and every flag of another command, naming it"
         $ forM_
             [ "--wallet-skey"
-            , "--vault"
+            , "--signing-key-vault"
             , "--passphrase-fd"
             , "--witnesses"
             , "--blueprint"

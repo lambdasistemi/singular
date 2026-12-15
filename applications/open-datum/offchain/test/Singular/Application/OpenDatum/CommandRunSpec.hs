@@ -1529,7 +1529,7 @@ commandLine rig registry args =
     wantsKey =
         "--preview" `notElem` args
             && "--bundle" `notElem` args
-            && "--vault" `notElem` args
+            && "--signing-key-vault" `notElem` args
             && "--wallet-skey" `notElem` args
 
 -- | One command line with this signing-key path instead of the rig's.

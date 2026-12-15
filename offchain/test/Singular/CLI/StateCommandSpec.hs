@@ -241,7 +241,7 @@ keyFile :: [String]
 keyFile = ["--wallet-skey", "alice.skey"]
 
 vaultFile :: [String]
-vaultFile = ["--vault", "alice.vault"]
+vaultFile = ["--signing-key-vault", "alice.vault"]
 
 stateCreate :: [String] -> [String]
 stateCreate rest = ["registry", "create"] <> node <> policyArgs <> rest
@@ -311,7 +311,7 @@ parserRows = describe "the command line" $ do
             `shouldBe` Just ("missing", "--blueprint")
     it "refuses two signers, naming the conflicting vault" $
         aboutRefusal (reading (stateCreate (keyFile <> vaultFile)))
-            `shouldBe` Just ("bad value", "--vault")
+            `shouldBe` Just ("bad value", "--signing-key-vault")
     it "refuses a setting the command does not take, naming it"
         $ forM_
             [ (["--fund-input", replicate 64 'b' <> "#0"], "--fund-input")

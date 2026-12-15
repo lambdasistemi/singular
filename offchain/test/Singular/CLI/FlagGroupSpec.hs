@@ -98,7 +98,7 @@ pinnedCommonValued =
     , "--confirm-timeout"
     , "--wallet-address"
     , "--bundle"
-    , "--vault"
+    , "--signing-key-vault"
     , "--passphrase-fd"
     , "--outputs-at"
     , "--fund-input"
@@ -375,7 +375,7 @@ settings = describe "settings" $ do
                 ( UnsafeSettings
                     ( "partially configured write: missing --koios-url"
                         <> "; a write needs --koios-url, --network-magic and a signer: "
-                        <> "--vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
+                        <> "--signing-key-vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
                         <> "or --wallet-skey FILE (a supported signer)"
                     )
                 )
@@ -391,7 +391,7 @@ settings = describe "settings" $ do
                 ( UnsafeSettings
                     ( "partially configured write: no signer"
                         <> "; a write needs --koios-url, --network-magic and a signer: "
-                        <> "--vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
+                        <> "--signing-key-vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
                         <> "or --wallet-skey FILE (a supported signer)"
                     )
                 )
@@ -461,7 +461,7 @@ settings = describe "settings" $ do
             (vaultWriteFlags <> [("--wallet-skey", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
-                    "--vault"
+                    "--signing-key-vault"
                     "cannot be combined with --wallet-skey: a write takes exactly one signer"
                 )
     it "refuses a vault with an external signer, as two signer modes" $
@@ -470,10 +470,10 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
-            (externalWriteFlags <> [("--vault", Just "alice.vault")])
+            (externalWriteFlags <> [("--signing-key-vault", Just "alice.vault")])
             `shouldBe` Left
                 ( BadValue
-                    "--vault"
+                    "--signing-key-vault"
                     "cannot be combined with --wallet-address: a write takes exactly one signer"
                 )
     it "refuses the passphrase descriptor without a vault" $
@@ -486,7 +486,7 @@ settings = describe "settings" $ do
             `shouldBe` Left
                 ( BadValue
                     "--passphrase-fd"
-                    "is meaningless without --vault: name the vault too"
+                    "is meaningless without --signing-key-vault: name the vault too"
                 )
     it "refuses a passphrase descriptor that is not a descriptor number" $
         parseFlagGroup
@@ -499,7 +499,7 @@ settings = describe "settings" $ do
 
 -- | Tokenized flags naming a complete vault write, the passphrase asked.
 vaultWriteFlags :: [(String, Maybe String)]
-vaultWriteFlags = validProviderFlags <> [("--vault", Just "alice.vault")]
+vaultWriteFlags = validProviderFlags <> [("--signing-key-vault", Just "alice.vault")]
 
 -- | Tokenized flags naming a complete external write.
 externalWriteFlags :: [(String, Maybe String)]

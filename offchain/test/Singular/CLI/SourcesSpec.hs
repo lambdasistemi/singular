@@ -97,6 +97,13 @@ settings =
            | (flag, variable, value) <- sharedSettings
            ]
 
+-- | The vault settings of the wallet library: flag and variable; no key of singular.json.
+vaultSettings :: [(String, String)]
+vaultSettings =
+    [ ("--signing-key-vault", "CWT_SIGNING_KEY_VAULT")
+    , ("--vault-identity", "CWT_VAULT_IDENTITY")
+    ]
+
 -- | Registry settings used by the reader rather than the create command.
 readerSettings :: [(String, String, String, String)]
 readerSettings =
@@ -115,7 +122,7 @@ foldBase kept =
 
 -- | The same with a vault.
 foldWith :: [(String, String, String, String)] -> [String]
-foldWith kept = foldBase kept <> ["--vault", "alice.vault"]
+foldWith kept = foldBase kept <> ["--signing-key-vault", "alice.vault"]
 
 meaning :: [String] -> Either CLIError String
 meaning = fmap show . parseInvocation []
@@ -230,35 +237,22 @@ spec = describe "the settings given by the environment and a config file" $ do
                     )
                 , ("--bundle", "bundle.json")
                 ]
-        it "left out is read from SINGULAR_VAULT" $
+        it "left out is read from CWT_SIGNING_KEY_VAULT" $
             withEnvironment
-                [("SINGULAR_VAULT", "alice.vault")]
+                [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
                 (foldBase settings)
                 `shouldBe` signed
-        it "left out is read from the key vault" $
-            withFile [("vault", "alice.vault")] (foldBase settings)
-                `shouldBe` signed
-        it "gives the flag over the variable and the variable over the file" $ do
-            let typed = foldBase settings <> ["--vault", "typed.vault"]
-            withEnvironment [("SINGULAR_VAULT", "env.vault")] typed
+        it "gives the flag over the variable" $ do
+            let typed = foldBase settings <> ["--signing-key-vault", "typed.vault"]
+            withEnvironment [("CWT_SIGNING_KEY_VAULT", "env.vault")] typed
                 `shouldBe` meaning typed
-            fmap
-                show
-                ( parseInvocationFrom
-                    ( Sources
-                        [("SINGULAR_VAULT", "env.vault")]
-                        (Right [("vault", "file.vault")])
-                    )
-                    (foldBase settings)
-                )
-                `shouldBe` meaning (foldBase settings <> ["--vault", "env.vault"])
         it "keeps the descriptor of its passphrase on the line" $ do
             withEnvironment
-                [("SINGULAR_VAULT", "alice.vault")]
+                [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
                 (foldBase settings <> ["--passphrase-fd", "3"])
                 `shouldBe` meaning (foldWith settings <> ["--passphrase-fd", "3"])
             withEnvironment
-                [("SINGULAR_VAULT", "alice.vault"), ("SINGULAR_PASSPHRASE_FD", "3")]
+                [("CWT_SIGNING_KEY_VAULT", "alice.vault"), ("CWT_PASSPHRASE_FD", "3")]
                 (foldBase settings)
                 `shouldBe` signed
         forM_ rivalsOnTheLine $ \(flag, value) -> do
@@ -268,41 +262,22 @@ spec = describe "the settings given by the environment and a config file" $ do
                     <> flag
                     <> " on the line, naming both"
                 )
-                $ withEnvironment [("SINGULAR_VAULT", "alice.vault")] line'
+                $ withEnvironment [("CWT_SIGNING_KEY_VAULT", "alice.vault")] line'
                     `shouldSatisfy` refusedNaming
-                        ["--vault", "the variable SINGULAR_VAULT", flag, "unset the variable"]
-            it
-                ( "from the file is refused with "
-                    <> flag
-                    <> " on the line, naming both"
-                )
-                $ withFile [("vault", "alice.vault")] line'
-                    `shouldSatisfy` refusedNaming
-                        ["--vault", "\"vault\" key of singular.json", flag, "remove the key"]
+                        ["--signing-key-vault", "the variable CWT_SIGNING_KEY_VAULT", flag, "unset the variable"]
             it ("typed with " <> flag <> " is the refusal it always was") $
-                meaning (line' <> ["--vault", "alice.vault"])
+                meaning (line' <> ["--signing-key-vault", "alice.vault"])
                     `shouldSatisfy` \case
                         Left (BadValue _ _) -> True
                         _ -> False
-        it "names the file the settings were read from" $
-            fmap
-                show
-                ( parseInvocationFrom
-                    ( Sources
-                        [("SINGULAR_CONFIG", "mine.json")]
-                        (Right [("vault", "alice.vault")])
-                    )
-                    (foldBase settings <> ["--wallet-skey", "alice.skey"])
-                )
-                `shouldSatisfy` refusedNaming ["\"vault\" key of mine.json"]
         it "is not refused when the line names no other signer" $
             withEnvironment
-                [("SINGULAR_VAULT", "alice.vault")]
+                [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
                 (foldBase settings <> ["--passphrase-fd", "0"])
                 `shouldSatisfy` isRight
         it "does not hold up a request for help" $
             withEnvironment
-                [("SINGULAR_VAULT", "alice.vault")]
+                [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
                 (foldBase settings <> ["--wallet-skey", "alice.skey", "--help"])
                 `shouldSatisfy` isRight
     describe "an empty setting" $ do
@@ -424,19 +399,20 @@ spec = describe "the settings given by the environment and a config file" $ do
                 , isJust (flagEnvironment f)
                 , isNothing (flagConfig f)
                 ]
-        it "gives exactly these eight settings three forms" $
+        it "gives exactly these seven settings three forms" $
             sort (nub (map flagName standing))
-                `shouldBe` sort ("--vault" : map flagOf (standingSettings <> readerSettings))
+                `shouldBe` sort (map flagOf (standingSettings <> readerSettings))
         it
             "gives the shared settings the variables of the wallet library and no key"
             $ sort
                 ( nub
                     [ (flagName f, flagEnvironment f)
                     | f <- shared
-                    , flagName f `elem` map (\(a, _, _) -> a) sharedSettings
+                    , flagName f `elem` map fst vaultSettings <> map (\(a, _, _) -> a) sharedSettings
                     ]
                 )
-                `shouldBe` sort [(flag, Just variable) | (flag, variable, _) <- sharedSettings]
+                `shouldBe` sort [(flag, Just variable) | (flag, variable) <- vaultSettings]
+                        <> [(flag, Just variable) | (flag, variable, _) <- sharedSettings]
         it "names each variable and key after its flag" $
             forM_ standing $ \f -> do
                 let name = drop 2 (flagName f)

@@ -28,6 +28,8 @@ import Data.Version (showVersion)
 import Singular.CLI.Command
     ( CLIError (..)
     , Command (..)
+    , StateCreateArgs (..)
+    , WriteSettings (..)
     , loadInvocationSources
     , parseInvocation
     , parseInvocationFrom
@@ -84,10 +86,13 @@ removedVariables =
     , "CKERI_KOIOS_URL"
     , "CKERI_KOIOS_TOKEN_FILE"
     , "CKERI_NETWORK_MAGIC"
+    , "SINGULAR_VAULT"
+    , "SINGULAR_PASSPHRASE"
     ]
 
 removedKeys :: [String]
-removedKeys = ["koios-url", "koios-token-file", "network-magic", "network-time"]
+removedKeys =
+    ["koios-url", "koios-token-file", "network-magic", "network-time", "vault"]
 
 spec :: Spec
 spec = describe "the wallet command tree and its shared settings" $ do
@@ -147,6 +152,60 @@ spec = describe "the wallet command tree and its shared settings" $ do
                 providerOf
                     (parseInvocationFrom sources (inspectLine <> ["--wallet-config", file]))
                     `shouldBe` Just provider
+    describe "the vault of a registry write" $ do
+        let create =
+                [ "registry"
+                , "create"
+                , "--application-policy"
+                , replicate 56 'a'
+                , "--blueprint"
+                , "plutus.json"
+                ]
+            chain =
+                [ ("CWT_KOIOS_URL", "http://shared.example/api/v1")
+                , ("CWT_NETWORK_MAGIC", "42")
+                ]
+            signerOf = \case
+                Right (StateCreate args, _) -> show (writeSigner (stateCreateWrite args))
+                other -> "not a registry create: " <> show (fmap fst other)
+        it "comes from the variable of the shared settings" $
+            signerOf
+                ( parseInvocationFrom
+                    (Sources (chain <> [("CWT_SIGNING_KEY_VAULT", "alice.vault")]) (Right []))
+                    create
+                )
+                `shouldSatisfy` isInfixOf "SignerVault \"alice.vault\""
+        it "comes from the flag of the shared settings" $
+            signerOf
+                ( parseInvocationFrom
+                    (Sources chain (Right []))
+                    (create <> ["--signing-key-vault", "flag.vault"])
+                )
+                `shouldSatisfy` isInfixOf "SignerVault \"flag.vault\""
+        it "comes from the wallet configuration file the shared settings name" $
+            withSystemTempDirectory "wallet-mount" $ \dir -> do
+                let file = dir </> "wallet.yaml"
+                    line' = create <> ["--wallet-config", file]
+                writeFile
+                    file
+                    ( unlines
+                        [ "koios-url: http://shared.example/api/v1"
+                        , "network-magic: 42"
+                        , "signing-key-vault: file.vault"
+                        , "vault-identity: bob"
+                        ]
+                    )
+                sources <- loadInvocationSources [] line'
+                let said = signerOf (parseInvocationFrom sources line')
+                said `shouldSatisfy` isInfixOf "SignerVault \"file.vault\""
+                said `shouldSatisfy` isInfixOf "bob"
+        it "is refused under its old flag, by name" $
+            parseInvocationFrom
+                (Sources chain (Right []))
+                (create <> ["--vault", "alice.vault"])
+                `shouldSatisfy` \case
+                    Left (BadValue "--vault" _) -> True
+                    _ -> False
     describe "a removed name that is still set" $ do
         forM_ removedVariables $ \name ->
             it (name <> " is refused by name") $
