@@ -653,7 +653,7 @@ test-suite e2e-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
-  hs-source-dirs:   e2e-test private-facade test-tags
+  hs-source-dirs:   e2e-test private-facade test-tags test
   main-is:          main.hs
   other-modules:
     Singular.Registry.E2E.Fixture
@@ -662,6 +662,7 @@ test-suite e2e-tests
     Singular.Registry.Private.Archive
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
+    Singular.Registry.SyntheticLedger
     Singular.Registry.Private.RawFacts
     Singular.Registry.Private.Source
     Singular.Registry.Private.TimePublication
@@ -674,6 +675,7 @@ test-suite e2e-tests
     , base16-bytestring
     , bytestring
     , cardano-diffusion:api
+    , cardano-crypto-class
     , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
@@ -699,6 +701,8 @@ test-suite e2e-tests
     , http-types
     , memory
     , microlens
+    , plutus-core
+    , plutus-ledger-api
     , ouroboros-consensus
     , ouroboros-consensus:cardano
     , ouroboros-consensus:protocol

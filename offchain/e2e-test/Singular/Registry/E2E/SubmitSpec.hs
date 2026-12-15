@@ -15,7 +15,8 @@ independent record the facade serves from, never the command's own reads.
 -}
 module Singular.Registry.E2E.SubmitSpec (spec) where
 
-import Cardano.Ledger.Api.Tx (mkBasicTx, txIdTx)
+import Cardano.Crypto.DSIGN (rawSerialiseSignKeyDSIGN)
+import Cardano.Ledger.Api.Tx (addrTxWitsL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( ValidityInterval (..)
     , feeTxBodyL
@@ -34,7 +35,12 @@ import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Mary.Value (MaryValue)
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
-import Cardano.Node.Client.E2E.Setup (genesisSignKey)
+import Cardano.Node.Client.E2E.Setup
+    ( Ed25519DSIGN
+    , SignKeyDSIGN
+    , genesisSignKey
+    , mkSignKey
+    )
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
@@ -56,6 +62,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
+import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
 import Data.Either (fromRight)
 import Data.Foldable (toList)
@@ -87,9 +94,14 @@ import System.IO
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
+import Control.Tracer (nullTracer)
+import Singular.CLI (runCommand)
+import Singular.CLI.Command (parseCommand, renderCLIError)
+import Singular.CLI.Session (Env (..), koiosEnv)
 import Singular.CLI.WalletMount (runWalletTree)
 import Singular.CLI.WriteSubmit (signBundle)
 import Singular.Provider.Koios.Wire (txIdHex)
+import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.E2E.Fixture (Posted (..), withDevnetObserved)
 import Singular.Registry.Evidence (NoWitness)
@@ -107,6 +119,11 @@ import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signTxWithKey, signedTx)
+import Singular.Registry.SyntheticLedger (unitProgram)
+import Singular.Registry.TxBuilder.Internal
+    ( computeScriptHash
+    , scriptHashBytes
+    )
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -277,6 +294,99 @@ spec =
                         `shouldBe` [(hexOf (bodyIdentity body), 400)]
                     archived <- archivedIdentities devnet
                     Set.member (hexOf (bodyIdentity body)) archived `shouldBe` False
+
+            it
+                "a registry write the node refuses reports that step rejected \
+                \with the node's verdict, and nothing reports it included"
+                $ \devnet -> do
+                    let directory = contextDirectory devnet
+                        keyPath = directory </> "genesis.skey"
+                        blueprintPath = directory </> "plutus.json"
+                        receiptPath = directory </> "refused.receipt.json"
+                        settings = facadeSettings (contextFacade devnet)
+                        real = koiosEnv nullTracer
+                        -- the transaction the command signed, sent with a
+                        -- stranger's witness in place of its own: the node's
+                        -- verdict is the node's own
+                        wrapped caps =
+                            caps
+                                { capSubmit = \sealed ->
+                                    capSubmit
+                                        caps
+                                        ( signTxWithKey
+                                            strangerKey
+                                            ( signedTx sealed
+                                                & witsTxL . addrTxWitsL .~ mempty
+                                            )
+                                        )
+                                }
+                        env =
+                            real
+                                { envWrites = \given use ->
+                                    envWrites real given (use . wrapped)
+                                }
+                    BS.writeFile
+                        keyPath
+                        (B16.encode (rawSerialiseSignKeyDSIGN genesisSignKey))
+                    BL.writeFile blueprintPath (Aeson.encode acceptAllBlueprint)
+                    command <-
+                        either (fail . renderCLIError) pure . parseCommand $
+                            [ "registry"
+                            , "create"
+                            , "--application-policy"
+                            , replicate 56 'a'
+                            , "--blueprint"
+                            , blueprintPath
+                            , "--state-dir"
+                            , directory </> "refused-state"
+                            , "--koios-url"
+                            , providerUrl settings
+                            , "--network-magic"
+                            , show (providerMagic settings)
+                            , "--signing-key"
+                            , keyPath
+                            , "--receipt"
+                            , receiptPath
+                            ]
+                    mark <- markPosted devnet
+                    code <-
+                        quietly
+                            (directory </> "refused.stdout")
+                            (runCommand neutralApplication env command)
+                    receipt <-
+                        either fail pure . Aeson.eitherDecodeStrict
+                            =<< BS.readFile receiptPath
+                    let steps = submissionSteps receipt
+                        cases = map (textAt "case") steps
+                    code `shouldBe` ExitFailure 11
+                    textAt "outcome" receipt `shouldBe` Just "ledger-refusal"
+                    -- the refused step is the first, and it is rejected, with the
+                    -- node's own words; no step is included
+                    take 1 cases `shouldBe` [Just "rejected"]
+                    cases `shouldSatisfy` notElem (Just "included")
+                    fromMaybe "" (textAt "reason" receipt)
+                        `shouldSatisfy` Text.isInfixOf "TxCmdTxSubmitValidationError"
+                    -- the node saw each post once, and none of them is on the chain
+                    posts <- postedSince devnet mark
+                    map postedStatus posts `shouldSatisfy` all (== 400)
+                    archived <- archivedIdentities devnet
+                    forM_ posts $ \posted ->
+                        Set.member (postedIdentity posted) archived `shouldBe` False
+                    -- the control: the same assertion fails on a receipt that
+                    -- says included
+                    let claimedIncluded =
+                            map
+                                ( \step -> case step of
+                                    Aeson.Object o ->
+                                        Aeson.Object
+                                            (KeyMap.insert "case" (Aeson.String "included") o)
+                                    other -> other
+                                )
+                                steps
+                    map (textAt "case") claimedIncluded
+                        `shouldSatisfy` notElem (Just "rejected")
+                    map (textAt "case") claimedIncluded
+                        `shouldSatisfy` elem (Just "included")
 
 {- | A run the plan refused before any send: status 10, the run's own words, and
 every transaction told as not sent.
@@ -525,3 +635,39 @@ oncePerIdentity :: [ByteString] -> [Posted] -> Bool
 oncePerIdentity identities posted =
     [(hexOf identity, 200) | identity <- identities]
         == [(postedIdentity p, postedStatus p) | p <- posted]
+
+-- | The steps a write's receipt lists, in the order they were sent.
+submissionSteps :: Aeson.Value -> [Aeson.Value]
+submissionSteps v = case fieldAt "submissions" v of
+    Just (Aeson.Array xs) -> toList xs
+    _ -> []
+
+-- | A registry whose state validator accepts everything, for a refusal by the node alone.
+acceptAllBlueprint :: Aeson.Value
+acceptAllBlueprint =
+    Aeson.object
+        [ "preamble"
+            Aeson..= Aeson.object
+                [ "title" Aeson..= ("synthetic" :: Text)
+                , "plutusVersion" Aeson..= ("v3" :: Text)
+                ]
+        , "validators"
+            Aeson..= [validator "singular_state.singular_state.spend" 1]
+        , "definitions" Aeson..= Aeson.object []
+        ]
+  where
+    validator :: Text -> Int -> Aeson.Value
+    validator title arity =
+        let code = unitProgram arity
+        in  Aeson.object
+                [ "title" Aeson..= title
+                , "redeemer" Aeson..= Aeson.object ["schema" Aeson..= Aeson.object []]
+                , "hash"
+                    Aeson..= TE.decodeUtf8
+                        (B16.encode (scriptHashBytes (computeScriptHash code)))
+                , "compiledCode"
+                    Aeson..= TE.decodeUtf8 (B16.encode (SBS.fromShort code))
+                ]
+
+strangerKey :: SignKeyDSIGN Ed25519DSIGN
+strangerKey = mkSignKey "e2e-submit-stranger-key-00000001"
