@@ -730,7 +730,7 @@ unopenedVault vault =
 
 {- | The signer a write names, ready to sign, with its payment address; or the
 sentence that refuses it. A vault is opened once: the passphrase is read from
-its descriptor, or from @SINGULAR_PASSPHRASE@ on a development network, or
+its descriptor, or from @CWT_PASSPHRASE@ on a development network, or
 asked once at the terminal, and the vault decrypted into the wallet its key
 derives, held in memory for this run only. The variable on a public network is
 refused before the vault is read. A refused passphrase, an unreadable vault and

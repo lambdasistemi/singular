@@ -43,7 +43,8 @@ point = Point 1234 (BS.replicate 32 0xcd) 3
 
 spec :: Spec
 spec = describe "a registry write's submissions are the library's receipt" $ do
-    it "a transaction this run sent states its chain point and confirmations" $
+    it
+        "a transaction this run sent states its chain point and confirmations" $
         submissionOf (Entry identity (Confirmed Sent (Just point)) ["mint"])
             `shouldBe` confirmed "sent"
     it "a transaction the chain held already is found, and says so" $
@@ -57,7 +58,8 @@ spec = describe "a registry write's submissions are the library's receipt" $ do
                 , "ledgerAnswer" .= ("bad inputs" :: String)
                 , "claims" .= ["mint" :: String]
                 ]
-    it "a transaction whose fate is unknown, or never sent, is told as it is" $ do
+    it
+        "a transaction whose fate is unknown, or never sent, is told as it is" $ do
         submissionOf (Entry identity SentUnknown [])
             `shouldBe` bare "sent-unknown"
         submissionOf (Entry identity NotSent [])
@@ -94,7 +96,9 @@ spec = describe "a registry write's submissions are the library's receipt" $ do
                 , Lib.koiosMagic = 42
                 }
   where
-    hexIdentity = "abababababababababababababababababababababababababababababababab" :: String
+    hexIdentity =
+        "abababababababababababababababababababababababababababababababab"
+            :: String
     confirmed :: String -> Value
     confirmed how =
         object

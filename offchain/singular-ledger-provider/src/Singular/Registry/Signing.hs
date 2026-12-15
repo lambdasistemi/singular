@@ -87,7 +87,16 @@ walletWitness wallet tx =
             (error "walletWitness: the wallet's signature is not a signature")
             (rawDeserialiseSigDSIGN rawSignature)
 
--- | Add the wallet's witness, preserving the body and other witnesses.
+{- | Add the wallet's witness, preserving the body and other witnesses.
+
+This is the signing hook of a registry write for a program that carries the
+write's reads and submission itself (a deployment runtime): hand it the
+'Wallet' of the signer. A key file's wallet is @loadWallet@ of the file's
+path; a vault's wallet comes from the key the wallet library opens, by
+@walletOfOpenedKey@ of the network magic and that key, and is also the
+wallet an opened vault holds (@SignerVaultOpened (OpenedVault wallet)@).
+The wallet signs body bytes inside itself; no key leaves it.
+-}
 signTx :: Wallet -> ConwayTx -> SignedTx
 signTx wallet tx =
     SignedTx

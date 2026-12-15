@@ -1,7 +1,6 @@
 module Main (main) where
 
 import Singular.CLI.BundleCheckSpec qualified (spec)
-import Singular.CLI.WriteSubmitSpec qualified (spec)
 import Singular.CLI.CommandRunSpec qualified (spec)
 import Singular.CLI.CreateFundingSpec qualified (spec)
 import Singular.CLI.FailureSentenceSpec qualified (spec)
@@ -23,6 +22,7 @@ import Singular.CLI.StateCommandSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
 import Singular.CLI.WalletMountSpec qualified (spec)
+import Singular.CLI.WriteSubmitSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
 import Singular.Provider.Koios.PublicEvidenceSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified

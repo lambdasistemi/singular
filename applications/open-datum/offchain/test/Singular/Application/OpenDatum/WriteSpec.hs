@@ -96,7 +96,6 @@ import System.Posix.IO
 import System.Posix.Types (Fd)
 import Test.Hspec hiding (context)
 
-import Cardano.Crypto.DSIGN (rawSerialiseSignKeyDSIGN)
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))

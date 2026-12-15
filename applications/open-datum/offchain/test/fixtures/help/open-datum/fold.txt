@@ -190,7 +190,7 @@ Where settings come from:
   It is singular.json in the working directory, or the file named by --config
   or SINGULAR_CONFIG. A path in it means what it means on the command line,
   from where the command runs. A passphrase is never read from the file; the
-  environment gives one only on a development network, as SINGULAR_PASSPHRASE.
+  environment gives one only on a development network, as CWT_PASSPHRASE.
 
   The network, the Koios provider and the wallet configuration file are
   settings of the wallet library, shared with singular wallet: the flag, then
