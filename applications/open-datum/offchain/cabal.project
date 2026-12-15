@@ -91,12 +91,12 @@ source-repository-package
 
 -- The wallet command tree the program mounts under `wallet`, and the chain
 -- provider and submitter it submits through (the Koios backend of
--- haskell-lockness).
+-- haskell-lockness): release v0.2.0 of cardano-wallet-tools.
 source-repository-package
   type: git
   location: https://github.com/lambdasistemi/cardano-wallet-tools
-  tag: e8320035144ce46394e04e6329d6306b2f4ff6cd
-  --sha256: 01hs3kq5xfc8cnp4p96vyn54fan5f92kazy48abwixymm6b400yb
+  tag: cb9ba31c544b65df35a6ab11031094c67c57c230
+  --sha256: 1ph7zijjyl9m9x103zr1njlwhwv7ia3slcvgp3mdfsx6pr1649z3
 
 source-repository-package
   type: git
