@@ -43,7 +43,10 @@ expand_group() { # expand_group BIN PATH-WORDS...: the command paths of the grou
   done < <(help_of "$bin" "$@" | sed -n '/^Available commands:/,/^$/p' | sed 1d | awk 'NF { print $1 }')
 }
 singular_cmds=$(commands_of "$singular" singular)
-singular_cmds=$( { printf '%s\n' "$singular_cmds" | grep -vx wallet; expand_group "$singular" wallet; } )
+singular_cmds=$({
+  printf '%s\n' "$singular_cmds" | grep -vx wallet
+  expand_group "$singular" wallet
+})
 opendatum_cmds=$(commands_of "$opendatum" open-datum)
 [[ -n $singular_cmds && -n $opendatum_cmds ]] || {
   echo "FAIL: the help of the programs gave no command list" >&2
