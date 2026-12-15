@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -19,15 +20,13 @@ import Cardano.Wallet.Tools.Vault.Payload
     , generatePaymentSigningKey
     )
 import Cardano.Wallet.Tools.Vault.Scrypt
-    ( openVault
-    , sealVault
+    ( sealVault
     , vaultWorkFactorCap
     )
 import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Exception (bracket_, try)
 import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
-import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Either (fromLeft, isLeft)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -74,6 +73,7 @@ import Singular.CLI.Session
     )
 import Singular.CLI.Sources (noSources)
 import Singular.CLI.Trace (Ended (..), TxEvent (..), txUnder)
+import Singular.CLI.WalletMount (runWalletTree)
 import Singular.Registry.RunStreams (captured)
 import Singular.Registry.Wallet
     ( bech32Address
@@ -207,17 +207,10 @@ descriptorOf dir name passphrase = do
 
 -- | A sealed vault on the development network, and the address of its key.
 withVault :: (FilePath -> FilePath -> String -> IO a) -> IO a
-withVault = withVaultSealedWith "the right passphrase"
-
--- | The same, sealed under this passphrase, given as the bytes the library reads it as.
-withVaultSealedWith
-    :: BS.ByteString
-    -> (FilePath -> FilePath -> String -> IO a)
-    -> IO a
-withVaultSealedWith secret use = withSystemTempDirectory "packaged" $ \dir -> do
+withVault use = withSystemTempDirectory "packaged" $ \dir -> do
     let vault = dir </> "alice.vault"
     passphrase <-
-        either (fail . show) pure (mkPassphrase secret)
+        either (fail . show) pure (mkPassphrase "the right passphrase")
     key <- generatePaymentSigningKey
     sealed <-
         sealVault vaultWorkFactorCap passphrase key
@@ -663,19 +656,28 @@ signerOpenedOnce = describe "signer opened once" $ do
                         42
                         (carrying vault "the right passphrase")
                 fmap (bech32Address . snd) opened `shouldBe` Right address
-        it "reads a non-ASCII passphrase as UTF-8" $
-            withVaultSealedWith (TE.encodeUtf8 (T.pack unicodePassphrase)) $
-                \_ vault address -> do
-                    opened <- openSigner 42 (carrying vault unicodePassphrase)
-                    fmap (bech32Address . snd) opened `shouldBe` Right address
-        it "control: the single-byte reading fails" $
-            withVaultSealedWith (TE.encodeUtf8 (T.pack unicodePassphrase)) $
-                \_ vault _ -> do
-                    sealed <- BC.readFile vault
-                    old <-
-                        either (fail . show) pure $
-                            mkPassphrase (BC.pack unicodePassphrase)
-                    openVault Nothing old sealed `shouldSatisfy` isLeft
+        it "reads a non-ASCII passphrase as the library does, UTF-8" $
+            withSystemTempDirectory "unicode" $ \dir -> do
+                let vault = dir </> "unicode.vault"
+                    environment = [("CWT_PASSPHRASE", unicodePassphrase)]
+                sealedByLibrary vault environment
+                signer <- settingsSigner vault environment
+                opened <- openSigner 42 signer
+                case opened of
+                    Right (SignerVaultOpened _, _) -> pure ()
+                    other ->
+                        expectationFailure
+                            ( "the vault the library sealed did not open: "
+                                <> show (fmap fst other)
+                            )
+        it "control: a single-byte reader of the same variable fails" $
+            withSystemTempDirectory "unicode" $ \dir -> do
+                let vault = dir </> "unicode.vault"
+                    environment = [("CWT_PASSPHRASE", unicodePassphrase)]
+                sealedByLibrary vault environment
+                signer <- settingsSigner vault environment
+                opened <- openSigner 42 (singleByte environment signer)
+                opened `shouldSatisfy` isLeft
         it "is refused on a public network, naming the variable" $
             withVault $ \_ vault _ -> do
                 refused <-
@@ -708,6 +710,44 @@ signerOpenedOnce = describe "signer opened once" $ do
                         fmap (bech32Address . snd) opened
                             `shouldBe` Right address
   where
+    sealedByLibrary vault environment = do
+        code <-
+            runWalletTree
+                "singular"
+                environment
+                [ "wallet"
+                , "create"
+                , "--out"
+                , vault
+                , "--network-magic"
+                , "42"
+                , "--work-factor"
+                , "4"
+                ]
+        code `shouldBe` ExitSuccess
+    settingsSigner vault environment =
+        either (fail . show) pure $
+            parseFlagGroup
+                MissingFlag
+                BadValue
+                UnsafeSettings
+                (\_ signer _ -> signer)
+                environment
+                [ ("--koios-url", Just "http://fixture.invalid")
+                , ("--network-magic", Just "42")
+                , ("--signing-key-vault", Just vault)
+                ]
+    -- the variable read one byte to a character, as the old reader did
+    singleByte environment = \case
+        SignerVault vault descriptor identity _ ->
+            SignerVault
+                vault
+                descriptor
+                identity
+                ( DevelopmentPassphrase . BC.pack
+                    <$> lookup "CWT_PASSPHRASE" environment
+                )
+        other -> other
     carrying vault value =
         SignerVault
             vault
