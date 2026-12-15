@@ -460,7 +460,7 @@
           # The reference the wallet help equality check compares `singular wallet`
           # with: the `cwt` of the pinned cardano-wallet-tools, built from the
           # same project plan as the program that mounts its tree.
-          cwt = project.project.hsPkgs.cardano-wallet-tools.components.exes.cwt;
+          inherit (project.project.hsPkgs.cardano-wallet-tools.components.exes) cwt;
           # The development node launcher before the wrapper that puts the
           # locked cardano-node on its PATH: the release bundle carries this
           # executable and the node beside it.

@@ -210,8 +210,9 @@
         (import ./offchain/nix/stamp-commit.nix { pkgs = import nixpkgs { inherit system; }; }) {
           inherit exe program;
           commit = rootCommit;
-          walletCommit =
-            import ./offchain/nix/wallet-pin.nix { inherit (nixpkgs) lib; } ./offchain/cabal.project;
+          walletCommit = import ./offchain/nix/wallet-pin.nix {
+            inherit (nixpkgs) lib;
+          } ./offchain/cabal.project;
         };
       stampedSingular =
         system: stampedExe system offchain.packages.${system}.singular-unstamped "singular";

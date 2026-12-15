@@ -38,7 +38,7 @@ commands_of() {
   '
 }
 
-strip() { sed -e 's/[[:space:]]*$//' ; }
+strip() { sed -e 's/[[:space:]]*$//'; }
 
 compared=0
 failures=0
