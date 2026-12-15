@@ -218,10 +218,10 @@ pass help "all print"
 mkdir -p "$work/offline"
 passphrase="release-bundle-smoke-passphrase"
 created="$(cd "$work/offline" && printf '%s\n' "$passphrase" \
-  | "$bundle/bin/singular" wallet create --vault vault --network-magic 1 --passphrase-fd 0)" \
+  | "$bundle/bin/singular" wallet create --out vault --network-magic 1 --passphrase-fd 0)" \
   || fail offline "singular wallet create failed"
 shown="$(cd "$work/offline" && printf '%s\n' "$passphrase" \
-  | "$bundle/bin/singular" wallet address --vault vault --network-magic 1 --passphrase-fd 0)" \
+  | "$bundle/bin/singular" wallet address --signing-key-vault vault --network-magic 1 --passphrase-fd 0)" \
   || fail offline "singular wallet address failed"
 case "$created" in
   addr_test1*) ;;

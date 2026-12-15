@@ -347,7 +347,7 @@ done <<'ROUTES'
 singular registry inspect
 singular wallet create
 singular wallet sign
-singular submit
+singular wallet submit
 open-datum create
 open-datum fold
 open-datum insert

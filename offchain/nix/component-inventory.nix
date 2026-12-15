@@ -38,6 +38,8 @@ let
       # #641: the test-harness tool that seals a devnet key into a vault for
       # the packaged bundle control.
       "vault-seal"
+      # The wallet page of the documentation, from the mounted tree.
+      "wallet-docs"
     ];
     tests = [
       "cage-tests"

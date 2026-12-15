@@ -2,7 +2,7 @@
 
 Dated qualification, 2026-10-15: rejection after the window, rejection before the deadline, request value and refund routing, rejection and retraction refund controls, and rejection inside the processing and retraction windows are all unmet by ruling: implementation follows the superseded rule; the ruled rule is not implemented. The live comparisons still exercise the legacy rejection that spends the registry state output. The ruled rejection reads that output by reference and never spends it. Agreement with the legacy path is not acceptance of the ruled design. The earlier processing-window consumer requirement and the unresolved refund-routing requirement remain open. Historical results below retain their original revision and evidence binding; they do not establish current acceptance.
 
-As a registry operator, you create a registry through the application's own command (`open-datum create` for open datum) and sign and submit bundles through `singular wallet` and `singular submit`. You create, insert, fold, update, terminate, reclaim and clean up
+As a registry operator, you create a registry through the application's own command (`open-datum create` for open datum) and sign and submit bundles through `singular wallet`. You create, insert, fold, update, terminate, reclaim and clean up
 through `open-datum`, with a Koios API on your chosen network.
 The commands that create a registry and book, fold, reclaim and clean up a registration
 are described in [create a registry and register keys on the proved design](registry-commands.md).
@@ -34,7 +34,8 @@ The overview of each program follows, quoted from the program itself. The first 
 ```text
 Usage: singular COMMAND
 
-Create and read a Singular registry on Cardano, and sign and submit bundles.
+Create and read a Singular registry on Cardano, and keep keys and send bundles
+with the wallet commands.
 
 Available settings:
   Show this help text
@@ -46,10 +47,7 @@ Available settings:
 All commands:
   singular registry create    Create the registry of an application
   singular registry inspect   Read a key and identify its application
-  singular wallet create      Create a vault with a fresh key
-  singular wallet address     Print the address of a vault's key
-  singular wallet sign        Sign a bundle of transactions offline
-  singular submit             Send a signed bundle, print its receipt
+  singular wallet             Cardano wallet operator: keep a signing key in an age vault, check and sign
   singular bundle-check       Check an unsigned bundle against the chain, print its report
 
 Help on one command: singular COMMAND --help
@@ -97,10 +95,10 @@ what it does; standard output carries only the command's result.
 
 | Setting | Commands | What it is |
 | --- | --- | --- |
-| `--koios-url URL` | `singular submit`, `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The Koios API base URL used for raw reads and signed submission. There is one ordinary provider path. When the flag is absent, `SINGULAR_KOIOS_URL` or the key `koios-url` of the config file gives it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
-| `--koios-token-file FILE` | `singular submit`, `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | An optional authentication token read from this file. Keep its contents private; receipts and logs redact it. When the flag is absent, `SINGULAR_KOIOS_TOKEN_FILE` or the key `koios-token-file` of the config file gives it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
-| `--network-time DIR` | `singular submit`, `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Pinned time-manifest.json, shelley-genesis.json and era-history.cbor. Preprod can use the reviewed packaged recording; generated network 42 requires its exact published directory. When the flag is absent, `SINGULAR_NETWORK_TIME` or the key `network-time` of the config file gives it. |
-| `--network-magic N` | `singular submit`, `singular bundle-check`, `singular wallet create`, `singular wallet address`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The requested network: 1 for preprod or 42 for the generated development network. Time material and provider answers must agree with it; unsupported time networks refuse. Mainnet's magic is refused for writes. The wallet commands take it alone, with no provider: it selects the network the address is built for. When the flag is absent, `SINGULAR_NETWORK_MAGIC` or the key `network-magic` of the config file gives it. |
+| `--koios-url URL` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The Koios API base URL used for raw reads and signed submission, a setting of the wallet library shared with every `singular wallet` command. There is one ordinary provider path. When the flag is absent, `CWT_KOIOS_URL` or the key `koios-url` of the wallet configuration file gives it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
+| `--koios-token-file FILE` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | An optional authentication token read from this file. Keep its contents private; receipts and logs redact it. When the flag is absent, `CWT_KOIOS_TOKEN_FILE` or the key `koios-token-file` of the wallet configuration file gives it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
+| `--network-time DIR` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Pinned time-manifest.json, shelley-genesis.json and era-history.cbor. Preprod can use the reviewed packaged recording; generated network 42 requires its exact published directory. When the flag is absent, `CWT_NETWORK_TIME` or the key `network-time` of the wallet configuration file gives it. |
+| `--network-magic N` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The requested network: 1 for preprod or 42 for the generated development network. Time material and provider answers must agree with it; unsupported time networks refuse. Mainnet's magic is refused for writes. When the flag is absent, `CWT_NETWORK_MAGIC` or the key `network-magic` of the wallet configuration file gives it. |
 | `--process-time MS` | `open-datum create` | How long a booked request may wait for its fold, in positive integer milliseconds: 600 000 (ten minutes) when omitted. Fixed for the life of the registry. |
 | `--reclaim-time MS` | `open-datum create` | How long the refund address may take a registration back after its processing deadline, in milliseconds: 300 000 (five minutes) when omitted. Fixed for the life of the registry. |
 | `--booking-width MS` | `open-datum create` | The widest validity interval a booking may declare, in milliseconds: 300 000 (five minutes) when omitted. Fixed for the life of the registry. |
@@ -111,10 +109,10 @@ what it does; standard output carries only the command's result.
 | `--state-dir DIR` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Optional state root override. Absent, each command resolves its own managed state directory under the platform per-user state location (`XDG_STATE_HOME`, falling back to `$HOME/.local/state`, namespace `singular`), partitioned by network, complete state token and the caller's stable wallet payment identity: the same identity reuses its journal and lock across invocations and key-file relocation, and different wallets and tokens never share one. A configured root keeps the same partitioning; it is never a per-registry directory. The journal of your submissions, their saved bodies and, while `create` runs, its pending identity live under that partition. When the flag is absent, `SINGULAR_STATE_DIR` or the key `state-dir` of the config file gives it. |
 | `--state-token POLICY.NAME` | `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The registry, by its state token: the policy and the name in hex, as `create` prints it. When the flag is absent, `SINGULAR_STATE_TOKEN` or the key `state-token` of the config file gives it; the flag wins. A write derives its contracts and inputs from the token, blueprint and chain before building. Inspect reads without a blueprint and identifies the application from the release table. Disagreeing identities are refused by name. `create` refuses it: it makes one. Beside `--registry` it must name the registry that address holds, or the command is refused naming both. |
 | `--registry ADDRESS` | `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The registry address printed by `open-datum create`, carrying its state token and network. It supplies both when their separate settings are absent; a disagreement is refused naming both. |
-| `--config FILE` | `singular submit`, `singular bundle-check`, `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The JSON file that gives the settings above that have a key when neither the command line nor the environment does; the variable `SINGULAR_CONFIG` names it too. When neither is given the file is `singular.json` in the folder the command runs from, if there is one. See [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
+| `--config FILE` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The JSON file that gives the registry settings with a key when neither the command line nor the environment does; the variable `SINGULAR_CONFIG` names it too. When neither is given the file is `singular.json` in the folder the command runs from, if there is one. The chain and vault settings are not read from it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
 | `--blueprint FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The registry partition's compiled blueprint, the `onchain/plutus.json` a release archive carries. When the flag is absent, `SINGULAR_BLUEPRINT` or the key `blueprint` of the config file gives it. |
 | `--wallet-address ADDR` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Your public signing address, together with --bundle, selects an external signer. The address must pay a key. A write takes exactly one signer; a vault or key file beside it is refused. |
-| `--bundle FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The new file an external signer's run is written to: unsigned transactions for `singular wallet sign`. It goes with `--wallet-address`; an existing path is refused with its bytes untouched. The receipt records the staged run. See [offline signing](#signing-a-bundle-of-unsigned-transactions-offline). |
+| `--bundle FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The new file an external signer's run is written to: unsigned transactions for `singular wallet sign`. It goes with `--wallet-address`; an existing path is refused with its bytes untouched. The receipt records the staged run. See [offline signing](#keeping-your-signing-key-in-an-encrypted-vault-and-signing-offline). |
 | `--seed TXID#IX` | `singular registry create`, `open-datum create` | The output the new registry is booted from, which fixes its identity. On `create` it is your wallet's largest ada-only output when a live state carrier exists, or the first publication's change when the state script must be published; an explicit `--seed` names a held output, or the previewed chained seed to pin the identity, and a held sole output while the state must be published is refused — omit `--seed` and the first publication's change becomes the seed. On `singular registry create` and `open-datum create` it is your wallet's largest ada-only output, chosen when the registry is built and after the validators have been published when they must be, so the publication cannot have spent it. |
 | `--key KEY` | `open-datum insert`, `singular registry inspect`, `open-datum inspect` | The registry key the registration is for, as text: its UTF-8 bytes, between 1 and 32 of them. Give this or `--key-hex`, not both. |
 | `--key-hex HEX` | `open-datum insert`, `singular registry inspect`, `open-datum inspect` | The same key spelled as base16 bytes, for a key that is not printable text. The receipts print every key as hex, and as text when its bytes are valid UTF-8. |
@@ -126,15 +124,15 @@ what it does; standard output carries only the command's result.
 | `--holding TXID#IX` | `open-datum update`, `open-datum terminate` | The live holding to spend, by transaction identity and output index. Required; none is chosen automatically. The named registry and signing controller must match its protected control. |
 | `--pending TXID#IX` | `open-datum fold`, `open-datum reclaim`, `open-datum cleanup` | Name an explicit pending request from its booking receipt. Repeat it for a fold's whole named batch, which is built in order or refused. A fold without this flag discovers public requests; reclaim and cleanup require exactly one. |
 | `--limit N` | `open-datum fold` | Cap the number of automatically selected foldable requests. Without a cap, try the whole foldable set. Requests are ordered by the folder's take, greatest first, with output references breaking ties; the greatest fitting prefix is folded. An explicit `--pending` batch is never trimmed. |
-| `--receipt FILE` | `singular submit`, `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Also write the JSON receipt the command prints on standard output to this file. |
-| `--vault FILE` | `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The encrypted wallet vault. `singular wallet create` creates it, and `singular wallet address` and `singular wallet sign` open it. On a retained writer it selects the signing key in place of a key file or external signer. The command opens it once before running. An unreadable vault or a wrong passphrase is refused. The flag, `SINGULAR_VAULT` and the config key `vault` follow the [settings precedence](#giving-the-chain-the-contracts-and-the-registry-once). |
-| `--passphrase-fd N` | `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The inherited file descriptor the passphrase is read from, one line: the way a script supplies it. It wins over the variable `SINGULAR_PASSPHRASE`, which gives the passphrase on a development network only (see [the passphrase from the environment](#the-passphrase-from-the-environment-on-a-development-network)). Without either, the passphrase is typed at a prompt on the terminal with the echo off — twice on a creation, once on an opening or a signing — and a differing confirmation is refused. On a write it goes with `--vault`, and alone it is refused. The passphrase itself is never taken as an argument, and no output, refusal, journal line or trace names it. The commands of the proved design take it the same way. |
+| `--receipt FILE` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Also write the JSON receipt the command prints on standard output to this file. |
+| `--signing-key-vault FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The encrypted wallet vault, a setting of the wallet library. `singular wallet create` and `singular wallet seal` make one. On a retained writer it selects the signing key in place of a key file or external signer. The command opens it once before running. An unreadable vault or a wrong passphrase is refused. When the flag is absent, `CWT_SIGNING_KEY_VAULT` or the key `signing-key-vault` of the wallet configuration file gives it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
+| `--vault-identity LABEL` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The identity to sign with, in a vault that holds several. When the flag is absent, `CWT_VAULT_IDENTITY` or the key `vault-identity` of the wallet configuration file gives it. |
+| `--passphrase-fd N` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The inherited file descriptor the passphrase is read from, one line: the way a script supplies it. It wins over the variable `CWT_PASSPHRASE`, which gives the passphrase on a development network only (see [the passphrase from the environment](#the-passphrase-from-the-environment-on-a-development-network)). Without either, the passphrase is typed at a prompt on the terminal with the echo off. On a write it goes with `--signing-key-vault`, and alone it is refused. The passphrase itself is never taken as an argument, and no output, refusal, journal line or trace names it. |
+| `--wallet-config FILE` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The wallet configuration file the network, provider and vault settings are read from, after the flag and the variable: `CWT_CONFIG_FILE` names it too, else it is `$XDG_CONFIG_HOME/cwt/config.yaml`. The wallet commands take it as well; see [the wallet commands](wallet.md). |
 | `--wallet-skey FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | A supported signer for all of 1.x, beside the vault and the external signer; the vault is the recommended route. Your payment signing key: a `cardano-cli` text envelope, its `cborHex` value or the 32 key bytes as bare hex, or the 32 raw key bytes. The key funds and signs every write; it is read and never printed — only the address derived from it appears. `inspect` refuse it. Every command in this row accepts the key file; the negative host, the bounded journey and the deployment tool, which are harnesses, sign with key files as well. |
-| `--out DIR` | `singular wallet sign` | Where the witness files go: one file per transaction of the bundle, each named by its transaction's identity with `.witness` appended and created exclusively — an existing file is refused with its bytes untouched. The directory is made when absent; the bundle's own directory when not given. |
-| `--witnesses FILE` | `singular submit` | A witness file `singular wallet sign` wrote, or a directory standing for the `.witness` files it holds; give it once per file or directory. Each witness is matched to its transaction by its signature, never by its file name. |
-| `--trace LEVEL` | `singular submit`, `singular bundle-check`, `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | How much the command narrates as it runs: `off`, `what` (command progress and outcome) or `how` (also transaction mechanics: reads, script evaluation, build, signing, submission and confirmation, with their times). When not given: `what` if standard error is a terminal, otherwise `off`. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE` or the key `trace` of the config file gives it. |
-| `--trace-to SINK` | `singular submit`, `singular bundle-check`, `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Where the narration goes: `stderr`, or `file:PATH`, appended a line at a time as each event happens. Give it more than once to narrate to several places; standard error when not given. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE_TO` or the key `trace-to` of the config file gives one place; repeat the flag to narrate to several. |
-| `--trace-format FORMAT` | `singular submit`, `singular bundle-check`, `singular wallet create`, `singular wallet address`, `singular wallet sign`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | `text`, indented lines for a person, or `json`, one JSON object per line for a program. When not given: text on standard error, JSON in a file. When the flag is absent, `SINGULAR_TRACE_FORMAT` or the key `trace-format` of the config file gives it. |
+| `--trace LEVEL` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | How much the command narrates as it runs: `off`, `what` (command progress and outcome) or `how` (also transaction mechanics: reads, script evaluation, build, signing, submission and confirmation, with their times). When not given: `what` if standard error is a terminal, otherwise `off`. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE` or the key `trace` of the config file gives it. |
+| `--trace-to SINK` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Where the narration goes: `stderr`, or `file:PATH`, appended a line at a time as each event happens. Give it more than once to narrate to several places; standard error when not given. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE_TO` or the key `trace-to` of the config file gives one place; repeat the flag to narrate to several. |
+| `--trace-format FORMAT` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | `text`, indented lines for a person, or `json`, one JSON object per line for a program. When not given: text on standard error, JSON in a file. When the flag is absent, `SINGULAR_TRACE_FORMAT` or the key `trace-format` of the config file gives it. |
 | `--json` | `singular registry inspect`, `open-datum inspect` | Print one JSON answer instead of human text. This switch is typed on the command. |
 | `--query-work` | `singular registry inspect`, `open-datum inspect` | Report provider calls, rows and response bytes per read and in total, from the reader session's measured trace. This switch is typed on the command. |
 
@@ -155,7 +153,7 @@ variables and the phase-log path.
 open-datum insert --state-dir ./work --blueprint plutus.json \
   --state-token "$state_token" --key keyA --payload alice.json \
   --koios-url "$koios_url" --network-magic 1 \
-  --vault ~/keys/alice.vault
+  --signing-key-vault ~/keys/alice.vault
 ```
 
 The file `alice.json` is the key's payload, ordinary JSON stored as plain JSON unless
@@ -177,24 +175,32 @@ command refuses with nothing to fold and retains the skip list. Explicit
 
 ## Giving the chain, the contracts and the registry once
 
-As a registry operator, you type the same six settings on nearly every command: the Koios address, the network magic and the pinned time directory (the chain), the blueprint (the compiled contracts), and the state directory and the state token, or the registry's address, which holds the state token and the network (the registry). You can write them once. Each has three forms, and the first one that is present wins.
+As a registry operator, you type the same settings on nearly every command. You can write them once. They come in two groups, and the first form that is present wins in each.
+
+The chain and the signing vault are settings of the wallet library, shared with every `singular wallet` command: `--koios-url`, `--koios-token-file`, `--network-time`, `--network-magic`, `--signing-key-vault` and `--vault-identity`. They are given on the command line, by a variable named `CWT_` followed by the flag's name in capitals with underscores, or by the key of the flag's name in the wallet configuration file (the file named by `--wallet-config` or by `CWT_CONFIG_FILE`, else `$XDG_CONFIG_HOME/cwt/config.yaml`):
 
 | Order | Where it is given | Written as, for the Koios address |
 | --- | --- | --- |
 | first | the command line | `--koios-url https://preprod.koios.rest/api/v1` |
-| second | the environment | `SINGULAR_KOIOS_URL=https://preprod.koios.rest/api/v1` |
-| third | the config file | `"koios-url": "https://preprod.koios.rest/api/v1"` |
+| second | the environment | `CWT_KOIOS_URL=https://preprod.koios.rest/api/v1` |
+| third | the wallet configuration file | `koios-url` |
 | last | the default | what `--help` says for the setting, when it has one |
 
-The variable is `SINGULAR_` followed by the flag's name in capitals with underscores, and the key is the flag's name without its dashes. The six above are `--koios-url`, `--network-time`, `--network-magic`, `--blueprint`, `--state-dir` and `--state-token`. Six more have the same three forms: `--registry`, `--koios-token-file`, the narration controls `--trace`, `--trace-to` and `--trace-format`, and `--vault`. The `--help` of every command lists the three forms of each of them that the command takes, and says where the config file is.
+The registry settings are `--blueprint`, `--state-dir`, `--state-token`, `--registry` and the narration controls `--trace`, `--trace-to` and `--trace-format`. They are given on the command line, by a variable named `SINGULAR_` followed by the flag's name in capitals with underscores, or by the key of the flag's name without its dashes in the config file `singular.json`:
 
-The config file is one JSON object. Both programs read the same file: it is `singular.json` in the folder you run the command from, or the file named by `--config FILE` or by the variable `SINGULAR_CONFIG`. With a file like this in your demo folder, `open-datum insert --key alice --payload payload.json --vault alice.vault` is a whole command, and it does exactly what the same command with the six flags does:
+| Order | Where it is given | Written as, for the blueprint |
+| --- | --- | --- |
+| first | the command line | `--blueprint contracts/plutus.json` |
+| second | the environment | `SINGULAR_BLUEPRINT=contracts/plutus.json` |
+| third | the config file | `"blueprint": "contracts/plutus.json"` |
+| last | the default | what `--help` says for the setting, when it has one |
+
+The `--help` of every command lists the forms of each setting that the command takes, and says where the files are.
+
+The config file is one JSON object. Both programs read the same file: it is `singular.json` in the folder you run the command from, or the file named by `--config FILE` or by the variable `SINGULAR_CONFIG`. With a file like this in your demo folder, and the chain settings in the wallet configuration file or the `CWT_` variables, `open-datum insert --key alice --payload payload.json --signing-key-vault alice.vault` is a whole command:
 
 ```json
 {
-  "koios-url": "https://preprod.koios.rest/api/v1",
-  "network-time": "time",
-  "network-magic": 1,
   "blueprint": "contracts/plutus.json",
   "state-dir": "reg",
   "state-token": "POLICY.NAME"
@@ -204,164 +210,69 @@ The config file is one JSON object. Both programs read the same file: it is `sin
 What you see when something is wrong:
 
 - A missing setting is refused in the usual line, `missing --koios-url`, and below it one line names the flag, the variable and the key that would give it.
-- A file that does not exist when you named it, that is not JSON, that is not one object, or that holds a key the program does not read is refused in one sentence naming the file. A key that is nearly a setting's name says which one it nearly is. A default `singular.json` that is not there is no file; one that is there and broken is refused. A problem with the file never stops `--help` or `--version`.
+- A file that does not exist when you named it, that is not JSON, that is not one object, or that holds a key the program does not read is refused in one sentence naming the file. A key that is nearly a setting's name says which one it nearly is. A key that is a wallet setting, such as `koios-url`, is refused with the way to give it instead. A default `singular.json` that is not there is no file; one that is there and broken is refused. A problem with the file never stops `--help` or `--version`.
+- The names of earlier versions are refused by name: the variables `SINGULAR_KOIOS_URL`, `SINGULAR_KOIOS_TOKEN_FILE`, `SINGULAR_NETWORK_MAGIC`, `SINGULAR_NETWORK_TIME`, `SINGULAR_VAULT` and `SINGULAR_PASSPHRASE`, and the flag `--vault`. The refusal says the name is gone and where the setting comes from now.
 - A path in the file means what the same path means on the command line: it is read from the folder the command runs from.
-- A value is text or a number, as `network-magic` above; an empty text or `null` is no setting.
-- Nothing else can come from the file or the environment. The key file, an external signer, the passphrase and what a command does stay on the command line: a file that names a passphrase is refused, and the passphrase stays on the terminal prompt or on the descriptor `--passphrase-fd` names. The environment gives a passphrase only on a development network, as `SINGULAR_PASSPHRASE`; the section after the vault one says how.
+- A value is text or a number, as `network-magic` in the wallet configuration file; an empty text or `null` is no setting.
+- Nothing else can come from the files or the environment. The key file, an external signer, the passphrase and what a command does stay on the command line: a file that names a passphrase is refused, and the passphrase stays on the terminal prompt or on the descriptor `--passphrase-fd` names. The environment gives a passphrase only on a development network, as `CWT_PASSPHRASE`; the section after the vault one says how.
 
 A line that carries every flag it needs means what it meant before. An environment variable or a file only fills in what the line leaves out, so a flag you type is never overruled.
 
 ### The vault from the environment or the file
 
-As an operator who signs with a vault, you can name it once: `SINGULAR_VAULT=alice.vault`, or `"vault": "alice.vault"` in the config file, and `open-datum insert --key alice --payload payload.json` signs from it. The passphrase is not part of this: it stays on the terminal prompt, or on the descriptor `--passphrase-fd` names on the command, with a vault from either source just as with a typed one. A development network can also take it from the environment, as the next section says.
+As an operator who signs with a vault, you can name it once: `CWT_SIGNING_KEY_VAULT=alice.vault`, or the key `signing-key-vault` in the wallet configuration file, and `open-datum insert --key alice --payload payload.json` signs from it. `--vault-identity` (`CWT_VAULT_IDENTITY`) picks the identity in a vault that holds several. The passphrase is not part of this: it stays on the terminal prompt, or on the descriptor `--passphrase-fd` names on the command, with a vault from either source just as with a typed one. A development network can also take it from the environment, as the next section says.
 
 A write is signed by exactly one signer, so a vault you did not type on the command never joins another signer you did. If the line names the key file `--wallet-skey`, or an external signer with `--wallet-address` or `--bundle`, the command is refused in one sentence that names where the vault comes from and the flag on the line, before anything is read or sent:
 
 ```text
-open-datum: --vault comes from the variable SINGULAR_VAULT and --wallet-skey is on the command line, and only one of the two can be used: unset the variable, or leave --wallet-skey out
+open-datum: --signing-key-vault comes from the variable CWT_SIGNING_KEY_VAULT and --wallet-skey is on the command line, and only one of the two can be used: unset the variable, or leave --wallet-skey out
 ```
 
-For a vault from the file, the sentence names the key and the file (`the "vault" key of singular.json`) and says to remove the key. The wallet commands `wallet create`, `wallet address` and `wallet sign` take the vault from either source too: `wallet create` still refuses a path that is taken before it asks for a passphrase.
+For a vault from the wallet configuration file, the sentence names the key and the file and says to remove the key.
 
 ### The passphrase from the environment on a development network
 
-As a reader of the tutorial on a private development network, I sign with a deliberately weak passphrase and do not want to type it at every command. I export it once, and every command that opens a vault reads it, with the other settings given as the sections above describe:
+On a private development network, the variable `CWT_PASSPHRASE` gives the vault passphrase, so a tutorial can sign with a deliberately weak one without typing it at every command. The variable is for development networks only: a command on mainnet (network magic 764824073), preprod (1) or preview (2) refuses it, and so does a variable that is set but empty. The descriptor `--passphrase-fd N` wins over it. With neither, the passphrase is asked on the terminal with the echo off.
 
 ```sh
-export SINGULAR_PASSPHRASE=weak
-singular wallet create --vault alice.vault --network-magic 42
-open-datum insert --key alice --payload payload.json --vault alice.vault
+export CWT_PASSPHRASE=weak
+singular wallet create --out alice.vault --network-magic 42
+open-datum insert --key alice --payload payload.json --signing-key-vault alice.vault
 ```
-
-`wallet create` takes the variable for both of its asks, so a creation is not asked to confirm. A development network is any network that is not one of the three public ones the build names: mainnet (network magic 764824073), preprod (1) and preview (2). On those three, a command that would read the variable is refused in one sentence that names the variable and the network, before the vault is read. The sentence is the line a wallet command prints on standard error and the reason in the receipt of a write that was refused by the client:
-
-```text
-SINGULAR_PASSPHRASE is set and the network is preprod (network magic 1), but the variable is for development networks only: unset it and type the passphrase, or name --passphrase-fd
-```
-
-The decision uses the network magic the command already receives. `wallet sign` is offline and takes no network magic, so it uses the network the bundle names, once it has read the bundle and before it reads the vault. A write is refused on mainnet before any passphrase is considered, so for a write the variable is refused on preprod and preview.
-
-The variable is the whole of this: there is no config key for it and no flag, and a config file that names a passphrase is refused. The descriptor wins: with `--passphrase-fd N` on the command the variable is not read, on any network. With neither, the prompt is as before. A variable that is set but empty is refused, naming the variable, rather than taken as an empty passphrase.
 
 The variable is for a passphrase that protects nothing. Every process you start inherits your environment, and a process of your account can read it, so a real vault keeps the prompt or the descriptor.
 
-## Keeping your signing key in an encrypted vault
+## Keeping your signing key in an encrypted vault, and signing offline
 
-As Alice, I keep my payment signing key in one encrypted file instead of
-a plaintext key on disk. I run `singular wallet create` naming a new vault
-and a network, type a passphrase twice, and see my address on one line:
-
-```sh
-singular wallet create --vault alice.vault --network-magic 1
-```
-
-My key exists only inside that file: nothing else is written, no public
-part is kept beside it, and reading my address later means opening the
-vault — the same address prints, from the same passphrase:
+As Alice, I keep my payment signing key in one encrypted file instead of a
+plaintext key on disk. `singular wallet create` makes the vault and prints my
+address; `singular wallet address` prints it again later; `singular wallet seal`
+puts an existing key into a vault:
 
 ```sh
-singular wallet address --vault alice.vault --network-magic 1
+singular wallet create --out alice.vault --network-magic 1
+singular wallet address --signing-key-vault alice.vault --network-magic 1
 ```
 
-A script supplies the passphrase on an inherited file descriptor, one
-line, and is never asked for a confirmation:
+As Bob, I receive a bundle of unsigned transactions from a writer, one JSON
+file, and run `singular wallet sign` on an offline machine, naming my vault and
+the bundle. I get one witness file per transaction:
 
 ```sh
-singular wallet create --vault alice.vault --network-magic 1 --passphrase-fd 9
-```
-
-On a development network a script can set `SINGULAR_PASSPHRASE` instead, which a descriptor outranks; preprod and the other public networks refuse the variable (see [the passphrase from the environment](#the-passphrase-from-the-environment-on-a-development-network)).
-
-```mermaid
-%%{init: {'sequence': {'actorMargin': 20, 'width': 110, 'wrap': true, 'mirrorActors': false}}}%%
-sequenceDiagram
-    participant A as Alice
-    participant V as alice.vault
-    A->>A: Draw a fresh signing key from entropy
-    A->>V: Seal the key with the passphrase (scrypt 18)
-    V-->>A: Print the enterprise address
-    A->>V: Open with the same passphrase
-    V-->>A: The same address
-```
-
-Creating over an existing path — a symbolic link included — is refused
-before a passphrase is asked for, with that path's bytes untouched; `wallet address` on a vault that is not there or cannot be read says so in one sentence naming the file, also before it asks for a passphrase; the vault file is made readable by its
-owner only, and a write that fails removes the file it made. A wrong
-passphrase, a corrupt file and a file that is not a vault all answer one
-refusal naming no secret, nothing prints on standard output, and the
-empty passphrase is refused at birth. Every creation draws a fresh key
-from the operating system's entropy: fresh entropy for every vault.
-
-The vault is an ordinary age file, one passphrase recipient with scrypt
-work factor 18, holding the key's standard text envelope as its
-plaintext. Any age tool opens it with the passphrase and yields the
-envelope: `age --decrypt alice.vault` asks for the passphrase on the
-terminal and prints the plaintext, and the decrypted bytes are the
-`cardano-cli` key format itself, accepted wherever a signing-key file
-is read.
-
-## Signing a bundle of unsigned transactions offline
-
-As Bob, I receive a bundle of unsigned transactions from a writer —
-one JSON file — and I run `singular wallet sign` on an offline
-machine, naming my vault and the bundle. I type my passphrase once
-and get one witness file per transaction, with the paths on standard
-output and a short summary of what I signed on standard error:
-
-```sh
-singular wallet sign --vault bob.vault bundle.json
-singular wallet sign --vault bob.vault --passphrase-fd 9 --out witnesses bundle.json
+singular wallet sign bundle.json --signing-key-vault bob.vault --out witnesses
 ```
 
 The writer's side is a `singular registry create` run, or an `open-datum create`, `insert`, `update`, `terminate` or `fold` run, that names `--wallet-address` and `--bundle` in place of the signing key: it builds its whole run as one bundle in build order, signs and sends nothing, states its own fields under `expected` in its receipt, and exits with status 19, `waiting-for-signatures`.
 
 Until its transactions are on the chain, the wallet's next write of that registry stops at status 19 and names the bundle. Every body carries a validity upper bound, which the bundle records as the member's deadline; a body ends an hour after the tip it was built at, or at the ledger's horizon when that comes first, so a bundle has an hour at most to be signed and sent, and a member sent after its deadline is refused. Once the tip of the chain passes the deadline of a member that is not on the chain, the next write records that member as expired and the others as dead, and goes on; a bundle whose transactions can never land, because another write spent an output one of them spends, releases the wallet the same way.
 
-```mermaid
-%%{init: {'sequence': {'actorMargin': 20, 'width': 110, 'wrap': true, 'mirrorActors': false}}}%%
-sequenceDiagram
-    participant B as Bob
-    participant V as bob.vault
-    participant F as bundle.json
-    B->>F: Read the bundle
-    B->>B: Check version, identities, deadlines, signers
-    B->>V: Open with the passphrase
-    V-->>B: The signing key (in memory only)
- B->>B: Derive the address for the bundle's network
-    B->>B: Require it among the bundle's signers
-    B->>B: Sign each body's hash
-    B-->>B: One .witness file per transaction, paths on stdout, summary on stderr
-```
-
-The bundle names the network it is built for, so no network setting is
-taken: every provider and registry option is refused by name, and the
-command opens no connection — it reads nothing but the bundle file,
-the vault file and the passphrase. A bundle is refused by name, and
-nothing is written, when a recorded identity is not the hash of its
-transaction's body, a recorded deadline is not the body's validity
-upper bound, an identity names two transactions, a key hash a body
-requires is covered by no signer address, or the vault's own address
-is not among the signers. A witness file that already exists is
-refused with its bytes untouched.
-
-Each witness is the standard `TxWitness ConwayEra` text envelope of
-one verification-key witness — my public key and my signature over
-that transaction's own hash — so the submitting command (or any
-Cardano tool) can check and assemble them. The effects lines a bundle
-carries are the writer's claims: the summary shows them, and nothing
-trusts them. The registry a bundle names is the writer's statement too:
-the summary says so beside the name, and `singular submit` is where the
-bundle meets the chain. Whether the signers list is complete cannot be checked
-offline — inputs cannot be resolved — and expiry is not judged without
-a clock that knows the slot; both are the submitting command's
-judgement. No output, refusal or file names the passphrase or any key
-byte.
+The flags, variables, the passphrase rules (the passphrase is typed at the terminal, read from `--passphrase-fd`, or on a development network read from `CWT_PASSPHRASE`) and the exit statuses of every wallet command are on the [wallet commands](wallet.md) page.
 
 ## Checking a bundle before signing it
 
 As the holder of an external wallet, I am handed the unsigned bundle a
 command staged. Before I sign it, I run `singular bundle-check` on it
-with the same node settings `singular submit` takes. It reads the chain
+with the same node settings `singular wallet submit` takes. It reads the chain
 once through the ledger provider and checks every transaction of the
 bundle, in the bundle's order, with what the earlier transactions of the
 bundle create laid over the chain. It opens no key and sends nothing.
@@ -416,89 +327,21 @@ is read), or a chain it could not read, and no report is printed.
 
 ## Submitting a signed bundle
 
-As Bob, I hand back the witnesses for a bundle and run `singular submit`
-with the node settings. The transactions are sent in the bundle's
-order, and the receipt says what the chain shows. If the run is cut
-short, I run the same command again: it sends only the transactions the
-chain does not hold yet. If a body has expired, it says to rebuild the
-bundle and sends nothing. It needs no wallet key and keeps no state.
+As Bob, I hand back the witnesses for a bundle and run `singular wallet submit`
+with the node settings. The transactions are sent in the bundle's order, and
+the receipt says what the chain shows. If the run is cut short, I run the same
+command again: it sends only the transactions the chain does not hold yet.
 
 ```sh
-singular submit --witnesses witnesses \
-  --koios-url "$koios_url" --network-magic 1 --receipt submitted.json bundle.json
-singular submit --witnesses alice.witness --witnesses bob.witness \
-  --koios-url "$koios_url" --network-magic 1 bundle.json
+singular wallet submit bundle.json --witnesses witnesses \
+  --koios-url "$koios_url" --network-magic 1 --receipt submitted.json
+singular wallet submit bundle.json --witnesses alice.witness --witnesses bob.witness \
+  --koios-url "$koios_url" --network-magic 1
 ```
 
-```mermaid
-%%{init: {'sequence': {'actorMargin': 20, 'width': 100, 'wrap': true, 'mirrorActors': false}}}%%
-sequenceDiagram
-    participant B as Bob
-    participant K as Koios
-    B->>B: Read bundle and witnesses
-    B->>B: Match signatures to bodies
-    B->>K: Read status, tip and inputs
-    B->>B: Check witnesses and deadlines
-    loop Missing bodies, in order
-        B->>K: Send exactly witnessed body
-        K-->>B: Confirm before next body
-    end
-    B->>K: Read status and outputs again
-    B->>B: Print observed receipt and claims
-```
-
-Bundles from the application commands need no registry name and no release to
-submit. An optional registry name remains the writer's statement; it is checked
-for state-token syntax, and does not establish what the transactions act on.
-Transaction identities, required signatures, resolved inputs and the chain's
-readback determine submission and its receipt.
-
-The witness files are the ones `singular wallet sign` writes; a
-directory stands for the `.witness` files it holds, and each witness is
-matched to a transaction by its signature, never by its file name. The
-command checks everything it can before it sends anything, in this
-order. Without touching the chain, it refuses a bundle the signing step
-would refuse, an optional registry name that is not a state token, a witness file it
-cannot read, and a witness whose signature verifies against no transaction of
-the bundle. Then it reads the chain once: where each transaction sits, the tip, and the inputs of
-each transaction not on chain yet — an input an earlier transaction of
-the bundle produces is taken from that transaction, every other from
-the chain. Witnesses are required for the transactions this run will
-send, and for those alone. It refuses a witness for a key none of them
-needs, a transaction left without a witness for a key it needs (its
-required signers and the payment keys of what it spends), an input
-found nowhere, and a transaction not on chain whose validity upper
-bound the tip has reached, with the word rebuild. A refusal exits as a
-client refusal, naming its cause, with an empty list of submissions.
-
-A transaction the chain already holds, found by its identity, is
-skipped before those checks, and the witnesses supplied for it are
-ignored: the inputs it spent can no longer be read from the chain, and
-it is never sent again. A witness that cannot be read, or that verifies
-against no transaction of the bundle, is refused all the same, before
-the chain is read, even when every transaction is already on chain.
-
-Each transaction the chain does not hold is sent in turn, carrying
-exactly its own witnesses, and confirmed before the next. An answer
-that may or may not mean the node took the transaction stops the run as
-partial, and nothing is sent again within the run; the next run finds
-what landed. Such an answer is no answer at all, a refusal that answers
-a later attempt after an attempt that got none, or an acceptance that
-names another transaction than the one sent; a refusal that answers the
-first attempt stays a refusal. Once every transaction is on chain, the
-receipt is read back from the chain: for each transaction, whether this
-run sent it or found it, its chain point, its confirmations, and each of
-its outputs — unspent with what it holds, or spent since — plus the
-bundle's hash.
-
-The effect lines a bundle carries are its writer's claims: the receipt
-shows them under claims and never says they were confirmed. The
-completeness of the signatures is judged here, against the inputs the
-chain resolves, which the offline signing step cannot do. Expiry is
-judged against the tip read before the first send. A command that stops
-leaves nothing behind but its receipt, and it never resubmits on its
-own. A valid signature by an unneeded key over an already-landed body is
-not reported.
+The witness files are the ones `singular wallet sign` writes. The command's
+flags, variables, receipt and exit statuses are on the [wallet commands](wallet.md)
+page. `singular` has no `submit` command of its own.
 
 ## Booking and folding
 
@@ -532,9 +375,9 @@ transaction identities and refusal to resubmit an uncertain transaction.
 
 ## Signing a write elsewhere, or from your vault
 
-Use `--vault FILE` for a local vault, or `--wallet-address ADDR --bundle FILE`
+Use `--signing-key-vault FILE` for a local vault, or `--wallet-address ADDR --bundle FILE`
 for an external signer. The retained writers use the same signer options.
-See [offline signing](#signing-a-bundle-of-unsigned-transactions-offline) and
+See [offline signing](#keeping-your-signing-key-in-an-encrypted-vault-and-signing-offline) and
 [submission](#submitting-a-signed-bundle).
 
 ### What each receipt says
@@ -554,15 +397,16 @@ without a signing key, a blueprint or a local registry directory:
 
 ```sh
 singular registry inspect --registry "$registry" --key my-key \
-  --koios-url https://preprod.koios.rest/api/v1
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1
 open-datum inspect --registry "$registry" --key my-key \
-  --koios-url https://preprod.koios.rest/api/v1 --json --query-work
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 --json --query-work
 ```
 
-The address supplies the network and the state token. Give it as `--registry`,
+The address holds the state token and the network. Give it as `--registry`,
 `SINGULAR_REGISTRY`, or the `registry` key of the settings file, in that order
-of precedence. The provider URL follows the same flag, environment, file order.
-The established `--state-token` with `--network-magic` spelling also works;
+of precedence. The provider URL and the network follow the order of the wallet
+settings: the flag, `CWT_KOIOS_URL` and `CWT_NETWORK_MAGIC`, then the wallet
+configuration file. The established `--state-token` spelling also works;
 settings beside an address must agree with it. Use `--key-hex` for binary keys.
 
 ```mermaid
@@ -659,7 +503,7 @@ included; a source that is read and refused is named by the class of its refusal
 ```sh
 open-datum fold --pending "$pending" --state-dir ./reg --blueprint onchain/plutus.json \
   --state-token "$state_token" --koios-url "$koios_url" --network-magic 1 \
-  --vault alice.vault --passphrase-fd 3 \
+  --signing-key-vault alice.vault --passphrase-fd 3 \
   --trace how --trace-to stderr --trace-to file:fold.trace.jsonl 3< alice.passphrase
 ```
 
@@ -699,9 +543,9 @@ refusal and must not become an empty registry.
 
 ## Public environment configuration
 
-As an operator, I can supply each setting of [the section above](#giving-the-chain-the-contracts-and-the-registry-once) as a variable, for example `SINGULAR_STATE_TOKEN` when I omit
+As an operator, I can supply each registry setting of [the section above](#giving-the-chain-the-contracts-and-the-registry-once) as a variable, for example `SINGULAR_STATE_TOKEN` when I omit
 `--state-token`; an explicit command-line value takes precedence, and the config file comes after the variable. The token
-names the registry, and never selects a provider. `SINGULAR_CONFIG` names the config file. `SINGULAR_LOG=PATH` appends
+names the registry, and never selects a provider. The chain and vault settings are the `CWT_` variables of the wallet commands (`CWT_KOIOS_URL`, `CWT_KOIOS_TOKEN_FILE`, `CWT_NETWORK_MAGIC`, `CWT_NETWORK_TIME`, `CWT_SIGNING_KEY_VAULT`, `CWT_VAULT_IDENTITY`, `CWT_PASSPHRASE`, `CWT_CONFIG_FILE`). `SINGULAR_CONFIG` names the config file. `SINGULAR_LOG=PATH` appends
 phase events to a file alongside the narration sinks selected by `--trace`,
 `--trace-to` and `--trace-format`. It does not replace those sinks or change
 their command-line precedence. An empty phase-log path disables that sink.

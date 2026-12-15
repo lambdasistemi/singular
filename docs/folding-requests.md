@@ -34,7 +34,7 @@ terminations of this registry can share a transaction when their keys differ.
 open-datum fold --blueprint plutus.json \
   --registry "$registry" \
   --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --signing-key-vault bob.vault
 ```
 
 Requests are ordered by your take, greatest first, with output references
@@ -55,7 +55,7 @@ not promise that many will fit.
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --limit "$cap" \
   --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --signing-key-vault bob.vault
 ```
 
 Only exceeding a transaction size, memory or steps limit permits a shorter
@@ -73,7 +73,7 @@ named or refused, never trimmed, even if you also give `--limit`.
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --pending "$first" --pending "$second" \
   --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --signing-key-vault bob.vault
 ```
 
 | Attempt | Result |

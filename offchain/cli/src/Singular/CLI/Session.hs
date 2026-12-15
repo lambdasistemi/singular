@@ -409,7 +409,7 @@ data StagedRun = StagedRun
 
 {- | How a staged run ends: the bundle file written for a signer
 elsewhere, or the bundle signed from the opened vault and sent through
-the core of @singular submit@.
+the wallet library's submitter.
 -}
 data StagedEnd
     = WriteBundleFile FilePath
@@ -1657,7 +1657,7 @@ bundleOfRun command magic token signer entries =
 build order, save its bytes and every body beside the journal with one
 waiting line per transaction, then end it as the signer says: create the
 bundle file exclusively for a signer elsewhere, or sign every member from
-the opened vault and send them through the submit core ('endFromVault').
+the opened vault and send them through the library's submitter ('endFromVault').
 For the bundle file, the receipt states the outcome and the bundle as
 fact, the command's own fields as expectations — nothing derived from a
 staged body is stated as observed.
@@ -1761,13 +1761,13 @@ endStagedRun env settings caps magic fields staged = do
                 reconciled
 
 {- | Sign every member of the bundle from the opened vault and send them in
-order through the core of @singular submit@, then journal the outcome by
+order with the wallet library's submitter, then journal the outcome by
 the journal phase's rules, in one view of the chain:
 
 - the node refused a member: that member's dead line, "refused by the
   node" with its answer, then the reconciliation, which finds what went
   through by identity and gives every other member its dead line; the
-  run ends as the submit core's refusal, naming the members that went
+  run ends as the submitter's refusal, naming the members that went
   through;
 - the core sent everything: the reconciliation journals each member
   landed; once the bundle has landed, the command's fields are stated as

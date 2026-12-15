@@ -467,7 +467,7 @@
           devnet-unwrapped = components.exes.devnet;
           # #641: a test-harness tool the packaged bundle control seals its
           # devnet keys with; never evidence of anything.
-          inherit (components.exes) vault-seal;
+          inherit (components.exes) vault-seal wallet-docs;
           singular-test-harness = harnessComponents.exes.singular;
           # #326 R4: a SignedTx is constructible only through signTx.
           inherit (haskellChecks) signed-tx-control;

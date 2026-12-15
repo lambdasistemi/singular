@@ -27,7 +27,23 @@ commands_of() { # the command paths a program lists under "All commands:", one p
   local bin=$1 name=$2
   help_of "$bin" | sed -n '/^All commands:/,/^$/p' | sed 1d | sed -E "s/^ *$name //; s/  .*//" | sed -E 's/ +$//' | grep -v '^$'
 }
+# The mounted wallet tree is the library's: its commands are discovered from the
+# tree's own help, one level of "Available commands:" at a time, so a command of
+# the tree is a path word of the program like any other.
+expand_group() { # expand_group BIN PATH-WORDS...: the command paths of the group's own "Available commands", recursively
+  local bin=$1 sub rest
+  shift
+  while read -r sub; do
+    [[ -n $sub ]] || continue
+    if help_of "$bin" "$@" "$sub" | grep -q '^Available commands:'; then
+      expand_group "$bin" "$@" "$sub"
+    else
+      echo "$* $sub"
+    fi
+  done < <(help_of "$bin" "$@" | sed -n '/^Available commands:/,/^$/p' | sed 1d | awk 'NF { print $1 }')
+}
 singular_cmds=$(commands_of "$singular" singular)
+singular_cmds=$( { printf '%s\n' "$singular_cmds" | grep -vx wallet; expand_group "$singular" wallet; } )
 opendatum_cmds=$(commands_of "$opendatum" open-datum)
 [[ -n $singular_cmds && -n $opendatum_cmds ]] || {
   echo "FAIL: the help of the programs gave no command list" >&2
@@ -262,14 +278,14 @@ if [[ $selftest -eq 1 ]]; then
     "invented-command:\`open-datum frobnicate\`:frobnicate" \
     "nested-unknown-command:\`singular wallet frobnicate\`:frobnicate" \
     "nested-unknown-registry:\`singular registry frobnicate\`:frobnicate" \
-    "nix-flag-on-a-program-line:\`singular submit --ignore-environment\`:--ignore-environment" \
+    "nix-flag-on-a-program-line:\`singular wallet submit --ignore-environment\`:--ignore-environment" \
     "extra-word-after-leaf:\`singular registry inspect history\`:history" \
     "capitalised-command-word:\`singular wallet History\`:History" \
     "redirection-hides-extra-word:\`singular registry inspect --key my-key 2>/dev/null history\`:history" \
     "extra-word-after-option:\`singular registry inspect --key my-key history\`:history" \
     "capitalised-extra-word:\`singular registry inspect History\`:History" \
-    "extra-bundle-operand:\`singular wallet sign --vault v.vault bundle.json extra\`:extra" \
-    "invented-singular-flag:\`singular submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
+    "extra-bundle-operand:\`singular wallet sign --signing-key-vault v.vault bundle.json extra\`:extra" \
+    "invented-singular-flag:\`singular wallet submit --frobnicate-witnesses\`:--frobnicate-witnesses"; do
     name=${control%%:*}
     rest=${control#*:}
     line=${rest%:*}
@@ -298,7 +314,7 @@ if [[ $selftest -eq 1 ]]; then
   cp -r "$skill"/. "$copy"/
   chmod -R u+w "$copy"
   # shellcheck disable=SC2016
-  printf '\n`singular wallet sign --vault v.vault bundle.json` and `singular submit --witnesses w.json --koios-url http://x --network-magic 42 bundle.json` and `singular registry inspect --key my-key 2>/dev/null` and `singular wallet sign --vault v.vault 3<passphrase bundle.json 2>&1`\n' >>"$copy/SKILL.md"
+  printf '\n`singular wallet sign --signing-key-vault v.vault bundle.json` and `singular wallet submit --witnesses w.json --koios-url http://x --network-magic 42 bundle.json` and `singular registry inspect --key my-key 2>/dev/null` and `singular wallet sign --signing-key-vault v.vault 3<passphrase bundle.json 2>&1`\n' >>"$copy/SKILL.md"
   bash "$0" "$copy" "$singular" "$opendatum" >"$work/control.out" 2>&1 || {
     echo "FAIL: a valid operand after wallet sign and submit was refused" >&2
     cat "$work/control.out" >&2

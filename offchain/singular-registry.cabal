@@ -750,6 +750,21 @@ executable vault-seal
 
   ghc-options:      -threaded -with-rtsopts=-N
 
+-- The documentation page of the mounted wallet tree, with the words
+-- @singular wallet@ for the invocation: docs/wallet.md must equal its output.
+executable wallet-docs
+  import:           warnings
+  default-language: GHC2021
+  hs-source-dirs:   test/wallet-docs
+  main-is:          Main.hs
+
+  build-depends:
+    , base                     >=4.14 && <5
+    , cardano-wallet-tools:wallet
+    , text
+
+  ghc-options:      -threaded
+
 -- #828: the built devnet launcher, run as a process: it starts no chain for a help flag or an argument it does not read.
 test-suite devnet-argument-tests
   import:             warnings

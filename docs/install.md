@@ -149,8 +149,8 @@ input here and never takes it as an argument.
 
 ```sh
 mkdir try && cd try
-printf '%s\n' 'a passphrase of your choice' | singular wallet create --vault vault --network-magic 1 --passphrase-fd 0
-printf '%s\n' 'a passphrase of your choice' | singular wallet address --vault vault --network-magic 1 --passphrase-fd 0
+printf '%s\n' 'a passphrase of your choice' | singular wallet create --out vault --network-magic 1 --passphrase-fd 0
+printf '%s\n' 'a passphrase of your choice' | singular wallet address --signing-key-vault vault --network-magic 1 --passphrase-fd 0
 ```
 
 Both commands print the same address, which begins with `addr_test1` on the
