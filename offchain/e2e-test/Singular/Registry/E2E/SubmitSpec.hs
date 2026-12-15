@@ -16,6 +16,7 @@ independent record the facade serves from, never the command's own reads.
 module Singular.Registry.E2E.SubmitSpec (spec) where
 
 import Cardano.Crypto.DSIGN (rawSerialiseSignKeyDSIGN)
+import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Api.Tx (addrTxWitsL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( ValidityInterval (..)
@@ -27,12 +28,22 @@ import Cardano.Ledger.Api.Tx.Body
     )
 import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut, valueTxOutL)
 import Cardano.Ledger.BaseTypes
-    ( SlotNo (..)
+    ( Network (Testnet)
+    , SlotNo (..)
     , StrictMaybe (..)
     , TxIx (..)
     )
 import Cardano.Ledger.Coin (Coin (..))
-import Cardano.Ledger.Mary.Value (MaryValue)
+import Cardano.Ledger.Core (Script, hashScript)
+import Cardano.Ledger.Credential
+    ( Credential (..)
+    , StakeReference (..)
+    )
+import Cardano.Ledger.Mary.Value
+    ( MaryValue (MaryValue)
+    , MultiAsset (..)
+    , PolicyID (..)
+    )
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
 import Cardano.Node.Client.E2E.Setup
@@ -41,6 +52,7 @@ import Cardano.Node.Client.E2E.Setup
     , genesisSignKey
     , mkSignKey
     )
+import Cardano.Tx.Build qualified as Tx
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
@@ -67,6 +79,7 @@ import Data.ByteString.Short qualified as SBS
 import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
@@ -80,6 +93,11 @@ import Ouroboros.Consensus.HardFork.Combinator.AcrossEras
     ( OneEraHash (..)
     )
 import Ouroboros.Network.Block qualified as Chain
+import PlutusCore.Data qualified as PLC
+import PlutusTx.Builtins.Internal (BuiltinData (..))
+import Singular.CLI (runHosted)
+import Singular.CLI.State (Host (..))
+import Singular.State.Preimage (configurationTokenName)
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnvironment)
 import System.Exit (ExitCode (..))
@@ -95,16 +113,16 @@ import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 import Control.Tracer (nullTracer)
-import Singular.CLI (runCommand)
+
 import Singular.CLI.Command (parseCommand, renderCLIError)
 import Singular.CLI.Session (Env (..), koiosEnv)
 import Singular.CLI.WalletMount (runWalletTree)
 import Singular.CLI.WriteSubmit (signBundle)
 import Singular.Provider.Koios.Wire (txIdHex)
-import Singular.Registry.Application (neutralApplication)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.E2E.Fixture (Posted (..), withDevnetObserved)
 import Singular.Registry.Evidence (NoWitness)
+import Singular.Registry.Ledger (ConwayEra)
 import Singular.Registry.LedgerProvider
     ( Outputs
     , SubmitResult (..)
@@ -122,6 +140,7 @@ import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
 import Singular.Registry.TxBuilder.Internal
     ( computeScriptHash
+    , scriptFromBytes
     , scriptHashBytes
     )
 import Singular.Registry.Wallet
@@ -334,7 +353,7 @@ spec =
                             [ "registry"
                             , "create"
                             , "--application-policy"
-                            , replicate 56 'a'
+                            , policyHex
                             , "--blueprint"
                             , blueprintPath
                             , "--state-dir"
@@ -352,7 +371,7 @@ spec =
                     code <-
                         quietly
                             (directory </> "refused.stdout")
-                            (runCommand neutralApplication env command)
+                            (runHosted standInHost "singular" env command)
                     receipt <-
                         either fail pure . Aeson.eitherDecodeStrict
                             =<< BS.readFile receiptPath
@@ -673,3 +692,41 @@ acceptAllBlueprint =
 
 strangerKey :: SignKeyDSIGN Ed25519DSIGN
 strangerKey = mkSignKey "e2e-submit-stranger-key-00000001"
+
+-- | The application these rows create a registry for: a script that accepts everything.
+standInScript :: Script ConwayEra
+standInScript = scriptFromBytes "application stand-in" (unitProgram 1)
+
+-- | The policy of the stand-in application, as the command line names it.
+policyHex :: String
+policyHex =
+    Text.unpack
+        ( TE.decodeUtf8
+            (B16.encode (scriptHashBytes (computeScriptHash (unitProgram 1))))
+        )
+
+{- | The program of the row: the commands hosting the stand-in application,
+which creates its configuration token with the registry.
+-}
+standInHost :: Host
+standInHost =
+    Host
+        { hostCreates = True
+        , hostScripts = \_ _ _ ->
+            Right (PolicyID (hashScript standInScript), [])
+        , hostCreation = \_ _ registry -> do
+            let script = standInScript
+                policy = PolicyID (hashScript script)
+                token = configurationTokenName registry
+            _ <-
+                Tx.payTo'
+                    (Addr Testnet (ScriptHashObj (hashScript script)) StakeRefNull)
+                    ( MaryValue
+                        (Coin 0)
+                        (MultiAsset (Map.singleton policy (Map.singleton token 1)))
+                    )
+                    (BuiltinData (PLC.Constr 0 []))
+            Tx.mint policy (Map.singleton token 1) (BuiltinData (PLC.List []))
+            Tx.attachScript script
+        , hostFold = \_ _ _ -> pure (Left "this row folds nothing")
+        }

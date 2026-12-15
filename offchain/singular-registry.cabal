@@ -703,6 +703,7 @@ test-suite e2e-tests
     , microlens
     , plutus-core
     , plutus-ledger-api
+    , plutus-tx
     , ouroboros-consensus
     , ouroboros-consensus:cardano
     , ouroboros-consensus:protocol

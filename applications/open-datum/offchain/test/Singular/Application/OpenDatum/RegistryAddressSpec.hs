@@ -117,16 +117,16 @@ spec = describe "a registry given by its address" $ do
                 []
                 `shouldBe` Right (tokenText, 42)
         it
-            "is named by the variable SINGULAR_REGISTRY, with the shared network setting" $
-            told
+            "is named by the variable SINGULAR_REGISTRY, with the shared network setting"
+            $ told
                 base
                 []
                 [("SINGULAR_REGISTRY", devnetAddress), ("CWT_NETWORK_MAGIC", "42")]
                 []
                 `shouldBe` Right (tokenText, 42)
         it
-            "is named by the key registry of the settings file, with the shared network setting" $
-            told
+            "is named by the key registry of the settings file, with the shared network setting"
+            $ told
                 base
                 []
                 [("CWT_NETWORK_MAGIC", "42")]
@@ -170,8 +170,8 @@ spec = describe "a registry given by its address" $ do
                 [("state-token", policyHex <> "." <> replicate 64 '0')]
                 `refusedWith` [tokenText, replicate 64 '0']
         it
-            "is refused when its network is not the one the shared settings name, naming both" $
-            told
+            "is refused when its network is not the one the shared settings name, naming both"
+            $ told
                 base
                 [("--registry", preprodAddress), ("--network-magic", "42")]
                 []
