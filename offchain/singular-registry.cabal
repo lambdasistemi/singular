@@ -194,6 +194,7 @@ library registry-cli
     Singular.CLI.TrieTrace
     Singular.CLI.Version
     Singular.CLI.WalletMount
+    Singular.CLI.WriteSubmit
 
   autogen-modules: Paths_singular_registry
   other-modules:
@@ -203,7 +204,7 @@ library registry-cli
   build-depends:
     , aeson
     , aeson-pretty
-    , age
+    , base                              >=4.14 && <5
     , base16-bytestring
     , bech32
     , bytestring
@@ -217,9 +218,9 @@ library registry-cli
     , containers
     , contra-tracer
     , contra-tracer-contrib
-    , crypton
+    , directory
     , filepath
-    , memory
+    , microlens
     , mts:mpf-write
     , opt-env-conf                      ^>=0.13
     , path
@@ -232,7 +233,7 @@ library registry-cli
     , koios-ledger-provider
     , singular-ledger-provider
     , text
-    , transformers
+    , time
     , unix
 
 -- Read-only capture plus explicit private generated-fixture confirmation smoke.
@@ -425,6 +426,7 @@ test-suite cage-tests
     Singular.CLI.StateCommandSpec
     Singular.CLI.JournalTransitionsSpec
     Singular.CLI.BundleCheckSpec
+    Singular.CLI.WriteSubmitSpec
     Singular.CLI.TrieRefusalSpec
     Singular.CLI.VersionSpec
     Singular.CLI.WalletMountSpec
