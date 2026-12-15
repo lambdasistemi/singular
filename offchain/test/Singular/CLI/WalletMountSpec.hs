@@ -208,6 +208,21 @@ spec = describe "the wallet command tree and its shared settings" $ do
                 let said = signerOf (parseInvocationFrom sources line')
                 said `shouldSatisfy` isInfixOf "SignerVault \"file.vault\""
                 said `shouldSatisfy` isInfixOf "bob"
+        it "the payment key file comes from the wallet configuration file the shared settings name" $
+            withSystemTempDirectory "wallet-mount" $ \dir -> do
+                let file = dir </> "wallet.yaml"
+                    line' = create <> ["--wallet-config", file]
+                writeFile
+                    file
+                    ( unlines
+                        [ "koios-url: http://shared.example/api/v1"
+                        , "network-magic: 42"
+                        , "signing-key: file.skey"
+                        ]
+                    )
+                sources <- loadInvocationSources [] line'
+                signerOf (parseInvocationFrom sources line')
+                    `shouldSatisfy` isInfixOf "SignerKeyFile \"file.skey\""
         it "the payment key file is refused under its old flag, by name" $
             parseInvocationFrom
                 (Sources chain (Right []))

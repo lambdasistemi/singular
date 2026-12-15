@@ -334,7 +334,6 @@ spec = describe "the settings given by the environment and a config file" $ do
         it "refuse a setting that is typed on the command line" $ do
             let typedOnly =
                     [ "passphrase-fd"
-                    , "signing-key"
                     , "wallet-address"
                     , "bundle"
                     , "config"
@@ -342,6 +341,23 @@ spec = describe "the settings given by the environment and a config file" $ do
             forM_ typedOnly $ \name ->
                 read' (object [Key.fromString name .= String "x"])
                     `shouldSatisfy` mentions ["cannot come from a file", name]
+        it "refuse the payment key file as a wallet setting, naming where it is given" $
+            read' (object ["signing-key" .= String "alice.skey"])
+                `shouldSatisfy` mentions
+                    [ "is a wallet setting, not a setting of this file"
+                    , "--signing-key"
+                    , "CWT_SIGNING_KEY"
+                    , "wallet configuration file"
+                    ]
+        it "refuse the removed key of the payment key file, by name, naming where it is given" $
+            read' (object ["wallet-skey" .= String "alice.skey"])
+                `shouldSatisfy` mentions
+                    [ "wallet-skey"
+                    , "was removed"
+                    , "--signing-key"
+                    , "CWT_SIGNING_KEY"
+                    , "wallet configuration file"
+                    ]
         it "refuse a value that is not text or a number" $ do
             read' (object ["blueprint" .= Bool True]) `shouldSatisfy` isLeft
             read' (object ["blueprint" .= Array mempty]) `shouldSatisfy` isLeft
