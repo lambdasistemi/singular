@@ -112,9 +112,10 @@ withDevnetObserved action = do
             withGeneratedFacade
                 FundGenesis
                 directory
-                (\event -> remember event >> observer event) $ \start facade ->
-                withRecordedWrites (facadeSettings facade) $ \caps ->
-                    action start facade wallet caps received
+                (\event -> remember event >> observer event)
+                $ \start facade ->
+                    withRecordedWrites (facadeSettings facade) $ \caps ->
+                        action start facade wallet caps received
     evidence <- lookupEnv "SINGULAR_PROVIDER_CONTROL_EVIDENCE"
     case evidence of
         Nothing -> run (const (pure ()))

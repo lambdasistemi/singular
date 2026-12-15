@@ -19,7 +19,7 @@
 #   table       when RELEASE_BUNDLE_SOURCE_TABLE names a file, the table of releases the
 #               bundle carries is that file, byte for byte
 #   identity    `singular --version`, `open-datum --version` and
-#               `devnet --version` print `<program> VERSION (commit COMMIT)`
+#               `devnet --version` print `<program> VERSION (commit COMMIT)` and, on a second line, `cardano-wallet-tools VERSION-COMMIT`
 #               and exit 0; `cardano-node --version` names its own release
 #   help        `--help` of each exits 0 and prints something
 #   offline     `singular wallet create` in a temporary directory, then
@@ -180,14 +180,26 @@ done
   || fail members "COMMIT says $(cat "$bundle/COMMIT"), not $commit"
 pass members "$entries"
 
+# The identity a program prints: its own line, then the wallet library it embeds
+# with the commit the library was built from. A line without that commit, or a
+# third line, is not the identity.
+wallet_line_ok() { # wallet_line_ok LINE
+  [[ $1 =~ ^cardano-wallet-tools\ [0-9][0-9.]*-[0-9a-f]{7,40}$ ]]
+}
 # identity
 for program in $cli_programs; do
   expected="$program $version (commit $commit)"
   status=0
   printed="$("$bundle/bin/$program" --version 2>"$work/version.err")" || status=$?
   [ "$status" -eq 0 ] || fail identity "$program --version exited $status"
-  [ "$printed" = "$expected" ] \
-    || fail identity "$program --version printed [$printed], not [$expected]"
+  lines=2
+  [ "$program" != devnet ] || lines=1
+  [ "$(printf '%s\n' "$printed" | wc -l)" -eq "$lines" ] \
+    || fail identity "$program --version printed [$printed], not $lines line(s)"
+  [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "$expected" ] \
+    || fail identity "$program --version printed [$printed], not [$expected] first"
+  [ "$program" = devnet ] || wallet_line_ok "$(printf '%s\n' "$printed" | sed -n 2p)" \
+    || fail identity "$program --version names no wallet library commit: [$printed]"
   [ ! -s "$work/version.err" ] \
     || fail identity "$program --version wrote to standard error: $(head -n 1 "$work/version.err")"
 done
@@ -282,7 +294,7 @@ case "$(uname -s)" in
           --setenv singular_ledger_provider_datadir /bundle/share/singular-registry \
           "/bundle/lib/$loader" --library-path /bundle/lib "/bundle/libexec/$program" --version)" \
           || fail standalone "$program does not run with only the bundle mounted"
-        [ "$printed" = "$program $version (commit $commit)" ] \
+        [ "${printed%%$'\n'*}" = "$program $version (commit $commit)" ] \
           || fail standalone "$program in the sandbox printed [$printed]"
       done
       sandbox="run with only the bundle mounted (no /nix, no host libraries)"
@@ -302,7 +314,7 @@ case "$(uname -s)" in
     for program in $cli_programs; do
       printed="$(env -i "$bundle/bin/$program" --version)" \
         || fail standalone "$program does not run with an empty environment"
-      [ "$printed" = "$program $version (commit $commit)" ] \
+      [ "${printed%%$'\n'*}" = "$program $version (commit $commit)" ] \
         || fail standalone "$program with an empty environment printed [$printed]"
     done
     pass standalone "every load is a system library or inside the bundle; every signature verifies"

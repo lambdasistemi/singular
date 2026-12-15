@@ -245,8 +245,10 @@ if bundles_required "$version"; then
     esac
     printed="$("$binary" --version)" \
       || refuse command-failed "$program --version from the archive build exited non-zero"
-    [ "$printed" = "$program $version (commit $archive_commit)" ] \
+    [ "${printed%%$'\n'*}" = "$program $version (commit $archive_commit)" ] \
       || refuse command-failed "$program --version from the archive build printed [$printed], not [$program $version (commit $archive_commit)]"
+    [ "$(printf "%s\n" "$printed" | wc -l)" -eq 2 ] && [[ "$(printf "%s\n" "$printed" | sed -n 2p)" =~ ^cardano-wallet-tools\ [0-9][0-9.]*-[0-9a-f]{7,40}$ ]] \
+      || refuse command-failed "$program --version from the archive build names no wallet library commit: [$printed]"
   done
   pass identity "the archive build names $version and $archive_commit"
 fi

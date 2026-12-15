@@ -330,7 +330,9 @@ is read), or a chain it could not read, and no report is printed.
 As Bob, I hand back the witnesses for a bundle and run `singular wallet submit`
 with the node settings. The transactions are sent in the bundle's order, and
 the receipt says what the chain shows. If the run is cut short, I run the same
-command again: it sends only the transactions the chain does not hold yet.
+command again with a new receipt path, since a receipt file that exists is
+refused before anything is sent: it sends only the transactions the chain does
+not hold yet.
 
 ```sh
 singular wallet submit bundle.json --witnesses witnesses \

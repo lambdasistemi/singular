@@ -124,7 +124,7 @@ by its address, and the registry's configuration decides the deadlines.
 ```sh
 open-datum insert --blueprint plutus.json \
   --registry "$registry" --key my-key --payload payload.json \
-  --koios-url https://preprod.koios.rest/api/v1 \
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
   --signing-key-vault alice.vault
 ```
 
@@ -167,7 +167,7 @@ Use `--limit` to cap the number of automatically selected requests.
 ```sh
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --limit 20 \
-  --koios-url https://preprod.koios.rest/api/v1 \
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
   --signing-key-vault bob.vault
 ```
 
@@ -293,7 +293,7 @@ As Alice, you take back a registration you booked while its reclaim window is op
 ```sh
 open-datum reclaim --blueprint plutus.json \
   --registry "$registry" --pending "$pending" \
-  --koios-url https://preprod.koios.rest/api/v1 \
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
   --signing-key-vault alice.vault
 ```
 
@@ -306,7 +306,7 @@ As anyone, you clean up an expired registration once its reclaim window has ende
 ```sh
 open-datum cleanup --blueprint plutus.json \
   --registry "$registry" --pending "$pending" \
-  --koios-url https://preprod.koios.rest/api/v1 \
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
   --signing-key-vault carol.vault
 ```
 
@@ -358,8 +358,8 @@ As a reader, give the registry address and a key to either inspect command.
 No signer, blueprint or local state directory is needed.
 
 ```sh
-singular registry inspect --registry "$registry" --key my-key --koios-url "$koios"
-open-datum inspect --registry "$registry" --key my-key --koios-url "$koios" --json --query-work
+singular registry inspect --registry "$registry" --key my-key --koios-url "$koios" --network-magic 1
+open-datum inspect --registry "$registry" --key my-key --koios-url "$koios" --network-magic 1 --json --query-work
 ```
 
 The neutral command identifies the application from the packaged release table
