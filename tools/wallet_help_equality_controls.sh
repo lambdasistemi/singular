@@ -31,15 +31,23 @@ cat >"$scratch/unstamped" <<UNSTAMPED
 #!/usr/bin/env bash
 "$singular" "\$@" | sed -e 's/-commit-[0-9a-f]*/-commit-unknown/'
 UNSTAMPED
+# a singular whose send page carries one more version paragraph
+cat >"$scratch/extraversion" <<EXTRAVERSION
+#!/usr/bin/env bash
+"$singular" "\$@"
+case "\$*" in
+  "wallet send --help") printf '\n  Output version information: 0\n  switch: --version\n' ;;
+esac
+EXTRAVERSION
 # a reference whose bundle page cannot be read
 cat >"$scratch/partial" <<PARTIAL
 #!/usr/bin/env bash
 case "\$*" in "bundle --help") exit 3 ;; esac
 exec "$cwt" "\$@"
 PARTIAL
-chmod +x "$scratch/altered" "$scratch/silent" "$scratch/unstamped" "$scratch/partial"
+chmod +x "$scratch/altered" "$scratch/silent" "$scratch/unstamped" "$scratch/partial" "$scratch/extraversion"
 
-for control in altered silent unstamped; do
+for control in altered silent unstamped extraversion; do
   if SINGULAR="$scratch/$control" CWT="$cwt" bash "$check" "$root" >"$scratch/out" 2>&1; then
     echo "control failed: the check passed a $control program" >&2
     cat "$scratch/out" >&2

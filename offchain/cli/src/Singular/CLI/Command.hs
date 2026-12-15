@@ -69,7 +69,7 @@ import Data.ByteString.Short qualified as SBS
     ( ShortByteString
     , toShort
     )
-import Data.List (isInfixOf, partition)
+import Data.List (partition)
 import Data.Maybe (isJust)
 import Data.Text qualified as T (pack)
 import Data.Text.Encoding qualified as TE (encodeUtf8)
@@ -817,9 +817,11 @@ refuseRetiredSettings environment =
                     (singularProgram singularVersion)
                     environment
                     (Raw [] [])
+            -- a file that cannot be read cannot be trusted to hold no retired
+            -- key: it is refused whole
             pure $ case sourceConfig sources of
-                Left why | "is a wallet setting" `isInfixOf` why -> Left (ConfigRefused why)
-                _ -> Right ()
+                Left why -> Left (ConfigRefused why)
+                Right _ -> Right ()
 
 {- | Whether a command reads the shared settings of the wallet library: it
 declares one of the flags they own.

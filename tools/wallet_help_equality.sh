@@ -50,6 +50,10 @@ without_version_row() {
 compared=0
 failures=0
 
+page_filter() {
+  if [ -z "$1" ]; then without_version_row; else cat; fi
+}
+
 # compare PATH-WORDS...: one page of the tree, and below it. The page of the
 # reference is read once and its status is looked at: a page that cannot be
 # read is a failure, never an empty list of commands.
@@ -69,8 +73,10 @@ compare() {
   fi
   seen+=("$label")
   compared=$((compared + 1))
-  printf "%s\n" "$theirs_page" | without_version_row | strip >"$scratch/theirs"
-  printf "%s\n" "$ours_page" | sed -e "s/singular wallet/cwt/g" | without_version_row | strip >"$scratch/ours"
+  # only the overview of the tree may differ by the program's version row; the
+  # pages of the commands are compared as they are
+  printf "%s\n" "$theirs_page" | page_filter "$label" | strip >"$scratch/theirs"
+  printf "%s\n" "$ours_page" | sed -e "s/singular wallet/cwt/g" | page_filter "$label" | strip >"$scratch/ours"
   if ! diff -u "$scratch/theirs" "$scratch/ours" >"$scratch/diff"; then
     echo "differs: singular wallet $label --help is not cwt $label --help" >&2
     cat "$scratch/diff" >&2

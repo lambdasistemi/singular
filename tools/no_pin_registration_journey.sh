@@ -222,7 +222,7 @@ leg="bundle submission"
 bundle_tx="$(jq -er '.transactions[0].identity' "$work/actors/alice/cwd/booking.json")"
 view_tx bundle-submit "$bundle_tx"
 check "wallet submit sends and observes the transaction built by insert and signed by wallet sign" \
-  jq -e --arg tx "$bundle_tx" '.outcome == "success" and (.submissions | length) == 1 and .submissions[0].identity == $tx and .submissions[0].how == "sent" and .submissions[0].chainPoint != null and .submissions[0].confirmations > 0' "$receipts/bundle-submit.json"
+  jq -e --arg tx "$bundle_tx" '.outcome == "success" and (.transactions | length) == 1 and .transactions[0].identity == $tx and .transactions[0].outcome == "confirmed" and .transactions[0].how == "sent" and .transactions[0].chainPoint != null and .transactions[0].confirmations > 0' "$receipts/bundle-submit.json"
 check "the chain independently holds that same transaction" \
   jq -e --arg tx "$bundle_tx" '.id == $tx' "$chain_dir/bundle-submit.tx.json"
 control "a different transaction is not the submitted booking" \

@@ -200,6 +200,21 @@ spec = describe "the wallet command tree and its shared settings" $ do
                     [("CWT_KOIOS_URL", "http://shared.example/api/v1")]
                     (inspectLine <> ["--network-magic", "4294967338"])
             sourceConfig sources `shouldSatisfy` isLeft
+    describe "a configuration file that cannot be read"
+        $ forM_
+            [
+                ( "a type error beside a retired key"
+                , "{\"blueprint\": true, \"koios-url\": \"x\"}"
+                )
+            , ("a file that is not JSON", "not json")
+            ]
+        $ \(label, body) ->
+            it (label <> " is refused whole, for the wallet commands too") $
+                withSystemTempDirectory "wallet-mount" $ \dir -> do
+                    let file = dir </> "singular.json"
+                    writeFile file body
+                    refuseRetiredSettings [("SINGULAR_CONFIG", file)]
+                        >>= (`shouldSatisfy` isLeft)
     describe "a retired setting still set" $
         forM_ removedVariables $ \name ->
             it (name <> " is refused for the wallet commands too") $
