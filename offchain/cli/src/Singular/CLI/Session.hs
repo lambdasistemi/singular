@@ -194,6 +194,14 @@ import Cardano.Wallet.Tools.Wallet.Signer qualified as Lib
     )
 import Singular.Registry.Ledger (Coin (..), ConwayEra)
 
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , bodyDeadline
+    , bodyIdentity
+    , encodeBundle
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
 import Singular.CLI.Command
     ( ProviderSettings (..)
     , WriteSettings (..)
@@ -234,11 +242,6 @@ import Singular.CLI.Receipt
     , submissionCase
     )
 import Singular.CLI.Reconcile (reconcileBundles, renderPoint)
-import Singular.CLI.Sign
-    ( bundleWitnesses
-    , renderSignRefusal
-    )
-import Singular.CLI.Submit (submitInMemory)
 import Singular.CLI.Trace
     ( ConfirmVerdict (..)
     , Ended (..)
@@ -260,15 +263,8 @@ import Singular.CLI.Trace
     , what
     , within
     )
+import Singular.CLI.WriteSubmit (signBundle, submitSigned)
 import Singular.Provider.Koios.Runtime (koiosSource)
-import Singular.Registry.Bundle
-    ( Bundle (..)
-    , BundleTransaction (..)
-    , bodyDeadline
-    , bodyIdentity
-    , encodeBundle
-    , transactionEnvelope
-    )
 import Singular.Registry.Capabilities
     ( sessionReceipt
     , sessionReceipts
@@ -1801,14 +1797,10 @@ endFromVault
     -> [(Key.Key, Value)]
     -> IO Value
 endFromVault env settings caps staged command bundle bytes bundleHash wallet own summary reconciled = do
-    witnesses <-
-        either
-            (failWith ClientRefusal . renderSignRefusal)
-            pure
-            (bundleWitnesses bundle wallet)
+    witnesses <- signBundle wallet bundle
     sent <-
         try @CommandFailure
-            (submitInMemory env settings bundle bytes witnesses)
+            (submitSigned settings bundle bytes witnesses)
     let dir = srDir staged
         settle
             :: (Cage.Session Cage.NoWitness IO -> IO ())
@@ -1876,7 +1868,7 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
                         )
                         sentFields
         Left (CommandFailure LedgerRefusal why coreFields)
-            | Just refusedId <- refusedMember coreFields -> do
+            | Just (refusedId, answer) <- refusedMember coreFields -> do
                 let refusalFields =
                         coreFields
                             <> framing
@@ -1894,7 +1886,7 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
                             $ \waiting ->
                                 appendJournal
                                     dir
-                                    (deadLine waiting (renderPoint point) (refusalAnswer refusedId why))
+                                    (deadLine waiting (renderPoint point) answer)
                 throwIO (CommandFailure LedgerRefusal why refusalFields)
         Left (CommandFailure c why coreFields) ->
             throwIO (CommandFailure c why (coreFields <> framing))
@@ -1908,19 +1900,16 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
         , done `elem` ["sent", "found"]
         , Just (String identity) <- [KeyMap.lookup "identity" o]
         ]
-    -- the member the node refused, as the submit core names it
+    -- the member the ledger refused, with the ledger's answer
     refusedMember coreFields =
         listToMaybe
-            [ identity
+            [ (identity, answer)
             | ("submissions", Array xs) <- coreFields
             , Object o <- toList xs
             , Just (String "submission-refused") <- [KeyMap.lookup "how" o]
             , Just (String identity) <- [KeyMap.lookup "identity" o]
+            , Just (String answer) <- [KeyMap.lookup "ledgerAnswer" o]
             ]
-    -- the node's answer, as the submit core words it after the identity
-    refusalAnswer refusedId why =
-        let said = T.pack why
-        in  fromMaybe said (T.stripPrefix (refusedId <> " ") said)
 
 {- | A member's dead line, from its waiting line: the reason and the tip
 observed, nothing of the body.

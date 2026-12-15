@@ -90,6 +90,11 @@ import Cardano.Ledger.Val (inject)
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Tracer (nullTracer)
 
+import Cardano.Wallet.Tools.Ledger.Bundle
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( TextEnvelope (..)
+    , transactionEnvelope
+    )
 import Singular.CLI (runCommand)
 import Singular.CLI.Command
     ( BundleCheckArgs (..)
@@ -102,7 +107,6 @@ import Singular.CLI.Command
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Sources (Sources (..))
 import Singular.Registry.Application (neutralApplication)
-import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence (NoWitness, unverifiedVerifier)

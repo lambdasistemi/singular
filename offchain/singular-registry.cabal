@@ -84,7 +84,6 @@ library
     Singular.Registry.Blueprint.Load
     Singular.Registry.Blueprint.Params
     Singular.Registry.Blueprint.Schema
-    Singular.Registry.BundleInspection
     Singular.Registry.Capabilities
     Singular.Registry.Config
     Singular.Registry.Config.Application
@@ -185,16 +184,15 @@ library registry-cli
     Singular.CLI.RegistryReading
     Singular.CLI.Root
     Singular.CLI.Session
-    Singular.CLI.Sign
     Singular.CLI.Sources
     Singular.CLI.State
     Singular.CLI.Steps
-    Singular.CLI.Submit
     Singular.CLI.Trace
     Singular.CLI.TrieTrace
     Singular.CLI.Version
     Singular.CLI.WalletMount
     Singular.CLI.WriteSubmit
+    Singular.Registry.BundleInspection
 
   autogen-modules: Paths_singular_registry
   other-modules:
@@ -209,8 +207,11 @@ library registry-cli
     , bech32
     , bytestring
     , cardano-crypto-class
+    , cardano-ledger-allegra
+    , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
+    , cardano-ledger-conway
     , cardano-ledger-core
     , cardano-ledger-mary
     , cardano-slotting
@@ -226,6 +227,7 @@ library registry-cli
     , path
     , plutus-core
     , cardano-wallet-tools
+    , cardano-wallet-tools:ledger
     , cardano-wallet-tools:wallet
     , safe-coloured-text
     , singular-registry
@@ -441,8 +443,6 @@ test-suite cage-tests
     Singular.Registry.ContractTableSpec
     Singular.Registry.ReaderSpec
     Singular.Registry.BundleInspectionSpec
-    Singular.Registry.BundleSpec
-    Singular.Registry.SubmitSpec
     Singular.Registry.ChainedViewSpec
     Singular.Registry.ContractMemory
     Singular.Registry.ContractSuite
@@ -521,6 +521,7 @@ test-suite cage-tests
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
     , cardano-wallet-tools
+    , cardano-wallet-tools:ledger
     , cardano-wallet-tools:wallet
     , case-insensitive
     , chain-follower
@@ -678,6 +679,7 @@ test-suite e2e-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools:ledger
     , case-insensitive
     , chain-follower
     , containers
@@ -745,7 +747,6 @@ executable vault-seal
     , cardano-wallet-tools
     , text
     , singular-ledger-provider
-    , singular-registry:registry-cli
 
   ghc-options:      -threaded -with-rtsopts=-N
 

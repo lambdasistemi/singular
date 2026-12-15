@@ -57,16 +57,18 @@ import Lens.Micro ((^.))
 import System.Exit (ExitCode (..))
 import System.IO (hPutStrLn, stderr)
 
-import Singular.CLI.Finish (saying, writeReceipt)
-import Singular.CLI.FlagGroup (signerAddress)
-import Singular.CLI.Session (Env (..))
-import Singular.Registry.Bundle
+import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
     , BundleTransaction (..)
     , decodeBundle
-    , decodeTransactionEnvelope
     , renderBundleRefusal
     )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
+import Singular.CLI.Finish (saying, writeReceipt)
+import Singular.CLI.FlagGroup (signerAddress)
+import Singular.CLI.Session (Env (..))
 import Singular.Registry.BundleInspection
     ( ChainView (..)
     , inspectBundle

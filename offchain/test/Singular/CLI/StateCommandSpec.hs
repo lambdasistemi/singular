@@ -55,6 +55,7 @@ import Cardano.Ledger.Mary.Value
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle (Bundle (..), decodeBundle)
 import Control.Concurrent
     ( newEmptyMVar
     , putMVar
@@ -146,7 +147,6 @@ import Singular.Provider.Koios.FakeServer
 import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Blueprint (loadBlueprint)
-import Singular.Registry.Bundle (Bundle (..), decodeBundle)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence

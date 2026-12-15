@@ -124,6 +124,13 @@ import Cardano.Tx.Scripts
     , refScriptsSize
     )
 import Cardano.Tx.Witnesses (estimatedKeyWitnessCount)
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
 import Data.Aeson (Value, object, (.=))
 import Data.ByteString qualified as BS
 import Data.Foldable (toList)
@@ -136,11 +143,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Word (Word64, Word8)
 import Lens.Micro ((&), (.~), (^.))
-import Singular.Registry.Bundle
-    ( Bundle (..)
-    , BundleTransaction (..)
-    , decodeTransactionEnvelope
-    )
 
 {- | What the chain tells, read once before the inspection: the live
 parameters, the tip, the live outputs the bundle names that the chain holds,

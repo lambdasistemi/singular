@@ -44,8 +44,8 @@ point = Point 1234 (BS.replicate 32 0xcd) 3
 spec :: Spec
 spec = describe "a registry write's submissions are the library's receipt" $ do
     it
-        "a transaction this run sent states its chain point and confirmations" $
-        submissionOf (Entry identity (Confirmed Sent (Just point)) ["mint"])
+        "a transaction this run sent states its chain point and confirmations"
+        $ submissionOf (Entry identity (Confirmed Sent (Just point)) ["mint"])
             `shouldBe` confirmed "sent"
     it "a transaction the chain held already is found, and says so" $
         submissionOf (Entry identity (Confirmed Found (Just point)) ["mint"])
@@ -59,11 +59,12 @@ spec = describe "a registry write's submissions are the library's receipt" $ do
                 , "claims" .= ["mint" :: String]
                 ]
     it
-        "a transaction whose fate is unknown, or never sent, is told as it is" $ do
-        submissionOf (Entry identity SentUnknown [])
-            `shouldBe` bare "sent-unknown"
-        submissionOf (Entry identity NotSent [])
-            `shouldBe` bare "not-sent"
+        "a transaction whose fate is unknown, or never sent, is told as it is"
+        $ do
+            submissionOf (Entry identity SentUnknown [])
+                `shouldBe` bare "sent-unknown"
+            submissionOf (Entry identity NotSent [])
+                `shouldBe` bare "not-sent"
     it "the exit status of the library ends the write as its class" $
         map
             endingClass

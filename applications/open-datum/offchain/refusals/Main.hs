@@ -114,6 +114,13 @@ import Cardano.Tx.Build qualified as Tx
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Tracer (nullTracer)
 
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , checkBundle
+    , decodeBundle
+    , decodeTransactionEnvelope
+    )
 import Singular.Application.OpenDatum.Requests.Fold
     ( openDatumApplication
     )
@@ -135,13 +142,6 @@ import Singular.Application.OpenDatum.Requests.Script qualified as Request
 import Singular.CLI.Payload (readPayloadFile)
 import Singular.CLI.Steps (renderRefusal, scriptSource)
 import Singular.Registry.Blueprint (loadBlueprint)
-import Singular.Registry.Bundle
-    ( Bundle (..)
-    , BundleTransaction (..)
-    , checkBundle
-    , decodeBundle
-    , decodeTransactionEnvelope
-    )
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence (Evidenced (..), NoWitness)

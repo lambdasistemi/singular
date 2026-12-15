@@ -16,8 +16,7 @@ import Cardano.Ledger.Api.Tx.Body
     )
 import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut, valueTxOutL)
 import Cardano.Ledger.BaseTypes
-    ( Network (Testnet)
-    , SlotNo (..)
+    ( SlotNo (..)
     , StrictMaybe (..)
     )
 import Cardano.Ledger.Coin (Coin (..))
