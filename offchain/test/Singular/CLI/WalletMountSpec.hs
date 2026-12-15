@@ -19,22 +19,23 @@ module Singular.CLI.WalletMountSpec (spec) where
 
 import Cardano.Wallet.Tools.Wallet (walletVersion)
 import Control.Monad (forM_)
+import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson.Key qualified as Key (fromString)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Version (showVersion)
-import Singular.CLI.Command
-    ( CLIError (..)
-    , Command (..)
-    , loadInvocationSources
-    , parseInvocation
-    , parseInvocationFrom
-    )
+import Singular.CLI.Command (CLIError (..), Command (..), loadInvocationSources, parseInvocation, parseInvocationFrom, singularVersion)
+import Singular.CLI.Help (singularProgram)
 import Singular.CLI.Inspect (ReaderArgs (..))
-import Singular.CLI.Sources (Sources (..))
+import Singular.CLI.Options (Program)
+import Singular.CLI.Sources (Sources (..), configFromValue)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
+
+program :: Program
+program = singularProgram singularVersion
 
 -- | A registry inspect that names its registry and no chain setting.
 inspectLine :: [String]
@@ -100,9 +101,13 @@ spec = describe "the wallet command tree and its shared settings" $ do
         it "names the wallet library version beside Singular's own" $
             case parseInvocation [] ["--version"] of
                 Right (Help text, _) -> do
-                    length (lines text) `shouldSatisfy` (>= 2)
-                    text `shouldSatisfy` isInfixOf "cardano-wallet-tools"
-                    text `shouldSatisfy` isInfixOf (showVersion walletVersion)
+                    -- Singular's own identity, then the wallet library's: its
+                    -- release and the commit it was built from. Whether the
+                    -- commit is stamped is a property of the packaged
+                    -- program, held by the wallet help equality check.
+                    drop 1 (lines text)
+                        `shouldBe` ["cardano-wallet-tools " <> showVersion walletVersion]
+                    showVersion walletVersion `shouldSatisfy` isInfixOf "-commit-"
                 other -> expectationFailure (show (fmap fst other))
     describe "the network and the provider of a registry command" $ do
         it "come from the shared settings' variables" $
@@ -127,7 +132,8 @@ spec = describe "the wallet command tree and its shared settings" $ do
                         , "network-magic: 42"
                         ]
                     )
-                sources <- loadInvocationSources [] (inspectLine <> ["--wallet-config", file])
+                sources <-
+                    loadInvocationSources [] (inspectLine <> ["--wallet-config", file])
                 providerOf
                     (parseInvocationFrom sources (inspectLine <> ["--wallet-config", file]))
                     `shouldBe` Just provider
@@ -148,18 +154,13 @@ spec = describe "the wallet command tree and its shared settings" $ do
                         _ -> False
         forM_ removedKeys $ \key ->
             it ("the singular.json key " <> key <> " is refused by name") $
-                parseInvocationFrom
-                    ( Sources
-                        [ ("CWT_KOIOS_URL", "http://shared.example/api/v1")
-                        , ("CWT_NETWORK_MAGIC", "42")
-                        ]
-                        (Right [(key, "x")])
-                    )
-                    inspectLine
+                configFromValue
+                    program
+                    "singular.json"
+                    (object [Key.fromString key .= String "x"])
                     `shouldSatisfy` \case
-                        Left (RemovedSetting n) -> key `isInfixOf` n
-                        Left (ConfigRefused why) -> key `isInfixOf` why
-                        _ -> False
+                        Left why -> key `isInfixOf` why
+                        Right _ -> False
     describe "a registry command without the shared settings" $
         it "is refused" $
             parseInvocation [] inspectLine `shouldSatisfy` isLeft

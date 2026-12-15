@@ -43,37 +43,66 @@ strip() { sed -e 's/[[:space:]]*$//' ; }
 compared=0
 failures=0
 
-# compare PATH-WORDS...: one page of the tree, and below it
+# compare PATH-WORDS...: one page of the tree, and below it. The page of the
+# reference is read once and its status is looked at: a page that cannot be
+# read is a failure, never an empty list of commands.
 compare() {
   local label="${*:-}"
-  local ours theirs
-  ours="$scratch/ours"
-  theirs="$scratch/theirs"
-  if ! "$cwt" "$@" --help 2>"$scratch/cwt.err" | strip >"$theirs"; then
+  local theirs_page ours_page sub
+  if ! theirs_page=$("$cwt" "$@" --help 2>"$scratch/cwt.err"); then
     echo "setup: cwt $label --help failed" >&2
+    cat "$scratch/cwt.err" >&2
     failures=$((failures + 1))
     return
   fi
-  if ! "$singular" wallet "$@" --help 2>"$scratch/singular.err" |
-    sed -e 's/singular wallet/cwt/g' | strip >"$ours"; then
+  if ! ours_page=$("$singular" wallet "$@" --help 2>"$scratch/singular.err"); then
     echo "refused: singular wallet $label --help does not answer" >&2
     failures=$((failures + 1))
     return
   fi
+  seen+=("$label")
   compared=$((compared + 1))
-  if ! diff -u "$theirs" "$ours" >"$scratch/diff"; then
+  printf "%s\n" "$theirs_page" | strip >"$scratch/theirs"
+  printf "%s\n" "$ours_page" | sed -e "s/singular wallet/cwt/g" | strip >"$scratch/ours"
+  if ! diff -u "$scratch/theirs" "$scratch/ours" >"$scratch/diff"; then
     echo "differs: singular wallet $label --help is not cwt $label --help" >&2
     cat "$scratch/diff" >&2
     failures=$((failures + 1))
   fi
-  local sub
   while read -r sub; do
     [ -n "$sub" ] || continue
     compare "$@" "$sub"
-  done < <("$cwt" "$@" --help | commands_of)
+  done <<<"$(printf "%s\n" "$theirs_page" | commands_of)"
 }
 
+seen=()
 compare
+# the pages the tree is known to have must all have been reached
+for required in "" seal sign-tx "bundle" "bundle check" create address sign submit send; do
+  found=no
+  for page in "${seen[@]}"; do [ "$page" = "$required" ] && found=yes; done
+  if [ "$found" = no ]; then
+    echo "setup: the page of '$required' was not discovered from cwt" >&2
+    failures=$((failures + 1))
+  fi
+done
+# the program names the wallet library it embeds, and the commit is the one
+# the project pins: a missing stamp is a failure
+pinned=$(awk '/location: https:\/\/github.com\/lambdasistemi\/cardano-wallet-tools/ { getline; print $2 }' "$root/offchain/cabal.project")
+if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "setup: no pinned cardano-wallet-tools commit in offchain/cabal.project" >&2
+  exit 2
+fi
+identity=$("$singular" --version | sed -n 2p)
+if [[ "$identity" != "cardano-wallet-tools "*"-commit-$pinned" ]]; then
+  echo "refused: singular --version does not name the wallet library at the pinned commit $pinned: '$identity'" >&2
+  failures=$((failures + 1))
+fi
+mounted=$("$singular" wallet --version)
+if [[ "$mounted" != *"-commit-$pinned" ]]; then
+  echo "refused: singular wallet --version does not name the pinned commit $pinned: '$mounted'" >&2
+  failures=$((failures + 1))
+fi
 if [ "$compared" -lt 8 ]; then
   echo "setup: only $compared pages were discovered from cwt; the tree has at least 8" >&2
   exit 2

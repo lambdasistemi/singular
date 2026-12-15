@@ -26,9 +26,20 @@ cat >"$scratch/silent" <<SILENT
 #!/usr/bin/env bash
 exit 2
 SILENT
-chmod +x "$scratch/altered" "$scratch/silent"
+# a singular whose wallet library carries no commit stamp
+cat >"$scratch/unstamped" <<UNSTAMPED
+#!/usr/bin/env bash
+"$singular" "\$@" | sed -e 's/-commit-[0-9a-f]*/-commit-unknown/'
+UNSTAMPED
+# a reference whose bundle page cannot be read
+cat >"$scratch/partial" <<PARTIAL
+#!/usr/bin/env bash
+case "\$*" in "bundle --help") exit 3 ;; esac
+exec "$cwt" "\$@"
+PARTIAL
+chmod +x "$scratch/altered" "$scratch/silent" "$scratch/unstamped" "$scratch/partial"
 
-for control in altered silent; do
+for control in altered silent unstamped; do
   if SINGULAR="$scratch/$control" CWT="$cwt" bash "$check" "$root" >"$scratch/out" 2>&1; then
     echo "control failed: the check passed a $control program" >&2
     cat "$scratch/out" >&2
@@ -36,3 +47,8 @@ for control in altered silent; do
   fi
   echo "control: the $control program is refused"
 done
+if SINGULAR="$singular" CWT="$scratch/partial" bash "$check" "$root" >"$scratch/out" 2>&1; then
+  echo "control failed: the check passed a reference whose bundle page cannot be read" >&2
+  exit 1
+fi
+echo "control: a reference whose bundle page cannot be read is refused"
