@@ -109,15 +109,32 @@ spec :: Spec
 spec = describe "a registry given by its address" $ do
     forM_ verbs $ \(verb, base) -> describe ("open-datum " <> verb) $ do
         it
-            "is named by --registry alone, which gives the state token and the network"
-            $ told base [("--registry", devnetAddress)] [] []
+            "is named by --registry, which gives the state token; the network is a shared setting"
+            $ told
+                base
+                [("--registry", devnetAddress), ("--network-magic", "42")]
+                []
+                []
                 `shouldBe` Right (tokenText, 42)
-        it "is named by the variable SINGULAR_REGISTRY alone" $
-            told base [] [("SINGULAR_REGISTRY", devnetAddress)] []
+        it
+            "is named by the variable SINGULAR_REGISTRY, with the shared network setting" $
+            told
+                base
+                []
+                [("SINGULAR_REGISTRY", devnetAddress), ("CWT_NETWORK_MAGIC", "42")]
+                []
                 `shouldBe` Right (tokenText, 42)
-        it "is named by the key registry of the settings file alone" $
-            told base [] [] [("registry", devnetAddress)]
+        it
+            "is named by the key registry of the settings file, with the shared network setting" $
+            told
+                base
+                []
+                [("CWT_NETWORK_MAGIC", "42")]
+                [("registry", devnetAddress)]
                 `shouldBe` Right (tokenText, 42)
+        it "is refused with no network setting, naming the missing setting" $
+            told base [("--registry", devnetAddress)] [] []
+                `refusedWith` ["--network-magic"]
         it
             "is read with a state token and a network magic that are the address's"
             $ told
@@ -152,9 +169,14 @@ spec = describe "a registry given by its address" $ do
                 []
                 [("state-token", policyHex <> "." <> replicate 64 '0')]
                 `refusedWith` [tokenText, replicate 64 '0']
-        it "reads an address of another network with the magic it names" $
-            told base [("--registry", preprodAddress)] [] []
-                `shouldBe` Right (tokenText, 1)
+        it
+            "is refused when its network is not the one the shared settings name, naming both" $
+            told
+                base
+                [("--registry", preprodAddress), ("--network-magic", "42")]
+                []
+                []
+                `refusedWith` ["singular_preprod", "42"]
         it
             "is refused with a word that is not an address, by what is wrong with it"
             $ do

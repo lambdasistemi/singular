@@ -55,7 +55,7 @@ import Cardano.Wallet.Tools.Ledger.Envelope
     , witnessEnvelope
     )
 import Control.Exception (finally)
-import Control.Monad (forM, forM_)
+import Control.Monad (forM, forM_, unless)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -358,7 +358,9 @@ spec =
                             =<< BS.readFile receiptPath
                     let steps = submissionSteps receipt
                         cases = map (textAt "case") steps
-                    code `shouldBe` ExitFailure 11
+                    unless (code == ExitFailure 11) $
+                        expectationFailure
+                            ("exit " <> show code <> ", receipt " <> show (Aeson.encode receipt))
                     textAt "outcome" receipt `shouldBe` Just "ledger-refusal"
                     -- the refused step is the first, and it is rejected, with the
                     -- node's own words; no step is included
@@ -376,7 +378,7 @@ spec =
                     -- says included
                     let claimedIncluded =
                             map
-                                ( \step -> case step of
+                                ( \case
                                     Aeson.Object o ->
                                         Aeson.Object
                                             (KeyMap.insert "case" (Aeson.String "included") o)
