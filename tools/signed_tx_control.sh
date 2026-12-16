@@ -17,12 +17,17 @@ shift
 [ "${1:-}" = "--" ] && shift
 ghc_flags=("$@")
 signing="$root/offchain/singular-ledger-provider/src/Singular/Registry/Signing.hs"
+wallet="$root/offchain/singular-ledger-provider/src/Singular/Registry/Wallet.hs"
 fixtures="$root/offchain/signed-tx-control"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 [ -f "$signing" ] || {
   echo "SETUP-FAIL: no $signing" >&2
+  exit 2
+}
+[ -f "$wallet" ] || {
+  echo "SETUP-FAIL: no $wallet" >&2
   exit 2
 }
 
@@ -43,6 +48,9 @@ prepare_tree() {
   mkdir -p "$scratch/$tree/Singular/Registry"
   cp "$signing" "$scratch/$tree/Singular/Registry/Signing.hs"
   chmod u+w "$scratch/$tree/Singular/Registry/Signing.hs"
+  # Signing imports the wallet module: a refusal means nothing if its
+  # imports are not found.
+  cp "$wallet" "$scratch/$tree/Singular/Registry/Wallet.hs"
 }
 prepare_tree real
 prepare_tree broken

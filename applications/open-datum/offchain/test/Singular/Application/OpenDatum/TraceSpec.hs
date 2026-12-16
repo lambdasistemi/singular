@@ -266,7 +266,7 @@ commands =
         , "--network-magic"
         , "42"
         ]
-    wallet = ["--wallet-skey", "/keys/payment.skey"]
+    wallet = ["--signing-key", "/keys/payment.skey"]
 
 controls :: Spec
 controls = describe "the tracing controls on every command" $ do
@@ -919,7 +919,7 @@ entryPoint = describe "the receipt under every tracing setting" $ do
                     [ "fold"
                     , "--pending"
                     , replicate 64 'a' <> "#0"
-                    , "--wallet-skey"
+                    , "--signing-key"
                     , dir </> "none.skey"
                     , "--state-token"
                     , spelledToken
@@ -964,7 +964,7 @@ entryPoint = describe "the receipt under every tracing setting" $ do
                     [ "fold"
                     , "--pending"
                     , replicate 64 'a' <> "#0"
-                    , "--wallet-skey"
+                    , "--signing-key"
                     , dir </> "none.skey"
                     , "--state-token"
                     , spelledToken
@@ -1122,7 +1122,7 @@ setupRecut = describe "(#416) tracing setup re-cut" $ do
                     [ "fold"
                     , "--pending"
                     , replicate 64 'a' <> "#0"
-                    , "--wallet-skey"
+                    , "--signing-key"
                     , dir </> "none.skey"
                     , "--state-token"
                     , spelledToken

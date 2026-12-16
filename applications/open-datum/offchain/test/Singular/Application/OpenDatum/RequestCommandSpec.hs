@@ -221,7 +221,7 @@ node =
     ]
 
 keyFile :: [String]
-keyFile = ["--wallet-skey", "alice.skey"]
+keyFile = ["--signing-key", "alice.skey"]
 
 aToken :: String
 aToken = replicate 56 'a' <> "." <> replicate 64 'b'
@@ -1214,7 +1214,7 @@ recordingEnv rig = answeringAfter rig 0 False
 
 runKeyed :: Rig -> Env -> FilePath -> String -> [String] -> IO Run
 runKeyed rig env keyPath label line =
-    runVia rig env "registry" label (line <> ["--wallet-skey", keyPath])
+    runVia rig env "registry" label (line <> ["--signing-key", keyPath])
 
 interruptionRows :: Spec
 interruptionRows = describe "an interrupted command" $

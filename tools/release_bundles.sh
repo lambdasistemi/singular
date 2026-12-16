@@ -58,3 +58,35 @@ native_system() {
     *) echo "unknown-$(uname -s)-$(uname -m)" ;;
   esac
 }
+
+# Every release after LAST_WITHOUT_WALLET_IDENTITY names the wallet library it
+# embeds on a second line of --version, with the commit it was built from
+# (#691). The programs of the releases up to it print their own line only,
+# and stay valid as published.
+# shellcheck disable=SC2034
+LAST_WITHOUT_WALLET_IDENTITY="1.2.0"
+
+# wallet_identity_required VERSION: succeeds when a release of this version names
+# the wallet library in --version.
+wallet_identity_required() {
+  version_after "$1" "$LAST_WITHOUT_WALLET_IDENTITY"
+}
+
+# version_identity_ok PROGRAM RELEASE COMMIT PRINTED: succeeds when the whole of
+# what `PROGRAM --version` printed is its own line, `PROGRAM RELEASE (commit
+# COMMIT)`, then the wallet library's, `cardano-wallet-tools VERSION-commit-HEX`
+# (a release number of three numbers and a stamped 40-character commit: never
+# `-commit-unknown`, never absent, never a third line).
+# The own line alone is accepted for the programs that do not embed the library
+# (devnet) and for a release published before the line existed.
+version_identity_ok() {
+  local program=$1 release=$2 commit=$3 printed=$4 count
+  count=$(printf '%s\n' "$printed" | wc -l)
+  [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "$program $release (commit $commit)" ] || return 1
+  if [ "$count" -eq 1 ]; then
+    [ "$program" = devnet ] || ! wallet_identity_required "$release"
+    return
+  fi
+  [ "$program" != devnet ] && [ "$count" -eq 2 ] \
+    && [[ "$(printf '%s\n' "$printed" | sed -n 2p)" =~ ^cardano-wallet-tools\ [0-9]+\.[0-9]+\.[0-9]+-commit-[0-9a-f]{40}$ ]]
+}

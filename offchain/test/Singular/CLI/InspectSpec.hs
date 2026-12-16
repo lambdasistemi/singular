@@ -300,7 +300,7 @@ spec = describe "inspect a registry key without a signer" $ do
             document <- either fail pure (eitherDecodeStrict' out)
             field "answer" document `shouldBe` Just (String "active")
             field "sessionEvidence" document `shouldBe` Just Null
-    forM_ ["--wallet-skey", "--vault", "--wallet-address"] $ \flag ->
+    forM_ ["--signing-key", "--signing-key-vault", "--wallet-address"] $ \flag ->
         it ("refuses the signer setting " <> flag <> " before reading it") $
             withReader $ \line _ _ _ ->
                 parseCommand (line <> [flag, "unread-file"])
@@ -725,6 +725,8 @@ inspectPolicy json policy = withRig $ \rig -> do
             , T.unpack address
             , "--koios-url"
             , "http://fixture.invalid"
+            , "--network-magic"
+            , "42"
             , "--key"
             , "my-key"
             ]
@@ -836,6 +838,8 @@ withReaderHolding use = withRig $ \rig -> do
             , T.unpack address
             , "--koios-url"
             , "http://fixture.invalid"
+            , "--network-magic"
+            , "42"
             , "--key"
             , "my-key"
             ]
@@ -1101,6 +1105,8 @@ inspectAfter followed served created stateRows = do
         , T.unpack (createdAddress created)
         , "--koios-url"
         , T.unpack url
+        , "--network-magic"
+        , "42"
         , "--key"
         , "my-key"
         , "--json"

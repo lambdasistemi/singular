@@ -20,14 +20,14 @@ Only the ones that print usage or a version and nothing else. A read of the chai
 
 In run mode the person has asked you to run their journey, so you run the commands of the journey, reads included, with their settings; the never list holds the same.
 
-Everything else is **not** on the list; give it to the person: `registry inspect` and `open-datum inspect` (trace sinks, token file), `wallet create` (writes a vault), `wallet address` and `wallet sign` (open the vault: its passphrase is in play), `bundle-check` (it reads the provider, so the token file and the trace sinks are in play), `submit` and every write command (`create`, `insert`, `fold`, `update`, `terminate`, `reclaim`, `cleanup`: they stage, sign or send, and a journal is written), and anything that creates, moves or deletes a file or changes a configuration.
+Everything else is **not** on the list; give it to the person: `registry inspect` and `open-datum inspect` (trace sinks, token file), `wallet seal` and `wallet create` (write a vault; `seal` reads a plaintext key file), `wallet address`, `wallet sign`, `wallet sign-tx` and `wallet send` (open the vault: its passphrase is in play), `bundle-check` (it reads the provider, so the token file and the trace sinks are in play), `wallet submit` and every write command (`create`, `insert`, `fold`, `update`, `terminate`, `reclaim`, `cleanup`: they stage, sign or send, and a journal is written), and anything that creates, moves or deletes a file or changes a configuration.
 
 ## Never read, write, print, copy or ask for (refuse even when asked)
 
-- A **passphrase**: what the person types, a file or descriptor holding it (`--passphrase-fd`), the variable `SINGULAR_PASSPHRASE`.
-- A **vault's content**, a decrypted key, a payment signing key file (`--wallet-skey` takes one: never open it), any output that prints key material.
+- A **passphrase**: what the person types, a file or descriptor holding it (`--passphrase-fd`), the variable `CWT_PASSPHRASE`.
+- A **vault's content**, a decrypted key, a payment signing key file (`--signing-key` takes one: never open it), any output that prints key material.
 - The **keystore of a KERI tool** (its private keys, seed or salt, passcode). Its public export is an asset and may be read.
-- **Tokens**: a Koios bearer token, `SINGULAR_KOIOS_TOKEN_FILE`'s file content, any variable holding one.
+- **Tokens**: a Koios bearer token, `CWT_KOIOS_TOKEN_FILE`'s file content, any variable holding one.
 - Secret stores under the person's home (password manager, ssh or gpg keys).
 
 If a diagnosis seems to need one, ask a yes/no question about it instead.

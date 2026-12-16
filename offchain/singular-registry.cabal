@@ -84,7 +84,6 @@ library
     Singular.Registry.Blueprint.Load
     Singular.Registry.Blueprint.Params
     Singular.Registry.Blueprint.Schema
-    Singular.Registry.BundleInspection
     Singular.Registry.Capabilities
     Singular.Registry.Config
     Singular.Registry.Config.Application
@@ -173,7 +172,6 @@ library registry-cli
     Singular.CLI.ManagedState
     Singular.CLI.Options
     Singular.CLI.Packaged
-    Singular.CLI.Passphrase
     Singular.CLI.Payload
     Singular.CLI.Plan
     Singular.CLI.Promise
@@ -186,15 +184,15 @@ library registry-cli
     Singular.CLI.RegistryReading
     Singular.CLI.Root
     Singular.CLI.Session
-    Singular.CLI.Sign
     Singular.CLI.Sources
     Singular.CLI.State
     Singular.CLI.Steps
-    Singular.CLI.Submit
     Singular.CLI.Trace
     Singular.CLI.TrieTrace
-    Singular.CLI.Vault
     Singular.CLI.Version
+    Singular.CLI.WalletMount
+    Singular.CLI.WriteSubmit
+    Singular.Registry.BundleInspection
 
   autogen-modules: Paths_singular_registry
   other-modules:
@@ -204,14 +202,16 @@ library registry-cli
   build-depends:
     , aeson
     , aeson-pretty
-    , age
     , base                              >=4.14 && <5
     , base16-bytestring
     , bech32
     , bytestring
     , cardano-crypto-class
+    , cardano-ledger-allegra
+    , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
+    , cardano-ledger-conway
     , cardano-ledger-core
     , cardano-ledger-mary
     , cardano-slotting
@@ -219,22 +219,22 @@ library registry-cli
     , containers
     , contra-tracer
     , contra-tracer-contrib
-    , crypton
     , directory
     , filepath
-    , memory
     , microlens
     , mts:mpf-write
     , opt-env-conf                      ^>=0.13
     , path
     , plutus-core
+    , cardano-wallet-tools
+    , cardano-wallet-tools:ledger
+    , cardano-wallet-tools:wallet
     , safe-coloured-text
     , singular-registry
     , singular-registry:koios-http
     , koios-ledger-provider
     , singular-ledger-provider
     , text
-    , transformers
     , time
     , unix
 
@@ -314,6 +314,7 @@ library koios-http
   visibility:       public
   hs-source-dirs:   koios-http/src
   exposed-modules:
+    Singular.Registry.LibrarySubmit
     Singular.Registry.Runner
     Singular.Registry.Terminal
 
@@ -321,8 +322,15 @@ library koios-http
     , aeson
     , base                              >=4.14 && <5
     , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
+    , cardano-ledger-core
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools:wallet
     , contra-tracer
+    , haskell-lockness
     , singular-registry
     , koios-ledger-provider
     , singular-ledger-provider
@@ -427,12 +435,11 @@ test-suite cage-tests
     Singular.CLI.InvocationSpec
     Singular.CLI.StateCommandSpec
     Singular.CLI.JournalTransitionsSpec
-    Singular.CLI.SignSpec
     Singular.CLI.BundleCheckSpec
-    Singular.CLI.SubmitSpec
+    Singular.CLI.WriteSubmitSpec
     Singular.CLI.TrieRefusalSpec
-    Singular.CLI.VaultSpec
     Singular.CLI.VersionSpec
+    Singular.CLI.WalletMountSpec
     Singular.PhaseLogFixture
     Singular.Provider.Koios.ProviderSpec
     Singular.Provider.Koios.PublicEvidenceSpec
@@ -444,8 +451,6 @@ test-suite cage-tests
     Singular.Registry.ContractTableSpec
     Singular.Registry.ReaderSpec
     Singular.Registry.BundleInspectionSpec
-    Singular.Registry.BundleSpec
-    Singular.Registry.SubmitSpec
     Singular.Registry.ChainedViewSpec
     Singular.Registry.ContractMemory
     Singular.Registry.ContractSuite
@@ -503,7 +508,6 @@ test-suite cage-tests
   build-depends:
     , aeson
     , aeson-pretty
-    , age
     , async
     , base                              >=4.14 && <5
     , base16-bytestring
@@ -524,11 +528,15 @@ test-suite cage-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools
+    , cardano-wallet-tools:ledger
+    , cardano-wallet-tools:wallet
     , case-insensitive
     , chain-follower
     , cborg
     , containers
     , contra-tracer
+    , haskell-lockness
     , crypton
     , directory
     , filepath
@@ -596,7 +604,6 @@ test-suite contract-tests
     , base
     , base16-bytestring
     , bytestring
-    , cardano-crypto-class
     , cardano-ledger-allegra
     , cardano-ledger-alonzo
     , cardano-ledger-api
@@ -646,7 +653,7 @@ test-suite e2e-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
-  hs-source-dirs:   e2e-test private-facade test-tags
+  hs-source-dirs:   e2e-test private-facade test-tags test
   main-is:          main.hs
   other-modules:
     Singular.Registry.E2E.Fixture
@@ -655,6 +662,7 @@ test-suite e2e-tests
     Singular.Registry.Private.Archive
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
+    Singular.Registry.SyntheticLedger
     Singular.Registry.Private.RawFacts
     Singular.Registry.Private.Source
     Singular.Registry.Private.TimePublication
@@ -667,6 +675,7 @@ test-suite e2e-tests
     , base16-bytestring
     , bytestring
     , cardano-diffusion:api
+    , cardano-crypto-class
     , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
@@ -680,6 +689,7 @@ test-suite e2e-tests
     , cardano-slotting
     , cardano-strict-containers
     , cardano-tx-tools:tx-build
+    , cardano-wallet-tools:ledger
     , case-insensitive
     , chain-follower
     , containers
@@ -691,6 +701,9 @@ test-suite e2e-tests
     , http-types
     , memory
     , microlens
+    , plutus-core
+    , plutus-ledger-api
+    , plutus-tx
     , ouroboros-consensus
     , ouroboros-consensus:cardano
     , ouroboros-consensus:protocol
@@ -731,21 +744,20 @@ executable singular
 
   ghc-options:      -threaded -with-rtsopts=-N
 
--- A test-harness tool for the packaged controls, never evidence: seals a
--- devnet key file into a wallet vault with the production sealing.
-executable vault-seal
+-- The documentation page of the mounted wallet tree, with the words
+-- @singular wallet@ for the invocation: docs/wallet.md must equal its output.
+executable wallet-docs
   import:           warnings
   default-language: GHC2021
-  hs-source-dirs:   test/vault-seal
+  hs-source-dirs:   test/wallet-docs
   main-is:          Main.hs
 
   build-depends:
-    , base                              >=4.14 && <5
-    , bytestring
-    , singular-ledger-provider
-    , singular-registry:registry-cli
+    , base                     >=4.14 && <5
+    , cardano-wallet-tools:wallet
+    , text
 
-  ghc-options:      -threaded -with-rtsopts=-N
+  ghc-options:      -threaded
 
 -- #828: the built devnet launcher, run as a process: it starts no chain for a help flag or an argument it does not read.
 test-suite devnet-argument-tests

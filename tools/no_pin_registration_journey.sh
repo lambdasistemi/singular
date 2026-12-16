@@ -68,7 +68,7 @@ prepare_extra_funding() {
   actors+=(erin)
   fund+=(--fund-skey "$work/actors/erin/cwd/erin.skey")
   bundle_address="$(env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
-    "$singular" wallet create --vault "$work/actors/alice/cwd/bundle.vault" \
+    "$singular" wallet create --out "$work/actors/alice/cwd/bundle.vault" \
     --network-magic 42 --passphrase-fd 3 3<<<'journey bundle signer')"
   fund+=(--fund-address "$bundle_address:3:2000000000")
 }
@@ -212,21 +212,45 @@ leg="bundle submission"
   [ "$build_status" = 19 ]
   jq -e '.outcome == "waiting-for-signatures"' "$receipts/bundle-build.json" >/dev/null
   env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
-    "$timeout_bin" 900 "$singular" wallet sign booking.json --vault bundle.vault \
+    "$timeout_bin" 900 "$singular" wallet sign booking.json --signing-key-vault bundle.vault \
     --out bundle-witnesses --passphrase-fd 3 3<<<'journey bundle signer' \
     >"$receipts/bundle-sign.out" 2>"$receipts/bundle-sign.err"
   env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
-    "$timeout_bin" 900 "$singular" submit booking.json --witnesses bundle-witnesses "${node[@]}" \
+    "$timeout_bin" 900 "$singular" wallet submit booking.json --witnesses bundle-witnesses "${node[@]}" \
     >"$receipts/bundle-submit.json" 2>"$receipts/bundle-submit.err"
 )
 bundle_tx="$(jq -er '.transactions[0].identity' "$work/actors/alice/cwd/booking.json")"
 view_tx bundle-submit "$bundle_tx"
-check "submit sends and observes the transaction built by insert and signed by wallet sign" \
-  jq -e --arg tx "$bundle_tx" '.outcome == "success" and (.submissions | length) == 1 and .submissions[0].identity == $tx and .submissions[0].how == "sent" and .submissions[0].chainPoint != null and .submissions[0].confirmations > 0' "$receipts/bundle-submit.json"
+check "wallet submit sends and observes the transaction built by insert and signed by wallet sign" \
+  jq -e --arg tx "$bundle_tx" '.outcome == "success" and (.transactions | length) == 1 and .transactions[0].identity == $tx and .transactions[0].outcome == "confirmed" and .transactions[0].how == "sent" and .transactions[0].chainPoint != null and .transactions[0].confirmations > 0' "$receipts/bundle-submit.json"
 check "the chain independently holds that same transaction" \
   jq -e --arg tx "$bundle_tx" '.id == $tx' "$chain_dir/bundle-submit.tx.json"
 control "a different transaction is not the submitted booking" \
   jq -e --arg tx "$(printf '%064d' 0)" '.id == $tx' "$chain_dir/bundle-submit.tx.json"
+
+# ------------------------------------------------------------------
+# A payment by the shared wallet command, on the same chain
+# ------------------------------------------------------------------
+leg="wallet send"
+send_amount=5000000
+send_payee="$(env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
+  "$singular" wallet create --out "$work/actors/alice/cwd/payee.vault" \
+  --network-magic 42 --passphrase-fd 3 3<<<'journey payee')"
+(
+  cd "$work/actors/alice/cwd"
+  env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
+    "$timeout_bin" 900 "$singular" wallet send --to "$send_payee $((send_amount / 1000000)) ada" --yes \
+    --signing-key-vault bundle.vault --passphrase-fd 3 "${node[@]}" \
+    3<<<'journey bundle signer' >"$receipts/wallet-send.out" 2>"$receipts/wallet-send.err"
+)
+send_tx="$(cat "$receipts/wallet-send.out")"
+check "wallet send prints the identity of the transaction it sent" \
+  grep -Eq '^[0-9a-f]{64}$' "$receipts/wallet-send.out"
+view_tx wallet-send "$send_tx"
+check "the chain holds the payment to the payee, for the amount asked" \
+  paid_to "$chain_dir/wallet-send.tx.json" "$send_payee" "$send_amount"
+control "a payment of another amount is not what the chain holds" \
+  paid_to "$chain_dir/wallet-send.tx.json" "$send_payee" "$((send_amount + 1))"
 
 # ------------------------------------------------------------------
 # 2. Alice books three keys
@@ -314,8 +338,8 @@ cat "$listings/bob-before-fold.txt"
 
 # Both readers start from the address alone in empty, signer-free directories.
 registry="$(field create-first .registry)"
-read_command read-neutral-live "$singular" registry inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
-read_command read-app-live "$open_datum" inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
+read_command read-neutral-live "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-app-live "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
 
 # A different registry has a live holding at the same application address
 # while the first key is read. Count that coexistence from the chain, and the
@@ -330,7 +354,7 @@ as alice book-other-registry "$open_datum" insert --blueprint plutus.json \
 as bob fold-other-registry "$open_datum" fold --blueprint plutus.json \
   --state-token "$later_token" --pending "$(field book-other-registry .pending)"
 view_unspent reading-with-other-holdings
-read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
+read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
 check "a known live key uses one measured asset query beside another registry's holdings; altered counts and foreign holdings fail" \
   reading_evidence measurement
 
@@ -357,7 +381,7 @@ public_pending="$(jq -er --arg sp "$state_policy" --arg active "$active_name" --
     | select(any(.assets[]; .policy == $sp and .name == $active and .quantity == 1))]
   | if length == 1 then .[0].ref else error("no unique public termination request") end' "$chain_dir/after-termination-booking.unspent.json")"
 check "the termination request found on chain is the one the controller booked" equal "$public_pending" "$(field terminate .pending)"
-read_command read-app-pending "$open_datum" inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
+read_command read-app-pending "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
 
 # Bob uses a fresh process home and working directory with only copies of
 # his own key and the public release. Neither Alice's files nor Bob's earlier
@@ -370,10 +394,10 @@ as bob-public termination-fold "$open_datum" fold --blueprint plutus.json \
   --state-token "$token" --pending "$public_pending"
 view_tx termination-fold "$(tx_of termination-fold fold)"
 view_unspent after-termination-fold
-read_command read-neutral-terminal "$singular" registry inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
-read_command read-app-terminal "$open_datum" inspect --registry "$registry" --key journey-fold --koios-url "$provider_url"
-read_command read-neutral-never "$singular" registry inspect --registry "$registry" --key journey-never-registered --koios-url "$provider_url"
-read_command read-app-never "$open_datum" inspect --registry "$registry" --key journey-never-registered --koios-url "$provider_url"
+read_command read-neutral-terminal "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-app-terminal "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-neutral-never "$singular" registry inspect --registry "$registry" --key journey-never-registered "${node[@]}"
+read_command read-app-never "$open_datum" inspect --registry "$registry" --key journey-never-registered "${node[@]}"
 check "no unspent output carries the terminated key's active token" \
   none_unspent_with "$chain_dir/after-termination-fold.unspent.json" "$state_policy" "$active_name"
 control "the live state token is not a burned active token" \

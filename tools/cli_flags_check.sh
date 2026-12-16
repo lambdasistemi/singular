@@ -7,16 +7,16 @@
 #
 #   * the binaries: the commands `singular --help` and `open-datum --help`
 #     name in their "All commands" table, and for each the settings its own
-#     help lists (`singular registry COMMAND --help`, `singular submit
-#     --help`, `singular wallet VERB --help`, `singular registry create
-#     --help`; `open-datum COMMAND --help`). A command's flags are the
+#     help lists (`singular registry COMMAND --help`; `open-datum COMMAND
+#     --help`). The `singular wallet` tree is the wallet library's: its pages
+#     are held equal to the library's own by wallet_help_equality.sh, and its
+#     documentation is the generated docs/wallet.md. A command's flags are the
 #     `option:` and `switch:` entries of its "Available settings"; the help
 #     and version switches belong to no command. The write commands are those
-#     whose help lists --wallet-skey.
+#     whose help lists --signing-key.
 #   * the documentation: the settings table of docs/singular-node.md, one
 #     row per flag naming the commands that take it, and every
-#     `singular registry WORD ...`, `singular wallet WORD ...`,
-#     `singular submit ...` and `open-datum WORD ...`
+#     `singular registry WORD ...` and `open-datum WORD ...`
 #     invocation on any Markdown page of the tree (docs, README, the release
 #     archive's run pages), however the binary is named: `singular`,
 #     `"$singular"`, a path ending in `/singular`; `open-datum`,
@@ -84,14 +84,15 @@ fi
 
 # The commands a program's overview names, one per line: the "All commands:"
 # table lists `PROGRAM WORDS  summary` rows. singular's registry commands are
-# named `registry create`, its wallet verbs `wallet VERB`, and `submit`
-# as itself; open-datum lists its seven flat verbs.
+# named `registry create`, its other commands by their own word, and its
+# `wallet` tree left to the library; open-datum lists its seven flat verbs.
 overview_commands() {
   awk -v prog="$1" '
     /^All commands:/ { t = 1; next }
     t && /^$/ { exit }
     t && $1 == prog {
-      if (prog == "singular" && ($2 == "registry" || $2 == "wallet")) print $2 " " $3
+      if (prog == "singular" && $2 == "wallet") next
+      if (prog == "singular" && $2 == "registry") print $2 " " $3
       else print $2
     }
   '
@@ -140,7 +141,7 @@ for c in "${singular_commands[@]}"; do
   fi
 done
 sort -u -o "$scratch/singular.pairs" "$scratch/singular.pairs"
-mapfile -t singular_writes < <(grep ' --wallet-skey$' "$scratch/singular.pairs" | sed 's/ --wallet-skey$//' | sort -u)
+mapfile -t singular_writes < <(grep ' --signing-key$' "$scratch/singular.pairs" | sed 's/ --signing-key$//' | sort -u)
 
 "$open_datum" --help >"$scratch/help.opendatum" 2>&1 || {
   echo "SETUP-FAIL: '$open_datum --help' exited non-zero" >&2
@@ -162,7 +163,7 @@ for c in "${od_commands[@]}"; do
   fi
 done
 sort -u -o "$scratch/opendatum.pairs" "$scratch/opendatum.pairs"
-mapfile -t od_writes < <(grep ' --wallet-skey$' "$scratch/opendatum.pairs" | sed 's/ --wallet-skey$//' | sort -u)
+mapfile -t od_writes < <(grep ' --signing-key$' "$scratch/opendatum.pairs" | sed 's/ --signing-key$//' | sort -u)
 
 # Namespaced triples "BIN CMD FLAG" for the comparison.
 : >"$scratch/help.pairs"
@@ -283,8 +284,8 @@ while IFS= read -r row; do
       [ -n "$ticked" ] || continue
       inner=${ticked#\`}
       inner=${inner%\`}
-      # qualified `singular registry create` or `open-datum insert`, else plain `create`;
-      # every word after the binary is the command's name, so the wallet
+      # every word after the binary is the command's name, so a registry
+      # command keeps its group word
       # verbs `singular wallet create` keep their group word
       if [[ "$inner" == *" "* ]]; then
         bin=${inner%% *}
@@ -397,11 +398,11 @@ for page in "${pages[@]}"; do
       }
       {
         if (cmd != "") { acc = acc " " $0; if ($0 !~ /\\[[:space:]]*$/) flush(); next }
-        if (match($0, /(^|[^A-Za-z0-9_-])("?[$][{]?singular[}]?"?|[A-Za-z0-9_.~\/-]*singular)[ \t]+((registry|wallet|state)[ \t]+[a-z][a-z-]*|submit)/) && substr($0, RSTART + RLENGTH, 1) !~ /[a-z-]/) {
+        if (match($0, /(^|[^A-Za-z0-9_-])("?[$][{]?singular[}]?"?|[A-Za-z0-9_.~\/-]*singular)[ \t]+((registry|state)[ \t]+[a-z][a-z-]*)/) && substr($0, RSTART + RLENGTH, 1) !~ /[a-z-]/) {
           m = substr($0, RSTART, RLENGTH)
           n = split(m, w, /[ \t]+/)
           verb = w[n]
-          if (w[n-1] == "registry" || w[n-1] == "wallet" || w[n-1] == "state") verb = w[n-1] " " verb
+          if (w[n-1] == "registry" || w[n-1] == "state") verb = w[n-1] " " verb
           vstart = RSTART + RLENGTH - length(verb)
           pre = substr($0, 1, vstart-1)
           tmp = pre
@@ -490,7 +491,7 @@ for page in "${pages[@]}"; do
       status=1
       continue
     fi
-    version=$("$bin" --version | awk '{ print $2 }')
+    version=$("$bin" --version | awk 'NR == 1 { print $2 }')
     tail -n +3 "$scratch/quote.actual" | sed "s/${version//./\\.}/VERSION/g" >"$scratch/quote.expected"
     if ! diff -u "$scratch/quote.expected" "$file" >"$scratch/quote.diff"; then
       echo "$rel:$line: the quoted help for '$words' differs from what the program prints (- program, + page):" >&2

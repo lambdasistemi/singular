@@ -30,7 +30,7 @@ Write the file and give it to `insert`, with no schema setting:
 
 ```sh
 echo '{"answer": 42}' > payload.json
-open-datum insert --key alice --payload payload.json --vault alice.vault
+open-datum insert --key alice --payload payload.json --signing-key-vault alice.vault
 ```
 
 Supply the registry, blueprint and provider settings as described in the

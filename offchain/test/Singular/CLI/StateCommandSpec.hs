@@ -55,6 +55,7 @@ import Cardano.Ledger.Mary.Value
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle (Bundle (..), decodeBundle)
 import Control.Concurrent
     ( newEmptyMVar
     , putMVar
@@ -146,7 +147,6 @@ import Singular.Provider.Koios.FakeServer
 import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Blueprint (loadBlueprint)
-import Singular.Registry.Bundle (Bundle (..), decodeBundle)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence
@@ -238,10 +238,10 @@ node =
     ]
 
 keyFile :: [String]
-keyFile = ["--wallet-skey", "alice.skey"]
+keyFile = ["--signing-key", "alice.skey"]
 
 vaultFile :: [String]
-vaultFile = ["--vault", "alice.vault"]
+vaultFile = ["--signing-key-vault", "alice.vault"]
 
 stateCreate :: [String] -> [String]
 stateCreate rest = ["registry", "create"] <> node <> policyArgs <> rest
@@ -311,7 +311,7 @@ parserRows = describe "the command line" $ do
             `shouldBe` Just ("missing", "--blueprint")
     it "refuses two signers, naming the conflicting vault" $
         aboutRefusal (reading (stateCreate (keyFile <> vaultFile)))
-            `shouldBe` Just ("bad value", "--vault")
+            `shouldBe` Just ("bad value", "--signing-key-vault")
     it "refuses a setting the command does not take, naming it"
         $ forM_
             [ (["--fund-input", replicate 64 'b' <> "#0"], "--fund-input")

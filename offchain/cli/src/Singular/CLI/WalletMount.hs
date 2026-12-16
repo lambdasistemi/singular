@@ -1,0 +1,241 @@
+{-# LANGUAGE LambdaCase #-}
+
+{- |
+Module      : Singular.CLI.WalletMount
+Description : The wallet command tree of cardano-wallet-tools, mounted under @wallet@
+License     : Apache-2.0
+
+@singular wallet@ is the wallet command tree of cardano-wallet-tools, mounted
+unchanged: the commands, flags, environment variables, configuration keys,
+help pages and exit statuses are the library's, and this module declares
+none of them. Singular only decides how its users invoke the tree (the
+words @singular wallet@, which a refusal and an example name) and hands the
+library the arguments after them.
+
+The same shared settings serve the registry commands: the network, the Koios
+provider are read by the library's own parser, from the flags, the @CWT_@
+variables and the wallet configuration file, and the values it resolves are
+the ones a registry command reads. No name of Singular's own reads them.
+-}
+module Singular.CLI.WalletMount
+    ( walletMountFor
+    , runWalletTree
+    , walletIdentityLine
+    , sharedFlags
+    , sharedEnvironment
+    , withEnvironment
+    ) where
+
+import Cardano.Wallet.Tools.Vault.Payload (IdentitySelector (..))
+import Cardano.Wallet.Tools.Wallet
+    ( ProviderSettings (..)
+    , WalletMount (..)
+    , defaultWalletMount
+    , runWallet
+    , walletChainBackend
+    , walletParser
+    , walletSummary
+    , walletVersion
+    , withWalletSettings
+    )
+import Cardano.Wallet.Tools.Wallet.Passphrase
+    ( PassphraseChoice (..)
+    , passphraseVariable
+    )
+import Cardano.Wallet.Tools.Wallet.Settings
+    ( SignerSource (..)
+    , providerSettingsParser
+    , signerSourceParser
+    )
+import Control.Applicative (optional)
+import Control.Exception (bracket)
+import Control.Monad (forM_, unless)
+import Data.Maybe (catMaybes, fromMaybe)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Version (showVersion)
+import OptEnvConf
+    ( allOrNothing
+    , command
+    , commands
+    , runParser
+    )
+import OptEnvConf.Args (parseArgs)
+import OptEnvConf.Capability (allCapabilities)
+import OptEnvConf.EnvMap qualified as EnvMap
+import OptEnvConf.Error (renderErrors)
+import OptEnvConf.Run (runParserOn)
+import System.Directory (doesFileExist)
+import System.Environment
+    ( getEnvironment
+    , setEnv
+    , unsetEnv
+    , withArgs
+    , withProgName
+    )
+import System.Exit (ExitCode)
+import Text.Colour (TerminalCapabilities (..), renderChunksText)
+
+{- | How a program mounts the tree: invoked as its name and @wallet@, with the
+canonical names alone. A prefix of the program's own for the variables
+would name every one of them again, the retired ones included.
+-}
+walletMountFor :: String -> WalletMount
+walletMountFor program =
+    defaultWalletMount{mountInvocation = program <> " wallet"}
+
+{- | The wallet library a program embeds, said next to the program's own
+identity: the release of the library and the commit it was built from.
+-}
+walletIdentityLine :: String
+walletIdentityLine = "cardano-wallet-tools " <> showVersion walletVersion
+
+{- | Run the tree on a command line that starts with @wallet@, in a program
+of this name, over this environment. The library reads the process's
+arguments, program name and environment, so they are made the ones given
+for the run and restored after it; it ends help, version and a command line
+it cannot read with an exit, which comes back as the status.
+-}
+runWalletTree
+    :: String -> [(String, String)] -> [String] -> IO ExitCode
+runWalletTree program environment args =
+    withEnvironment environment
+        . withProgName program
+        . withArgs args
+        $ do
+            wallet <-
+                runParser
+                    walletVersion
+                    walletSummary
+                    ( commands
+                        [command "wallet" walletSummary (walletParser mount)]
+                    )
+            backend <- walletChainBackend wallet
+            runWallet mount backend wallet
+  where
+    mount = walletMountFor program
+
+{- | Run an action with the process environment made exactly this, and
+restore the environment after it. For the packaged program, whose
+environment is the process's, nothing changes.
+-}
+withEnvironment :: [(String, String)] -> IO a -> IO a
+withEnvironment wanted act =
+    bracket getEnvironment replace (\_ -> replace wanted >> act)
+  where
+    replace target = do
+        current <- getEnvironment
+        forM_ current $ \(name, _) ->
+            unless (name `elem` map fst target) (unsetEnv name)
+        forM_ target $ \(name, value) ->
+            unless (null value) (setEnv name value)
+
+{- | The flags of the shared settings a registry command reads: the wallet
+configuration file and the network and provider settings.
+-}
+sharedFlags :: [String]
+sharedFlags =
+    providerFlags
+        <> ["--signing-key", "--signing-key-vault", "--vault-identity"]
+
+-- | The flags of the network and provider group, and the wallet configuration file.
+providerFlags :: [String]
+providerFlags =
+    [ "--wallet-config"
+    , "--koios-url"
+    , "--koios-token-file"
+    , "--network-time"
+    , "--network-magic"
+    ]
+
+-- | The flags of the signer group: the vault, its identity, and its passphrase descriptor.
+signerFlags :: [String]
+signerFlags =
+    [ "--signing-key"
+    , "--signing-key-vault"
+    , "--vault-identity"
+    , "--passphrase-fd"
+    ]
+
+{- | What the shared settings give a command line, as the variables of the
+shared settings: the library's own parser reads the flags of the line, the
+environment and the wallet configuration file, and what it resolves is said
+again as @CWT_KOIOS_URL@ and its neighbours, for the registry reading to
+find where it finds every standing setting. Nothing is said when the
+settings are not all there: the command's own reading then says which one
+is missing. A wallet configuration file that is named and is not there is
+refused, as the library refuses it.
+-}
+sharedEnvironment
+    :: String
+    -> [(String, String)]
+    -> [(String, Maybe String)]
+    -> Bool
+    -> IO (Either String [(String, String)])
+sharedEnvironment program environment flags signs = do
+    named <- case [path | ("--wallet-config", Just path) <- flags] of
+        path : _ -> pure (Just path)
+        [] -> pure (lookup "CWT_CONFIG_FILE" environment)
+    missing <- case named of
+        Just path -> not <$> doesFileExist path
+        Nothing -> pure False
+    if missing
+        then
+            pure . Left $
+                "the wallet configuration file does not exist: "
+                    <> fromMaybe "" named
+        else do
+            resolved <-
+                runParserOn
+                    allCapabilities
+                    Nothing
+                    ( withWalletSettings
+                        mount
+                        ( (,)
+                            <$> optional (allOrNothing providerSettingsParser)
+                            <*> if signs
+                                then optional signerSourceParser
+                                else pure Nothing
+                        )
+                    )
+                    (parseArgs line)
+                    (EnvMap.parse environment)
+                    Nothing
+            pure $ case resolved of
+                Right (provider, signer) ->
+                    Right (maybe [] said provider <> maybe [] saidSigner signer)
+                Left errors ->
+                    Left
+                        ( T.unpack
+                            ( T.strip
+                                ( renderChunksText
+                                    WithoutColours
+                                    (renderErrors errors)
+                                )
+                            )
+                        )
+  where
+    mount = walletMountFor program
+    line =
+        concat
+            [ [name, value]
+            | (name, Just value) <- flags
+            , name `elem` providerFlags <> (if signs then signerFlags else [])
+            ]
+    saidSigner = \case
+        SignerVault path choice identity ->
+            ("CWT_SIGNING_KEY_VAULT", path)
+                : [ ("CWT_VAULT_IDENTITY", T.unpack label)
+                  | Just (IdentitySelector label) <- [identity]
+                  ]
+                    <> [ (passphraseVariable, T.unpack (TE.decodeUtf8 bytes))
+                       | Just bytes <- [chosenVariable choice]
+                       ]
+        SignerKeyFile path -> [("CWT_SIGNING_KEY", path)]
+    said settings =
+        catMaybes
+            [ Just ("CWT_KOIOS_URL", koiosUrl settings)
+            , Just ("CWT_NETWORK_MAGIC", show (koiosMagic settings))
+            , (,) "CWT_KOIOS_TOKEN_FILE" <$> koiosTokenFile settings
+            , (,) "CWT_NETWORK_TIME" <$> koiosNetworkTime settings
+            ]

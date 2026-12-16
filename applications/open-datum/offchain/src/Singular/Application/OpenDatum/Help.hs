@@ -107,7 +107,7 @@ holdingLeaf terminating =
                     <> " --blueprint plutus.json \\"
                 , "    --state-token POLICY.NAME --holding TXID#IX \\"
                 , "    " <> preprodExample <> " \\"
-                , "    --vault alice.vault"
+                , "    --signing-key-vault alice.vault"
                     <> (if terminating then "" else " --payload new.json")
                 ]
             , leafNotes = exitStatuses
@@ -153,7 +153,7 @@ stateCreateLeaf =
             , leafExamples =
                 [ "open-datum create --blueprint plutus.json \\"
                 , "    " <> preprodExample <> " \\"
-                , "    --vault alice.vault"
+                , "    --signing-key-vault alice.vault"
                 ]
             , leafNotes = exitStatuses
             }
@@ -190,7 +190,7 @@ stateFoldLeaf =
                 [ "open-datum fold --blueprint plutus.json \\"
                 , "    --registry <address> --pending <txid>#<ix> \\"
                 , "    " <> preprodUrlExample <> " \\"
-                , "    --vault bob.vault"
+                , "    --signing-key-vault bob.vault"
                 ]
             , leafNotes = exitStatuses
             }
@@ -234,7 +234,7 @@ bookLeaf =
                 [ "open-datum insert --blueprint plutus.json \\"
                 , "    --registry <address> --key my-key --payload payload.json \\"
                 , "    " <> preprodUrlExample <> " \\"
-                , "    --vault alice.vault"
+                , "    --signing-key-vault alice.vault"
                 ]
             , leafNotes = exitStatuses
             }
@@ -270,7 +270,7 @@ reclaimLeaf =
                 [ "open-datum reclaim --blueprint plutus.json \\"
                 , "    --registry <address> --pending <txid>#<ix> \\"
                 , "    " <> preprodUrlExample <> " \\"
-                , "    --vault alice.vault"
+                , "    --signing-key-vault alice.vault"
                 ]
             , leafNotes = exitStatuses
             }
@@ -305,7 +305,7 @@ cleanupLeaf =
                 [ "open-datum cleanup --blueprint plutus.json \\"
                 , "    --registry <address> --pending <txid>#<ix> \\"
                 , "    " <> preprodUrlExample <> " \\"
-                , "    --vault bob.vault"
+                , "    --signing-key-vault bob.vault"
                 ]
             , leafNotes = exitStatuses
             }
@@ -436,7 +436,7 @@ inspectLeaf =
             , leafWord = Nothing
             , leafEnvironment = [environmentLog]
             , leafExamples =
-                [ "open-datum inspect --registry <address> --key my-key --koios-url https://preprod.koios.rest/api/v1"
+                [ "open-datum inspect --registry <address> --key my-key --koios-url https://preprod.koios.rest/api/v1 --network-magic 1"
                 ]
             , leafNotes =
                 [ "Human text by default; --json prints one object. Exit 0: an answer (live, pending termination, terminal or never registered). Exit 1: unavailable read. Exit 2: refused evidence or invalid command line. See docs/singular-node.md#reading-a-key."

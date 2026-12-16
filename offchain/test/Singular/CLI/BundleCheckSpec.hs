@@ -90,6 +90,11 @@ import Cardano.Ledger.Val (inject)
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Tracer (nullTracer)
 
+import Cardano.Wallet.Tools.Ledger.Bundle
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( TextEnvelope (..)
+    , transactionEnvelope
+    )
 import Singular.CLI (runCommand)
 import Singular.CLI.Command
     ( BundleCheckArgs (..)
@@ -102,7 +107,6 @@ import Singular.CLI.Command
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.Sources (Sources (..))
 import Singular.Registry.Application (neutralApplication)
-import Singular.Registry.Bundle
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence (NoWitness, unverifiedVerifier)
@@ -176,8 +180,8 @@ theCommandLine = describe "the command line" $ do
             `shouldSatisfy` isLeft
     it "refuses a signer and every flag of another command, naming it"
         $ forM_
-            [ "--wallet-skey"
-            , "--vault"
+            [ "--signing-key"
+            , "--signing-key-vault"
             , "--passphrase-fd"
             , "--witnesses"
             , "--blueprint"
@@ -202,7 +206,7 @@ theCommandLine = describe "the command line" $ do
 -- | The shared invocation reader gives the node settings from the environment and the configuration file.
 theSettings :: Spec
 theSettings = describe
-    "the settings the environment and the configuration file give"
+    "the settings the environment gives"
     $ do
         let line = ["bundle-check", "bundle.json"]
             wanted =
@@ -218,19 +222,10 @@ theSettings = describe
         it "are read from the environment variables" $
             commandOf
                 ( Sources
-                    [ ("SINGULAR_KOIOS_URL", fixtureUrl)
-                    , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
+                    [ ("CWT_KOIOS_URL", fixtureUrl)
+                    , ("CWT_NETWORK_MAGIC", show (magic :: Int))
                     ]
                     (Right [])
-                )
-                `shouldBe` wanted
-        it "are read from the keys of the configuration file" $
-            commandOf
-                ( Sources
-                    []
-                    ( Right
-                        [("koios-url", fixtureUrl), ("network-magic", show (magic :: Int))]
-                    )
                 )
                 `shouldBe` wanted
         it "give the line over the environment" $
@@ -238,8 +233,8 @@ theSettings = describe
                 fst
                 ( parseInvocationFrom
                     ( Sources
-                        [ ("SINGULAR_KOIOS_URL", "http://other.invalid")
-                        , ("SINGULAR_NETWORK_MAGIC", show (magic :: Int))
+                        [ ("CWT_KOIOS_URL", "http://other.invalid")
+                        , ("CWT_NETWORK_MAGIC", show (magic :: Int))
                         ]
                         (Right [])
                     )

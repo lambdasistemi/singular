@@ -16,8 +16,7 @@ import Cardano.Ledger.Api.Tx.Body
     )
 import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut, valueTxOutL)
 import Cardano.Ledger.BaseTypes
-    ( Network (Testnet)
-    , SlotNo (..)
+    ( SlotNo (..)
     , StrictMaybe (..)
     )
 import Cardano.Ledger.Coin (Coin (..))
@@ -80,7 +79,7 @@ import Singular.Registry.Trace
     , QueryEnd (..)
     )
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
-import Singular.Registry.Wallet (Wallet (..))
+import Singular.Registry.Wallet (Wallet (..), walletFromSignKey)
 import System.Directory (copyFile)
 import System.FilePath (takeDirectory, (</>))
 import System.Timeout (timeout)
@@ -89,7 +88,10 @@ confirmationSmoke :: FilePath -> FilePath -> IO ()
 confirmationSmoke output genesisDirectory =
     withGeneratedFacade FundGenesis genesisDirectory (const (pure ())) $ \_ facade -> do
         let socket = facadeSocket facade
-            wallet = Wallet Setup.genesisAddr Setup.genesisSignKey Testnet
+            wallet =
+                (walletFromSignKey 42 Setup.genesisSignKey)
+                    { walletAddr = Setup.genesisAddr
+                    }
         mapM_
             (\name -> copyFile (takeDirectory socket </> name) (output </> name))
             [ "byron-genesis.json"
@@ -202,7 +204,7 @@ confirmationSmoke output genesisDirectory =
                     -- enter real HTTP reads/polling before its positive outer
                     -- deadline, then unwind every acquired provider session.
                     deadlinePayment <- payment caps wallet SNothing
-                    let deadlineSigned = signedTx (signTx (walletSignKey wallet) deadlinePayment)
+                    let deadlineSigned = signedTx (signTx wallet deadlinePayment)
                     priorTrace <- length <$> capTrace caps
                     writeIORef watchingDeadline True
                     deadlineStarted <- getMonotonicTime
@@ -311,7 +313,7 @@ payment caps wallet upper = Cage.withLatest (capReads caps) $ \session -> do
 sendAndConfirm
     :: Capabilities NoWitness IO -> Wallet -> ConwayTx -> IO ConwayTx
 sendAndConfirm caps wallet tx = do
-    let signed = signTx (walletSignKey wallet) tx
+    let signed = signTx wallet tx
     capSubmit caps signed >>= \case
         Cage.SubmitAccepted _ -> capConfirm caps (signedTx signed) >> pure (signedTx signed)
         other -> fail ("ConfirmationSmokePrivatePaymentRejected " <> show other)

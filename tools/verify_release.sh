@@ -245,8 +245,8 @@ if bundles_required "$version"; then
     esac
     printed="$("$binary" --version)" \
       || refuse command-failed "$program --version from the archive build exited non-zero"
-    [ "$printed" = "$program $version (commit $archive_commit)" ] \
-      || refuse command-failed "$program --version from the archive build printed [$printed], not [$program $version (commit $archive_commit)]"
+    version_identity_ok "$program" "$version" "$archive_commit" "$printed" \
+      || refuse command-failed "$program --version from the archive build printed [$printed], not its own line ($program $version (commit $archive_commit)) and, from the first release that names it, the wallet library with its commit"
   done
   pass identity "the archive build names $version and $archive_commit"
 fi
@@ -347,7 +347,7 @@ done <<'ROUTES'
 singular registry inspect
 singular wallet create
 singular wallet sign
-singular submit
+singular wallet submit
 open-datum create
 open-datum fold
 open-datum insert

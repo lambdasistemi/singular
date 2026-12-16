@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -10,7 +11,7 @@ contracts (@blueprint@), the registry (@state-dir@, @state-token@), the Koios
 token file, the tracing and the vault are typed on every command today. Each
 has three forms: the flag, the variable @SINGULAR_<NAME>@ and the key @<name>@
 of one JSON file. With the first six in the file, @open-datum insert --key
-alice --payload payload.json --vault alice.vault@ is a whole command and
+alice --payload payload.json --signing-key-vault alice.vault@ is a whole command and
 means what the same command with the six flags means. A vault from the
 environment or the file is never joined to a key file or an external signer on
 the line.
@@ -21,12 +22,15 @@ import Control.Monad (forM_)
 import Data.Either (isRight)
 import Data.List (isInfixOf, nub, sort)
 import Data.Maybe (fromMaybe, isJust)
+import Data.Text qualified as T
 import Singular.Application.OpenDatum.Command
     ( CLIError (..)
+    , loadOpenDatumSources
     , openDatumRefusalHint
     , openDatumVersion
     , parseOpenDatumInvocation
     , parseOpenDatumInvocationFrom
+    , renderCLIError
     )
 import Singular.Application.OpenDatum.Help (openDatumProgram)
 import Singular.CLI.Options
@@ -40,6 +44,8 @@ import Singular.CLI.Options
     )
 import Singular.CLI.Sources (Sources (..))
 import Singular.Registry.AddressOracle (addressOf)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 program :: Program
@@ -58,25 +64,25 @@ registryAddress =
         (error "SourcesSpec: no address for the token")
         (addressOf 42 token)
 
--- | The standing settings but the vault: flag, variable, key and a value each.
+-- | The standing settings but the vault: flag, variable, key and a value each; a setting of the wallet library has no key.
 settings :: [(String, String, String, String)]
 settings =
     [
         ( "--koios-url"
-        , "SINGULAR_KOIOS_URL"
-        , "koios-url"
+        , "CWT_KOIOS_URL"
+        , ""
         , "http://koios.example"
         )
-    , ("--network-time", "SINGULAR_NETWORK_TIME", "network-time", "/times")
-    , ("--network-magic", "SINGULAR_NETWORK_MAGIC", "network-magic", "42")
+    , ("--network-time", "CWT_NETWORK_TIME", "", "/times")
+    , ("--network-magic", "CWT_NETWORK_MAGIC", "", "42")
     , ("--blueprint", "SINGULAR_BLUEPRINT", "blueprint", "plutus.json")
     , ("--state-dir", "SINGULAR_STATE_DIR", "state-dir", "/state")
     , ("--state-token", "SINGULAR_STATE_TOKEN", "state-token", token)
     , ("--registry", "SINGULAR_REGISTRY", "registry", registryAddress)
     ,
         ( "--koios-token-file"
-        , "SINGULAR_KOIOS_TOKEN_FILE"
-        , "koios-token-file"
+        , "CWT_KOIOS_TOKEN_FILE"
+        , ""
         , "koios.token"
         )
     , ("--trace", "SINGULAR_TRACE", "trace", "how")
@@ -90,8 +96,8 @@ flagOf (f, _, _, _) = f
 -- | Each command with what it needs beside the standing settings.
 commands :: [(String, [String])]
 commands =
-    [ ("create", ["--vault", "alice.vault"])
-    , ("fold", ["--pending", pending, "--vault", "alice.vault"])
+    [ ("create", ["--signing-key-vault", "alice.vault"])
+    , ("fold", ["--pending", pending, "--signing-key-vault", "alice.vault"])
     ,
         ( "insert"
         ,
@@ -99,17 +105,17 @@ commands =
             , "alice"
             , "--payload"
             , "payload.json"
-            , "--vault"
+            , "--signing-key-vault"
             , "alice.vault"
             ]
         )
     ,
         ( "reclaim"
-        , ["--pending", pending, "--vault", "alice.vault"]
+        , ["--pending", pending, "--signing-key-vault", "alice.vault"]
         )
     ,
         ( "cleanup"
-        , ["--pending", pending, "--vault", "alice.vault"]
+        , ["--pending", pending, "--signing-key-vault", "alice.vault"]
         )
     ,
         ( "update"
@@ -118,13 +124,13 @@ commands =
             , pending
             , "--payload"
             , "payload.json"
-            , "--vault"
+            , "--signing-key-vault"
             , "alice.vault"
             ]
         )
     ,
         ( "terminate"
-        , ["--holding", pending, "--vault", "alice.vault"]
+        , ["--holding", pending, "--signing-key-vault", "alice.vault"]
         )
     ]
   where
@@ -158,6 +164,13 @@ withEnvironment environment =
     fmap show
         . parseOpenDatumInvocationFrom (Sources environment (Right []))
 
+-- | A rendering without the passphrase a vault signer carries.
+carriedAway :: String -> String
+carriedAway =
+    T.unpack
+        . T.replace (T.pack " (Just <passphrase>)") (T.pack " Nothing")
+        . T.pack
+
 refusedNaming :: [String] -> Either CLIError String -> Bool
 refusedNaming needles (Left (ConfigRefused why)) = all (`isInfixOf` why) needles
 refusedNaming _ _ = False
@@ -170,13 +183,13 @@ withFile pairs =
 spec :: Spec
 spec = describe "the settings given by the environment and a config file" $ do
     -- The command of the Demo 1 runbook: insert --key alice
-    -- --payload payload.json --vault alice.vault, with the settings in the file.
+    -- --payload payload.json --signing-key-vault alice.vault, with the settings in the file.
     it "needs only its own options once the settings are in the file" $ do
         let whole = line "insert" (takenBy "insert")
         meaning whole `shouldSatisfy` isRight
         withFile
-            [(k, v) | (_, _, k, v) <- takenBy "insert"]
-            (line "insert" [])
+            [(k, v) | (_, _, k, v) <- takenBy "insert", not (null k)]
+            (line "insert" [s | s@(_, _, k, _) <- takenBy "insert", null k])
             `shouldBe` meaning whole
     forM_ (map fst commands) $ \name ->
         describe ("open-datum " <> name) $ do
@@ -187,7 +200,9 @@ spec = describe "the settings given by the environment and a config file" $ do
                     (line name [])
                     `shouldBe` meaning (line name taken)
             it "takes the settings it declares from the file" $
-                withFile [(k, v) | (_, _, k, v) <- taken] (line name [])
+                withFile
+                    [(k, v) | (_, _, k, v) <- taken, not (null k)]
+                    (line name (filter (\(_, _, k, _) -> null k) taken))
                     `shouldBe` meaning (line name taken)
             it "has a line with every setting typed that is accepted" $
                 meaning (line name taken) `shouldSatisfy` isRight
@@ -195,24 +210,67 @@ spec = describe "the settings given by the environment and a config file" $ do
                 forM_ taken $ \(flag, variable, key, _) ->
                     helpText program [] (words name)
                         `shouldSatisfy` \page ->
-                            all (`isInfixOf` page) [flag, "env: " <> variable, key <> ": "]
+                            all
+                                (`isInfixOf` page)
+                                ([flag, "env: " <> variable] <> [key <> ": " | not (null key)])
+    describe "the payment key file" $ do
+        let bare =
+                words "insert"
+                    <> concat [[f, v] | (f, _, _, v) <- takenBy "insert"]
+                    <> ["--key", "alice", "--payload", "payload.json"]
+        it "comes from the wallet configuration file the shared settings name" $
+            withSystemTempDirectory "open-datum-wallet-config" $ \dir -> do
+                let file = dir </> "wallet.yaml"
+                    line' = bare <> ["--wallet-config", file]
+                writeFile file "signing-key: file.skey\n"
+                sources <- loadOpenDatumSources [] line'
+                fmap fst (parseOpenDatumInvocationFrom sources line')
+                    `shouldSatisfy` either
+                        (const False)
+                        (isInfixOf "SignerKeyFile \"file.skey\"" . show)
+        it "the old key variable beside the shared one is refused by name" $
+            parseOpenDatumInvocation
+                [ ("SINGULAR_WALLET_SKEY", "old.skey")
+                , ("CWT_SIGNING_KEY", "new.skey")
+                ]
+                bare
+                `shouldSatisfy` either
+                    ( \case
+                        RemovedSetting "SINGULAR_WALLET_SKEY" -> True
+                        _ -> False
+                    )
+                    (const False)
+        it
+            "is refused under its old flag by name, naming where it is given now"
+            $ do
+                parseOpenDatumInvocation [] (bare <> ["--wallet-skey", "alice.skey"])
+                    `shouldSatisfy` either
+                        ( \refusal ->
+                            all
+                                (`isInfixOf` renderCLIError refusal)
+                                [ "--wallet-skey"
+                                , "--signing-key"
+                                , "CWT_SIGNING_KEY"
+                                , "wallet configuration file"
+                                ]
+                        )
+                        (const False)
     describe "the vault" $ do
         let bare =
                 words "insert"
                     <> concat [[f, v] | (f, _, _, v) <- takenBy "insert"]
                     <> ["--key", "alice", "--payload", "payload.json"]
-            signed = meaning (bare <> ["--vault", "alice.vault"])
-        it "left out is read from SINGULAR_VAULT and from the key vault" $ do
+            signed = meaning (bare <> ["--signing-key-vault", "alice.vault"])
+        it "left out is read from CWT_SIGNING_KEY_VAULT" $ do
             signed `shouldSatisfy` isRight
-            withEnvironment [("SINGULAR_VAULT", "alice.vault")] bare
+            withEnvironment [("CWT_SIGNING_KEY_VAULT", "alice.vault")] bare
                 `shouldBe` signed
-            withFile [("vault", "alice.vault")] bare `shouldBe` signed
         it "is shown with its variable and its key on the help page" $
             helpText program [] ["insert"]
                 `shouldSatisfy` \page ->
-                    all (`isInfixOf` page) ["env: SINGULAR_VAULT", "vault: "]
+                    (`isInfixOf` page) "env: CWT_SIGNING_KEY_VAULT"
         forM_
-            [ ("--wallet-skey", "alice.skey")
+            [ ("--signing-key", "alice.skey")
             ,
                 ( "--wallet-address"
                 , "addr_test1vpd95kj6tfd95kj6tfd95kj6tfd95kj6tfd95kj6tfd95ksypknf7"
@@ -226,30 +284,24 @@ spec = describe "the settings given by the environment and a config file" $ do
                         <> " on the line, naming both"
                     )
                     $ refusedNaming
-                        ["--vault", "the variable SINGULAR_VAULT", flag]
+                        ["--signing-key-vault", "the variable CWT_SIGNING_KEY_VAULT", flag]
                         ( withEnvironment
-                            [("SINGULAR_VAULT", "alice.vault")]
+                            [("CWT_SIGNING_KEY_VAULT", "alice.vault")]
                             (bare <> [flag, value])
                         )
                         `shouldBe` True
-                it
-                    ( "from the file is refused with "
-                        <> flag
-                        <> " on the line, naming both"
-                    )
-                    $ refusedNaming
-                        ["--vault", "\"vault\" key of singular.json", flag]
-                        (withFile [("vault", "alice.vault")] (bare <> [flag, value]))
-                        `shouldBe` True
     describe "the passphrase" $ do
-        let environmentEntry = "SINGULAR_PASSPHRASE The vault passphrase"
+        let environmentEntry = "CWT_PASSPHRASE The vault passphrase"
         it
-            "is not a setting: SINGULAR_PASSPHRASE in the environment changes no command line"
+            "is not a setting: CWT_PASSPHRASE in the environment adds no flag to a command line, a vault signer only carries it"
             $ forM_ (map fst commands)
             $ \name ->
-                withEnvironment
-                    [("SINGULAR_PASSPHRASE", "weak")]
-                    (line name (takenBy name))
+                fmap
+                    carriedAway
+                    ( withEnvironment
+                        [("CWT_PASSPHRASE", "weak")]
+                        (line name (takenBy name))
+                    )
                     `shouldBe` meaning (line name (takenBy name))
         it
             "is listed for development networks only on the help of every command that opens a vault"
@@ -267,9 +319,10 @@ spec = describe "the settings given by the environment and a config file" $ do
                             ]
     describe "the declaration" $ do
         let everyFlag = nub (concatMap (shapeFlags . leafShape) (programLeaves program))
-        it "gives the same twelve settings three forms as singular" $
-            sort (nub [flagName f | f <- everyFlag, isJust (flagEnvironment f)])
-                `shouldBe` sort ("--vault" : map flagOf settings)
+        it "gives the same seven settings three forms as singular" $
+            sort (nub [flagName f | f <- everyFlag, isJust (flagConfig f)])
+                `shouldBe` sort
+                    [flagOf s | s@(_, _, k, _) <- settings, not (null k)]
     describe "a missing setting" $
         it "names its flag, its variable and its key" $
             openDatumRefusalHint (MissingFlag "--koios-url")
@@ -277,7 +330,11 @@ spec = describe "the settings given by the environment and a config file" $ do
                     ( \l ->
                         all
                             (`isInfixOf` l)
-                            ["--koios-url", "SINGULAR_KOIOS_URL", "\"koios-url\""]
+                            [ "--koios-url"
+                            , "CWT_KOIOS_URL"
+                            , "\"koios-url\""
+                            , "wallet configuration file"
+                            ]
                     )
     describe "a file that cannot be used" $ do
         it "is refused for a command that runs" $

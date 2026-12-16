@@ -25,7 +25,7 @@ Erin's fresh working directory contains only her own key and the release bluepri
 open-datum create --blueprint plutus.json --state-dir state \
   --process-time 60000 --reclaim-time 180000 --booking-width 60000 \
   --koios-url "$provider_url" --network-time "$network_time" --network-magic 42 \
-  --wallet-skey erin.skey > create.json
+  --signing-key erin.skey > create.json
 ```
 
 Keep the receipt's `stateToken` and `registry` address as public identifiers for your registry. When both copies remain live, `submissions` contains the creation alone; neither script entry reports a publication. If a copy has been spent or is absent, the command publishes only that missing copy before creating the registry.
@@ -63,7 +63,7 @@ open-datum insert --blueprint plutus.json --state-token "$state_token" \
   --key journey-shared-registry --payload shared-payload.json \
   --deposit 3000000 --tip 1000000 \
   --koios-url "$provider_url" --network-time "$network_time" --network-magic 42 \
-  --wallet-skey alice.skey
+  --signing-key alice.skey
 ```
 
 Bob starts a new working directory and home containing only his own key and the public release. He finds the pending registration through the chain provider, matching the registry identity and key. He supplies that public output reference as `pending`; Alice's payload file, key and command journal are not inputs:
@@ -71,7 +71,7 @@ Bob starts a new working directory and home containing only his own key and the 
 ```sh
 open-datum fold --blueprint plutus.json --state-token "$state_token" --pending "$pending" \
   --koios-url "$provider_url" --network-time "$network_time" --network-magic 42 \
-  --wallet-skey bob-shared.skey
+  --signing-key bob-shared.skey
 ```
 
 The journey reads the included transactions independently: the fold consumes that registration's approval, burns it, mints the key's token into a holding carrying the booked payload and exact deposit, and spends and continues Erin's own state with a changed root. Altering the observation to name the first registry's state or to remove the holding's deposit fails the same check. The complete journey also checks that no transaction publishes a witness policy or adds a witness pin.

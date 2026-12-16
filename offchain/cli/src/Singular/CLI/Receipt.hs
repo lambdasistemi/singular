@@ -109,11 +109,11 @@ import System.Posix.Unistd (fileSynchronise)
 import Cardano.Crypto.Hash.Blake2b (Blake2b_256)
 import Cardano.Crypto.Hash.Class (hashToBytes, hashWith)
 
-import Singular.Registry.Bundle
+import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
     , BundleTransaction (..)
-    , TextEnvelope (..)
     )
+import Cardano.Wallet.Tools.Ledger.Envelope (TextEnvelope (..))
 import Singular.Registry.Trace (isoNow)
 
 -- | One journal line: one phase of one submission.

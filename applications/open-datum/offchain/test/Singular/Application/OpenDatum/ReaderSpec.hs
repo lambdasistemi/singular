@@ -599,6 +599,8 @@ commandRead application world registry key extra = do
                    , T.unpack address
                    , "--koios-url"
                    , "http://fixture.invalid"
+                   , "--network-magic"
+                   , "42"
                    , "--key-hex"
                    , T.unpack (TE.decodeUtf8 (B16.encode key))
                    ]
@@ -743,6 +745,8 @@ inspectPolicy json policy = do
             , T.unpack address
             , "--koios-url"
             , "http://fixture.invalid"
+            , "--network-magic"
+            , "42"
             , "--key"
             , "my-key"
             ]

@@ -88,7 +88,7 @@ pinnedCommonValued =
     , "--koios-token-file"
     , "--network-time"
     , "--network-magic"
-    , "--wallet-skey"
+    , "--signing-key"
     , "--seed"
     , "--process-time"
     , "--retract-time"
@@ -98,7 +98,8 @@ pinnedCommonValued =
     , "--confirm-timeout"
     , "--wallet-address"
     , "--bundle"
-    , "--vault"
+    , "--signing-key-vault"
+    , "--vault-identity"
     , "--passphrase-fd"
     , "--outputs-at"
     , "--fund-input"
@@ -261,7 +262,7 @@ validProviderFlags =
 
 -- | Tokenized flags naming a complete write.
 validWriteFlags :: [(String, Maybe String)]
-validWriteFlags = validProviderFlags <> [("--wallet-skey", Just "key.skey")]
+validWriteFlags = validProviderFlags <> [("--signing-key", Just "key.skey")]
 
 -- | The node the valid flags above name.
 validProvider :: ProviderSettings
@@ -293,6 +294,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             validWriteFlags
             `shouldBe` Right (WriteSettings validProvider (SignerKeyFile "key.skey") Nothing)
     it "reads an external write from an address and a bundle file" $
@@ -301,6 +303,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             externalWriteFlags
             `shouldSatisfy` isRight
     it "refuses two signer modes together" $
@@ -309,11 +312,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
-            (externalWriteFlags <> [("--wallet-skey", Just "key.skey")])
+            []
+            (externalWriteFlags <> [("--signing-key", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
                     "--wallet-address"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
     it "refuses an address without a bundle file" $
         parseFlagGroup
@@ -321,6 +325,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (validProviderFlags <> [("--wallet-address", Just signerSpelling)])
             `shouldBe` Left
                 ( BadValue
@@ -335,6 +340,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (validProviderFlags <> [("--bundle", Just "run.bundle")])
             `shouldBe` Left
                 ( BadValue
@@ -347,6 +353,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (externalWriteFlags <> [("--preview", Nothing)])
             `shouldBe` Left
                 ( BadValue
@@ -359,6 +366,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             ( validProviderFlags
                 <> [("--wallet-address", Just scriptSpelling), ("--bundle", Just "b")]
             )
@@ -370,13 +378,13 @@ settings = describe "settings" $ do
                     )
                 )
     it "refuses a partial write before anything else" $
-        parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings []
+        parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings [] []
             `shouldBe` Left
                 ( UnsafeSettings
                     ( "partially configured write: missing --koios-url"
                         <> "; a write needs --koios-url, --network-magic and a signer: "
-                        <> "--vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
-                        <> "or --wallet-skey FILE (a supported signer)"
+                        <> "--signing-key-vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
+                        <> "or --signing-key FILE (a supported signer)"
                     )
                 )
     it
@@ -386,13 +394,14 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             validProviderFlags
             `shouldBe` Left
                 ( UnsafeSettings
                     ( "partially configured write: no signer"
                         <> "; a write needs --koios-url, --network-magic and a signer: "
-                        <> "--vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
-                        <> "or --wallet-skey FILE (a supported signer)"
+                        <> "--signing-key-vault FILE (recommended), or --wallet-address ADDR with --bundle FILE, "
+                        <> "or --signing-key FILE (a supported signer)"
                     )
                 )
     it "refuses a non-numeric magic as unsafe" $
@@ -401,9 +410,10 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             [ ("--koios-url", Just "u")
             , ("--network-magic", Just "abc")
-            , ("--wallet-skey", Just "k")
+            , ("--signing-key", Just "k")
             ]
             `shouldBe` Left (UnsafeSettings "network magic is not a number: abc")
     it "refuses mainnet" $
@@ -412,9 +422,10 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             [ ("--koios-url", Just "u")
             , ("--network-magic", Just "764824073")
-            , ("--wallet-skey", Just "k")
+            , ("--signing-key", Just "k")
             ]
             `shouldBe` Left (UnsafeSettings "mainnet is not supported")
     it "refuses a bad confirmation timeout" $
@@ -423,6 +434,7 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             (validWriteFlags <> [("--confirm-timeout", Just "soon")])
             `shouldBe` Left
                 (BadValue "--confirm-timeout" "is not a whole number of seconds")
@@ -432,11 +444,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             (vaultWriteFlags <> [("--passphrase-fd", Just "3")])
             `shouldBe` Right
                 ( WriteSettings
                     validProvider
-                    (SignerVault "alice.vault" (Just 3))
+                    (SignerVault "alice.vault" (Just 3) Nothing Nothing)
                     Nothing
                 )
     it "reads a vault write whose passphrase is asked at the terminal" $
@@ -445,11 +458,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             vaultWriteFlags
             `shouldBe` Right
                 ( WriteSettings
                     validProvider
-                    (SignerVault "alice.vault" Nothing)
+                    (SignerVault "alice.vault" Nothing Nothing Nothing)
                     Nothing
                 )
     it "refuses a vault with a key file, as two signer modes" $
@@ -458,11 +472,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
-            (vaultWriteFlags <> [("--wallet-skey", Just "key.skey")])
+            []
+            (vaultWriteFlags <> [("--signing-key", Just "key.skey")])
             `shouldBe` Left
                 ( BadValue
-                    "--vault"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "--signing-key-vault"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
     it "refuses a vault with an external signer, as two signer modes" $
         parseFlagGroup
@@ -470,10 +485,11 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
-            (externalWriteFlags <> [("--vault", Just "alice.vault")])
+            []
+            (externalWriteFlags <> [("--signing-key-vault", Just "alice.vault")])
             `shouldBe` Left
                 ( BadValue
-                    "--vault"
+                    "--signing-key-vault"
                     "cannot be combined with --wallet-address: a write takes exactly one signer"
                 )
     it "refuses the passphrase descriptor without a vault" $
@@ -482,11 +498,12 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (validWriteFlags <> [("--passphrase-fd", Just "3")])
             `shouldBe` Left
                 ( BadValue
                     "--passphrase-fd"
-                    "is meaningless without --vault: name the vault too"
+                    "is meaningless without --signing-key-vault: name the vault too"
                 )
     it "refuses a passphrase descriptor that is not a descriptor number" $
         parseFlagGroup
@@ -494,12 +511,13 @@ settings = describe "settings" $ do
             BadValue
             UnsafeSettings
             signerKeeper
+            []
             (vaultWriteFlags <> [("--passphrase-fd", Just "stdin")])
             `shouldBe` Left (BadValue "--passphrase-fd" "not a descriptor number")
 
 -- | Tokenized flags naming a complete vault write, the passphrase asked.
 vaultWriteFlags :: [(String, Maybe String)]
-vaultWriteFlags = validProviderFlags <> [("--vault", Just "alice.vault")]
+vaultWriteFlags = validProviderFlags <> [("--signing-key-vault", Just "alice.vault")]
 
 -- | Tokenized flags naming a complete external write.
 externalWriteFlags :: [(String, Maybe String)]
@@ -553,7 +571,7 @@ validStateCreate =
     , "https://koios.example"
     , "--network-magic"
     , "1"
-    , "--wallet-skey"
+    , "--signing-key"
     , "key.skey"
     ]
 

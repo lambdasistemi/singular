@@ -206,7 +206,7 @@ def judge_nonbooker(context):
             "nonbooker: packaged fold must discover without named requests",
         )
         require(
-            args[args.index("--wallet-skey") + 1] == actor + ".skey",
+            args[args.index("--signing-key") + 1] == actor + ".skey",
             "nonbooker: the folder must use its own key",
         )
         wanted = identity(context, other=stage == "foreign")

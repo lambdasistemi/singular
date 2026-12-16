@@ -1,3 +1,6 @@
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
+
 {- | End-to-end startup over the generated private node's raw HTTP facade.
 The source actor owns LSQ, full-block history and independent genesis funding;
 the specs receive the shipping shared HTTP capabilities and use explicit
@@ -8,22 +11,43 @@ including when an accepting or refusing assertion fails.
 module Singular.Registry.E2E.Fixture
     ( withDevnetCapabilities
     , withDevnetSource
+    , withDevnetObserved
+    , Posted (..)
     , withRecordedWrites
     , keepPrivateValue
     ) where
 
-import Cardano.Ledger.BaseTypes (Network (Testnet))
+import Cardano.Ledger.Api.Tx (txIdTx)
+import Cardano.Ledger.Binary
+    ( DecoderError
+    , decCBOR
+    , decodeFullAnnotator
+    )
+import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Node.Client.E2E.Setup
     ( genesisAddr
     , genesisDir
     , genesisSignKey
     )
+import Cardano.Tx.Ledger (ConwayTx)
 import Control.Concurrent.MVar (newMVar, withMVar)
 import Control.Exception (finally)
-import Data.Aeson (Value, encode, object, (.=))
+import Control.Monad (guard)
+import Data.Aeson (Value, encode, object, withObject, (.:), (.=))
+import Data.Aeson.Types (Parser, parseMaybe)
+import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as LBS
-import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.IORef
+    ( atomicModifyIORef'
+    , newIORef
+    , readIORef
+    , writeIORef
+    )
+import Data.Text (Text)
+import Data.Text.Encoding qualified as TE
 import Data.Unique (hashUnique, newUnique)
+import Singular.Provider.Koios.Wire (txIdHex)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Private.Facade
@@ -33,7 +57,7 @@ import Singular.Registry.Private.Facade
     )
 import Singular.Registry.ProviderSettings (ProviderSettings)
 import Singular.Registry.Terminal (withWritesObserved)
-import Singular.Registry.Wallet (Wallet (..))
+import Singular.Registry.Wallet (Wallet (..), walletFromSignKey)
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -50,13 +74,48 @@ Ordinary consumers still receive only withDevnetCapabilities.
 withDevnetSource
     :: (Integer -> Facade -> Wallet -> Capabilities NoWitness IO -> IO a)
     -> IO a
-withDevnetSource action = do
+withDevnetSource action =
+    withDevnetObserved
+        (\start facade wallet caps _ -> action start facade wallet caps)
+
+{- | One transaction the facade received on its submit endpoint, in the order
+received: its identity in hex and the status of the answer it was given.
+-}
+data Posted = Posted
+    { postedIdentity :: Text
+    , postedStatus :: Int
+    }
+    deriving stock (Eq, Show)
+
+{- | 'withDevnetSource', and the transactions the facade received so far on its
+submit endpoint, read from the facade's own record of its exchanges: what a
+program under test sent, seen from outside the program.
+-}
+withDevnetObserved
+    :: ( Integer
+         -> Facade
+         -> Wallet
+         -> Capabilities NoWitness IO
+         -> IO [Posted]
+         -> IO a
+       )
+    -> IO a
+withDevnetObserved action = do
     directory <- genesisDir
-    let wallet = Wallet genesisAddr genesisSignKey Testnet
+    posts <- newIORef []
+    let wallet = (walletFromSignKey 42 genesisSignKey){walletAddr = genesisAddr}
+        received = readIORef posts
+        remember event = case postedOf event of
+            Just posted -> atomicModifyIORef' posts (\seen -> (seen <> [posted], ()))
+            Nothing -> pure ()
         run observer =
-            withGeneratedFacade FundGenesis directory observer $ \start facade ->
-                withRecordedWrites (facadeSettings facade) $ \caps ->
-                    action start facade wallet caps
+            withGeneratedFacade
+                FundGenesis
+                directory
+                (\event -> remember event >> observer event)
+                $ \start facade ->
+                    withRecordedWrites (facadeSettings facade) $ \caps ->
+                        action start facade wallet caps received
     evidence <- lookupEnv "SINGULAR_PROVIDER_CONTROL_EVIDENCE"
     case evidence of
         Nothing -> run (const (pure ()))
@@ -74,6 +133,33 @@ withDevnetSource action = do
                             LBS.hPut handle (encode event <> "\n")
                             hFlush handle
                         )
+
+-- | The submission an exchange of the facade records, if it is one.
+postedOf :: Value -> Maybe Posted
+postedOf = parseMaybe $ withObject "exchange" $ \o -> do
+    kind <- o .: "kind" :: Parser Text
+    method <- o .: "method" :: Parser Text
+    path <- o .: "path" :: Parser Text
+    guard
+        ( kind == "http-ledger-exchange"
+            && method == "POST"
+            && path == "/api/v1/submittx"
+        )
+    status <- o .: "status"
+    encoded <- o .: "requestBytes" :: Parser Text
+    raw <- either fail pure (B16.decode (TE.encodeUtf8 encoded))
+    transaction <-
+        either
+            (fail . show)
+            pure
+            ( decodeFullAnnotator
+                (eraProtVerHigh @ConwayEra)
+                "a posted transaction"
+                decCBOR
+                (LBS.fromStrict raw)
+                :: Either DecoderError ConwayTx
+            )
+    pure (Posted (txIdHex (txIdTx transaction)) status)
 
 -- | Retain each actual constructor even when funding refuses before its body.
 withRecordedWrites

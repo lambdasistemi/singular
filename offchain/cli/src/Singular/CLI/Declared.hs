@@ -18,14 +18,16 @@ module Singular.CLI.Declared
     , registry
     , stateTokenVariable
     , koiosUrl
+    , walletConfig
     , networkMagic
     , koiosTokenFile
     , networkTime
-    , vault
+    , signingKeyVault
+    , vaultIdentity
     , passphraseFd
     , walletAddress
     , bundle
-    , walletSkey
+    , signingKey
     , payloadSchema
     , receipt
     , confirmTimeout
@@ -66,16 +68,20 @@ module Singular.CLI.Declared
     , environmentPassphrase
     ) where
 
+import Cardano.Wallet.Tools.Wallet.Passphrase
+    ( passphraseVariable
+    , publicNetworks
+    )
 import Data.List (intercalate)
 
 import Singular.CLI.Options
     ( Flag (..)
     , Shape (..)
+    , shared
     , standing
     , switch'
     , valued
     )
-import Singular.CLI.Passphrase (passphraseVariable, publicNetworks)
 
 -- | The variable that names the registry when @--state-token@ is absent.
 stateTokenVariable :: String
@@ -124,12 +130,12 @@ registry =
         ( valued
             "--registry"
             "ADDRESS"
-            "The registry to act on: its address, as create prints it. The address holds the state token and the network, so a command given it needs neither."
+            "The registry to act on: its address, as create prints it. The address holds the state token and the network, so a command given it needs no --state-token; the network is still the network setting, and an address on another network is refused."
         )
 
 koiosUrl :: Flag
 koiosUrl =
-    standing
+    shared
         ( valued
             "--koios-url"
             "URL"
@@ -138,7 +144,7 @@ koiosUrl =
 
 networkMagic :: Flag
 networkMagic =
-    standing
+    shared
         ( valued
             "--network-magic"
             "N"
@@ -147,7 +153,7 @@ networkMagic =
 
 koiosTokenFile :: Flag
 koiosTokenFile =
-    standing
+    shared
         ( valued
             "--koios-token-file"
             "FILE"
@@ -156,7 +162,7 @@ koiosTokenFile =
 
 networkTime :: Flag
 networkTime =
-    standing
+    shared
         ( valued
             "--network-time"
             "DIR"
@@ -165,13 +171,36 @@ networkTime =
             { flagDefault = Just "the preprod recording packaged with the program"
             }
 
-vault :: Flag
-vault =
-    standing
+-- | The wallet configuration file the shared settings are read from.
+walletConfig :: Flag
+walletConfig =
+    ( shared
         ( valued
-            "--vault"
+            "--wallet-config"
             "FILE"
-            "Signer, recommended route: sign from this encrypted wallet vault."
+            "The wallet configuration file the network, provider and vault settings are read from."
+        )
+    )
+        { flagEnvironment = Just "CWT_CONFIG_FILE"
+        , flagDefault = Just "$XDG_CONFIG_HOME/cwt/config.yaml"
+        }
+
+signingKeyVault :: Flag
+signingKeyVault =
+    shared
+        ( valued
+            "--signing-key-vault"
+            "FILE"
+            "Signer, recommended route: sign from this encrypted wallet vault, a setting of the wallet library."
+        )
+
+vaultIdentity :: Flag
+vaultIdentity =
+    shared
+        ( valued
+            "--vault-identity"
+            "LABEL"
+            "The identity to sign with, in a vault that holds several."
         )
 
 passphraseFd :: Flag
@@ -179,11 +208,11 @@ passphraseFd =
     ( valued
         "--passphrase-fd"
         "N"
-        "Read the vault passphrase, one line, from this inherited file descriptor; it wins over SINGULAR_PASSPHRASE."
+        "Read the vault passphrase, one line, from this inherited file descriptor; it wins over CWT_PASSPHRASE."
     )
         { flagDefault =
             Just
-                "SINGULAR_PASSPHRASE on a development network, else ask on the terminal with the echo off"
+                "CWT_PASSPHRASE on a development network, else ask on the terminal with the echo off"
         }
 
 walletAddress :: Flag
@@ -200,12 +229,14 @@ bundle =
         "FILE"
         "Signer, external route: the new file the unsigned transactions are written to; goes with --wallet-address."
 
-walletSkey :: Flag
-walletSkey =
-    valued
-        "--wallet-skey"
-        "FILE"
-        "Signer, supported route: sign with this payment key file. The vault is recommended."
+signingKey :: Flag
+signingKey =
+    shared
+        ( valued
+            "--signing-key"
+            "FILE"
+            "Signer, supported route: sign with this payment key file, a setting of the wallet library. The vault is recommended."
+        )
 
 payloadSchema :: Flag
 payloadSchema =
@@ -364,6 +395,7 @@ nodeShape =
         , Needs networkMagic
         , Takes koiosTokenFile
         , Takes networkTime
+        , Takes walletConfig
         ]
 
 {- | What names the registry a command acts on: its address, or its state token
@@ -372,16 +404,17 @@ with the network. A line may give both, and they must agree.
 registryShape :: Shape
 registryShape = Each [Takes registry, Takes stateToken]
 
-{- | The Koios node a command that takes a registry names: the network may be
-left to the registry's address.
+{- | The Koios node a command that takes a registry names: the network is the
+network setting; the registry's address is checked against it.
 -}
 registryNodeShape :: Shape
 registryNodeShape =
     Each
         [ Needs koiosUrl
-        , Takes networkMagic
+        , Needs networkMagic
         , Takes koiosTokenFile
         , Takes networkTime
+        , Takes walletConfig
         ]
 
 {- | The signers of a write, the recommended route (the vault) first and the
@@ -390,9 +423,9 @@ key file, a supported signer, last.
 signerShape :: Shape
 signerShape =
     OneOf
-        [ Each [Needs vault, Takes passphraseFd]
+        [ Each [Needs signingKeyVault, Takes vaultIdentity, Takes passphraseFd]
         , Each [Needs walletAddress, Needs bundle]
-        , Needs walletSkey
+        , Needs signingKey
         ]
 
 -- | The tracing controls every command takes.
@@ -415,9 +448,9 @@ spendingShape = Each [Takes fundInput, Takes maxOutlay]
 
 signerParagraph :: String
 signerParagraph =
-    "A write is signed by exactly one signer: --vault (the recommended route), \
+    "A write is signed by exactly one signer: --signing-key-vault (the recommended route), \
     \--wallet-address with --bundle (written for an external signer, ending \
-    \as waiting-for-signatures), or --wallet-skey (a key file, a supported signer). \
+    \as waiting-for-signatures), or --signing-key (a key file, a supported signer). \
     \Naming two is refused."
 
 previewParagraph :: String
@@ -442,9 +475,9 @@ preprodExample :: String
 preprodExample =
     "--koios-url https://preprod.koios.rest/api/v1 --network-magic 1"
 
--- | The Koios URL the examples of a command given a registry address use: the address names the network.
+-- | The Koios URL and network the examples of a command given a registry address use.
 preprodUrlExample :: String
-preprodUrlExample = "--koios-url https://preprod.koios.rest/api/v1"
+preprodUrlExample = preprodExample
 
 environmentLog :: (String, String)
 environmentLog =

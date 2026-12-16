@@ -76,13 +76,13 @@ external args
                                 key
             _ ->
                 Left
-                    "the external leg needs --provider-url, --network-magic, --time-source, --wallet-skey and --private-probe-socket together"
+                    "the external leg needs --provider-url, --network-magic, --time-source, --signing-key and --private-probe-socket together"
   where
     names =
         [ "--provider-url"
         , "--network-magic"
         , "--time-source"
-        , "--wallet-skey"
+        , "--signing-key"
         , "--private-probe-socket"
         ]
     flag name = case dropWhile (/= name) args of

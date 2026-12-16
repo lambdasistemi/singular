@@ -81,6 +81,7 @@
           exe = components.exes.singular;
           program = "singular";
           inherit commit;
+          walletCommit = import ./nix/wallet-pin.nix { inherit (pkgs) lib; } ./cabal.project;
         };
 
         inherit (project.project.hsPkgs.singular-registry) components;
@@ -456,13 +457,17 @@
           # The same executable before the commit is stamped into a copy of
           # it: the cached Haskell build, for consumers that stamp their own.
           singular-unstamped = components.exes.singular;
+          # The reference the wallet help equality check compares `singular wallet`
+          # with: the `cwt` of the pinned cardano-wallet-tools, built from the
+          # same project plan as the program that mounts its tree.
+          inherit (project.project.hsPkgs.cardano-wallet-tools.components.exes) cwt;
           # The development node launcher before the wrapper that puts the
           # locked cardano-node on its PATH: the release bundle carries this
           # executable and the node beside it.
           devnet-unwrapped = components.exes.devnet;
-          # #641: a test-harness tool the packaged bundle control seals its
-          # devnet keys with; never evidence of anything.
-          inherit (components.exes) vault-seal;
+          # The wallet page of the documentation, printed from the mounted tree:
+          # docs/wallet.md must equal it (nix run .#wallet-docs-check).
+          inherit (components.exes) wallet-docs;
           singular-test-harness = harnessComponents.exes.singular;
           # #326 R4: a SignedTx is constructible only through signTx.
           inherit (haskellChecks) signed-tx-control;

@@ -17,13 +17,12 @@ import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
-import Singular.CLI.SignSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
-import Singular.CLI.SubmitSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
-import Singular.CLI.VaultSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
+import Singular.CLI.WalletMountSpec qualified (spec)
+import Singular.CLI.WriteSubmitSpec qualified (spec)
 import Singular.Provider.Koios.ProviderSpec qualified (spec)
 import Singular.Provider.Koios.PublicEvidenceSpec qualified (spec)
 import Singular.Provider.Koios.ReferenceScriptsSpec qualified
@@ -32,7 +31,6 @@ import Singular.Provider.Koios.ReferenceScriptsSpec qualified
 import Singular.Registry.AddressSpec qualified (spec)
 import Singular.Registry.BlueprintParametersSpec qualified (spec)
 import Singular.Registry.BundleInspectionSpec qualified (spec)
-import Singular.Registry.BundleSpec qualified (spec)
 import Singular.Registry.ChainedViewSpec qualified (spec)
 import Singular.Registry.ContractTableSpec qualified (spec)
 import Singular.Registry.DeploymentSpec qualified (spec)
@@ -54,7 +52,6 @@ import Singular.Registry.ReaderSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SessionSitesSpec qualified (spec)
-import Singular.Registry.SubmitSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
 import Singular.Registry.TrieStateSpec qualified (spec)
 import Singular.Registry.TxBuilder.PrepareSpec qualified (spec)
@@ -84,14 +81,8 @@ main = hspec $ do
         (tagged "Singular.Registry.BlueprintParameters" [Builders])
         Singular.Registry.BlueprintParametersSpec.spec
     describe
-        (tagged "Singular.Registry.Bundle" [Wallet])
-        Singular.Registry.BundleSpec.spec
-    describe
         (tagged "Singular.Registry.BundleInspection" [Submit, Wallet])
         Singular.Registry.BundleInspectionSpec.spec
-    describe
-        (tagged "Singular.Registry.Submit" [Submit, Wallet])
-        Singular.Registry.SubmitSpec.spec
     describe
         (tagged "Singular.Registry.ChainedView" [Provider, History])
         Singular.Registry.ChainedViewSpec.spec
@@ -243,20 +234,17 @@ main = hspec $ do
         (tagged "Singular.Registry.Reader" [Provider])
         Singular.Registry.ReaderSpec.spec
     describe
-        (tagged "Singular.CLI.Sign" [Cli, Wallet])
-        Singular.CLI.SignSpec.spec
-    describe
-        (tagged "Singular.CLI.Submit" [Cli, Submit])
-        Singular.CLI.SubmitSpec.spec
-    describe
         (tagged "Singular.CLI.BundleCheck" [Cli, Submit])
         Singular.CLI.BundleCheckSpec.spec
     describe
-        (tagged "Singular.CLI.Vault" [Cli, Wallet])
-        Singular.CLI.VaultSpec.spec
+        (tagged "Singular.CLI.WriteSubmit" [Cli, Submit])
+        Singular.CLI.WriteSubmitSpec.spec
     describe
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec
+    describe
+        (tagged "Singular.CLI.WalletMount" [Cli, Wallet])
+        Singular.CLI.WalletMountSpec.spec
     describe
         (tagged "Singular.Provider.Koios.Provider" [Provider])
         Singular.Provider.Koios.ProviderSpec.spec

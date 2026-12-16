@@ -117,11 +117,18 @@ jobs:
         run: |
           version="$(cat version.txt)"
           commit="$(git rev-parse HEAD)"
-          singular_line="$(nix run --quiet .#singular -- --version)"
-          open_datum_line="$(nix run --quiet .#open-datum -- --version)"
-          printf '%s\n' "$singular_line" "$open_datum_line"
-          [ "$singular_line" = "singular ${version} (commit ${commit})" ]
-          [ "$open_datum_line" = "open-datum ${version} (commit ${commit})" ]
+          # Each program prints its own line, then the wallet library's.
+          wallet_line='^cardano-wallet-tools [0-9]+\.[0-9]+\.[0-9]+-commit-[0-9a-f]{40}$'
+          printed="$(nix run --quiet .#singular -- --version)"
+          printf '%s\n' "$printed"
+          [ "$(printf '%s\n' "$printed" | wc -l)" -eq 2 ]
+          [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "singular ${version} (commit ${commit})" ]
+          printf '%s\n' "$printed" | sed -n 2p | grep -Eq "$wallet_line"
+          printed="$(nix run --quiet .#open-datum -- --version)"
+          printf '%s\n' "$printed"
+          [ "$(printf '%s\n' "$printed" | wc -l)" -eq 2 ]
+          [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "open-datum ${version} (commit ${commit})" ]
+          printf '%s\n' "$printed" | sed -n 2p | grep -Eq "$wallet_line"
       - name: Smoke-test the bundle on this platform
         run: |
           version="$(cat version.txt)"

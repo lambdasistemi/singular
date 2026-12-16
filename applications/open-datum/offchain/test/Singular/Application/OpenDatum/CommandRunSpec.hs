@@ -1520,7 +1520,7 @@ commandLine rig registry args =
            , "--network-magic"
            , show magic
            ]
-        <> ["--wallet-skey" | wantsKey]
+        <> ["--signing-key" | wantsKey]
         <> [rigKey rig | wantsKey]
   where
     -- A preview holds no signing key: it names the caller by address.
@@ -1529,13 +1529,13 @@ commandLine rig registry args =
     wantsKey =
         "--preview" `notElem` args
             && "--bundle" `notElem` args
-            && "--vault" `notElem` args
-            && "--wallet-skey" `notElem` args
+            && "--signing-key-vault" `notElem` args
+            && "--signing-key" `notElem` args
 
 -- | One command line with this signing-key path instead of the rig's.
 runWithKey :: FilePath -> Rig -> String -> [String] -> IO Run
 runWithKey keyPath rig label args =
-    runAt rig "registry" label (args <> ["--wallet-skey", keyPath])
+    runAt rig "registry" label (args <> ["--signing-key", keyPath])
 
 -- ---------------------------------------------------------
 -- The comparison

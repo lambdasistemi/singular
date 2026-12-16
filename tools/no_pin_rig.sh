@@ -128,7 +128,7 @@ run_as() {
   (
     cd "$work/actors/$actor/cwd"
     env -i HOME="$work/actors/$actor/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
-      "$timeout_bin" 900 "$program" "$@" "${node[@]}" --wallet-skey "$actor.skey" \
+      "$timeout_bin" 900 "$program" "$@" "${node[@]}" --signing-key "$actor.skey" \
       >"$receipts/$name.json" 2>"$receipts/$name.err" </dev/null
   ) || status=$?
   printf '%s\n' "$status" >"$receipts/$name.status"

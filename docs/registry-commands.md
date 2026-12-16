@@ -77,7 +77,7 @@ command reads it back before it prints the receipt.
 ```sh
 open-datum create --blueprint plutus.json \
   --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-  --vault alice.vault
+  --signing-key-vault alice.vault
 ```
 
 `open-datum create` makes a registry of open datum. Five parameters are
@@ -91,7 +91,7 @@ registration cost and the minimum tip (`--registration-cost` and
 singular registry create --blueprint plutus.json \
   --application-policy "$policy" \
   --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-  --vault alice.vault
+  --signing-key-vault alice.vault
 ```
 
 A registry is created by an application. The state validator takes no parameter and
@@ -124,8 +124,8 @@ by its address, and the registry's configuration decides the deadlines.
 ```sh
 open-datum insert --blueprint plutus.json \
   --registry "$registry" --key my-key --payload payload.json \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault alice.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault alice.vault
 ```
 
 The booking puts a pending registration at the request address of open datum.
@@ -167,8 +167,8 @@ Use `--limit` to cap the number of automatically selected requests.
 ```sh
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --limit 20 \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault bob.vault
 ```
 
 This is the path of a successful discovered batch. A holder of an approval that
@@ -245,7 +245,7 @@ supplies it. No registry state is spent by the update.
 open-datum update --blueprint plutus.json \
     --state-token POLICY.NAME --holding TXID#IX \
     --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-    --vault alice.vault --payload new.json
+    --signing-key-vault alice.vault --payload new.json
 ```
 
 The receipt names the new `holding` output. Use that reference for a later
@@ -265,7 +265,7 @@ There is no reclaim or cancellation window for this booking.
 open-datum terminate --blueprint plutus.json \
     --state-token POLICY.NAME --holding TXID#IX \
     --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
-    --vault alice.vault
+    --signing-key-vault alice.vault
 ```
 
 ```mermaid
@@ -293,8 +293,8 @@ As Alice, you take back a registration you booked while its reclaim window is op
 ```sh
 open-datum reclaim --blueprint plutus.json \
   --registry "$registry" --pending "$pending" \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault alice.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault alice.vault
 ```
 
 Everything the registration holds returns to its refund address, which must be
@@ -306,8 +306,8 @@ As anyone, you clean up an expired registration once its reclaim window has ende
 ```sh
 open-datum cleanup --blueprint plutus.json \
   --registry "$registry" --pending "$pending" \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault carol.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault carol.vault
 ```
 
 The deposit returns to the refund address, the wallet that runs the command keeps
@@ -358,8 +358,8 @@ As a reader, give the registry address and a key to either inspect command.
 No signer, blueprint or local state directory is needed.
 
 ```sh
-singular registry inspect --registry "$registry" --key my-key --koios-url "$koios"
-open-datum inspect --registry "$registry" --key my-key --koios-url "$koios" --json --query-work
+singular registry inspect --registry "$registry" --key my-key --koios-url "$koios" --network-magic 1
+open-datum inspect --registry "$registry" --key my-key --koios-url "$koios" --network-magic 1 --json --query-work
 ```
 
 The neutral command identifies the application from the packaged release table

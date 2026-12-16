@@ -46,8 +46,10 @@ import Singular.CLI.Command
     , binaryHint
     , loadInvocationSourcesFor
     , refusalHintFor
+    , refuseRetiredSettings
     , renderCLIErrorFor
     )
+import Singular.CLI.Failure (ioReason)
 import Singular.CLI.Options (builtinCommand)
 import Singular.CLI.Packaged
     ( Packaged (..)
@@ -57,7 +59,7 @@ import Singular.CLI.Packaged
     )
 import Singular.CLI.Session (Env, koiosEnv)
 import Singular.CLI.Trace (Trace, withTracing)
-import Singular.CLI.Vault (ioReason)
+import Singular.CLI.WalletMount (runWalletTree)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, hIsTerminalDevice, hPutStrLn, stderr)
 import System.IO.Error (ioeGetFileName)
@@ -92,30 +94,37 @@ runSingularVia provider packaged errors environment args =
         Left sentence -> do
             said (name <> ": " <> sentence)
             pure (ExitFailure 1)
-        Right binary ->
-            builtinCommand (binaryProgram binary) args >>= \case
-                Just code -> pure code
-                Nothing ->
-                    loadInvocationSourcesFor binary environment args >>= \sources ->
-                        case readPackaged packaged binary sources args of
-                            Left err -> do
-                                said (name <> ": " <> renderCLIErrorFor name err)
-                                mapM_
-                                    said
-                                    ( refusalHintFor (binaryProgram binary) err
-                                        <> binaryHint binary args
-                                    )
-                                pure (ExitFailure 2)
-                            Right (invocation, request) -> do
-                                terminal <- case errors of
-                                    Nothing -> pure False
-                                    Just h -> fromRight False <$> attempt (hIsTerminalDevice h)
-                                withTracing
-                                    errors
-                                    terminal
-                                    (phaseLog environment)
-                                    request
-                                    (\tracer -> runInvocation packaged (provider tracer) invocation)
+        Right binary -> case args of
+            "wallet" : _ ->
+                refuseRetiredSettings environment >>= \case
+                    Left err -> do
+                        said (name <> ": " <> renderCLIErrorFor name err)
+                        pure (ExitFailure 2)
+                    Right () -> runWalletTree name environment args
+            _ ->
+                builtinCommand (binaryProgram binary) args >>= \case
+                    Just code -> pure code
+                    Nothing ->
+                        loadInvocationSourcesFor binary environment args >>= \sources ->
+                            case readPackaged packaged binary sources args of
+                                Left err -> do
+                                    said (name <> ": " <> renderCLIErrorFor name err)
+                                    mapM_
+                                        said
+                                        ( refusalHintFor (binaryProgram binary) err
+                                            <> binaryHint binary args
+                                        )
+                                    pure (ExitFailure 2)
+                                Right (invocation, request) -> do
+                                    terminal <- case errors of
+                                        Nothing -> pure False
+                                        Just h -> fromRight False <$> attempt (hIsTerminalDevice h)
+                                    withTracing
+                                        errors
+                                        terminal
+                                        (phaseLog environment)
+                                        request
+                                        (\tracer -> runInvocation packaged (provider tracer) invocation)
   where
     name = packagedName packaged
     said line = case errors of

@@ -96,7 +96,6 @@ import System.Posix.IO
 import System.Posix.Types (Fd)
 import Test.Hspec hiding (context)
 
-import Cardano.Crypto.DSIGN (rawSerialiseSignKeyDSIGN)
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
@@ -280,7 +279,7 @@ writeRows = describe "a singular write on injected capabilities (#323)" $ do
             unsigned <- readIORef (fxUnsigned fx)
             sent <- readIORef (fxSent fx)
             let expected =
-                    signedTx . signTx (walletSignKey (fxWallet fx)) <$> unsigned
+                    signedTx . signTx (fxWallet fx) <$> unsigned
             sent `shouldBe` maybe [] pure expected
             map (Set.size . (^. witsTxL . addrTxWitsL)) sent `shouldBe` [1]
     it
@@ -809,7 +808,7 @@ phaseLogRows = describe "the phase log of a write (#363)" $ do
             let path = takeDirectory (fxDir fx) </> "phase.log"
                 ctx = loggedTo path (writeContext fx)
                 caps = wcCapabilities ctx
-                key = rawSerialiseSignKeyDSIGN (walletSignKey (fxWallet fx))
+                key = BC.replicate 32 'w'
                 hex = B16.encode key
                 secrets =
                     [ key
@@ -1170,7 +1169,7 @@ narrationRows = describe "the narration of a write (#416)" $ do
             (seen, collect) <- traceCollector
             let ctx = (writeContext fx){wcTracer = collect}
                 caps = wcCapabilities ctx
-                key = rawSerialiseSignKeyDSIGN (walletSignKey (fxWallet fx))
+                key = BC.replicate 32 'w'
                 hex = B16.encode key
                 secrets =
                     [ key

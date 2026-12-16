@@ -171,7 +171,7 @@ import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (Coin (..), ConwayEra)
 import Singular.Registry.LedgerProvider (SubmitResult (..))
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTx, signTxWithKey, signedTx)
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -295,12 +295,12 @@ run command arguments = do
                     (\name -> Data.Maybe.isJust (lookup name environment))
                     [ "SINGULAR_KOIOS_URL"
                     , "SINGULAR_NETWORK_MAGIC"
-                    , "SINGULAR_WALLET_SKEY"
+                    , "CWT_SIGNING_KEY"
                     ]
         placeholders =
             [ ("SINGULAR_KOIOS_URL", "http://127.0.0.1:1/api/v1")
             , ("SINGULAR_NETWORK_MAGIC", "42")
-            , ("SINGULAR_WALLET_SKEY", "private-fixture-not-yet-opened")
+            , ("CWT_SIGNING_KEY", "private-fixture-not-yet-opened")
             ]
     _ <-
         either
@@ -323,7 +323,7 @@ run command arguments = do
                             ( "SINGULAR_NETWORK_TIME"
                             , fromMaybe "" (providerTimeDirectory settings)
                             )
-                        , ("SINGULAR_WALLET_SKEY", key)
+                        , ("CWT_SIGNING_KEY", key)
                         ,
                             ( "SINGULAR_RUNNER_EVIDENCE"
                             , evidence </> "terminal-runner-trace.json"
@@ -348,7 +348,7 @@ run command arguments = do
     configured argument =
         any
             (\name -> argument == name || (name <> "=") `isPrefixOf` argument)
-            ["--koios-url", "--network-magic", "--wallet-skey"]
+            ["--koios-url", "--network-magic", "--signing-key"]
 
 withFixture :: [String] -> (FilePath -> Facade -> IO a) -> IO a
 withFixture args action = do
@@ -587,7 +587,7 @@ spendReference args = withRunner $ \wallet caps -> do
             )
         pure (built, low, bytes, minimumFee built, minimumFee low)
     let supplied = original ^. bodyTxL . feeTxBodyL
-        signed = signTx (walletSignKey wallet)
+        signed = signTx wallet
         transaction tx =
             object
                 [ "output" .= renderOutRef (TxIn (txIdTx tx) (TxIx 0))
@@ -666,7 +666,7 @@ fund caps f = do
                             <> [mkBasicTxOut genesisAddr (MaryValue (Coin change) mempty)]
                         )
                 & feeTxBodyL .~ Coin fee
-        signed = signTx genesisSignKey (mkBasicTx body)
+        signed = signTxWithKey genesisSignKey (mkBasicTx body)
     result <- capSubmit caps signed
     case result of
         SubmitAccepted _ -> pure ()

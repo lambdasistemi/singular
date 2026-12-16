@@ -52,4 +52,4 @@ provider_url="$(jq -er '.providerUrl' <<<"$settings")"
 time_source="$(jq -er '.networkTimeDirectory' <<<"$settings")"
 magic="$(jq -er '.networkMagic' <<<"$settings")"
 contract-tests --provider-url "$provider_url" --network-magic "$magic" \
-  --time-source "$time_source" --wallet-skey "$key" --private-probe-socket "$sock"
+  --time-source "$time_source" --signing-key "$key" --private-probe-socket "$sock"

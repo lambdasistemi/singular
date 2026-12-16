@@ -6,6 +6,7 @@ module Singular.Registry.Wallet
     , loadWallet
     , parseSignKey
     , walletFromSignKey
+    , signBodyWith
     , bech32Address
     ) where
 
@@ -14,7 +15,11 @@ import Cardano.Crypto.DSIGN
     , SignKeyDSIGN
     , deriveVerKeyDSIGN
     , rawDeserialiseSignKeyDSIGN
+    , rawSerialiseSigDSIGN
+    , rawSerialiseVerKeyDSIGN
+    , signDSIGN
     )
+import Cardano.Crypto.Hash (Blake2b_256, Hash, hashToBytes, hashWith)
 import Cardano.Ledger.Address (Addr (..), serialiseAddr)
 import Cardano.Ledger.BaseTypes (Network (..))
 import Cardano.Ledger.Credential
@@ -38,8 +43,11 @@ import Data.Word (Word32)
 data Wallet = Wallet
     { walletAddr :: Addr
     -- ^ Enterprise payment address derived from the signing key
-    , walletSignKey :: SignKeyDSIGN Ed25519DSIGN
-    -- ^ Signing key; read from the joiner's file, never printed
+    , walletSignBody :: ByteString -> (ByteString, ByteString)
+    {- ^ What signs for the wallet: from the bytes of a transaction body, the
+    raw verification key and the raw signature over their blake2b-256 hash.
+    The key stays inside the function, never printed
+    -}
     , walletNetwork :: Network
     -- ^ Network the address is built for
     }
@@ -72,11 +80,27 @@ walletFromSignKey magic key =
                 net
                 (KeyHashObj (hashKey (VKey (deriveVerKeyDSIGN key))))
                 StakeRefNull
-        , walletSignKey = key
+        , walletSignBody = signBodyWith key
         , walletNetwork = net
         }
   where
     net = if magic == 764824073 then Mainnet else Testnet
+
+{- | What a key signs for a wallet: the raw verification key and the raw
+signature over the blake2b-256 hash of the body bytes, the digest a
+transaction identity is. Pure.
+-}
+signBodyWith
+    :: SignKeyDSIGN Ed25519DSIGN -> ByteString -> (ByteString, ByteString)
+signBodyWith key body =
+    ( rawSerialiseVerKeyDSIGN (deriveVerKeyDSIGN key)
+    , rawSerialiseSigDSIGN
+        ( signDSIGN
+            ()
+            (hashToBytes (hashWith id body :: Hash Blake2b_256 ByteString))
+            key
+        )
+    )
 
 -- | The 32 raw key bytes carried by a signing-key file.
 signKeyBytes :: ByteString -> Either String ByteString

@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -12,25 +13,40 @@ name, and Singular's commands keep working beside them.
 -}
 module Singular.CLI.PackagedSpec (spec) where
 
-import Control.Exception (try)
+import Cardano.Wallet.Tools.Vault.File (createVaultFile)
+import Cardano.Wallet.Tools.Vault.Passphrase (mkPassphrase)
+import Cardano.Wallet.Tools.Vault.Payload
+    ( OpenedKey (..)
+    , generatePaymentSigningKey
+    )
+import Cardano.Wallet.Tools.Vault.Scrypt
+    ( sealVault
+    , vaultWorkFactorCap
+    )
+import Cardano.Wallet.Tools.Wallet (walletVersion)
+import Control.Exception (bracket_, try)
 import Control.Monad (forM_, join)
 import Control.Tracer (traceWith)
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (fromLeft, isLeft)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Text qualified as T
-import Data.Version (makeVersion)
+import Data.Text.Encoding qualified as TE
+import Data.Version (makeVersion, showVersion)
 import Singular.CLI.Command
     ( CLIError (..)
     , InvocationBinary (..)
-    , WalletArgs (..)
     , WriteSettings (..)
     , usage
-    , walletCreateCommand
     )
 import Singular.CLI.Declared (nodeShape, signerShape)
 import Singular.CLI.Failure (CommandFailure (..))
-import Singular.CLI.FlagGroup (Signer (..), parseFlagGroup)
+import Singular.CLI.FlagGroup
+    ( DevelopmentPassphrase (..)
+    , Signer (..)
+    , parseFlagGroup
+    )
 import Singular.CLI.Options
     ( Leaf (..)
     , Shape (..)
@@ -53,12 +69,18 @@ import Singular.CLI.Session
     , koiosEnv
     , openSigner
     , openWriteSigner
+    , walletOfOpenedKey
     )
 import Singular.CLI.Sources (noSources)
 import Singular.CLI.Trace (Ended (..), TxEvent (..), txUnder)
+import Singular.CLI.WalletMount (runWalletTree)
 import Singular.Registry.RunStreams (captured)
-import Singular.Registry.Wallet (bech32Address)
+import Singular.Registry.Wallet
+    ( bech32Address
+    , walletAddr
+    )
 import System.Directory (doesFileExist)
+import System.Environment (setEnv, unsetEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
@@ -147,6 +169,7 @@ postCommand seen =
                     BadValue
                     UnsafeSettings
                     WriteSettings
+                    []
                     flags
             pure $ \env -> do
                 modifyIORef' seen (<> ["post"])
@@ -182,15 +205,21 @@ descriptorOf dir name passphrase = do
     Fd n <- openFd (dir </> name) ReadOnly defaultFileFlags
     pure (fromIntegral n)
 
--- | A sealed vault on the development network, and the address @wallet create@ printed for it.
+-- | A sealed vault on the development network, and the address of its key.
 withVault :: (FilePath -> FilePath -> String -> IO a) -> IO a
 withVault use = withSystemTempDirectory "packaged" $ \dir -> do
-    fd <- descriptorOf dir "create.pass" "the right passphrase"
     let vault = dir </> "alice.vault"
-    (code, out, _) <-
-        captured (walletCreateCommand (WalletArgs vault 42 (Just fd)))
-    code `shouldBe` ExitSuccess
-    use dir vault (takeWhile (/= '\n') (BC.unpack out))
+    passphrase <-
+        either (fail . show) pure (mkPassphrase "the right passphrase")
+    key <- generatePaymentSigningKey
+    sealed <-
+        sealVault vaultWorkFactorCap passphrase key
+            >>= either (fail . show) pure
+    createVaultFile vault sealed >>= either (fail . show) pure
+    use
+        dir
+        vault
+        (bech32Address (walletAddr (walletOfOpenedKey 42 (OpenedPlain key))))
 
 -- | The words of a refusal, with the program's name in the places a refusal puts it: the first word, the usage line, the hint.
 programWords :: String -> String -> [String]
@@ -214,7 +243,6 @@ spec = describe "an application's commands in the packaged front door" $ do
     helpFromDeclarations
     refusalsNameTheProgram
     singularCommandsUnderTheApplication
-    inRunRefusals
     groupOrder
     declarationShapes
     noShadowing
@@ -353,7 +381,7 @@ commandsRun = describe "application commands run" $ do
                     []
                     [ "stand"
                     , "post"
-                    , "--vault"
+                    , "--signing-key-vault"
                     , vault
                     , "--passphrase-fd"
                     , show fd
@@ -410,7 +438,7 @@ helpFromDeclarations = describe "help from the declarations" $ do
             take 1 (lines overview) `shouldBe` ["standin 9.8.7 (commit unknown)"]
             mapM_
                 (\word -> overview `shouldSatisfy` (word `isInfixOf`))
-                ["note", "stand", "wallet", "submit", "Stand-in footer."]
+                ["note", "stand", "wallet", "Stand-in footer."]
             overview
                 `shouldNotSatisfy` ("Every command takes --trace" `isInfixOf`)
             (_, registry, _) <- run (application seen) [] ["registry", "--help"]
@@ -436,7 +464,9 @@ helpFromDeclarations = describe "help from the declarations" $ do
         seen <- newIORef []
         (code, line, _) <- run (application seen) [] ["--version"]
         code `shouldBe` ExitSuccess
-        line `shouldBe` "standin 9.8.7 (commit unknown)\n"
+        take 1 (lines line) `shouldBe` ["standin 9.8.7 (commit unknown)"]
+        drop 1 (lines line)
+            `shouldBe` ["cardano-wallet-tools " <> showVersion walletVersion]
 
 refusalsNameTheProgram :: Spec
 refusalsNameTheProgram = describe "refusals name the program" $ do
@@ -475,8 +505,6 @@ singularCommandsUnderTheApplication = describe "Singular's commands under an app
             )
             [ ["registry", "create"]
             , ["registry", "inspect"]
-            , ["wallet", "address"]
-            , ["wallet", "sign"]
             , ["submit", "bundle.json"]
             ]
     it "refuse a flag only an application command declares" $ do
@@ -488,37 +516,16 @@ singularCommandsUnderTheApplication = describe "Singular's commands under an app
                 take 1 (lines err)
                     `shouldBe` ["standin: --label is not accepted by " <> command]
             )
-            [ ("wallet address", ["wallet", "address", "--label", "x"])
-            , ("registry inspect", ["registry", "inspect", "--label", "x"])
-            , ("submit", ["submit", "bundle.json", "--label", "x"])
+            [ ("registry inspect", ["registry", "inspect", "--label", "x"])
             ]
         readIORef seen `shouldReturn` []
-    it "run as in singular" $
-        withVault $ \dir vault address -> do
-            seen <- newIORef []
-            fd <- descriptorOf dir "address.pass" "the right passphrase"
-            (code, out, _) <-
-                run
-                    (application seen)
-                    []
-                    [ "wallet"
-                    , "address"
-                    , "--vault"
-                    , vault
-                    , "--network-magic"
-                    , "42"
-                    , "--passphrase-fd"
-                    , show fd
-                    ]
-            code `shouldBe` ExitSuccess
-            out `shouldBe` address <> "\n"
-    it "keep Singular's help pages" $ do
+    it "mount the wallet tree under the program's own name" $ do
         seen <- newIORef []
         (code, page, _) <- run (application seen) [] ["wallet", "--help"]
         code `shouldBe` ExitSuccess
         mapM_
             (\word -> page `shouldSatisfy` (word `isInfixOf`))
-            ["Usage: standin wallet", "create", "address", "sign"]
+            ["standin wallet", "submit", "send"]
 
 noShadowing :: Spec
 noShadowing = describe "no shadowing" $ do
@@ -601,7 +608,7 @@ signerOpenedOnce = describe "signer opened once" $ do
         $ withVault
         $ \dir vault address -> do
             fd <- descriptorOf dir "open.pass" "the right passphrase"
-            opened <- openSigner 42 (SignerVault vault (Just fd))
+            opened <- openSigner 42 (SignerVault vault (Just fd) Nothing Nothing)
             fmap (bech32Address . snd) opened `shouldBe` Right address
             case opened of
                 Right (SignerVaultOpened _, _) -> pure ()
@@ -613,14 +620,15 @@ signerOpenedOnce = describe "signer opened once" $ do
         $ withVault
         $ \dir vault _ -> do
             fd <- descriptorOf dir "once.pass" "the right passphrase"
-            first <- openSigner 42 (SignerVault vault (Just fd))
+            first <- openSigner 42 (SignerVault vault (Just fd) Nothing Nothing)
             first `shouldSatisfy` either (const False) (const True)
     it
         "refuses a wrong passphrase with the sentence the write commands give"
         $ withVault
         $ \dir vault _ -> do
             wrong <- descriptorOf dir "wrong.pass" "another passphrase"
-            refused <- openSigner 42 (SignerVault vault (Just wrong))
+            refused <-
+                openSigner 42 (SignerVault vault (Just wrong) Nothing Nothing)
             sentence <- case refused of
                 Left why -> pure why
                 Right _ -> fail "a wrong passphrase opened the vault"
@@ -636,21 +644,135 @@ signerOpenedOnce = describe "signer opened once" $ do
     it "leaves a vault already open as it is, with its address" $
         withVault $ \dir vault address -> do
             fd <- descriptorOf dir "reopen.pass" "the right passphrase"
-            Right (signer, _) <- openSigner 42 (SignerVault vault (Just fd))
+            Right (signer, _) <-
+                openSigner 42 (SignerVault vault (Just fd) Nothing Nothing)
             reopened <- openSigner 42 signer
             fmap (bech32Address . snd) reopened `shouldBe` Right address
+    describe "the development passphrase of the wallet library" $ do
+        it "is the one the settings resolved, on a development network" $
+            withVault $ \_ vault address -> do
+                opened <-
+                    openSigner
+                        42
+                        (carrying vault "the right passphrase")
+                fmap (bech32Address . snd) opened `shouldBe` Right address
+        it "reads a non-ASCII passphrase as the library does, UTF-8" $
+            withSystemTempDirectory "unicode" $ \dir -> do
+                let vault = dir </> "unicode.vault"
+                    environment = [("CWT_PASSPHRASE", unicodePassphrase)]
+                sealedByLibrary vault environment
+                signer <- settingsSigner vault environment
+                opened <- openSigner 42 signer
+                case opened of
+                    Right (SignerVaultOpened _, _) -> pure ()
+                    other ->
+                        expectationFailure
+                            ( "the vault the library sealed did not open: "
+                                <> show (fmap fst other)
+                            )
+        it "control: a single-byte reader of the same variable fails" $
+            withSystemTempDirectory "unicode" $ \dir -> do
+                let vault = dir </> "unicode.vault"
+                    environment = [("CWT_PASSPHRASE", unicodePassphrase)]
+                sealedByLibrary vault environment
+                signer <- settingsSigner vault environment
+                opened <- openSigner 42 (singleByte environment signer)
+                opened `shouldSatisfy` isLeft
+        it "is refused on a public network, naming the variable" $
+            withVault $ \_ vault _ -> do
+                refused <-
+                    openSigner 1 (carrying vault "the right passphrase")
+                fromLeft "" refused
+                    `shouldSatisfy` ("CWT_PASSPHRASE" `isInfixOf`)
+        it "reads no environment: the process variable is not the choice" $
+            withVault $ \_ vault _ ->
+                withPassphraseVariable "the right passphrase" $ do
+                    refused <-
+                        openSigner 42 (carrying vault "another passphrase")
+                    refused `shouldSatisfy` isLeft
+        it "is fed from the settings' environment by the write reader" $
+            withVault $ \_ vault address -> do
+                write <-
+                    either (fail . show) pure $
+                        parseFlagGroup
+                            MissingFlag
+                            BadValue
+                            UnsafeSettings
+                            WriteSettings
+                            [("CWT_PASSPHRASE", "the right passphrase")]
+                            [ ("--koios-url", Just "http://fixture.invalid")
+                            , ("--network-magic", Just "42")
+                            , ("--signing-key-vault", Just vault)
+                            ]
+                case write of
+                    WriteSettings _ signer _ -> do
+                        opened <- openSigner 42 signer
+                        fmap (bech32Address . snd) opened
+                            `shouldBe` Right address
   where
+    sealedByLibrary vault environment = do
+        code <-
+            runWalletTree
+                "singular"
+                environment
+                [ "wallet"
+                , "create"
+                , "--out"
+                , vault
+                , "--network-magic"
+                , "42"
+                , "--work-factor"
+                , "4"
+                ]
+        code `shouldBe` ExitSuccess
+    settingsSigner vault environment =
+        either (fail . show) pure $
+            parseFlagGroup
+                MissingFlag
+                BadValue
+                UnsafeSettings
+                (\_ signer _ -> signer)
+                environment
+                [ ("--koios-url", Just "http://fixture.invalid")
+                , ("--network-magic", Just "42")
+                , ("--signing-key-vault", Just vault)
+                ]
+    -- the variable read one byte to a character, as the old reader did
+    singleByte environment = \case
+        SignerVault vault descriptor identity _ ->
+            SignerVault
+                vault
+                descriptor
+                identity
+                ( DevelopmentPassphrase . BC.pack
+                    <$> lookup "CWT_PASSPHRASE" environment
+                )
+        other -> other
+    carrying vault value =
+        SignerVault
+            vault
+            Nothing
+            Nothing
+            (Just (DevelopmentPassphrase (TE.encodeUtf8 (T.pack value))))
     settingsFor vault fd =
         parseFlagGroup
             MissingFlag
             BadValue
             UnsafeSettings
             WriteSettings
+            []
             [ ("--koios-url", Just "http://fixture.invalid")
             , ("--network-magic", Just "42")
-            , ("--vault", Just vault)
+            , ("--signing-key-vault", Just vault)
             , ("--passphrase-fd", Just (show fd))
             ]
+
+-- | Run an action with the development passphrase variable set to this value.
+withPassphraseVariable :: String -> IO a -> IO a
+withPassphraseVariable value =
+    bracket_
+        (setEnv "CWT_PASSPHRASE" value)
+        (unsetEnv "CWT_PASSPHRASE")
 
 -- | What a file holds, nothing when it is not there.
 contentsOf :: FilePath -> IO String
@@ -724,77 +846,6 @@ groupOrder = describe "no declared command is unreachable" $ do
         refusal (composePackaged orphan)
             `shouldSatisfy` any ("outer" `isInfixOf`)
 
-inRunRefusals :: Spec
-inRunRefusals = describe
-    "what Singular's commands say while they run starts with the program's name"
-    $ do
-        let said program = firstWord . lines
-              where
-                firstWord ls = take 1 [w | l <- ls, w <- take 1 (words l), w == program <> ":"]
-        it
-            "in a refusal of wallet address, wallet create, wallet sign and a receipt that cannot be written"
-            $ withVault
-            $ \dir vault _ -> do
-                seen <- newIORef []
-                let attempts =
-                        [ \fd ->
-                            [ "wallet"
-                            , "address"
-                            , "--vault"
-                            , vault
-                            , "--network-magic"
-                            , "42"
-                            , "--passphrase-fd"
-                            , show fd
-                            ]
-                        , \fd ->
-                            [ "wallet"
-                            , "create"
-                            , "--vault"
-                            , vault
-                            , "--network-magic"
-                            , "42"
-                            , "--passphrase-fd"
-                            , show fd
-                            ]
-                        , \fd ->
-                            [ "wallet"
-                            , "sign"
-                            , dir </> "absent.bundle"
-                            , "--vault"
-                            , vault
-                            , "--passphrase-fd"
-                            , show fd
-                            ]
-                        , const
-                            [ "submit"
-                            , dir </> "absent.bundle"
-                            , "--witnesses"
-                            , dir
-                            , "--koios-url"
-                            , "http://fixture.invalid"
-                            , "--network-magic"
-                            , "42"
-                            , "--receipt"
-                            , dir </> "no" </> "such" </> "receipt.json"
-                            ]
-                        ]
-                mapM_
-                    ( \(n, line) -> do
-                        singularFd <-
-                            descriptorOf dir ("singular" <> show n) "another passphrase"
-                        applicationFd <-
-                            descriptorOf dir ("standin" <> show n) "another passphrase"
-                        (_, _, singularErr) <- run neutralPackaged [] (line singularFd)
-                        (_, _, err) <- run (application seen) [] (line applicationFd)
-                        singularErr `shouldSatisfy` (not . null)
-                        said "singular" singularErr `shouldBe` ["singular:"]
-                        said standIn err `shouldBe` [standIn <> ":"]
-                        take 1 (words err) `shouldBe` [standIn <> ":"]
-                        drop 1 (words err) `shouldBe` drop 1 (words singularErr)
-                    )
-                    (zip [1 :: Int ..] attempts)
-
 {- | Every declaration over a small universe of groups and commands, each
 declared in two orders: composing refuses it, or each command it declares is
 reached by its path and listed in its group's help. The universe holds a path
@@ -810,7 +861,7 @@ declarationShapes = describe
                 [ ["outer"]
                 , ["outer", "inner"]
                 , ["registry"]
-                , ["submit"]
+                , ["wallet"]
                 , ["ghost", "deep"]
                 , ["outer", "ping"]
                 ]
@@ -818,7 +869,7 @@ declarationShapes = describe
                 [ (["outer"], "ping")
                 , (["outer", "inner"], "ping")
                 , (["registry"], "ping")
-                , (["submit"], "ping")
+                , (["wallet"], "ping")
                 , (["outer", "ping"], "deeper")
                 , (["ghost"], "ping")
                 , ([], "top")
@@ -888,3 +939,7 @@ declarationShapes = describe
                     `shouldSatisfy` any ("registry own" `isInfixOf`)
                 refusal (composePackaged (through ["ghost"]))
                     `shouldSatisfy` any ("ghost" `isInfixOf`)
+
+-- | A development passphrase that is not ASCII.
+unicodePassphrase :: String
+unicodePassphrase = "pässwörd ünï"

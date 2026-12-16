@@ -88,6 +88,21 @@ source-repository-package
   tag: d90131112a4d6c048d1809adaffdefed92e8e841
   --sha256: 0ad6yi431w8h5i3x9x661b99frcgvd39gm4164y8cx1ihpsjixn3
 
+-- The wallet command tree the program mounts under `wallet`, and the chain
+-- provider and submitter it submits through (the Koios backend of
+-- haskell-lockness): release v0.2.0 of cardano-wallet-tools.
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/cardano-wallet-tools
+  tag: cb9ba31c544b65df35a6ab11031094c67c57c230
+  --sha256: 1ph7zijjyl9m9x103zr1njlwhwv7ia3slcvgp3mdfsx6pr1649z3
+
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/haskell-lockness
+  tag: e53b1be890f8d980b26065ea82b6a697a9ee9dc5
+  --sha256: 11b5ki5zg2qc7mhyv8av5vsglsl3wb8psppw7almqgl7b9wp7dgl
+
 -- chain-follower has data-default <0.8 but cardano-ledger-shelley pulls 0.8
 allow-newer: chain-follower:data-default
 allow-newer: mts:containers

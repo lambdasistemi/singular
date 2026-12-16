@@ -11,7 +11,7 @@ batch_as() {
   local actor="$1" name="$2" program="$3"
   shift 3
   python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' \
-    "$program" "$@" "${node[@]}" --wallet-skey "$actor.skey" \
+    "$program" "$@" "${node[@]}" --signing-key "$actor.skey" \
     >"$work/invocations/$name.json"
   as "$actor" "$name" "$program" "$@"
   jq -cn --arg name "$name" --argjson status "$(cat "$receipts/$name.status")" \

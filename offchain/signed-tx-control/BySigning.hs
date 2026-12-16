@@ -1,10 +1,9 @@
 -- Must compile: signTx is the way to a SignedTx.
 module BySigning (signed) where
 
-import Cardano.Crypto.DSIGN (Ed25519DSIGN, SignKeyDSIGN)
-
 import Cardano.Tx.Ledger (ConwayTx)
 import Singular.Registry.Signing (SignedTx, signTx)
+import Singular.Registry.Wallet (Wallet)
 
-signed :: SignKeyDSIGN Ed25519DSIGN -> ConwayTx -> SignedTx
+signed :: Wallet -> ConwayTx -> SignedTx
 signed = signTx

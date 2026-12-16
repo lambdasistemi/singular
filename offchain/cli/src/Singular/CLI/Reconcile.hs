@@ -282,7 +282,7 @@ refusePendingBundle (h, pending) fields =
         WaitingForSignatures
         ( "the journal holds bundle "
             <> T.unpack h
-            <> ", waiting for signatures: sign it and send it with singular submit,"
+            <> ", waiting for signatures: sign it and send it with singular wallet submit,"
             <> " or let a member's deadline pass; nothing was built or submitted"
         )
         (("pendingBundle", pending) : fields)

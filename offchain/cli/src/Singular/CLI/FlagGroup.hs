@@ -28,6 +28,8 @@ module Singular.CLI.FlagGroup
     , commonSwitches
     , Signer (..)
     , OpenedVault (..)
+    , DevelopmentPassphrase (..)
+    , developmentPassphraseIn
     , signerAddress
     , anyAddress
     , tokenizeWith
@@ -43,14 +45,18 @@ module Singular.CLI.FlagGroup
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, forM_, when)
 import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
 import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as TE
+import Data.Word (Word32)
 import Text.Read (readMaybe)
 
 import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
 import Cardano.Ledger.Credential (Credential (..))
+import Cardano.Wallet.Tools.Wallet.Passphrase (passphraseVariable)
 import Codec.Binary.Bech32 qualified as Bech32
 
 import Singular.CLI.Trace
@@ -78,9 +84,33 @@ path until the command opens it, once, into 'SignerVaultOpened'.
 data Signer
     = SignerKeyFile FilePath
     | SignerExternal Text FilePath
-    | SignerVault FilePath (Maybe Int)
+    | SignerVault
+        FilePath
+        (Maybe Int)
+        (Maybe Text)
+        (Maybe DevelopmentPassphrase)
     | SignerVaultOpened OpenedVault
     deriving stock (Eq, Show)
+
+{- | The development passphrase the shared settings resolved, as the wallet
+library reads it: the bytes of the variable's value in UTF-8. It is carried
+to the point the vault is opened, so that point reads no environment. It
+shows as a placeholder, so no rendering of a signer carries it.
+-}
+newtype DevelopmentPassphrase = DevelopmentPassphrase ByteString
+    deriving stock (Eq)
+
+instance Show DevelopmentPassphrase where
+    show _ = "<passphrase>"
+
+{- | The development passphrase the settings' environment holds, as the wallet
+library reads it.
+-}
+developmentPassphraseIn
+    :: [(String, String)] -> Maybe DevelopmentPassphrase
+developmentPassphraseIn environment =
+    DevelopmentPassphrase . TE.encodeUtf8 . Text.pack
+        <$> lookup passphraseVariable environment
 
 {- | A vault opened for one run: the wallet its key derives, held in memory
 for the command's lifetime. It shows as its address alone and compares by
@@ -143,7 +173,7 @@ commonFlagGroup =
     , "--koios-token-file"
     , "--network-time"
     , "--network-magic"
-    , "--wallet-skey"
+    , "--signing-key"
     , "--seed"
     , "--process-time"
     , "--retract-time"
@@ -153,7 +183,8 @@ commonFlagGroup =
     , "--confirm-timeout"
     , "--wallet-address"
     , "--bundle"
-    , "--vault"
+    , "--signing-key-vault"
+    , "--vault-identity"
     , "--passphrase-fd"
     , "--outputs-at"
     , "--fund-input"
@@ -190,7 +221,7 @@ tokenizeWith removed bad full = go [] []
     go ws fs (a : rest)
         | "--" `isPrefixOf` a || a == "-h" =
             let (name, inline) = break (== '=') a
-            in  if name `elem` ["--backend", "--node-socket"]
+            in  if name `elem` ["--backend", "--node-socket", "--wallet-skey"]
                     then Left (removed name)
                     else
                         if name `elem` commonSwitches
@@ -320,11 +351,16 @@ readProvider flags = do
     magicText <- case flagValue "--network-magic" flags of
         Just v -> Right v
         Nothing -> Left (ProviderMissing "--network-magic")
-    magic <-
-        maybe
-            (Left (ProviderBad "--network-magic" "not a number"))
-            Right
-            (readMaybe magicText)
+    magic <- case readMaybe magicText :: Maybe Integer of
+        Nothing -> Left (ProviderBad "--network-magic" "not a number")
+        Just n
+            | n < 0 || n > fromIntegral (maxBound :: Word32) ->
+                Left
+                    ( ProviderBad
+                        "--network-magic"
+                        "is not a network magic: 0 to 4294967295"
+                    )
+            | otherwise -> Right (fromIntegral n)
     Right
         ProviderSettings
             { providerUrl = url
@@ -371,34 +407,37 @@ parseFlagGroup
     -- ^ the unsafe-settings refusal
     -> (ProviderSettings -> Signer -> Maybe Int -> w)
     -- ^ the write settings the calling binary keeps
+    -> [(String, String)]
+    -- ^ the settings' environment, the shared settings' resolution
     -> [(String, Maybe String)]
     -- ^ the tokenized flags
     -> Either e w
-parseFlagGroup missing bad unsafe mkWrite flags = do
-    let keyNamed = flagValue "--wallet-skey" flags
+parseFlagGroup missing bad unsafe mkWrite environment flags = do
+    let keyNamed = flagValue "--signing-key" flags
         addressNamed = flagValue "--wallet-address" flags
         bundleNamed = flagValue "--bundle" flags
-        vaultNamed = flagValue "--vault" flags
+        vaultNamed = flagValue "--signing-key-vault" flags
         descriptorNamed = flagValue "--passphrase-fd" flags
+        identityNamed = flagValue "--vault-identity" flags
     case (keyNamed, addressNamed) of
         (Just _, Just _) ->
             Left
                 ( bad
                     "--wallet-address"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
         _ -> Right ()
     case (vaultNamed, keyNamed, addressNamed) of
         (Just _, Just _, _) ->
             Left
                 ( bad
-                    "--vault"
-                    "cannot be combined with --wallet-skey: a write takes exactly one signer"
+                    "--signing-key-vault"
+                    "cannot be combined with --signing-key: a write takes exactly one signer"
                 )
         (Just _, _, Just _) ->
             Left
                 ( bad
-                    "--vault"
+                    "--signing-key-vault"
                     "cannot be combined with --wallet-address: a write takes exactly one signer"
                 )
         _ -> Right ()
@@ -406,7 +445,13 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
         Left
             ( bad
                 "--passphrase-fd"
-                "is meaningless without --vault: name the vault too"
+                "is meaningless without --signing-key-vault: name the vault too"
+            )
+    when (isJust identityNamed && isNothing vaultNamed) $
+        Left
+            ( bad
+                "--vault-identity"
+                "is meaningless without --signing-key-vault: name the vault too"
             )
     case (addressNamed, bundleNamed) of
         (Just _, Nothing) ->
@@ -464,11 +509,14 @@ parseFlagGroup missing bad unsafe mkWrite flags = do
             SignerExternal given bundle
                 <$ first (bad "--wallet-address") (signerAddress given)
         (Nothing, Nothing, Nothing, Just vault) ->
-            SignerVault vault <$> case descriptorNamed of
+            ( SignerVault vault <$> case descriptorNamed of
                 Nothing -> Right Nothing
                 Just spelling -> case readMaybe spelling of
                     Just n | n >= 0 -> Right (Just n)
                     _ -> Left (bad "--passphrase-fd" "not a descriptor number")
+            )
+                <*> Right (Text.pack <$> identityNamed)
+                <*> Right (developmentPassphraseIn environment)
         _ ->
             Left
                 (unsafe ("partially configured write: no signer; " <> writeNeeds))
@@ -487,8 +535,8 @@ signer, last.
 writeNeeds :: String
 writeNeeds =
     "a write needs --koios-url, --network-magic and a signer: \
-    \--vault FILE (recommended), or --wallet-address ADDR with \
-    \--bundle FILE, or --wallet-skey FILE (a supported signer)"
+    \--signing-key-vault FILE (recommended), or --wallet-address ADDR with \
+    \--bundle FILE, or --signing-key FILE (a supported signer)"
 
 {- | The form the payload file of a command is written in: what
 @--payload-schema@ names, and plain when it names nothing. A name that is

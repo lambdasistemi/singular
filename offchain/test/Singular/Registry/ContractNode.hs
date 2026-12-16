@@ -25,8 +25,7 @@ module Singular.Registry.ContractNode
     , guardOnDevnet
     ) where
 
-import Cardano.Crypto.DSIGN (deriveVerKeyDSIGN)
-import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Allegra.Scripts
     ( mkRequireAllOfTimelock
     , mkRequireSignatureTimelock
@@ -49,8 +48,9 @@ import Cardano.Ledger.Api.Tx.Wits (scriptTxWitsL)
 import Cardano.Ledger.BaseTypes (Network (Testnet))
 import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Core (eraProtVerHigh, hashScript)
+import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Ledger.Hashes (ScriptHash)
-import Cardano.Ledger.Keys (VKey (..), hashKey)
+import Cardano.Ledger.Keys (KeyHash, KeyRole (..), coerceKeyRole)
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
     , MaryValue (..)
@@ -156,7 +156,11 @@ import Singular.Registry.TxBuilder.Internal
     ( addrFromKeyHashBytes
     , computeScriptHash
     )
-import Singular.Registry.Wallet (Wallet (..), loadWallet)
+import Singular.Registry.Wallet
+    ( Wallet (..)
+    , loadWallet
+    , walletFromSignKey
+    )
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -221,7 +225,7 @@ mintPolicyScenario oracle wallet watched caps = do
         [] -> fail "policy contract: no funding"
     let signature =
             mkRequireSignatureTimelock
-                (hashKey (VKey (deriveVerKeyDSIGN (walletSignKey wallet))))
+                (paymentKeyHash wallet)
         primaryScript = NativeScript signature
         otherScript =
             NativeScript (mkRequireAllOfTimelock (StrictSeq.singleton signature))
@@ -255,7 +259,7 @@ mintPolicyScenario oracle wallet watched caps = do
                 & mintTxBodyL .~ foldMap (\(MaryValue _ assets) -> assets) values
         transaction =
             signTx
-                (walletSignKey wallet)
+                wallet
                 ( mkBasicTx body
                     & witsTxL . scriptTxWitsL
                         .~ Map.fromList
@@ -372,7 +376,7 @@ payment oracle wallet to lovelace = do
                 & feeTxBodyL .~ Coin fee
     unless (change > 1_000_000) $
         fail "contract: the funded key's largest output cannot pay"
-    pure (signTx (walletSignKey wallet) (mkBasicTx body))
+    pure (signTx wallet (mkBasicTx body))
 
 submitPayment :: Capabilities NoWitness IO -> SignedTx -> IO ()
 submitPayment caps transaction =
@@ -412,7 +416,7 @@ withGenerated action = do
         $ \_ facade ->
             withSystemTempDirectory "contract-key" $ \keyDirectory -> do
                 let key = keyDirectory </> "funded.skey"
-                    genesisWallet = Wallet genesisAddr genesisSignKey Testnet
+                    genesisWallet = (walletFromSignKey 42 genesisSignKey){walletAddr = genesisAddr}
                     settings = facadeSettings facade
                     socket = facadeSocket facade
                 BS.writeFile key . B16.encode =<< uniformByteStringM 32 globalStdGen
@@ -634,3 +638,9 @@ phaseLogOnDevnet =
                         )
                 _ -> fail "raw exchange lacks its answer"
         pure (Just identity, Just query, size)
+
+-- | The payment key hash of a wallet, read from its enterprise address.
+paymentKeyHash :: Wallet -> KeyHash Witness
+paymentKeyHash wallet = case walletAddr wallet of
+    Addr _ (KeyHashObj hash) _ -> coerceKeyRole hash
+    other -> error ("ContractNode: not a key address: " <> show other)

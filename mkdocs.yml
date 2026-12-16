@@ -21,6 +21,7 @@ nav:
   - Permanently terminate a key: docs/retirement.md
   - Connecting singular to a ledger provider: docs/singular-node.md
   - Create a registry and register keys: docs/registry-commands.md
+  - Keep a key, sign and send bundles: docs/wallet.md
   - Conformance evidence: docs/conformance-evidence.md
   - Consumer conformance record: docs/consumer-conformance.md
   - The preprod record: docs/preprod.md

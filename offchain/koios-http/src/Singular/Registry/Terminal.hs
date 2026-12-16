@@ -39,8 +39,8 @@ import Singular.Registry.LedgerProvider
     ( LedgerProvider
     , Network (..)
     , SubmitResult (..)
-    , submitTx
     )
+import Singular.Registry.LibrarySubmit (librarySubmission)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.ProviderTrace (tracedLedgerProvider)
 import Singular.Registry.SessionEvidence (observeProvider)
@@ -85,6 +85,7 @@ newCapabilities backend settings = do
                 { httpTokenFile = providerTokenFile settings
                 }
             >>= either (throwIO . ErrorCall . Text.unpack . Client.publicReason) pure
+    submission <- librarySubmission settings
     let network = Network (providerMagic settings)
         provider =
             observeProvider
@@ -103,7 +104,7 @@ newCapabilities backend settings = do
     pure
         Capabilities
             { capReads = (network, provider)
-            , capSubmit = boundedSignedSubmission 300 (submitTx provider network)
+            , capSubmit = boundedSignedSubmission 300 submission
             , capConfirm = awaitTransaction provider network
             , capFacts = reverse <$> readIORef factsRev
             , capTrace = publicEvidence . reverse <$> readIORef rawRev
@@ -183,7 +184,7 @@ withWritesObserved = withReadsObserved
 submitWithWallet
     :: Wallet -> Capabilities w IO -> ConwayTx -> IO ConwayTx
 submitWithWallet wallet capabilities unsigned = do
-    let signed = signTx (walletSignKey wallet) unsigned
+    let signed = signTx wallet unsigned
     capSubmit capabilities signed >>= \case
         SubmitAccepted _ -> pure ()
         SubmitRefused reason -> throwIO (ErrorCall ("tx rejected: " <> show reason))

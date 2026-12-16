@@ -47,7 +47,7 @@ import Singular.Registry.Private.Archive
 import Singular.Registry.Private.Facade
 import Singular.Registry.Private.SmokeObserver (smokeObserver)
 import Singular.Registry.SessionIO qualified as Session
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Terminal (withReads)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
@@ -92,7 +92,7 @@ runFacadeSmoke genesisDirectory outputDirectory = do
                                 (MaryValue (Coin (available - fee)) (MultiAsset Map.empty))
                             )
                     & feeTxBodyL .~ Coin fee
-            accepted = signTx genesisSignKey (mkBasicTx (body 2_000_000))
+            accepted = signTxWithKey genesisSignKey (mkBasicTx (body 2_000_000))
             transaction = signedTx accepted
             identity = txIdTx transaction
         result <- capSubmit capabilities accepted
@@ -143,7 +143,7 @@ runFacadeSmoke genesisDirectory outputDirectory = do
                                     (MultiAsset Map.empty)
                                 )
                             )
-            stale = signTx genesisSignKey (mkBasicTx staleBody)
+            stale = signTxWithKey genesisSignKey (mkBasicTx staleBody)
         refusal <- capSubmit capabilities stale
         case refusal of
             SubmitRefused reason ->

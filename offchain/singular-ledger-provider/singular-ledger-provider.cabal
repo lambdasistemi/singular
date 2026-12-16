@@ -47,7 +47,6 @@ library
   autogen-modules:  Paths_singular_ledger_provider
   other-modules:    Paths_singular_ledger_provider
   exposed-modules:
-    Singular.Registry.Bundle
     Singular.Registry.ChainedView
     Singular.Registry.ContractTable
     Singular.Registry.Evidence
@@ -61,7 +60,6 @@ library
     Singular.Registry.SessionIO
     Singular.Registry.SessionServices
     Singular.Registry.Signing
-    Singular.Registry.Submit
     Singular.Registry.TimeSource
     Singular.Registry.Trace
     Singular.Registry.TraceRender

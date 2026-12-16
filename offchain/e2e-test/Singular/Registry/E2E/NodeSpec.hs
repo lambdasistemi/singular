@@ -390,7 +390,7 @@ withFreshWallet action = withSystemTempDirectory "e2e-joiner" $ \directory -> do
 
 -- | Retain the original full-input self-payment and its one-ada fee.
 selfPayment :: Wallet -> Outputs -> SignedTx
-selfPayment wallet held = signTx (walletSignKey wallet) (mkBasicTx body)
+selfPayment wallet held = signTx wallet (mkBasicTx body)
   where
     fee = Coin 1_000_000
     value = foldMap ((^. valueTxOutL) . snd) held
@@ -404,7 +404,7 @@ selfPayment wallet held = signTx (walletSignKey wallet) (mkBasicTx body)
 
 fundingPayment :: Wallet -> Outputs -> Addr -> SignedTx
 fundingPayment wallet held destination =
-    signTx (walletSignKey wallet) (mkBasicTx body)
+    signTx wallet (mkBasicTx body)
   where
     fee = Coin 1_000_000
     amount = Coin 1_000_000_000

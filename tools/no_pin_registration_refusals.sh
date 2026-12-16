@@ -104,14 +104,14 @@ printf '%s\n' '{"name":"alice"}' >"$work/actors/alice/cwd/payload.json"
 # Restore exactly the changed input beside each refusal. The control reads an
 # unused key through the same packaged application command and live provider.
 registry="$(field create .registry)"
-read_command read-wrong-network-control "$open_datum" inspect --registry "$registry" --key reader-unused --koios-url "$provider_url"
+read_command read-wrong-network-control "$open_datum" inspect --registry "$registry" --network-magic "$network_magic" --key reader-unused --koios-url "$provider_url"
 read_command read-wrong-network "$open_datum" inspect --state-token "$token" --network-magic 1 --key reader-unused --koios-url "$provider_url"
-read_command read-unknown-policy-control "$open_datum" inspect --registry "$registry" --key reader-unused --koios-url "$provider_url"
+read_command read-unknown-policy-control "$open_datum" inspect --registry "$registry" --network-magic "$network_magic" --key reader-unused --koios-url "$provider_url"
 read_command read-unknown-policy "$open_datum" inspect --state-token "$(printf '%056d' 0).${token##*.}" --network-magic "$network_magic" --key reader-unused --koios-url "$provider_url"
-read_command read-provider-failure-control "$open_datum" inspect --registry "$registry" --key reader-unused --koios-url "$provider_url"
+read_command read-provider-failure-control "$open_datum" inspect --registry "$registry" --network-magic "$network_magic" --key reader-unused --koios-url "$provider_url"
 # The live facade answers this nonexistent route with a transport error. No
 # fault hook or fake provider enters the packaged command.
-read_command read-provider-failure "$open_datum" inspect --registry "$registry" --key reader-unused --koios-url "$provider_url/reader-unavailable"
+read_command read-provider-failure "$open_datum" inspect --registry "$registry" --network-magic "$network_magic" --key reader-unused --koios-url "$provider_url/reader-unavailable"
 
 # book NAME KEY [DEPOSIT]: Alice books a key; the pending registration is printed.
 book() {

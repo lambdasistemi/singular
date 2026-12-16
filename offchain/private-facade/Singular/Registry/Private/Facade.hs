@@ -183,7 +183,7 @@ import Singular.Registry.Private.EpochParameters (epochParameters)
 import Singular.Registry.Private.Source
 import Singular.Registry.Private.TimePublication (publishTime)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Wait (tryOutcome)
 import System.Directory
     ( createDirectoryIfMissing
@@ -516,7 +516,7 @@ bootstrapGenesis server = withinStartup $ do
                 (MaryValue (Coin amount) (MultiAsset Map.empty))
         transaction =
             signedTx
-                ( signTx
+                ( signTxWithKey
                     genesisSignKey
                     ( mkBasicTx
                         ( mkBasicTxBody
@@ -753,7 +753,19 @@ answer server request body
             Node.submitTx (mkN2CSubmitter (serverSubmit server)) transaction
         let (status, value) = case result of
                 Node.Submitted identity -> (status200, toJSON (Wire.txIdHex identity))
-                Node.Rejected reason -> (status400, toJSON (decodeUtf8 reason))
+                Node.Rejected reason ->
+                    ( status400
+                    , -- the submission API's own answer to a node's validation verdict, as
+                      -- the Koios submitter classifies it (singular#883)
+                      object
+                        [ "tag" .= ("TxSubmitFail" :: Text)
+                        , "contents"
+                            .= object
+                                [ "tag" .= ("TxCmdTxSubmitValidationError" :: Text)
+                                , "contents" .= decodeUtf8 reason
+                                ]
+                        ]
+                    )
         pure
             ( status
             , []

@@ -139,10 +139,8 @@ completeRegistry environment flags = do
     given <- registryGiven environment flags
     pure $ case given of
         Nothing -> flags
-        Just (magic, token) ->
-            filled "--state-token" (T.unpack (renderStateToken token))
-                . filled "--network-magic" (show magic)
-                $ flags
+        Just (_, token) ->
+            filled "--state-token" (T.unpack (renderStateToken token)) flags
   where
     filled name value present = case lookup name present of
         Just (Just _) -> present

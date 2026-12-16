@@ -75,8 +75,7 @@ import Cardano.Ledger.Mary.Value
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
 import Cardano.Tx.Build qualified as Tx
-import Control.Exception (bracket, finally)
-import Control.Monad (forM_)
+import Control.Exception (bracket)
 import Control.Tracer (Tracer (..))
 import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
@@ -95,11 +94,7 @@ import Data.ByteString qualified as BS
     , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
-import Data.ByteString.Char8 qualified as BC
-    ( pack
-    , replicate
-    , unpack
-    )
+import Data.ByteString.Char8 qualified as BC (replicate)
 import Data.ByteString.Lazy qualified as BL (writeFile)
 import Data.ByteString.Short qualified as SBS
     ( ShortByteString
@@ -113,7 +108,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (isInfixOf, isPrefixOf, nub)
+import Data.List (nub)
 import Data.Map.Strict qualified as Map
     ( delete
     , fromList
@@ -135,27 +130,11 @@ import PlutusTx.Builtins.Internal (BuiltinData (..))
 import Singular.CLI (runHosted)
 import Singular.CLI.Command
     ( Command (..)
-    , WalletArgs
-        ( WalletArgs
-        , walletNetworkMagic
-        , walletPassphraseFd
-        , walletVaultPath
-        )
     , parseCommand
-    )
-import Singular.CLI.Passphrase
-    ( mkPassphrase
-    , passphraseVariable
-    , publicNetworks
     )
 import Singular.CLI.Session (Env (..))
 import Singular.CLI.State (Host (..))
 import Singular.CLI.Trace (Trace)
-import Singular.CLI.Vault
-    ( createVaultFile
-    , sealVault
-    , vaultWorkFactor
-    )
 import Singular.Registry.Application
     ( Application (..)
     , ApplicationPin (PinByScript)
@@ -217,21 +196,15 @@ import Singular.Registry.TxBuilder.Internal
     , scriptHashBytes
     )
 import Singular.Registry.Wallet
-    ( Wallet (walletAddr, walletSignKey)
+    ( Wallet (walletAddr)
     , bech32Address
     , loadWallet
     )
 import Singular.State.Preimage (configurationTokenName)
-import System.Directory (doesPathExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (hFlush, stderr, stdout)
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.Env.ByteString qualified as PosixEnv
-    ( getEnv
-    , setEnv
-    , unsetEnv
-    )
 import System.Posix.IO
     ( OpenFileFlags (..)
     , OpenMode (..)
@@ -251,25 +224,17 @@ import Test.Hspec
     , expectationFailure
     , it
     , shouldBe
-    , shouldNotSatisfy
-    , shouldReturn
-    , shouldSatisfy
     )
 
 spec :: Spec
 spec =
     inclusionPointRows
-        >> walletVariableRow
 
 constructorOf :: Command -> String
 constructorOf = \case
     Help _ -> "Help"
     RegistryInspect _ -> "RegistryInspect"
     StateCreate _ -> "StateCreate"
-    WalletCreate _ -> "WalletCreate"
-    WalletAddress _ -> "WalletAddress"
-    WalletSign _ -> "WalletSign"
-    SubmitBundle _ -> "SubmitBundle"
     BundleCheck _ -> "BundleCheck"
 
 -- | The bounded chain fixture, owned by withRig.
@@ -548,10 +513,15 @@ commandLine rig registry args
                , "--network-magic"
                , show magic
                ]
-            <> ["--wallet-skey" | wantsKey]
+            <> ["--signing-key" | wantsKey]
             <> [rigKey rig | wantsKey]
   where
-    wantsKey = not (any (`elem` args) ["--wallet-address", "--bundle", "--vault"])
+    wantsKey =
+        not
+            ( any
+                (`elem` args)
+                ["--wallet-address", "--bundle", "--signing-key-vault"]
+            )
 
 -- ---------------------------------------------------------
 -- --application-policy (#528)
@@ -673,7 +643,7 @@ externalArgs rig bundlePath =
     ]
 
 selfPayment :: Wallet -> Cage.Outputs -> SignedTx
-selfPayment wallet held = signTx (walletSignKey wallet) (mkBasicTx body)
+selfPayment wallet held = signTx wallet (mkBasicTx body)
   where
     fee = Coin 1_000_000
     value = foldMap ((^. valueTxOutL) . snd) held
@@ -720,74 +690,6 @@ inclusionPointRows = describe
                     other ->
                         expectationFailure
                             ("the chain does not hold the payment: " <> show other)
-walletVariableRow :: Spec
-walletVariableRow =
-    it
-        "wallet create and wallet address take SINGULAR_PASSPHRASE on the development network and refuse it on mainnet, preprod and preview before they read or make a vault"
-        $ withRig
-        $ \rig -> do
-            vault <- rigVault rig "alice"
-            let absent = rigDir rig </> "absent.vault"
-                fresh = rigDir rig </> "fresh.vault"
-                arguments path network =
-                    WalletArgs
-                        { walletVaultPath = path
-                        , walletNetworkMagic = network
-                        , walletPassphraseFd = Nothing
-                        }
-                running command =
-                    withVariable (Just (BC.pack vaultPassphrase)) $
-                        captured (runHosted standInHost "singular" (envOf rig) command)
-            forM_ publicNetworks $ \(name, public) -> do
-                (code, out, err) <- running (WalletAddress (arguments absent public))
-                code `shouldBe` ExitFailure 1
-                out `shouldBe` ""
-                forM_ [passphraseVariable, name, show public] $ \word ->
-                    BC.unpack err `shouldSatisfy` isInfixOf word
-                BC.unpack err `shouldNotSatisfy` isInfixOf "absent.vault"
-                (createCode, createOut, _) <-
-                    running (WalletCreate (arguments fresh public))
-                createCode `shouldBe` ExitFailure 1
-                createOut `shouldBe` ""
-                doesPathExist fresh `shouldReturn` False
-            (code, out, _) <-
-                running (WalletAddress (arguments vault (fromIntegral magic)))
-            code `shouldBe` ExitSuccess
-            BC.unpack out `shouldSatisfy` isPrefixOf "addr_test1"
-            (createCode, createOut, _) <-
-                running (WalletCreate (arguments fresh (fromIntegral magic)))
-            createCode `shouldBe` ExitSuccess
-            BC.unpack createOut `shouldSatisfy` isPrefixOf "addr_test1"
-            doesPathExist fresh `shouldReturn` True
-
--- | A command line with the network magic its value names.
-withVariable :: Maybe BS.ByteString -> IO a -> IO a
-withVariable wanted act = do
-    saved <- PosixEnv.getEnv name
-    set wanted
-    act `finally` set saved
-  where
-    name = BC.pack passphraseVariable
-    set =
-        maybe
-            (PosixEnv.unsetEnv name)
-            (\value -> PosixEnv.setEnv name value True)
-
--- | The passphrase the rows' vaults are sealed with.
-vaultPassphrase :: String
-vaultPassphrase = "a passphrase only the rig's vault knows"
-
--- | The rig wallet's key sealed into a vault of this name, under the rig.
-rigVault :: Rig -> String -> IO FilePath
-rigVault rig name = do
-    passphrase <-
-        either (fail . show) pure (mkPassphrase (BC.pack vaultPassphrase))
-    sealed <-
-        sealVault vaultWorkFactor passphrase (walletSignKey (rigWallet rig))
-            >>= either (fail . show) pure
-    let path = rigDir rig </> (name <> ".vault")
-    createVaultFile path sealed >>= either (fail . show) pure
-    pure path
 
 {- | The environment of a run over the rig whose capabilities record the facts
 their provider observed, and those facts as they were recorded. The run is the

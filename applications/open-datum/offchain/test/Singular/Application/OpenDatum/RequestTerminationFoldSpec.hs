@@ -126,7 +126,7 @@ import Singular.Registry.LedgerProvider
     , Session (..)
     )
 import Singular.Registry.SessionIO qualified as Session
-import Singular.Registry.Signing (signTx, signedTx)
+import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.TrieState (RegistryIdentity)
 import Singular.State.Assemble (Payer (..), resolvePayer)
 import Singular.State.Fold (buildRegistrationFold, foldedRequests)
@@ -315,7 +315,7 @@ spec = describe "termination folds from public data" $ do
             paidTo (crFolder world) tx
                 `shouldBe` valueAda (snd (payerFunding funding)) + valueAda held - feeOf tx
             signersOf tx `shouldBe` []
-            let signed = signedTx (signTx folderKey tx)
+            let signed = signedTx (signTxWithKey folderKey tx)
                 TxId bodyHash = txIdTx signed
             case Set.toList (signed ^. witsTxL . addrTxWitsL) of
                 [WitVKey signer signature] -> do

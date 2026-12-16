@@ -91,7 +91,7 @@ for design in previous candidate; do
     [ "$design" = previous ] || windows=(--process-time 60000 --reclaim-time 180000 --booking-width 60000)
     env -i HOME="$leg/$creation/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
       "$program" create --blueprint "$blueprint" "${windows[@]}" --state-dir "$leg/$creation/state" \
-      --wallet-skey "$destination/wallet.skey" --koios-url "$provider" --network-time "$network_time" --network-magic 42 \
+      --signing-key "$destination/wallet.skey" --koios-url "$provider" --network-time "$network_time" --network-magic 42 \
       >"$leg/$creation/receipt.json" 2>"$leg/$creation/stderr"
   done
   # Stop/join before reading the completed source record. The private node and

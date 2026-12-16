@@ -34,6 +34,8 @@ module Singular.CLI.Options
     , valued
     , switch'
     , standing
+    , shared
+    , walletPrefix
     , configFlag
     , defaultConfigFile
     , settingPrefix
@@ -201,6 +203,27 @@ standing flag =
 -- | The start of every environment variable that names a setting.
 settingPrefix :: String
 settingPrefix = "SINGULAR_"
+
+{- | A setting of the wallet library's shared settings: its flag, and the
+variable of the library, under its own prefix. It has no key in Singular's
+file: the library's wallet configuration file gives it, and the line, the
+environment and that file are read by the library ("Singular.CLI.WalletMount").
+-}
+shared :: Flag -> Flag
+shared flag =
+    flag
+        { flagEnvironment = Just (walletPrefix <> map shout name)
+        , flagConfig = Nothing
+        }
+  where
+    name = drop 2 (flagName flag)
+    shout = \case
+        '-' -> '_'
+        c -> toUpper c
+
+-- | The start of every variable of the wallet library's settings.
+walletPrefix :: String
+walletPrefix = "CWT_"
 
 {- | The flag that names the configuration file, and the variable that does.
 The file cannot name itself.
@@ -443,7 +466,8 @@ classify accepted ws fs = go ws []
         c : rest | c == marker -> Just rest
         _ -> Nothing
     refuse token
-        | name `elem` ["--backend", "--node-socket"] = Left (Removed name)
+        | name `elem` ["--backend", "--node-socket", "--wallet-skey"] =
+            Left (Removed name)
         | name `elem` (acceptedSwitches accepted <> acceptedEarly accepted)
             && name /= "--json" =
             Right [(name, Nothing)]
@@ -761,16 +785,29 @@ leafExtras leaf =
         ]
   where
     standings =
-        [ f | f <- nub (shapeFlags (leafShape leaf)), isJust (flagEnvironment f)
+        [ f | f <- nub (shapeFlags (leafShape leaf)), isJust (flagConfig f)
         ]
-    settingSources
+    walletSettings =
+        [ f
+        | f <- nub (shapeFlags (leafShape leaf))
+        , isJust (flagEnvironment f)
+        , isNothing (flagConfig f)
+        , flagName f /= flagName configFlag
+        ]
+    settingSources = ownSources <> walletSources
+    walletSources
+        | null walletSettings = []
+        | otherwise =
+            paragraph
+                "The network, the Koios provider and the wallet configuration file are settings of the wallet library, shared with singular wallet: the flag, then the variable named above, then the key of the same name in the wallet configuration file (the file named by --wallet-config or CWT_CONFIG_FILE, else $XDG_CONFIG_HOME/cwt/config.yaml), then the default."
+    ownSources
         | null standings = []
         | otherwise =
             paragraph
                 "A setting with an env and a config line above is given in any of three ways, and the first that is present wins: the flag, then the variable, then the key in the config file, then the default."
                 <> paragraph
                     "The file is one JSON object whose keys are the setting names without their dashes, text or numbers, for example"
-                <> [ "    {\"koios-url\": \"https://preprod.koios.rest/api/v1\", \"network-magic\": 1}"
+                <> [ "    {\"blueprint\": \"plutus.json\", \"state-dir\": \"/var/lib/singular\"}"
                    , ""
                    ]
                 <> paragraph
@@ -778,7 +815,7 @@ leafExtras leaf =
                         <> defaultConfigFile
                         <> " in the working directory, or the file named by --config or "
                         <> fromMaybe "SINGULAR_CONFIG" (flagEnvironment configFlag)
-                        <> ". A path in it means what it means on the command line, from where the command runs. A passphrase is never read from the file; the environment gives one only on a development network, as SINGULAR_PASSPHRASE."
+                        <> ". A path in it means what it means on the command line, from where the command runs. A passphrase is never read from the file; the environment gives one only on a development network, as CWT_PASSPHRASE."
                     )
     paragraph text = wrapText 78 0 ("  " <> text) <> [""]
     section title body
@@ -792,14 +829,13 @@ leafExtras leaf =
         [] -> ["  " <> name]
 
 {- | The standing settings an example may leave to the config file: those of
-the command except the vault, which is how the example signs and stays in it.
+the command.
 -}
 exampleSettings :: Leaf -> [Flag]
 exampleSettings leaf =
     [ f
     | f <- nub (shapeFlags (leafShape leaf))
-    , isJust (flagEnvironment f)
-    , flagName f /= "--vault"
+    , isJust (flagConfig f)
     ]
 
 {- | An example command again with the standing settings it names left to the

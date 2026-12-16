@@ -22,7 +22,7 @@ development network, and prints one JSON object on standard output.
 > no-pin-refusals leave --case CASE --holding TXID#IX
 
 The shared flags are @--koios-url@, @--network-time@, @--network-magic@,
-@--wallet-skey@, @--blueprint@ (the release's validators) and @--state-token@
+@--signing-key@, @--blueprint@ (the release's validators) and @--state-token@
 (the registry).
 
 @spares@ mints two tokens under a script that accepts any use: one parked at the
@@ -114,6 +114,15 @@ import Cardano.Tx.Build qualified as Tx
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Tracer (nullTracer)
 
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , checkBundle
+    , decodeBundle
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
 import Singular.Application.OpenDatum.Requests.Fold
     ( openDatumApplication
     )
@@ -135,13 +144,6 @@ import Singular.Application.OpenDatum.Requests.Script qualified as Request
 import Singular.CLI.Payload (readPayloadFile)
 import Singular.CLI.Steps (renderRefusal, scriptSource)
 import Singular.Registry.Blueprint (loadBlueprint)
-import Singular.Registry.Bundle
-    ( Bundle (..)
-    , BundleTransaction (..)
-    , checkBundle
-    , decodeBundle
-    , decodeTransactionEnvelope
-    )
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence (Evidenced (..), NoWitness)
@@ -293,7 +295,7 @@ main = do
             die
                 "usage: no-pin-refusals (spares|plain-copy|fold|terminate|update|leave) \
                 \--koios-url URL --network-time DIR --network-magic N \
-                \--wallet-skey FILE --blueprint FILE --state-token POLICY.NAME \
+                \--signing-key FILE --blueprint FILE --state-token POLICY.NAME \
                 \[--case CASE] [--pending TXID#IX] [--parked TXID#IX] [--spare TXID#IX] \
                 \[--holding TXID#IX] [--payload FILE]"
 
@@ -302,7 +304,7 @@ withEnv flags action = do
     url <- need "--koios-url"
     timeDir <- need "--network-time"
     magicText <- need "--network-magic"
-    keyPath <- need "--wallet-skey"
+    keyPath <- need "--signing-key"
     blueprintPath <- need "--blueprint"
     tokenText <- need "--state-token"
     magic <-
@@ -751,7 +753,7 @@ data Answer = Accepted Text | Refused Text Text
 -- | Sign with the wallet, submit, and wait only when it was accepted.
 answerTo :: Env -> ConwayTx -> IO Answer
 answerTo env tx = do
-    let signed = signTx (walletSignKey (envWallet env)) tx
+    let signed = signTx (envWallet env) tx
     capSubmit (envCaps env) signed >>= \case
         SubmitAccepted txid -> do
             capConfirm (envCaps env) (signedTx signed)
@@ -839,7 +841,7 @@ keepBatch out env session tx = do
     timeDirectory <- measurementFlag env "--network-time"
     inputs <- forM (Set.toAscList (evaluationInputs tx)) $ \reference ->
         (,) reference <$> outputAt session reference
-    let signed = signedTx (signTx (walletSignKey (envWallet env)) tx)
+    let signed = signedTx (signTx (envWallet env) tx)
     BatchMeasurement.keep destination timeDirectory signed inputs
     (stateIn, _, root) <- findState env session
     replayed <- seedOf env session stateIn root

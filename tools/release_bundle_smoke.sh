@@ -19,7 +19,7 @@
 #   table       when RELEASE_BUNDLE_SOURCE_TABLE names a file, the table of releases the
 #               bundle carries is that file, byte for byte
 #   identity    `singular --version`, `open-datum --version` and
-#               `devnet --version` print `<program> VERSION (commit COMMIT)`
+#               `devnet --version` print `<program> VERSION (commit COMMIT)` and, on a second line, `cardano-wallet-tools VERSION-COMMIT`
 #               and exit 0; `cardano-node --version` names its own release
 #   help        `--help` of each exits 0 and prints something
 #   offline     `singular wallet create` in a temporary directory, then
@@ -180,14 +180,15 @@ done
   || fail members "COMMIT says $(cat "$bundle/COMMIT"), not $commit"
 pass members "$entries"
 
-# identity
+# identity: the whole of what --version prints, by the rule of the release (release_bundles.sh)
+# shellcheck source=/dev/null
+. "${RELEASE_BUNDLES_CONF:-$(cd "$(dirname "$0")" && pwd)/release_bundles.sh}"
 for program in $cli_programs; do
-  expected="$program $version (commit $commit)"
   status=0
   printed="$("$bundle/bin/$program" --version 2>"$work/version.err")" || status=$?
   [ "$status" -eq 0 ] || fail identity "$program --version exited $status"
-  [ "$printed" = "$expected" ] \
-    || fail identity "$program --version printed [$printed], not [$expected]"
+  version_identity_ok "$program" "$version" "$commit" "$printed" \
+    || fail identity "$program --version printed [$printed], not its own line$([ "$program" = devnet ] || printf ' and the wallet library with its commit')"
   [ ! -s "$work/version.err" ] \
     || fail identity "$program --version wrote to standard error: $(head -n 1 "$work/version.err")"
 done
@@ -218,10 +219,10 @@ pass help "all print"
 mkdir -p "$work/offline"
 passphrase="release-bundle-smoke-passphrase"
 created="$(cd "$work/offline" && printf '%s\n' "$passphrase" \
-  | "$bundle/bin/singular" wallet create --vault vault --network-magic 1 --passphrase-fd 0)" \
+  | "$bundle/bin/singular" wallet create --out vault --network-magic 1 --passphrase-fd 0)" \
   || fail offline "singular wallet create failed"
 shown="$(cd "$work/offline" && printf '%s\n' "$passphrase" \
-  | "$bundle/bin/singular" wallet address --vault vault --network-magic 1 --passphrase-fd 0)" \
+  | "$bundle/bin/singular" wallet address --signing-key-vault vault --network-magic 1 --passphrase-fd 0)" \
   || fail offline "singular wallet address failed"
 case "$created" in
   addr_test1*) ;;
@@ -282,7 +283,7 @@ case "$(uname -s)" in
           --setenv singular_ledger_provider_datadir /bundle/share/singular-registry \
           "/bundle/lib/$loader" --library-path /bundle/lib "/bundle/libexec/$program" --version)" \
           || fail standalone "$program does not run with only the bundle mounted"
-        [ "$printed" = "$program $version (commit $commit)" ] \
+        [ "${printed%%$'\n'*}" = "$program $version (commit $commit)" ] \
           || fail standalone "$program in the sandbox printed [$printed]"
       done
       sandbox="run with only the bundle mounted (no /nix, no host libraries)"
@@ -302,7 +303,7 @@ case "$(uname -s)" in
     for program in $cli_programs; do
       printed="$(env -i "$bundle/bin/$program" --version)" \
         || fail standalone "$program does not run with an empty environment"
-      [ "$printed" = "$program $version (commit $commit)" ] \
+      [ "${printed%%$'\n'*}" = "$program $version (commit $commit)" ] \
         || fail standalone "$program with an empty environment printed [$printed]"
     done
     pass standalone "every load is a system library or inside the bundle; every signature verifies"

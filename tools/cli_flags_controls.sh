@@ -144,12 +144,6 @@ fresh
 stand_in_singular 'registry create' "$(plant --planted-flag)"
 expect undocumented-flag 1 '^undocumented: singular registry create takes --planted-flag'
 
-# The submit verb takes a flag the documentation never mentions: the
-# check reads submit's own usage line, not only the registry group.
-fresh
-stand_in_singular 'submit' "$(plant --planted-flag)"
-expect undocumented-flag-submit 1 '^undocumented: singular submit takes --planted-flag'
-
 # The open-datum binary takes a flag the documentation never mentions.
 fresh
 stand_in_od 'insert' "$(plant --planted-flag)"
@@ -257,7 +251,7 @@ sed -i '/^<!-- quoted-help: /d' "$table"
 expect no-quotation 2 '^EMPTY EXTENT: no page quotes a program'"'"'s help'
 
 # An empty side is a setup failure, never a pass. The overview's table of
-# commands goes, wallet verbs and submit included.
+# commands goes.
 fresh
 stand_in_singular '' 's/^All commands:$/Other commands:/'
 expect empty-help 2 '^EMPTY EXTENT: singular --help names no command'
@@ -374,21 +368,6 @@ for invocation in 'singular state' 'singular state create' 'open-datum state' 'o
   fi
   controls=$((controls + 1))
 done
-
-# The wallet verbs, both directions (#638): a flag the wallet usage lines
-# print that the settings table never mentions, and a table row giving a
-# flag the wallet commands' --help does not print.
-fresh
-stand_in_singular 'wallet create' "$(plant --planted-wallet)"
-expect undocumented-wallet-flag 1 '^undocumented: singular wallet create takes --planted-wallet'
-
-fresh
-sed -i '/^| `--vault FILE`/i | `--ghost-wallet-flag X` | `singular wallet create`, `singular wallet address` | A flag the binary does not take. |' "$table"
-grep -q 'ghost-wallet-flag' "$table" || {
-  echo "SETUP-FAIL: the ghost wallet row did not apply" >&2
-  exit 2
-}
-expect documented-missing-wallet 1 '^documented, not in --help: the settings table gives --ghost-wallet-flag to singular wallet create'
 
 # The new groups, both directions on each command (#742): a flag a group
 # command's help prints that the settings table never mentions, and a table

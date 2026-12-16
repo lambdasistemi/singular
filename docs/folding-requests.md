@@ -33,8 +33,8 @@ terminations of this registry can share a transaction when their keys differ.
 ```sh
 open-datum fold --blueprint plutus.json \
   --registry "$registry" \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault bob.vault
 ```
 
 Requests are ordered by your take, greatest first, with output references
@@ -54,8 +54,8 @@ not promise that many will fit.
 ```sh
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --limit "$cap" \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault bob.vault
 ```
 
 Only exceeding a transaction size, memory or steps limit permits a shorter
@@ -72,8 +72,8 @@ named or refused, never trimmed, even if you also give `--limit`.
 ```sh
 open-datum fold --blueprint plutus.json \
   --registry "$registry" --pending "$first" --pending "$second" \
-  --koios-url https://preprod.koios.rest/api/v1 \
-  --vault bob.vault
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1 \
+  --signing-key-vault bob.vault
 ```
 
 | Attempt | Result |

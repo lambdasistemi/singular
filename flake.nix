@@ -210,6 +210,9 @@
         (import ./offchain/nix/stamp-commit.nix { pkgs = import nixpkgs { inherit system; }; }) {
           inherit exe program;
           commit = rootCommit;
+          walletCommit = import ./offchain/nix/wallet-pin.nix {
+            inherit (nixpkgs) lib;
+          } ./offchain/cabal.project;
         };
       stampedSingular =
         system: stampedExe system offchain.packages.${system}.singular-unstamped "singular";
@@ -499,6 +502,7 @@
                   bash ${./tools/verify_release_bundles.test.sh} \
                     ${./tools/verify_release_bundles.sh} ${./tools/release_bundles.sh} \
                     ${./tools/release_bundle_smoke.sh} ${./tools/release_bundle_smoke_controls.sh} "$@"
+                  bash ${./tools/release_identity_controls.sh} ${./tools/release_bundles.sh}
                 '';
               }
             );
@@ -694,6 +698,37 @@
               }
             );
           };
+          # #691: `singular wallet <command> --help` equals `cwt <command> --help`
+          # for every command of the mounted tree:
+          # `nix run --quiet .#wallet-help-equality`.
+          wallet-help-equality = {
+            type = "app";
+            meta.description = "Check the wallet help equals the shared tree's";
+            program = pkgs.lib.getExe (
+              pkgs.writeShellApplication {
+                name = "wallet-help-equality";
+                runtimeInputs = flagsTools;
+                text = ''
+                  bash ${./tools/wallet_help_equality.sh} "$PWD"
+                  WALLET_HELP_CHECK=${./tools/wallet_help_equality.sh} \
+                    bash ${./tools/wallet_help_equality_controls.sh} "$PWD"
+                '';
+              }
+            );
+          };
+          # #691: docs/wallet.md is the page of the mounted wallet tree:
+          # `nix run --quiet .#wallet-docs-check`.
+          wallet-docs-check = {
+            type = "app";
+            meta.description = "Check the wallet page is the mounted tree's own";
+            program = pkgs.lib.getExe (
+              pkgs.writeShellApplication {
+                name = "wallet-docs-check";
+                runtimeInputs = flagsTools;
+                text = ''bash ${./tools/wallet_docs_check.sh} "$PWD"'';
+              }
+            );
+          };
           # Its controls: `nix run --quiet .#cli-flags-controls`.
           cli-flags-controls = {
             type = "app";
@@ -703,30 +738,6 @@
                 name = "cli-flags-controls";
                 runtimeInputs = flagsTools;
                 text = ''bash ${./tools/cli_flags_controls.sh} "$PWD"'';
-              }
-            );
-          };
-          # #638 + #639: the packaged wallet vault controls — the real
-          # `singular` through a passphrase descriptor with no
-          # `cardano-cli` on the path, each control planted-defect
-          # falsified; the sign family rewrites the committed bundle
-          # fixture's signers with jq, and proves the offline verb under
-          # a bwrap network namespace where the runner allows one, else
-          # through provider refusals plus a python counting canary:
-          # `nix run --quiet .#wallet-vault-controls`.
-          wallet-vault-controls = {
-            type = "app";
-            meta.description = "Run wallet vault controls";
-            program = pkgs.lib.getExe (
-              pkgs.writeShellApplication {
-                name = "wallet-vault-controls";
-                runtimeInputs = flagsTools ++ [
-                  pkgs.jq
-                  pkgs.python3
-                  pkgs.bubblewrap
-                  pkgs.systemd
-                ];
-                text = ''bash ${./tools/wallet_vault_controls.sh} "$PWD"'';
               }
             );
           };
