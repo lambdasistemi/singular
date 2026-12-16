@@ -1,5 +1,55 @@
 # Changelog
 
+## [2.0.0](https://github.com/lambdasistemi/singular/compare/v1.2.0...v2.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* `singular wallet` is the cardano-wallet-tools wallet tree and Singular's own wallet code is gone ([#691](https://github.com/lambdasistemi/singular/issues/691)).
+
+### Features
+
+* a registry write signs and submits through the wallet library; the bundle, submit and sign code of Singular is deleted ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([71cca7b](https://github.com/lambdasistemi/singular/commit/71cca7b761a587d53833a7232f0d81a8e9324979))
+* a registry write's key file is the shared signing key, signed by the wallet library's signer and sent by its submitter; the old flag is refused by name ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([6a8ddc2](https://github.com/lambdasistemi/singular/commit/6a8ddc25f959385677472e6fca34d3a66d4b84cd))
+* mount the shared wallet command tree; remove top-level submit ([9fba9bc](https://github.com/lambdasistemi/singular/commit/9fba9bc65ab6611b31bf2d3a94fbe0e80885dd8b))
+* mount the wallet command tree under wallet and read network and provider from its settings ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([9fa0ba2](https://github.com/lambdasistemi/singular/commit/9fa0ba276064a43f0f3ff970bb7331f0b7704112))
+* the vault of a registry write is a setting of the wallet library; the wallet signs through the library's signer ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([7556d42](https://github.com/lambdasistemi/singular/commit/7556d42c8ef3c5505dcc148883812e28081d746b))
+* the wallet commands are the shared wallet tree ([2379542](https://github.com/lambdasistemi/singular/commit/237954236a719bac03ef4008776efa67ea6132b4))
+* the wallet page is the mounted tree's own, the docs, skill and tools name singular wallet submit and the shared vault settings, the vault controls of the retired commands are gone ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([2c7e9ec](https://github.com/lambdasistemi/singular/commit/2c7e9ec6f9c9fcb9b0766563362a178dc199c2f5))
+
+
+### Fixes
+
+* a configuration file that cannot be read is refused whole, the journey reads the wallet receipt it gets, the help check masks only the overview's version row ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([be3efb9](https://github.com/lambdasistemi/singular/commit/be3efb94a82dc619535bc75a052c7733bce62b29))
+* a registry write carries the passphrase the shared settings resolved and opens the vault without reading the environment ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([81841f6](https://github.com/lambdasistemi/singular/commit/81841f665d3e67d62a2e0ce7abcaf6066447d2e7))
+* a registry write reads the development passphrase as the wallet library does, as UTF-8 ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([5ee556a](https://github.com/lambdasistemi/singular/commit/5ee556a8f1c00516485800194e16e869d8950f54))
+* open-datum --version names the wallet library as singular does ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([0924887](https://github.com/lambdasistemi/singular/commit/09248873e2d851aa6c2d7ed94ae10f824dbad6e8))
+* open-datum reads the payment key file from the wallet configuration file and refuses the old flag by its replacement, the facade answers a node's rejection in the submission API's shape, the removed key variable is refused by name ([#691](https://github.com/lambdasistemi/singular/issues/691), closes [#883](https://github.com/lambdasistemi/singular/issues/883)) ([df7e0cd](https://github.com/lambdasistemi/singular/commit/df7e0cd7f1682644ba210c867afa709cc032e24c))
+* the devnet Koios facade gives transaction rows the block keys Koios returns ([6fa9dfe](https://github.com/lambdasistemi/singular/commit/6fa9dfee7e0ca4bb125faa01f797aab0afe4ef00))
+* the effect census follows the submit journey and the observing fixture ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([80649bf](https://github.com/lambdasistemi/singular/commit/80649bf0bfe1333f3d2151eda844eb1ee8dd1dec))
+* the help names the accepted passphrase variable, an unused import is gone, the signing hook of a registry write is documented ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([8e5ff72](https://github.com/lambdasistemi/singular/commit/8e5ff72dd50576b5d2fbc2e5dd324eca9ad93096))
+* the hosted checks follow the wallet mount: format, version lines, signing control inputs ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([9aa1c64](https://github.com/lambdasistemi/singular/commit/9aa1c646ecf743650e638ce170b29161a97fc83b))
+* the journeys' readers name the network as a shared setting, as the registry address no longer does ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([e01e8b9](https://github.com/lambdasistemi/singular/commit/e01e8b962fde20c90bba39e24f5ced1ce39dda75))
+* the no-pin refusals read the bundle decoder where the wallet library keeps it, the submit journey checks the refusal sentences, the dead sends and the chain, the removed exports name their replacements ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([28749c1](https://github.com/lambdasistemi/singular/commit/28749c14aacf3f2fb5d327fc555e00e92605f22c))
+* the registry command library does not list packages it does not use ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([415ca29](https://github.com/lambdasistemi/singular/commit/415ca2984aabdd36ebc4d97ca2014f525b7950a0))
+* the release checks read the two-line version identity, the documented command lines carry the network magic and the receipt rule, the contract tests do not list a package they do not use ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([9fa21fd](https://github.com/lambdasistemi/singular/commit/9fa21fd786f0fc441a4755dbe87e4beb9d74e3c2))
+* the release checks read the wallet library's version line by one rule that keeps accepting the single line of releases published before it, with controls over the real printed forms ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([cbe43e5](https://github.com/lambdasistemi/singular/commit/cbe43e53989c4bbc84436fe785757a2321e1324b))
+* the release-bundles Nix route step names each program literally so the hosted command checks resolve it ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([bdc8cb1](https://github.com/lambdasistemi/singular/commit/bdc8cb1927748652974bf52b85ad8c0a21f3bd00))
+* the removed key variable is refused by name beside the shared one, in singular and in open-datum ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([18a5f05](https://github.com/lambdasistemi/singular/commit/18a5f05c7510db695440b711f68fa3928ebe6eeb))
+* the retired settings and the shared network apply to every command, the wallet help check leaves out the program's version row ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([b3fd687](https://github.com/lambdasistemi/singular/commit/b3fd687143f822e224d57357e4811230a28c6426))
+* the submit journey counts the posts the devnet facade received, per transaction, and shows it sees a second post; the removed exports map the vault-opening flow ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([0153bbf](https://github.com/lambdasistemi/singular/commit/0153bbf8228374ca17486c8e6b71ebe9111e36ac))
+* the wallet help check does not ask the mounted tree for its own version ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([8f52a06](https://github.com/lambdasistemi/singular/commit/8f52a0622803a6dc2f83332ab4604078333661c9))
+* the wallet version line must be a three-part release and a whole commit, and the controls reject a malformed one ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([2d792fd](https://github.com/lambdasistemi/singular/commit/2d792fd5e49c778cd132c83705be7a2d0fb0333e))
+
+
+### Documentation
+
+* devnet Koios facade transaction rows carry the block keys ([a638607](https://github.com/lambdasistemi/singular/commit/a6386079156231867ea7493542f391aa7798fe69))
+* gate and failure rules for the devnet facade transaction rows ([4ce31d7](https://github.com/lambdasistemi/singular/commit/4ce31d771760cfe6e7827e4c4ce1b503a217fc4e))
+* plain wording and the component build's directory in the gate ([53d049d](https://github.com/lambdasistemi/singular/commit/53d049d4e4134e6aefebf077e728c1d9f41ae313))
+* **specs:** mandate for mounting the shared wallet command tree ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([8a9543f](https://github.com/lambdasistemi/singular/commit/8a9543f135e5ffd4a475eebe49117a04742fc191))
+* **specs:** stamp the tasks of the wallet mount ([#691](https://github.com/lambdasistemi/singular/issues/691)) ([06cf732](https://github.com/lambdasistemi/singular/commit/06cf732242d20edf066051631e7a380e7974b277))
+
 ## [1.2.0](https://github.com/lambdasistemi/singular/compare/v1.1.0...v1.2.0) (2026-12-14)
 
 
