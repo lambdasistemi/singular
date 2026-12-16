@@ -103,7 +103,8 @@ check() {
   fi
   [ "$status" -eq 1 ] \
     || fail "$label: the verifier exited $status, not 1: $(tail -n 3 "$log" | tr '\n' ' ')"
-  line="$(grep '^verify-release: REFUSED ' "$log" || true)"
+  # A refusal may quote a multi-line `--version`: take it whole, on one line.
+  line="$(sed -n '/^verify-release: REFUSED /,$p' "$log" | tr '\n' ' ')"
   case "$line" in
     "verify-release: REFUSED $name: "*"$fragment"*) ;;
     *) fail "$label: not refused as $name ($fragment): ${line:-no refusal line}" ;;
@@ -248,7 +249,7 @@ staged_version=99.0.0
 staged_flags=()
 check bundles-missing download-failed "singular-99.0.0-x86_64-linux.tar.gz" "" "sums"
 staged_flags=(--without-bundles)
-check bundles-waived command-failed "not [singular 99.0.0 (commit" "sums model_revision members build" "release_build journey"
+check bundles-waived command-failed "not its own line (singular 99.0.0 (commit" "sums model_revision members build" "release_build journey"
 staged_version="$version"
 
 copy with-bundle

@@ -1,8 +1,6 @@
 # The defining generic Signing module's exports (tools/signed_tx_control.sh).
 SignedTx
-# A detached witness, not a signed transaction.
-detachedWitness
 signTx
+# Signs with a bare key by wrapping it as a wallet and calling signTx.
+signTxWithKey
 signedTx
-# Assembling verified detached witnesses into a signed transaction (#640).
-assembleSigned

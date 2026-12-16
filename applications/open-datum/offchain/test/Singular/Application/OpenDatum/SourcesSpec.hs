@@ -268,7 +268,7 @@ spec = describe "the settings given by the environment and a config file" $ do
         it "is shown with its variable and its key on the help page" $
             helpText program [] ["insert"]
                 `shouldSatisfy` \page ->
-                    all (`isInfixOf` page) ["env: CWT_SIGNING_KEY_VAULT"]
+                    (`isInfixOf` page) "env: CWT_SIGNING_KEY_VAULT"
         forM_
             [ ("--signing-key", "alice.skey")
             ,

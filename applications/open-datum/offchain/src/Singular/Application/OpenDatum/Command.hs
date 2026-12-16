@@ -503,7 +503,13 @@ commandFrom environment (Raw ws allFlags) = do
     holdingArgs env flags = do
         bp <- required "--blueprint" flags
         settings <-
-            parseFlagGroup MissingFlag BadValue UnsafeSettings WriteSettings env flags
+            parseFlagGroup
+                MissingFlag
+                BadValue
+                UnsafeSettings
+                WriteSettings
+                env
+                flags
         ref <-
             required "--holding" flags
                 >>= first (BadValue "--holding") . parseOutRef . T.pack

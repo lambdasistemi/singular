@@ -105,6 +105,7 @@ let
             ../../tools/signing-exports.allow
             ../signed-tx-control
             ../singular-ledger-provider/src/Singular/Registry/Signing.hs
+            ../singular-ledger-provider/src/Singular/Registry/Wallet.hs
           ];
         };
       }
@@ -132,7 +133,11 @@ let
             | grep -v '^[a-z-]*:' ); do
           dbs+=(-package-id "$id")
         done
-        bash $src/tools/signed_tx_control.sh "$src" -- -hide-all-packages "''${dbs[@]}" | tee $out
+        # The default extensions of the package's Cabal file, which the
+        # wallet module relies on.
+        bash $src/tools/signed_tx_control.sh "$src" -- -hide-all-packages "''${dbs[@]}" \
+          -XDerivingStrategies -XDuplicateRecordFields -XOverloadedStrings \
+          -XRecordWildCards -XStrictData | tee $out
       '';
   # The shipped network data is found through the built package: the test runs
   # from an empty directory with an empty environment, so the only way to the
