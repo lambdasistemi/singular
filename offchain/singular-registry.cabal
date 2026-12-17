@@ -477,6 +477,9 @@ test-suite cage-tests
     Singular.Registry.SessionServicesSpec
     Singular.Registry.SessionSites
     Singular.Registry.ConfirmationRefusalSpec
+    Singular.Registry.ConfirmationWaitSpec
+    Singular.Registry.StateIdentitySpec
+    Singular.Registry.TimeSourceSpec
     Singular.Registry.LocknessKoiosSpec
     Singular.Registry.SessionSitesSpec
     Singular.Registry.StubSession

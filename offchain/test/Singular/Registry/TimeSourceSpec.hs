@@ -1,0 +1,114 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+{- |
+Module      : Singular.Registry.TimeSourceSpec
+Description : Where the pinned network time comes from, and how it is refused
+License     : Apache-2.0
+
+The preprod time source ships with the program; a private network states its
+own. A source that cannot be read is refused by the class of its failure:
+no path and no file content reaches a refusal, the facts or the trace.
+-}
+module Singular.Registry.TimeSourceSpec (spec) where
+
+import Control.Monad (forM_, void)
+import Control.Tracer (nullTracer)
+import Data.Aeson (encode)
+import Data.ByteString qualified as BS
+import Data.List (isInfixOf)
+import Data.Text qualified as T
+import System.Directory (createDirectoryIfMissing)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Hspec
+
+import Singular.Provider.Koios.FakeServer
+import Singular.Provider.Koios.Recorded (loadFixtureSet)
+import Singular.Registry.Capabilities (Capabilities (..))
+import Singular.Registry.LedgerProvider
+import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
+import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.Terminal (newCapabilities)
+import Singular.Registry.TimeSource
+    ( TimeSource (..)
+    , loadPinnedSource
+    )
+
+spec :: Spec
+spec = describe "the pinned time source" $ do
+    it
+        "is the reviewed packaged bytes on preprod and must be given elsewhere"
+        $ do
+            (manifest, genesis, eras, _) <- loadNetworkFixture "preprod"
+            loaded <- loadPinnedSource 1 Nothing
+            case loaded of
+                Right (TimeSource actualManifest actualGenesis actualEras) -> do
+                    actualManifest `shouldBe` manifest
+                    actualGenesis `shouldBe` genesis
+                    actualEras `shouldBe` eras
+                Left failure -> expectationFailure (show failure)
+            absent <- loadPinnedSource 42 Nothing
+            void absent
+                `shouldBe` Left (NetworkTimeRefusal (UnknownTimeNetwork 42))
+
+    it "names an unreadable source by the class of its failure" $
+        withSystemTempDirectory "time-source" $
+            \directory -> do
+                missing <- loadPinnedSource 42 (Just (directory </> "absent"))
+                void missing
+                    `shouldBe` Left
+                        (BackendReadFailure "time source unreadable: does not exist")
+                let garbled = directory </> "garbled"
+                createDirectoryIfMissing True garbled
+                forM_
+                    [ "time-manifest.json"
+                    , "shelley-genesis.json"
+                    , "era-history.cbor"
+                    ]
+                    $ \name ->
+                        BS.writeFile
+                            (garbled </> name)
+                            "SYNTHETIC-MANIFEST-d57a30 is no document"
+                unreadable <- loadPinnedSource 42 (Just garbled)
+                void unreadable
+                    `shouldBe` Left
+                        (NetworkTimeRefusal (TimeSourceMismatch "time manifest"))
+
+    it
+        "leaves no path of the machine in the refusal, the facts or the trace"
+        $ withSystemTempDirectory "time-source"
+        $ \directory -> do
+            loaded <- loadFixtureSet "test/fixtures/koios/preprod"
+            set <- either (fail . show) pure loaded
+            let marker = "SYNTHETIC-PATH-MARKER-5b21e0"
+            withFakeKoios (replayFixtures set) $ \url _ -> do
+                capabilities <-
+                    newCapabilities
+                        nullTracer
+                        ProviderSettings
+                            { providerUrl = T.unpack url
+                            , providerMagic = 1
+                            , providerTokenFile = Nothing
+                            , providerTimeDirectory =
+                                Just (directory </> marker)
+                            }
+                let (network, provider) = capReads capabilities
+                result <-
+                    acquire provider (Latest network) (fmap void . networkTime)
+                facts <- capFacts capabilities
+                trace <- capTrace capabilities
+                case result of
+                    Right (Left (BackendReadFailure reason)) ->
+                        reason
+                            `shouldBe` "time source unreadable: does not exist"
+                    other ->
+                        expectationFailure
+                            ("the source was not refused: " <> show other)
+                forM_
+                    [ show result
+                    , show facts
+                    , show (encode trace)
+                    , show (encode facts)
+                    ]
+                    $ \public -> public `shouldNotSatisfy` isInfixOf marker

@@ -21,7 +21,7 @@ import Cardano.Ledger.Hashes (extractHash)
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Control.Exception (IOException, try)
-import Control.Monad (forM_, void)
+import Control.Monad (forM_, replicateM, replicateM_, void)
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -40,6 +40,7 @@ import Data.Vector qualified as V
 import Lens.Micro ((^.))
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider (..))
+import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Provider.Lockness.Fixtures
 import Singular.Provider.Lockness.Operations
 import Singular.Provider.Lockness.Providers
@@ -50,6 +51,7 @@ import Singular.Registry.Evidence
     )
 import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (networkMagic)
+import Singular.Registry.TimeSource (loadPinnedSource)
 import System.FilePath ((</>))
 import Test.Hspec
     ( Spec
@@ -291,6 +293,35 @@ spec = do
                 withSession p $ \session -> do
                     time <- fact (networkTime session)
                     networkMagic time `shouldBe` 1
+        it "reads one pinned time source for each session" $
+            recorded $ \p -> do
+                loads <- newIORef (0 :: Int)
+                let loading =
+                        modifyIORef' loads (+ 1) >> loadPinnedSource 1 Nothing
+                    provider =
+                        locknessLedgerProvider network loading p noSubmitter
+                    three session =
+                        replicateM 3 (fact (networkTime session))
+                replicateM_ 2 $
+                    acquire provider (Latest network) three
+                        >>= either (fail . show) (const (pure ()))
+                readIORef loads `shouldReturn` 2
+        it "reads the served network without the time source" $
+            recorded $ \p -> do
+                let unreadable =
+                        BackendReadFailure "time source unreadable: a stand-in"
+                    provider =
+                        locknessLedgerProvider
+                            network
+                            (pure (Left unreadable))
+                            p
+                            noSubmitter
+                answers <-
+                    acquire provider (Latest network) $ \session -> do
+                        served <- fact (servedNetwork session)
+                        time <- networkTime session
+                        pure (served, void time)
+                answers `shouldBe` Right (network, Left unreadable)
         it "asks every state read at the tip" $
             recorded $ \p -> do
                 (traced, asked) <- tracing p

@@ -33,6 +33,7 @@ import Singular.Registry.BlueprintParametersSpec qualified (spec)
 import Singular.Registry.BundleInspectionSpec qualified (spec)
 import Singular.Registry.ChainedViewSpec qualified (spec)
 import Singular.Registry.ConfirmationRefusalSpec qualified (spec)
+import Singular.Registry.ConfirmationWaitSpec qualified (spec)
 import Singular.Registry.ContractTableSpec qualified (spec)
 import Singular.Registry.DeploymentSpec qualified (spec)
 import Singular.Registry.FailureMatchSpec qualified (spec)
@@ -54,6 +55,8 @@ import Singular.Registry.ReaderSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SessionSitesSpec qualified (spec)
+import Singular.Registry.StateIdentitySpec qualified (spec)
+import Singular.Registry.TimeSourceSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
 import Singular.Registry.TrieStateSpec qualified (spec)
 import Singular.Registry.TxBuilder.PrepareSpec qualified (spec)
@@ -124,6 +127,15 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.ConfirmationRefusal" [Time, Provider])
         Singular.Registry.ConfirmationRefusalSpec.spec
+    describe
+        (tagged "Singular.Registry.ConfirmationWait" [Time, Provider])
+        Singular.Registry.ConfirmationWaitSpec.spec
+    describe
+        (tagged "Singular.Registry.TimeSource" [Time, Provider])
+        Singular.Registry.TimeSourceSpec.spec
+    describe
+        (tagged "Singular.Registry.StateIdentity" [Provider])
+        Singular.Registry.StateIdentitySpec.spec
     describe
         (tagged "Singular.Registry.LocknessKoios" [Provider])
         Singular.Registry.LocknessKoiosSpec.spec

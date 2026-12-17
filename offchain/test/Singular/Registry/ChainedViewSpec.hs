@@ -821,6 +821,7 @@ spec =
                     [ ("the payer's address", AtAddress payer)
                     , ("the state address", AtAddress stateAddress)
                     , ("the state token", HoldingAsset stateAsset)
+                    , ("the state policy", HoldingPolicy (fst stateAsset))
                     , ("a spent exact reference", AtTxIn fundA)
                     , ("the spent seed", AtTxIn seedIn)
                     ,
