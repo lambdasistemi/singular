@@ -13,7 +13,7 @@
 # their sources and this table in the same run.
 
 koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs	koiosProvider	construction	1	builds
-lockness-ledger-provider/src/Singular/Provider/Lockness.hs	locknessLedgerProvider	construction	1	builds
+lockness-ledger-provider/src/Singular/Provider/Lockness.hs	locknessLedgerProviderObserved	construction	1	builds
 lib/Singular/Registry/Lifecycle.hs	fundingView	update	1	answers-alike	only the answers of address queries are filtered
 singular-ledger-provider/src/Singular/Registry/ChainedView.hs	chainedSession	update	1	carries
 singular-ledger-provider/src/Singular/Registry/ProviderTrace.hs	tracedLedgerProvider	update	1	carries

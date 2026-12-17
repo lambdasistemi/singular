@@ -1,3 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
+
 {- |
 Module      : Singular.Provider.LocknessSpec
 Description : Sessions of the adapter over recorded Koios answers
@@ -25,7 +27,7 @@ import Data.Aeson.Types (parseEither)
 import Data.ByteString qualified as BS
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (sortOn)
+import Data.List (isSubsequenceOf, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -650,20 +652,52 @@ spec = do
                                    , Nothing
                                    )
                                ]
-        it "records the walk of a token's path under its session" $
+        it "has one entry for every call of an acquisition, in order" $
             recorded $ \p -> do
-                (identity, operations) <- observed p $ \adapted ->
+                (counting, asked) <- tracing p
+                (identity, operations) <- observed counting $ \adapted ->
                     acquire
                         adapted
                         (Latest network)
                         ( \session -> do
-                            void (tokenPath session registryToken [])
+                            void (outputs session (HoldingAsset registryToken))
+                            void (protocolParameters session)
+                            void (tipObservation session)
+                            void (tipObservation session)
+                            void (mintRecord session mintedAsset)
                             pure (sessionId session)
                         )
                         >>= either (fail . show) pure
-                let walked = named "transactions" operations
-                walked `shouldSatisfy` (not . null)
-                map fst walked `shouldSatisfy` all (== identity)
+                calls <- map (recordName . askedOperation) <$> asked
+                map (operationName . snd) operations `shouldBe` calls
+                map fst operations `shouldSatisfy` all (== identity)
+                calls
+                    `shouldSatisfy` isSubsequenceOf
+                        [ "profile"
+                        , "outputs"
+                        , "protocol-parameters"
+                        , "tip"
+                        , "tip"
+                        , "mint-record"
+                        ]
+        it "has one entry for every call of a walk, in order" $
+            recorded $ \p -> do
+                (counting, asked) <- tracing p
+                (identity, operations) <- observed counting $ \adapted ->
+                    acquire
+                        adapted
+                        (Latest network)
+                        ( \session -> do
+                            tokenPath session registryToken []
+                                >>= either (fail . show) (const (pure ()))
+                            pure (sessionId session)
+                        )
+                        >>= either (fail . show) pure
+                calls <- map (recordName . askedOperation) <$> asked
+                map (operationName . snd) operations `shouldBe` calls
+                map fst operations `shouldSatisfy` all (== identity)
+                length (filter (== "transactions") calls)
+                    `shouldSatisfy` (> 1)
 
     describe "a session after its scope" $
         it "refuses every read as released" $
@@ -777,3 +811,20 @@ arrayOf :: Value -> [Value]
 arrayOf = \case
     Array v -> V.toList v
     other -> error ("not a list: " <> show other)
+
+-- the name a record gives each operation a provider is asked for
+recordName :: O.OperationName -> Text
+recordName = \case
+    O.OperationOutputs -> "outputs"
+    O.OperationProtocolParameters -> "protocol-parameters"
+    O.OperationTip -> "tip"
+    O.OperationNetworkTime -> "network-time"
+    O.OperationServedNetwork -> "served-network"
+    O.OperationScriptRegistered -> "script-registered"
+    O.OperationMintRecord -> "mint-record"
+    O.OperationHistory -> "history"
+    O.OperationInclusion -> "inclusion"
+    O.OperationTransactions -> "transactions"
+    O.OperationLineage -> "lineage"
+    O.OperationProfile -> "profile"
+    O.OperationPoints -> "points"
