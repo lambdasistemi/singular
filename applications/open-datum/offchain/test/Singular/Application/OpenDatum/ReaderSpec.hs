@@ -198,7 +198,8 @@ historySpec = describe "reader absence follows the public history" $ do
                                                     _ -> "active"
                                             )
                                             (LP.outputs session query)
-                                    , LP.history = \asset range -> note "history" (LP.history session asset range)
+                                    , LP.tokenPath = \asset checkpoints ->
+                                        note "history" (LP.tokenPath session asset checkpoints)
                                     }
                         R.readNeutralKeyFromSession observed table asked
                             `shouldReturn` conclude state
@@ -215,23 +216,34 @@ historySpec = describe "reader absence follows the public history" $ do
                     failure =
                         LP.HistoryReadFailure
                             (LP.BackendReadFailure "history page incomplete")
-                    absent = session{LP.history = \_ _ -> pure (Left failure)}
+                    absent = session{LP.tokenPath = \_ _ -> pure (Left failure)}
+                    -- the path without its newest step, as a truncated
+                    -- history would be
                     truncated =
                         session
-                            { LP.history = \asset range ->
+                            { LP.tokenPath = \asset checkpoints ->
                                 fmap
-                                    (fmap (const (LP.HistoryStream (pure (Left failure)))))
-                                    (LP.history session asset range)
+                                    ( fmap
+                                        ( \found ->
+                                            found
+                                                { LP.pathSteps =
+                                                    init (LP.pathSteps found)
+                                                }
+                                        )
+                                    )
+                                    (LP.tokenPath session asset checkpoints)
                             }
                 R.readNeutralKeyFromSession session table asked
                     `shouldReturn` R.NeverRegistered state
-                forM_ [absent, truncated] $ \broken ->
-                    R.readNeutralKeyFromSession broken table asked
-                        >>= ( `shouldSatisfy`
-                                \case
-                                    R.Unavailable R.TrieRead (R.Failed why) -> T.isInfixOf "history page incomplete" why
-                                    _ -> False
-                            )
+                forM_ [(absent, Just "history page incomplete"), (truncated, Nothing)] $
+                    \(broken, reason) ->
+                        R.readNeutralKeyFromSession broken table asked
+                            >>= ( `shouldSatisfy`
+                                    \case
+                                        R.Unavailable R.TrieRead (R.Failed why) ->
+                                            maybe True (`T.isInfixOf` why) reason
+                                        _ -> False
+                                )
 
 -- | Read the selected output and its datum from the provider independently.
 selectedState

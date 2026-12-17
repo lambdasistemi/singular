@@ -248,6 +248,8 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 , networkTime = guarded (networkTime supplied)
                                 , scriptRegistered = guarded . scriptRegistered supplied
                                 , mintRecord = guarded . mintRecord supplied
+                                , tokenPath = \asset checkpoints ->
+                                    guardedHistory (tokenPath supplied asset checkpoints)
                                 , history = \asset range ->
                                     guardedHistory $
                                         fmap (fmap guardedStream) (history supplied asset range)

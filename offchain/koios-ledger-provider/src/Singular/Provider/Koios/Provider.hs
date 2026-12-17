@@ -289,9 +289,13 @@ koiosProvider runtime configured loadSource client =
                         . runExceptT
                         . mintRecordOf scopedClient
                 , history = readHistory
-                , tokenPath = \_ _ ->
-                    pure . Left . HistoryWalkRefused $
-                        "the token path is not walked by this backend"
+                , tokenPath = \asset checkpoints ->
+                    readHistory asset (HistoryRange Nothing Nothing)
+                        >>= \case
+                            Left failure -> pure (Left failure)
+                            Right stream ->
+                                fmap (pathOf asset checkpoints)
+                                    <$> drained stream []
                 , inclusion =
                     guarded identity
                         . fmap (fmap (`Evidenced` Nothing))
@@ -702,3 +706,35 @@ holdsAsset :: Asset -> TxOut ConwayEra -> Bool
 holdsAsset (policy, name) output = case output ^. valueTxOutL of
     MaryValue _ (MultiAsset assets) ->
         maybe False (> 0) (Map.lookup policy assets >>= Map.lookup name)
+
+-- the records of a history stream, newest first
+drained
+    :: (Monad m)
+    => HistoryStream m
+    -> [HistoricalTransaction]
+    -> m (Either HistoryFailure [HistoricalTransaction])
+drained stream sofar =
+    nextBlock stream >>= \case
+        Left failure -> pure (Left failure)
+        Right Nothing -> pure (Right sofar)
+        Right (Just (block, rest)) ->
+            drained
+                rest
+                (reverse (NE.toList (blockTransactions block)) <> sofar)
+
+-- the path of a token over its whole history, newest first: cut after the
+-- newest checkpoint among the outputs holding it
+pathOf :: Asset -> [TxIn] -> [HistoricalTransaction] -> TokenPath
+pathOf asset checkpoints = cut []
+  where
+    cut later = \case
+        [] -> TokenPath MintReached later
+        step : older ->
+            case [ reference
+                 | (reference, output) <- createdOutputs step
+                 , holdsAsset asset output
+                 , reference `elem` checkpoints
+                 ] of
+                reference : _ ->
+                    TokenPath (CheckpointMet reference) later
+                [] -> cut (step : later) older

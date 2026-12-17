@@ -37,8 +37,8 @@ spec = describe "An acquired session supplies the registry trie" $ do
                 calls <- newIORef []
                 let session =
                         stubSession
-                            { LP.history = \asset range -> do
-                                modifyIORef' calls (<> [(asset, range)])
+                            { LP.tokenPath = \asset checkpoints -> do
+                                modifyIORef' calls (<> [(asset, checkpoints)])
                                 pure (Left failure)
                             }
                     capability = lineageTrieState session
@@ -52,7 +52,7 @@ spec = describe "An acquired session supplies the registry trie" $ do
                         )
                 queried <- readIORef calls
                 length queried `shouldBe` 1
-                map snd queried `shouldBe` [LP.HistoryRange Nothing Nothing]
+                map snd queried `shouldBe` [[]]
     forM_ failures $ \failure ->
         it
             ( "prints the retained provider failure and its existing outcome: "
@@ -83,7 +83,7 @@ spec = describe "An acquired session supplies the registry trie" $ do
         calls <- newIORef (0 :: Int)
         let session =
                 stubSession
-                    { LP.history = \_ _ -> do
+                    { LP.tokenPath = \_ _ -> do
                         modifyIORef' calls (+ 1)
                         pure
                             ( Left
@@ -105,7 +105,8 @@ spec = describe "An acquired session supplies the registry trie" $ do
     it "refuses an empty history rather than serving an empty trie" $ do
         let session =
                 stubSession
-                    { LP.history = \_ _ -> pure (Right (LP.HistoryStream (pure (Right Nothing))))
+                    { LP.tokenPath = \_ _ ->
+                        pure (Right (LP.TokenPath LP.MintReached []))
                     }
         answer <-
             withTrieState
@@ -123,7 +124,7 @@ spec = describe "An acquired session supplies the registry trie" $ do
                         (LP.BackendReadFailure "provider withheld block 42")
                 session =
                     stubSession
-                        { LP.history = \_ _ -> do
+                        { LP.tokenPath = \_ _ -> do
                             modifyIORef' calls (+ 1)
                             pure (Left failure)
                         }
@@ -185,11 +186,14 @@ failures =
     , LP.DuplicateSpend firstOutput
     , LP.HistoryMaterialMismatch firstId "resolved output differs"
     , LP.HistoryOrderMismatch 43 42
+    , LP.HistoryTransactionUnavailable firstId
+    , LP.HistoryWalkRefused "no live output holds the token"
     ]
 
 transactionOf :: LP.HistoryFailure -> Maybe TxId
 transactionOf (LP.HistoryDependencyCycle (tid :| _)) = Just tid
 transactionOf (LP.MissingInBlockParent tid _) = Just tid
+transactionOf (LP.HistoryTransactionUnavailable tid) = Just tid
 transactionOf (LP.HistoryMaterialMismatch tid _) = Just tid
 transactionOf (LP.DuplicateSpend (TxIn tid _)) = Just tid
 transactionOf (LP.HistoryReadFailure (LP.MissingOutput (TxIn tid _))) = Just tid

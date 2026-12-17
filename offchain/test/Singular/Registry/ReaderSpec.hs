@@ -140,7 +140,7 @@ spec = describe "reading a key from complete or unavailable evidence" $ do
                                             LP.HoldingAsset asset ->
                                                 pure (answerFor request observed asset)
                                             _ -> fail "reader scanned an address for a refusal"
-                                , LP.history = \_ _ -> fail "reader read history for a custody refusal"
+                                , LP.tokenPath = \_ _ -> fail "reader read history for a custody refusal"
                                 }
                     R.readNeutralKeyFromSession session table request
                         `shouldReturn` expected

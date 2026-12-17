@@ -1134,7 +1134,7 @@ withSyntheticSavedRegistry :: Bool -> (Synthetic -> IO a) -> IO a
 withSyntheticSavedRegistry publishHistory story =
     withSystemTempDirectory "singular-synthetic" $ \dir -> do
         wallet <- storyWallet dir
-        historyRef <- newIORef emptyHistory
+        historyRef <- newIORef emptyPath
         let cfg = Booking.cfg
             seed =
                 either
@@ -1271,7 +1271,7 @@ withSyntheticSavedRegistry publishHistory story =
                     (withAddressOutputs serve stubSession)
             session =
                 serving
-                    { Cage.history = \_ _ -> Right <$> readIORef historyRef
+                    { Cage.tokenPath = \_ _ -> Right <$> readIORef historyRef
                     , Cage.outputs = \case
                         -- The resolver finds the registry's state output by
                         -- the token it holds, not by its address.
@@ -1351,32 +1351,23 @@ withSyntheticSavedRegistry publishHistory story =
                 , syntheticExpectation = expectation
                 }
 
--- | An empty stream: history that answers nothing.
-emptyHistory :: Cage.HistoryStream IO
-emptyHistory = Cage.HistoryStream (pure (Right Nothing))
+-- | A path with no step: history that answers nothing.
+emptyPath :: Cage.TokenPath
+emptyPath = Cage.TokenPath Cage.MintReached []
 
-{- | The registry's public history as one recorded block: the boot
-creates the state and the request, and the fold spends both.
+{- | The path of the registry's state token: the boot creates the state and
+the request, and the fold spends both.
 -}
 syntheticHistory
     :: ConwayTx
     -> [(TxIn, TxOut ConwayEra)]
     -> [(TxIn, TxOut ConwayEra)]
     -> ConwayTx
-    -> Cage.HistoryStream IO
+    -> Cage.TokenPath
 syntheticHistory boot bootSpent foldSpent signed =
-    Cage.HistoryStream
-        ( pure
-            ( Right
-                ( Just
-                    ( Cage.HistoryBlock
-                        7
-                        (record boot bootSpent :| [record signed foldSpent])
-                    , emptyHistory
-                    )
-                )
-            )
-        )
+    Cage.TokenPath
+        Cage.MintReached
+        [record boot bootSpent, record signed foldSpent]
   where
     record tx spent =
         Cage.HistoricalTransaction
