@@ -84,6 +84,7 @@ import Singular.Provider.Lockness.Convert
 import Singular.Provider.Lockness.Parameters (ledgerParameters)
 import Singular.Provider.Lockness.Refusal
 import Singular.Provider.Lockness.Stand (standing)
+import Singular.Provider.Lockness.Walk (walkPath)
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -96,7 +97,6 @@ import Singular.Registry.NetworkTime
     , validateNetworkTime
     )
 import Singular.Registry.Signing (SignedTx, signedTx)
-
 import Singular.Registry.TimeSource (TimeSource (..))
 
 {- | Every acquisition and read through @provider@, every submission through
@@ -494,5 +494,25 @@ tokenPath
     -> Asset
     -> [TxIn]
     -> IO (Either HistoryFailure TokenPath)
-tokenPath _ _ _ _ =
-    ioError (userError "tokenPath: not implemented")
+tokenPath provider network asset checkpoints = do
+    let identity = SessionId "lockness-token-path"
+    walkPath
+        provider
+        (toNetwork network)
+        O.AtTip
+        (acquisitionFailure . acquisitionRefusal)
+        (readFailure identity)
+        asset
+        checkpoints
+  where
+    acquisitionFailure = \case
+        WrongNetwork served asked ->
+            BackendReadFailure
+                ( "the provider serves network "
+                    <> Text.pack (show served)
+                    <> ", not "
+                    <> Text.pack (show asked)
+                )
+        PointNotSupported point ->
+            BackendReadFailure (Text.pack (show point))
+        AcquisitionReadFailure failure -> failure

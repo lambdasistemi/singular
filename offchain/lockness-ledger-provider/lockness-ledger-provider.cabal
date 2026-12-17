@@ -46,18 +46,21 @@ library
     Singular.Provider.Lockness.Parameters
     Singular.Provider.Lockness.Refusal
     Singular.Provider.Lockness.Stand
+    Singular.Provider.Lockness.Walk
 
   build-depends:
     , base                      >=4.18 && <5
     , base16-bytestring
     , bytestring
     , cardano-crypto-class
+    , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
     , cardano-ledger-conway
     , cardano-ledger-core
     , cardano-ledger-mary
     , cardano-slotting
+    , cardano-tx-tools:tx-build
     , containers
     , contra-tracer
     , haskell-lockness
