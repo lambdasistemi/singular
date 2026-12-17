@@ -9,8 +9,8 @@ License     : Apache-2.0
 haskell-lockness walks the token's outputs back from the live one; this
 module reads where that walk starts, rebuilds each transaction from the
 material the provider supplies and resolves the outputs it spends and
-references from their creating transactions. No transaction is asked twice
-in one walk.
+references from their creating transactions. A transaction a transaction
+read has answered is not asked for again in the same walk.
 -}
 module Singular.Provider.Lockness.Walk
     ( walkPath
@@ -19,7 +19,8 @@ module Singular.Provider.Lockness.Walk
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
-    ( collateralReturnTxBodyL
+    ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
     , inputsTxBodyL
     , outputsTxBodyL
     , referenceInputsTxBodyL
@@ -222,8 +223,14 @@ resolve failed reader steps = do
                 , scriptValid = valid tx
                 }
 
+{- | The inputs a transaction spent: its inputs, or its collateral when its
+scripts failed.
+-}
 spentBy, referencedBy :: ConwayTx -> [TxIn]
-spentBy tx = Set.toAscList (tx ^. bodyTxL . inputsTxBodyL)
+spentBy tx
+    | valid tx = Set.toAscList (tx ^. bodyTxL . inputsTxBodyL)
+    | otherwise =
+        Set.toAscList (tx ^. bodyTxL . collateralInputsTxBodyL)
 referencedBy tx =
     Set.toAscList (tx ^. bodyTxL . referenceInputsTxBodyL)
 

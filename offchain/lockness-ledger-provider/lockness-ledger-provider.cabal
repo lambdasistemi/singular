@@ -90,6 +90,7 @@ test-suite lockness-provider-tests
     , base16-bytestring
     , bech32
     , bytestring
+    , cardano-ledger-alonzo
     , cardano-crypto-class
     , cardano-ledger-api
     , cardano-ledger-binary
