@@ -286,9 +286,7 @@ def measurement(work):
         reads = value["queryWork"]["reads"]
         require(
             reads
-            == {
-                r["call"]: {"calls": 1, "rows": r["entries"] or 0} for r in records
-            },
+            == {r["call"]: {"calls": 1, "rows": r["entries"] or 0} for r in records},
             "the summary is not the records'",
         )
         require(
