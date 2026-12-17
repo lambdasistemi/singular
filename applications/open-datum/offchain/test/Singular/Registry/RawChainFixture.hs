@@ -22,7 +22,6 @@ import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( inputsTxBodyL
     , mintTxBodyL
-    , outputsTxBodyL
     , referenceInputsTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
@@ -31,7 +30,7 @@ import Cardano.Ledger.Api.Tx.Out
     , referenceScriptTxOutL
     , valueTxOutL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
+import Cardano.Ledger.BaseTypes (StrictMaybe (..))
 import Cardano.Ledger.Binary (serialize)
 import Cardano.Ledger.Core (eraProtVerHigh, hashScript)
 import Cardano.Ledger.Hashes (ScriptHash)
@@ -42,7 +41,6 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Data.Bits (shiftR)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
-import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
@@ -120,20 +118,17 @@ recordTransaction chain tx = do
     blocks <- readIORef (chainHistory chain)
     let live = csUTxO facts
         txid = txIdTx tx
-        resolved ins = [(i, out) | i <- Set.toList ins, Just out <- [Map.lookup i live]]
+        resolved ins = [(i, out) | i <- ins, Just out <- [Map.lookup i live]]
         record =
             HistoricalTransaction
                 { historicalId = txid
                 , historicalCbor =
                     BL.toStrict (serialize (eraProtVerHigh @ConwayEra) tx)
                 , historicalTx = tx
-                , spentOutputs = resolved (tx ^. bodyTxL . inputsTxBodyL)
-                , referenceOutputs = resolved (tx ^. bodyTxL . referenceInputsTxBodyL)
-                , createdOutputs =
-                    zipWith
-                        (\ix out -> (TxIn txid (TxIx ix), out))
-                        [0 ..]
-                        (toList (tx ^. bodyTxL . outputsTxBodyL))
+                , spentOutputs = resolved (spentInputsOf tx)
+                , referenceOutputs =
+                    resolved (Set.toList (tx ^. bodyTxL . referenceInputsTxBodyL))
+                , createdOutputs = createdOutputsOf tx
                 , scriptValid = tx ^. isValidTxL == IsValid True
                 }
         height = fromIntegral (length blocks) + 1

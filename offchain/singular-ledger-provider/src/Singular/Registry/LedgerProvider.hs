@@ -27,6 +27,8 @@ module Singular.Registry.LedgerProvider
     , HistoryRange (..)
     , HistoryFailure (..)
     , HistoricalTransaction (..)
+    , spentInputsOf
+    , createdOutputsOf
     , HistoryBlock (..)
     , HistoryStream (..)
     , PathEnd (..)
@@ -34,20 +36,32 @@ module Singular.Registry.LedgerProvider
     , InclusionStatus (..)
     ) where
 
+import Cardano.Ledger.Alonzo.Tx (IsValid (..))
+import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
+import Cardano.Ledger.Api.Tx.Body
+    ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
+    , inputsTxBodyL
+    , outputsTxBodyL
+    )
 import Cardano.Ledger.Api.Tx.Out (TxOut)
+import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Core (PParams)
 import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.Mary.Value (AssetName, PolicyID)
-import Cardano.Ledger.TxIn (TxId, TxIn)
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Slotting.Slot (SlotNo)
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Exception (Exception)
 import Control.Tracer (Tracer)
 import Data.ByteString (ByteString)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
+import Lens.Micro ((^.))
 import Singular.Registry.Evidence
     ( Evidenced
     , SessionBinding
@@ -198,6 +212,30 @@ data HistoricalTransaction = HistoricalTransaction
     , createdOutputs :: Outputs
     , scriptValid :: Bool
     }
+
+{- | The inputs a transaction spent, in ledger order: its inputs, or its
+collateral when its scripts failed.
+-}
+spentInputsOf :: ConwayTx -> [TxIn]
+spentInputsOf tx
+    | tx ^. isValidTxL == IsValid True =
+        Set.toAscList (tx ^. bodyTxL . inputsTxBodyL)
+    | otherwise =
+        Set.toAscList (tx ^. bodyTxL . collateralInputsTxBodyL)
+
+{- | The outputs a transaction created: its outputs, or, when its scripts
+failed, its collateral return at the index after them.
+-}
+createdOutputsOf :: ConwayTx -> [(TxIn, TxOut ConwayEra)]
+createdOutputsOf tx
+    | tx ^. isValidTxL == IsValid True = zipWith at [0 ..] regular
+    | otherwise = case tx ^. bodyTxL . collateralReturnTxBodyL of
+        SNothing -> []
+        SJust output ->
+            [at (fromIntegral (length regular)) output]
+  where
+    regular = toList (tx ^. bodyTxL . outputsTxBodyL)
+    at index output = (TxIn (txIdTx tx) (TxIx index), output)
 
 -- | Where the walk of a token's path ended.
 data PathEnd

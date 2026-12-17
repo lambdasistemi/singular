@@ -19,13 +19,8 @@ module Singular.Provider.Lockness.Walk
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
-    ( collateralInputsTxBodyL
-    , collateralReturnTxBodyL
-    , inputsTxBodyL
-    , outputsTxBodyL
-    , referenceInputsTxBodyL
+    ( referenceInputsTxBodyL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
 import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Core (eraProtVerHigh)
@@ -79,10 +74,11 @@ import Singular.Registry.LedgerProvider
     ( Asset
     , HistoricalTransaction (..)
     , HistoryFailure (..)
-    , Outputs
     , PathEnd (..)
     , ReadFailure (..)
     , TokenPath (..)
+    , createdOutputsOf
+    , spentInputsOf
     )
 
 {- | The walk of the token from its live output at @at@ to the newest of the
@@ -174,7 +170,7 @@ resolve failed reader steps = do
             nubOrd
                 [ key
                 | (_, _, tx) <- decoded
-                , TxIn key _ <- spentBy tx <> referencedBy tx
+                , TxIn key _ <- spentInputsOf tx <> referencedBy tx
                 ]
     created <- case NE.nonEmpty wanted of
         Nothing -> pure Map.empty
@@ -196,7 +192,7 @@ resolve failed reader steps = do
         O.TransactionNotFound ->
             Left (HistoryTransactionUnavailable key)
         O.TransactionFound material ->
-            createdBy <$> decodeMaterial key material
+            createdOutputsOf <$> decodeMaterial key material
     historical created (key, bytes, tx) = do
         let resolved =
                 traverse
@@ -210,7 +206,7 @@ resolve failed reader steps = do
                             (Right . (,) reference)
                             (Map.lookup reference created)
                     )
-        spent <- resolved (spentBy tx)
+        spent <- resolved (spentInputsOf tx)
         references <- resolved (referencedBy tx)
         pure
             HistoricalTransaction
@@ -219,37 +215,16 @@ resolve failed reader steps = do
                 , historicalTx = tx
                 , spentOutputs = spent
                 , referenceOutputs = references
-                , createdOutputs = createdBy tx
+                , createdOutputs = createdOutputsOf tx
                 , scriptValid = valid tx
                 }
 
-{- | The inputs a transaction spent: its inputs, or its collateral when its
-scripts failed.
--}
-spentBy, referencedBy :: ConwayTx -> [TxIn]
-spentBy tx
-    | valid tx = Set.toAscList (tx ^. bodyTxL . inputsTxBodyL)
-    | otherwise =
-        Set.toAscList (tx ^. bodyTxL . collateralInputsTxBodyL)
+referencedBy :: ConwayTx -> [TxIn]
 referencedBy tx =
     Set.toAscList (tx ^. bodyTxL . referenceInputsTxBodyL)
 
 valid :: ConwayTx -> Bool
 valid tx = tx ^. isValidTxL == IsValid True
-
-{- | The outputs a transaction created: its outputs, or its collateral
-return when its scripts failed.
--}
-createdBy :: ConwayTx -> Outputs
-createdBy tx
-    | valid tx = zipWith at [0 ..] regular
-    | otherwise = case tx ^. bodyTxL . collateralReturnTxBodyL of
-        SNothing -> []
-        SJust output ->
-            [at (fromIntegral (length regular)) output]
-  where
-    regular = toList (tx ^. bodyTxL . outputsTxBodyL)
-    at index output = (TxIn (txIdTx tx) (TxIx index), output)
 
 -- | The bytes of a transaction as a block's four parts make it.
 transactionBytes :: O.TxMaterial -> ByteString

@@ -11,10 +11,8 @@ module Singular.Registry.TrieState.Lineage
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
-import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
-import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
+import Cardano.Ledger.Api.Tx (isValidTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Out (TxOut)
-import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
 import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Hashes (ScriptHash (..))
@@ -24,7 +22,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (foldM, unless)
 import Control.Monad.State.Strict (runState)
 import Data.ByteString.Lazy qualified as BSL
-import Data.Foldable (toList)
+import Data.List (sort)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -124,11 +122,12 @@ checkSteps who steps = do
   where
     transaction (resolved, transactions) record = do
         tx <- decode record
-        let produced =
-                zipWith
-                    (\index output -> (TxIn (txIdTx tx) (TxIx index), output))
-                    [0 ..]
-                    (toList (tx ^. bodyTxL . outputsTxBodyL))
+        let produced = LP.createdOutputsOf tx
+        unless
+            ( sort (map fst (LP.spentOutputs record))
+                == LP.spentInputsOf tx
+            )
+            $ mismatch record "spent outputs disagree with transaction CBOR"
         unless (produced == LP.createdOutputs record) $
             mismatch record "created outputs disagree with transaction CBOR"
         after <-
