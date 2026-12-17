@@ -17,10 +17,11 @@ import Data.Aeson (Value (..), decodeStrict', encode)
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
-import Data.List (isSuffixOf, sort)
-import Data.Text qualified as T
+import Data.List (isSuffixOf, nub, sort)
+import Data.Text (Text)
 import Singular.Testing.Recorded
-    ( FixtureFailure (..)
+    ( Fixture (..)
+    , FixtureFailure (..)
     , FixtureSet (..)
     , loadFixtureSet
     )
@@ -39,20 +40,25 @@ recordedDirectory = "test/fixtures/exchanges/preprod"
 
 spec :: Spec
 spec = describe "the recorded-exchange loader" $ do
-    it "loads the recordings it ships with, under one revision" $
+    it "loads the recordings it ships with, under the revision they name" $ do
+        revision <- recordedRevision recordedDirectory
         loadFixtureSet recordedDirectory >>= \case
             Right set -> do
-                setRevision set `shouldSatisfy` (not . T.null)
+                setRevision set `shouldBe` revision
+                map fixtureRevision (setFixtures set)
+                    `shouldSatisfy` all (== revision)
                 length (setFixtures set) `shouldSatisfy` (> 1)
             Left failure -> expectationFailure (show failure)
 
     it "refuses a set with a recording under another schema revision"
         $ withAlteredCopy
             (KM.insert "schema_revision" (String "another-revision"))
-        $ loadFixtureSet
-            >=> \case
+        $ \dir -> do
+            revision <- recordedRevision dir
+            loadFixtureSet dir >>= \case
                 Left (RevisionMismatch revisions) ->
-                    length revisions `shouldSatisfy` (> 1)
+                    sort (nub (map snd revisions))
+                        `shouldBe` sort [revision, "another-revision"]
                 other -> expectationFailure (show (fmap setRevision other))
 
     it "refuses a recording whose answer no longer matches its hash" $
@@ -94,6 +100,24 @@ spec = describe "the recorded-exchange loader" $ do
     it "refuses an empty directory" $
         withSystemTempDirectory "recorded-empty" $ \dir ->
             loadFixtureSet dir `shouldReturn` Left (NoFixtures dir)
+
+{- | The revision the recordings of a directory name, read from the files
+themselves: the revision of the last one, which the alteration of a copy
+(made to the first) leaves unchanged.
+-}
+recordedRevision :: FilePath -> IO Text
+recordedRevision dir = do
+    names <- recordingNames dir
+    case reverse names of
+        [] -> fail "no recording to read"
+        name : _ ->
+            BS.readFile (dir </> name) >>= \bytes ->
+                case decodeStrict' bytes of
+                    Just (Object o)
+                        | Just (String revision) <-
+                            KM.lookup "schema_revision" o ->
+                            pure revision
+                    _ -> fail ("not a recording: " <> name)
 
 recordingNames :: FilePath -> IO [FilePath]
 recordingNames dir =

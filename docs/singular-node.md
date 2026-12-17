@@ -495,8 +495,12 @@ exception: such a failure names only its type. A read the provider refuses by re
 `refusal` field beside its class, the refusal's name and the identities it
 concerns, the same text the receipt's session evidence holds; the command's
 reason publishes only the kind of the refusal. The provider's own message, which may quote the service, is replaced by
-`<not published>`. Each read the session made is one operation record: its name,
-request, end and answered rows. The records hold no answer's status, headers,
+`<not published>`. Each call a session makes to the provider is one operation
+record: its name, request, end and answered rows. One read can make several
+calls: the path of a token asks the provider for the transactions of each step, one record
+per call. The network time asks the provider nothing, because it is read
+from the pinned time source, so it has no operation record; the trace names it
+as one call that answers no entries. The records hold no answer's status, headers,
 bytes or attempt count: the backend makes those requests, and its transport is
 not observable from Singular. A failure of the machine's own
 files, an unreadable token file or time source, is named by its class, never by a
