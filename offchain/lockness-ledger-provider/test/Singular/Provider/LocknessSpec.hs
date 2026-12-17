@@ -32,7 +32,6 @@ import Data.Vector qualified as V
 import Lens.Micro ((^.))
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider (..))
-import Singular.Provider.Lockness qualified as Adapter
 import Singular.Provider.Lockness.Fixtures
 import Singular.Provider.Lockness.Providers
 import Singular.Provider.Lockness.Recorded
@@ -519,24 +518,32 @@ spec = do
                 asked `shouldReturn` []
 
     describe "the token path of a session" $ do
-        let material found =
-                ( pathEnd found
-                , [ ( historicalId step
-                    , historicalCbor step
-                    , spentOutputs step
-                    , createdOutputs step
-                    )
-                  | step <- pathSteps found
-                  ]
-                )
-        it "is the walk from the live output" $
-            recorded $ \p -> do
-                walked <-
-                    Adapter.tokenPath p network registryToken []
-                        >>= either (fail . show) pure
+        let answered checkpoints session =
+                tokenPath session registryToken checkpoints
+                    >>= either (fail . show) pure
+            fields found =
+                (pathEnd found, map stepFields (pathSteps found))
+        it "is the recorded walk, every field of every step" $ do
+            path <- expectedPath
+            recorded $ \p ->
                 withSession p $ \session -> do
-                    found <- tokenPath session registryToken []
-                    fmap material found `shouldBe` Right (material walked)
+                    found <- answered [] session
+                    fields found
+                        `shouldBe` ( MintReached
+                                   , map (recordedStep recordings) path
+                                   )
+        it "stops at a checkpoint on the path" $ do
+            path <- expectedPath
+            case reverse path of
+                latest : previous : _ -> recorded $ \p ->
+                    withSession p $ \session -> do
+                        let checkpoint = movedCreated previous
+                        found <- answered [checkpoint] session
+                        fields found
+                            `shouldBe` ( CheckpointMet checkpoint
+                                       , [recordedStep recordings latest]
+                                       )
+                _ -> fail "the expected path has fewer than two steps"
         it "reads the live output at the session's point" $
             recorded $ \p -> do
                 live <- newIORef True

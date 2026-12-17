@@ -45,17 +45,13 @@ import Cardano.Ledger.Mary.Value
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (forM, forM_, void)
-import Data.Aeson (Value (..))
-import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.List (nub, (\\))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Vector qualified as V
 import GHC.Exts qualified as Exts
 import Lens.Micro ((&), (.~), (^.))
 import Lockness.Seam.Objects qualified as O
@@ -73,30 +69,6 @@ import Test.Hspec
     , shouldBe
     , shouldSatisfy
     )
-
--- | One transaction of the expected path.
-data Moved = Moved
-    { movedTx :: Text
-    , movedSpent :: Maybe TxIn
-    , movedCreated :: TxIn
-    }
-
-expectedPath :: IO [Moved]
-expectedPath =
-    expectedJson "unique-token-walk.json" >>= \case
-        Array rows -> pure (map moved (V.toList rows))
-        _ -> fail "the expected path is not a list"
-  where
-    moved row =
-        Moved
-            { movedTx = textAt "tx" row
-            , movedSpent = case row of
-                Object o
-                    | Just (String s) <- KM.lookup "spent" o ->
-                        Just (txIn s)
-                _ -> Nothing
-            , movedCreated = txIn (textAt "created" row)
-            }
 
 spec :: Spec
 spec = do

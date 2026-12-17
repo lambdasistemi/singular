@@ -1,3 +1,5 @@
+{-# LANGUAGE RecordWildCards #-}
+
 {- |
 Module      : Singular.Provider.Lockness.Recorded
 Description : Recorded Koios answers served to haskell-lockness over HTTP
@@ -23,14 +25,24 @@ module Singular.Provider.Lockness.Recorded
     , recordedOutput
     , recordedOutputs
     , expectedJson
+    , Moved (..)
+    , expectedPath
+    , Step
+    , stepFields
+    , recordedStep
     , txIn
+    , textAt
     , txIdHex
     , unhex
     ) where
 
 import Cardano.Crypto.Hash (hashFromBytes, hashToBytes)
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
-import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
+import Cardano.Ledger.Api.Tx.Body
+    ( inputsTxBodyL
+    , outputsTxBodyL
+    , referenceInputsTxBodyL
+    )
 import Cardano.Ledger.Api.Tx.Out (TxOut)
 import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
@@ -42,6 +54,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Control.Exception (throwIO)
 import Data.Aeson (Value (..), eitherDecodeStrict')
 import Data.Aeson qualified as Aeson
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types
     ( Parser
@@ -59,6 +72,7 @@ import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (isSuffixOf, sort)
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as TE
@@ -83,6 +97,7 @@ import Network.Wai
     )
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
+import Singular.Registry.LedgerProvider (HistoricalTransaction (..))
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
 
@@ -341,3 +356,78 @@ expectedJson name =
     either fail pure
         . eitherDecodeStrict'
         =<< BS.readFile (fixtureDirectory </> "expected" </> name)
+
+-- | One transaction of the expected path.
+data Moved = Moved
+    { movedTx :: Text
+    , movedSpent :: Maybe TxIn
+    , movedCreated :: TxIn
+    }
+
+expectedPath :: IO [Moved]
+expectedPath =
+    expectedJson "unique-token-walk.json" >>= \case
+        Array rows -> pure (map moved (V.toList rows))
+        _ -> fail "the expected path is not a list"
+  where
+    moved row =
+        Moved
+            { movedTx = textAt "tx" row
+            , movedSpent = case row of
+                Object o
+                    | Just (String s) <- KM.lookup "spent" o ->
+                        Just (txIn s)
+                _ -> Nothing
+            , movedCreated = txIn (textAt "created" row)
+            }
+
+-- | Every field of one step of a token's path.
+type Step =
+    ( TxId
+    , ByteString
+    , ConwayTx
+    , [(TxIn, TxOut ConwayEra)]
+    , [(TxIn, TxOut ConwayEra)]
+    , [(TxIn, TxOut ConwayEra)]
+    , Bool
+    )
+
+-- | The fields of a step a provider answered.
+stepFields :: HistoricalTransaction -> Step
+stepFields HistoricalTransaction{..} =
+    ( historicalId
+    , historicalCbor
+    , historicalTx
+    , spentOutputs
+    , referenceOutputs
+    , createdOutputs
+    , scriptValid
+    )
+
+{- | The fields of an expected step, read from the recorded transactions: the
+transaction and its bytes, the outputs its inputs and reference inputs name,
+and the outputs it creates.
+-}
+recordedStep :: [Recording] -> Moved -> Step
+recordedStep recordings moved =
+    ( txIdTx tx
+    , recordedTransactionBytes recordings (movedTx moved)
+    , tx
+    , named (tx ^. bodyTxL . inputsTxBodyL)
+    , named (tx ^. bodyTxL . referenceInputsTxBodyL)
+    , recordedOutputs recordings (movedTx moved)
+    , True
+    )
+  where
+    tx = recordedTransaction recordings (movedTx moved)
+    named set =
+        [ (reference, recordedOutput recordings reference)
+        | reference <- Set.toAscList set
+        ]
+
+-- | A text field of a JSON object.
+textAt :: Text -> Value -> Text
+textAt key = \case
+    Object o
+        | Just (String s) <- KM.lookup (Key.fromText key) o -> s
+    other -> error (Text.unpack key <> " missing in " <> show other)

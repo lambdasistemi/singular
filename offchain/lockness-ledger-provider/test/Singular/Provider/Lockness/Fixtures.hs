@@ -39,7 +39,6 @@ import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Codec.Binary.Bech32 qualified as Bech32
 import Data.Aeson (Value (..))
-import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.ByteString.Short qualified as SBS
@@ -56,6 +55,7 @@ import Singular.Provider.Lockness.Recorded
     ( Recording
     , expectedJson
     , recordedOutput
+    , textAt
     , txIn
     , unhex
     )
@@ -179,13 +179,6 @@ expectedEntries
 expectedEntries recordings name = do
     refs <- expectedRefs name
     pure [(r, recordedOutput recordings r) | r <- refs]
-
--- | A text field of a JSON object.
-textAt :: Text -> Value -> Text
-textAt key = \case
-    Object o
-        | Just (String s) <- KM.lookup (Key.fromText key) o -> s
-    other -> error (Text.unpack key <> " missing in " <> show other)
 
 -- | A ledger reference as haskell-lockness writes it.
 lockInput :: TxIn -> O.TxInput
