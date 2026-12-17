@@ -559,6 +559,8 @@ test-suite cage-tests
     , scientific
     , serialise
     , singular-registry
+    , haskell-lockness
+    , lockness-ledger-provider
     , singular-registry:koios-http
     , koios-ledger-provider
     , koios-ledger-provider:test-support

@@ -49,6 +49,8 @@ import Control.Concurrent
 import Control.Exception (finally, try)
 import Control.Monad (forM_, void, when)
 import Control.Tracer (nullTracer)
+import Data.Aeson (Value (..))
+import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.IORef
     ( IORef
@@ -57,13 +59,20 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
+import Data.List (sort)
 import Data.Maybe (fromJust, isJust)
 import Data.Sequence.Strict qualified as StrictSeq
+import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((&), (.~), (^.))
 import System.Timeout (timeout)
 import Test.Hspec
+
+import Lockness.Seam.Provider (Provider (..))
+import Singular.Provider.Lockness (locknessLedgerProvider)
+import Singular.Registry.LocknessKoios (locknessKoios)
+import Singular.Registry.TimeSource (loadPinnedSource)
 
 import Singular.Provider.Koios.FakeServer
 import Singular.Provider.Koios.Recorded (loadFixtureSet)
@@ -71,7 +80,7 @@ import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Cardano.Ledger.Core (TxOut)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Confirmation
-import Singular.Registry.Evidence (Evidenced (..))
+import Singular.Registry.Evidence (Evidenced (..), NoWitness)
 import Singular.Registry.Ledger (ConwayEra)
 import Singular.Registry.LedgerProvider qualified as LP
 import Singular.Registry.NetworkTime
@@ -227,25 +236,47 @@ spec = describe "a confirmation waiting for its transaction" $ do
         either (Left . show) Right (playedResult played) `shouldBe` Right ()
         playedBounds played `shouldBe` [30, 180]
         playedClock played `shouldBe` base
+        playedReads played `shouldSatisfy` (> 0)
         playedSessions played `shouldBe` 2
         playedOpen played `shouldBe` 0
 
+    -- the provider's own tip operation stalls behind the real adapter, so
+    -- that only cancellation can end it: an HTTP client's response timeout
+    -- is shorter than the bound and would end it first
     it "cancels a stalled window read under its own IO bound" $ do
-        entered <- newIORef (0 :: Int)
+        backend <- locknessKoios (preprod "http://127.0.0.1:1/api/v1")
+        (served, submitter) <- either (fail . T.unpack) pure backend
+        asked <- newIORef (0 :: Int)
         cancelled <- newIORef False
+        opened <- newIORef (0 :: Int)
+        closed <- newIORef (0 :: Int)
         let stalled =
-                stubSession
-                    { LP.tipObservation =
-                        ( threadDelay 60000000
-                            >> pure (Left (LP.BackendReadFailure "stalled tip"))
+                served
+                    { providerTip = \_ ->
+                        ( modifyIORef' asked (+ 1)
+                            >> threadDelay 60000000
+                            >> fail "the stalled tip was not cancelled"
                         )
                             `finally` writeIORef cancelled True
+                    }
+            adapted =
+                locknessLedgerProvider
+                    (LP.Network 1)
+                    (loadPinnedSource 1 Nothing)
+                    stalled
+                    submitter
+            counted =
+                adapted
+                    { LP.acquire = \acquisition action ->
+                        LP.acquire adapted acquisition $ \session ->
+                            (modifyIORef' opened (+ 1) >> action session)
+                                `finally` modifyIORef' closed (+ 1)
                     }
         result <-
             try
                 ( timeout
                     35000000
-                    (awaitTransaction (over entered stalled) (LP.Network 42) unbounded)
+                    (awaitTransaction counted (LP.Network 1) unbounded)
                 )
         case result :: Either WaitFailure (Maybe ()) of
             Left failure -> do
@@ -257,7 +288,9 @@ spec = describe "a confirmation waiting for its transaction" $ do
                     `shouldSatisfy` (\seconds -> seconds >= 29.9 && seconds < 35)
             Right _ -> expectationFailure "the stalled read was not cancelled"
         readIORef cancelled `shouldReturn` True
-        readIORef entered `shouldReturn` 1
+        readIORef asked `shouldReturn` 1
+        readIORef opened `shouldReturn` 1
+        readIORef closed `shouldReturn` 1
 
     it "is interrupted in a read in flight by a caller's shorter deadline" $ do
         acquired <- newIORef (0 :: Int)
@@ -320,10 +353,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
                             `finally` putMVar released ()
                     else replayFixtures set seen number
         withFakeKoios scene $ \url serverSeen -> do
-            capabilities <-
-                newCapabilities
-                    nullTracer
-                    (ProviderSettings (T.unpack url) 1 Nothing Nothing)
+            capabilities <- shipping url
             let (network, provider) = capReads capabilities
             runtime <- newIOConfirmationRuntime
             window <- confirmationWindow runtime provider network unbounded
@@ -346,10 +376,37 @@ spec = describe "a confirmation waiting for its transaction" $ do
                         -- a second of scheduler tolerance past the deadline
                         `shouldSatisfy` (\seconds -> seconds >= 0.25 && seconds < 1.3)
                     countAt "/tip" <$> serverSeen `shouldReturn` setup + 1
+                    (opened, closed) <- sessionsOf capabilities
+                    opened `shouldBe` closed
+                    length opened `shouldBe` 2
                 )
                 `finally` do
                     void (tryPutMVar hold ())
                     timeout 1000000 (readMVar released) `shouldReturn` Just ()
+
+-- | The capabilities a command gets for a preprod service at this address.
+shipping :: Text -> IO (Capabilities NoWitness IO)
+shipping url =
+    newCapabilities
+        nullTracer
+        (preprod url)
+
+-- | The settings of a preprod service at this address.
+preprod :: Text -> ProviderSettings
+preprod url = ProviderSettings (T.unpack url) 1 Nothing Nothing
+
+-- | The sessions the trace says were acquired, and those it says released.
+sessionsOf :: Capabilities NoWitness IO -> IO ([Text], [Text])
+sessionsOf capabilities = do
+    trace <- capTrace capabilities
+    let of_ kind =
+            sort
+                [ identity
+                | Object fields <- trace
+                , KM.lookup "kind" fields == Just (String kind)
+                , Just (String identity) <- [KM.lookup "session" fields]
+                ]
+    pure (of_ "acquire", of_ "release")
 
 -- | The devnet time source and the POSIX milliseconds of its first slot.
 devnetTime :: IO (NetworkTime, Integer)

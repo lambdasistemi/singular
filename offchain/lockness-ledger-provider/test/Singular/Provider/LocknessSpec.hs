@@ -21,7 +21,7 @@ import Cardano.Ledger.Hashes (extractHash)
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Control.Exception (IOException, try)
-import Control.Monad (forM_, replicateM, replicateM_, void)
+import Control.Monad (forM_, replicateM, void)
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -302,10 +302,10 @@ spec = do
                         locknessLedgerProvider network loading p noSubmitter
                     three session =
                         replicateM 3 (fact (networkTime session))
-                replicateM_ 2 $
+                forM_ [1, 2] $ \sessions -> do
                     acquire provider (Latest network) three
                         >>= either (fail . show) (const (pure ()))
-                readIORef loads `shouldReturn` 2
+                    readIORef loads `shouldReturn` sessions
         it "reads the served network without the time source" $
             recorded $ \p -> do
                 let unreadable =

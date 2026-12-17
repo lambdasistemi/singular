@@ -13,7 +13,8 @@ module Singular.Registry.TimeSourceSpec (spec) where
 
 import Control.Monad (forM_, void)
 import Control.Tracer (nullTracer)
-import Data.Aeson (encode)
+import Data.Aeson (Value (..), encode)
+import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.List (isInfixOf)
 import Data.Text qualified as T
@@ -95,18 +96,40 @@ spec = describe "the pinned time source" $ do
                             }
                 let (network, provider) = capReads capabilities
                 result <-
-                    acquire provider (Latest network) (fmap void . networkTime)
-                facts <- capFacts capabilities
-                trace <- capTrace capabilities
-                case result of
-                    Right (Left (BackendReadFailure reason)) ->
+                    acquire provider (Latest network) $ \session -> do
+                        during <- fmap void (networkTime session)
+                        pure (session, during)
+                (session, during) <-
+                    either (fail . show) pure result
+                case during of
+                    Left (BackendReadFailure reason) ->
                         reason
                             `shouldBe` "time source unreadable: does not exist"
                     other ->
                         expectationFailure
                             ("the source was not refused: " <> show other)
+                later <- fmap void (networkTime session)
+                later `shouldBe` Left (ReleasedSession (sessionId session))
+                facts <- capFacts capabilities
+                trace <- capTrace capabilities
+                let kinds =
+                        [ kind
+                        | Object fields <- trace
+                        , Just (String kind) <- [KM.lookup "kind" fields]
+                        ]
+                    asked =
+                        [ call
+                        | Object fields <- trace
+                        , KM.lookup "kind" fields == Just (String "operation")
+                        , Just (String call) <- [KM.lookup "call" fields]
+                        ]
+                facts `shouldSatisfy` (not . null)
+                filter (== "time-source-refusal") kinds
+                    `shouldBe` ["time-source-refusal"]
+                -- nothing but the provider's profile was asked for
+                asked `shouldBe` ["profile"]
                 forM_
-                    [ show result
+                    [ show during
                     , show facts
                     , show (encode trace)
                     , show (encode facts)

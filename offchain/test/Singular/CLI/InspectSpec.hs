@@ -545,6 +545,22 @@ spec = describe "inspect a registry key without a signer" $ do
                                 `shouldBe` replicate 2 (toJSON ([] :: [Value]))
                         other -> expectationFailure ("not one fact per token: " <> show other)
             it
+                "answers an unreadable state, not the genuine row, when a row of the same query does not hold the token"
+                $ do
+                    (created, Inspected code document _ _ _) <-
+                        run
+                            ( \created ->
+                                [ servedRow (createdState created)
+                                , servedRow (createdForeign created)
+                                ]
+                            )
+                    code `shouldBe` ExitFailure 1
+                    field "answer" document `shouldBe` Just (String "unavailable")
+                    field "read" document `shouldBe` Just (String "state")
+                    reasonOf document
+                        `shouldSatisfy` T.isInfixOf
+                            (renderOutRef (fst (createdForeign created)))
+            it
                 "answers a provider read failure naming the call and the output, not a missing state, when the state row does not hold the exact token"
                 $ do
                     (created, Inspected code document _ facts _) <-

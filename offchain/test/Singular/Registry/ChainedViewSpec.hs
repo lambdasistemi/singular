@@ -25,13 +25,15 @@ list — that the same assertion function rejects by its return status.
 -}
 module Singular.Registry.ChainedViewSpec (spec) where
 
+import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr, serialiseAddr)
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
 import Cardano.Ledger.Api.PParams (ppMaxTxSizeL)
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
-    ( inputsTxBodyL
+    ( feeTxBodyL
+    , inputsTxBodyL
     , mintTxBodyL
     , mkBasicTxBody
     , outputsTxBodyL
@@ -57,7 +59,12 @@ import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
 import Cardano.Ledger.Core (eraProtVerHigh)
-import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
+import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.Mary.Value
+    ( MaryValue (..)
+    , MultiAsset (..)
+    , PolicyID (..)
+    )
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
@@ -69,9 +76,11 @@ import Data.ByteString.Short qualified as SBS
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromJust)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -813,6 +822,68 @@ selectionsAgree actual expected
 spec :: Spec
 spec =
     describe "ChainedView answers as if the staged run had landed" $ do
+        it "overlays the staged outputs on a policy the chain already holds" $ do
+            let held =
+                    [ (TxIn (txIdTx producer) (TxIx index), output)
+                    | (index, output) <- zip [0 ..] outputs'
+                    ]
+                outputs' =
+                    [ holding [("", 1)] 2
+                    , holding [("a", 2)] 0
+                    , holding [("a", 1), ("b", 1)] 0
+                    ]
+                -- the policy's assets, and others of another policy beside
+                holding assets other =
+                    mkBasicTxOut
+                        payer
+                        ( MaryValue
+                            (Coin 5_000_000)
+                            ( MultiAsset
+                                ( Map.fromList $
+                                    ( fst stateAsset
+                                    , Map.fromList
+                                        [ (AssetName name, quantity)
+                                        | (name, quantity) <- assets
+                                        ]
+                                    )
+                                        : [ ( foreignPolicy
+                                            , Map.singleton (AssetName "x") other
+                                            )
+                                          | other > 0
+                                          ]
+                                )
+                            )
+                        )
+                foreignPolicy =
+                    PolicyID (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 12))))
+                producer :: ConwayTx
+                producer =
+                    mkBasicTx
+                        ( mkBasicTxBody
+                            & outputsTxBodyL .~ StrictSeq.fromList outputs'
+                        )
+            (spent, kept) <- case held of
+                first' : rest -> pure (first', rest)
+                [] -> fail "the chain holds nothing of the policy"
+            let transaction :: ConwayTx
+                transaction =
+                    mkBasicTx
+                        ( mkBasicTxBody
+                            & inputsTxBodyL .~ Set.singleton (fst spent)
+                            & outputsTxBodyL .~ StrictSeq.fromList outputs'
+                            & feeTxBodyL .~ Coin 1
+                        )
+                created =
+                    [ (TxIn (txIdTx transaction) (TxIx index), output)
+                    | (index, output) <- zip [0 ..] outputs'
+                    ]
+            actual <-
+                chainedAnswer
+                    [StagedTransaction transaction [spent] []]
+                    (HoldingPolicy (fst stateAsset))
+                    (const (pure (Right held)))
+            actual `shouldBe` Right (sortOn fst (kept <> created))
+
         it "answers every output query form as the chain does after landing" $ do
             (prepStaged, bootStaged) <- stagedRunWithPublication
             let staged = [prepStaged, bootStaged]
