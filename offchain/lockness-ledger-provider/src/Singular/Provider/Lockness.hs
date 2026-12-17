@@ -235,10 +235,26 @@ locknessLedgerProviderObserved observe configured loadSource provider submitter 
             , sessionBinding = bound
             , sessionTracer = nullTracer
             , sessionEvaluated = \_ -> pure ()
-            , servedNetwork =
-                fact $
-                    reads' (\reader _ -> valued (R.servedNetwork reader)) $
-                        pure . fromNetwork
+            , -- a provider refusing another network states which one it
+              -- serves, and that is what this read answers: its reader
+              -- compares it with the registry's and names both
+              servedNetwork =
+                fact $ case stand of
+                    Stand reader _ ->
+                        ExceptT $
+                            R.servedNetwork reader >>= \case
+                                Right answer ->
+                                    pure . Right $
+                                        fromNetwork (O.answerValue answer)
+                                Left
+                                    ( Refused
+                                            ( O.RefuseWrongNetwork
+                                                    (O.WrongNetworkRefusal _ served)
+                                                )
+                                        ) ->
+                                        pure (Right (fromNetwork served))
+                                Left refusal ->
+                                    pure (Left (readFailure identity refusal))
             , outputs = fact . queryOutputs
             , protocolParameters =
                 fact $

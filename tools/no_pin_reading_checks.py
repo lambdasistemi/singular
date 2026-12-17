@@ -320,8 +320,19 @@ def refusals(work):
                     is not None,
                     "missing network identities",
                 )
+            if name == "provider-failure":
+                # only the refusal's kind is published, none of the
+                # service's text
+                require(
+                    value["reason"] == "ProviderUnavailable <not published>",
+                    "a failed provider read published more than its kind",
+                )
 
         judge(attempt)
+        if name == "provider-failure":
+            altered_rejected(
+                judge, attempt, "reason", "ProviderUnavailable: 404 not found"
+            )
         require(
             control["answer"] == "never-registered",
             f"{name}: restored control did not answer",

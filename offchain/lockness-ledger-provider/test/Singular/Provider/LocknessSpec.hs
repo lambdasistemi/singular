@@ -542,8 +542,15 @@ spec = do
                                 >>= namesAll words'
                             answered' (tipObservation session)
                                 >>= namesAll words'
-                            answered' (servedNetwork session)
-                                >>= namesAll words'
+                            -- a refusal of another network states which one
+                            -- the provider serves: that read answers it
+                            case refusal of
+                                O.RefuseWrongNetwork{} ->
+                                    fact (servedNetwork session)
+                                        `shouldReturn` Network 2
+                                _ ->
+                                    answered' (servedNetwork session)
+                                        >>= namesAll words'
                             answered' (scriptRegistered session scriptA93d)
                                 >>= namesAll words'
                             answered' (mintRecord session mintedAsset)
