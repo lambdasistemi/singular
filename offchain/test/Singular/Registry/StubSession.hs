@@ -71,7 +71,7 @@ stubSession =
                     (HistoryReadFailure (BackendReadFailure "fixture supplies no history"))
                 )
         , tokenPath = \_ _ ->
-            fail "not implemented: the fixture's token path"
+            fail "the fixture serves no token path"
         , inclusion = \_ ->
             fail "not implemented: the fixture's inclusion read"
         , referencedOutputs =

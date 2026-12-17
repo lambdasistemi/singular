@@ -96,16 +96,25 @@ blockJson block =
     object
         [ "height" .= blockHeight block
         , "transactions"
-            .= [ object
-                    [ "id" .= show (historicalId transaction)
-                    , "cbor" .= hex (historicalCbor transaction)
-                    , "spentOutputs" .= outputsJson (spentOutputs transaction)
-                    , "referenceOutputs" .= outputsJson (referenceOutputs transaction)
-                    , "createdOutputs" .= outputsJson (createdOutputs transaction)
-                    , "scriptValid" .= scriptValid transaction
-                    ]
-               | transaction <- NE.toList (blockTransactions block)
-               ]
+            .= map transactionJson (NE.toList (blockTransactions block))
+        ]
+
+pathJson :: TokenPath -> Value
+pathJson path =
+    object
+        [ "end" .= show (pathEnd path)
+        , "transactions" .= map transactionJson (pathSteps path)
+        ]
+
+transactionJson :: HistoricalTransaction -> Value
+transactionJson transaction =
+    object
+        [ "id" .= show (historicalId transaction)
+        , "cbor" .= hex (historicalCbor transaction)
+        , "spentOutputs" .= outputsJson (spentOutputs transaction)
+        , "referenceOutputs" .= outputsJson (referenceOutputs transaction)
+        , "createdOutputs" .= outputsJson (createdOutputs transaction)
+        , "scriptValid" .= scriptValid transaction
         ]
 
 -- | Instrument acquisition's actual session without changing submission.
@@ -161,6 +170,14 @@ observeSession verifier sink session =
                 ("Referenced outputs: " <> Text.pack (show (NE.toList references)))
                 referencedJson
                 (referencedOutputs session references)
+        , tokenPath = \asset checkpoints ->
+            fmap value
+                <$> observed
+                    ("Token path: " <> Text.pack (show (asset, checkpoints)))
+                    pathJson
+                    ( fmap (`Evidenced` Nothing)
+                        <$> tokenPath session asset checkpoints
+                    )
         , history = \asset range -> do
             result <- history session asset range
             case result of

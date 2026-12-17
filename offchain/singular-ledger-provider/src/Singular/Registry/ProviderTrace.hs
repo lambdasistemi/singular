@@ -37,6 +37,7 @@ import Singular.Registry.LedgerProvider
     ( LedgerProvider (..)
     , ReferencedOutputs (..)
     , Session (..)
+    , TokenPath (..)
     )
 import Singular.Registry.Trace
     ( ErrorClass
@@ -86,6 +87,9 @@ tracedLedgerProvider source tracer inner =
                 call s "referencedOutputs" (Just . answered . value)
                     . referencedOutputs s
             , history = \asset range -> call s "history" none (history s asset range)
+            , tokenPath = \asset checkpoints ->
+                call s "tokenPath" (Just . length . pathSteps) $
+                    tokenPath s asset checkpoints
             }
     none = const Nothing
     answered answer =

@@ -73,6 +73,7 @@ import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider)
 import Lockness.Seam.Reader
     ( At
+    , ProfileRefusal
     , ReadRefusal (..)
     , Reader
     , profileOf
@@ -165,6 +166,8 @@ locknessLedgerProvider configured loadSource provider submitter =
                                 Right
                                     <$> opened
                                         identity
+                                        at
+                                        (uncurry At <$> asked)
                                         (binding asked)
                                         (Stand reader here)
                                         action
@@ -190,17 +193,19 @@ locknessLedgerProvider configured loadSource provider submitter =
                 <$> R.protocolParameters reader here
     opened
         :: SessionId
+        -> O.ReadAt
+        -> Maybe ChainPoint
         -> SessionBinding
         -> Stand
         -> (Session NoWitness IO -> IO a)
         -> IO a
-    opened identity bound stand action = do
+    opened identity at point bound stand action = do
         open <- newIORef True
         time <- networkContext configured <$> loadSource
         action
-            (session identity bound stand open time)
+            (session identity at point bound stand open time)
             `finally` writeIORef open False
-    session identity bound stand open time =
+    session identity at point bound stand open time =
         Session
             { sessionNetwork = configured
             , sessionId = identity
@@ -243,8 +248,21 @@ locknessLedgerProvider configured loadSource provider submitter =
                                 (R.mintRecord reader here (toAsset asset))
                         )
                         (converted . traverse ledgerRecord)
-            , tokenPath = \_ _ ->
-                pure (Left (HistoryWalkRefused "not implemented"))
+            , tokenPath = \asset checkpoints -> do
+                stillOpen <- readIORef open
+                if stillOpen
+                    then
+                        walkPath
+                            provider
+                            seamNetwork
+                            at
+                            (unacquiredFailure point)
+                            (readFailure identity)
+                            asset
+                            checkpoints
+                    else
+                        pure . Left . HistoryReadFailure $
+                            ReleasedSession identity
             , history = \_ _ ->
                 pure . Left . HistoryReadFailure . BackendReadFailure $
                     "the token path replaces asset history"
@@ -489,18 +507,19 @@ tokenPath
     -> Asset
     -> [TxIn]
     -> IO (Either HistoryFailure TokenPath)
-tokenPath provider network asset checkpoints = do
-    let identity = SessionId "lockness-token-path"
+tokenPath provider network =
     walkPath
         provider
         (toNetwork network)
         O.AtTip
-        (acquisitionFailure . acquisitionRefusal Nothing)
-        (readFailure identity)
-        asset
-        checkpoints
-  where
-    acquisitionFailure = \case
+        (unacquiredFailure Nothing)
+        (readFailure (SessionId "lockness-token-path"))
+
+-- a walk whose provider could not be read at all, as a failed read
+unacquiredFailure
+    :: Maybe ChainPoint -> ProfileRefusal -> ReadFailure
+unacquiredFailure point refusal =
+    case acquisitionRefusal point refusal of
         WrongNetwork served asked ->
             BackendReadFailure
                 ( "the provider serves network "
@@ -508,6 +527,6 @@ tokenPath provider network asset checkpoints = do
                     <> ", not "
                     <> Text.pack (show asked)
                 )
-        PointNotSupported point ->
-            BackendReadFailure (Text.pack (show point))
+        PointNotSupported unsupported ->
+            BackendReadFailure (Text.pack (show unsupported))
         AcquisitionReadFailure failure -> failure

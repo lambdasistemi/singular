@@ -72,10 +72,12 @@ import Singular.Registry.LedgerProvider
     , MintRecord (..)
     , OutputQuery (..)
     , Outputs
+    , PathEnd (..)
     , ReadFailure (..)
     , ReferencedOutputs (..)
     , Session (..)
     , TipObservation (..)
+    , TokenPath (..)
     )
 
 {- | One transaction staged over a session, with the resolution of every
@@ -382,14 +384,21 @@ chainedSession stagedNow session = do
                             range
                             stream
                         )
+        walking asset checkpoints =
+            case stagedPath asset checkpoints staged of
+                Right settled -> pure (Right settled)
+                Left later ->
+                    fmap (`followedBy` later)
+                        <$> tokenPath session asset checkpoints
+        followedBy path later =
+            path{pathSteps = pathSteps path <> later}
     pure
         session
             { outputs = answering
             , referencedOutputs = referencing
             , mintRecord = recording
             , history = streaming
-            , tokenPath = \_ _ ->
-                pure (Left (HistoryWalkRefused "not implemented"))
+            , tokenPath = walking
             }
 
 -- ---------------------------------------------------------
@@ -428,6 +437,35 @@ stagedBlocksFrom asset startHeight staged =
     | (height, stagedTx) <- zip [startHeight + 1 ..] staged
     , touches asset stagedTx
     ]
+
+{- | What the staged transactions settle of a token's path: the whole answer
+when one of them creates one of the checkpoints or mints the asset, the
+newest such one deciding; otherwise their steps, oldest first, that follow
+the chain's path.
+-}
+stagedPath
+    :: Asset
+    -> [TxIn]
+    -> [StagedTransaction]
+    -> Either [HistoricalTransaction] TokenPath
+stagedPath asset checkpoints =
+    cut [] . reverse . map stagedRecord . filter (touches asset)
+  where
+    cut later = \case
+        [] -> Left later
+        step : older -> case met step of
+            reference : _ ->
+                Right (TokenPath (CheckpointMet reference) later)
+            []
+                | minted asset (historicalTx step) > 0 ->
+                    Right (TokenPath MintReached (step : later))
+                | otherwise -> cut (step : later) older
+    met step =
+        [ reference
+        | (reference, output) <- createdOutputs step
+        , holds asset output
+        , reference `elem` checkpoints
+        ]
 
 stagedRecord :: StagedTransaction -> HistoricalTransaction
 stagedRecord staged =
