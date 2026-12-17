@@ -19,6 +19,8 @@ offchain/koios-ledger-provider/src/Singular/Provider/Koios/Runtime.hs: ioref —
 offchain/lib/Singular/Registry/Trie/Pure.hs: ioref — owner=each caller for one serial builder, replay or mirror lifetime; mutable compatibility adapter over the pure MPF backend; externally serialized, no locking, never shared between threads
 offchain/lib/Singular/Registry/Trie/PureManager.hs: ioref — owner=each caller for one serial builder, replay, fixture or mirror lifetime; per-token in-memory map with speculative State snapshots; externally serialized, never shared between threads
 offchain/singular-ledger-provider/src/Singular/Registry/SessionIO.hs: ioref — owner=one local-services observation session; lifetime=single withLatest call; serial; last-observation cell keeps horizon continuity across polls
+offchain/lockness-ledger-provider/src/Singular/Provider/Lockness.hs: ioref — owner=one acquired session; lifetime=single acquire call; serial on the calling thread; the open flag every read checks, cleared by finally when the caller's action returns, so a read after the scope is refused
+offchain/lockness-ledger-provider/src/Singular/Provider/Lockness/Walk.hs: ioref — owner=one token walk; lifetime=single walkPath call; serial on the calling thread; transactions the provider answered, kept so that resolving spent outputs does not ask for them again
 
 # ---- tools: standalone operator executables ----
 offchain/devnet/Devnet/Probe.hs: async — owner=one devnet probe run; lifetime=single probe command; link withAsync over the probe thread, cancelled and joined before the command returns; the harness must run node and client together
@@ -80,3 +82,7 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/WalletAdmis
 
 offchain/test/Singular/Registry/ProviderSpec.hs: ioref — harness; owner=the narrated-trace example in this file; lifetime=single example; serial on the calling thread; the traced events kept in one ref for the assertion
 offchain/test/Singular/CLI/InspectSpec.hs: ioref — harness; owner=one withReader command example; lifetime=one callback; serial on the example thread; records only the reader's actual network and asset queries for assertions
+offchain/lockness-ledger-provider/test/Singular/Provider/Lockness/Providers.hs: ioref — harness; owner=one example's provider stand-in; lifetime=single example; serial; the requests a traced provider was asked, and whether a held point is still held
+offchain/lockness-ledger-provider/test/Singular/Provider/Lockness/Recorded.hs: ioref — harness; owner=one replay server; lifetime=single example; the server is joined before the example ends; which recorded answers it has served
+offchain/lockness-ledger-provider/test/Singular/Provider/Lockness/SubmitSpec.hs: ioref — harness; owner=one example's submitter stand-in; lifetime=single example; serial; what the submitter was sent
+offchain/lockness-ledger-provider/test/Singular/Provider/LocknessSpec.hs: ioref — harness; owner=one example; lifetime=single example; serial; whether the point the stand-in provider holds is still held

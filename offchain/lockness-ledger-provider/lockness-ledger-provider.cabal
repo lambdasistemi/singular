@@ -74,7 +74,7 @@ test-suite lockness-provider-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
-  hs-source-dirs:   test
+  hs-source-dirs:   test ../test-tags
   main-is:          Main.hs
   other-modules:
     Singular.Provider.Lockness.Fixtures
@@ -83,6 +83,7 @@ test-suite lockness-provider-tests
     Singular.Provider.Lockness.SubmitSpec
     Singular.Provider.Lockness.WalkSpec
     Singular.Provider.LocknessSpec
+    Test.Tags
 
   build-depends:
     , aeson

@@ -240,8 +240,7 @@ in
   };
   cage-tests = unitCheck "cage-tests" cageTestsWrapped;
   koios-tests = unitCheck "koios-tests" koiosTestsWrapped;
-  lockness-provider-tests =
-    unitCheck "lockness-provider-tests" locknessTestsWrapped;
+  lockness-provider-tests = unitCheck "lockness-provider-tests" locknessTestsWrapped;
   cage-tests-e2e = e2eTestsWrapped;
   lint = pkgs.writeShellApplication {
     name = "lint";

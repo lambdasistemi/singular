@@ -962,6 +962,7 @@ def parse_manifests(root: Path) -> Manifests:
         "offchain/singular-registry.cabal",
         "offchain/singular-ledger-provider/singular-ledger-provider.cabal",
         "offchain/koios-ledger-provider/koios-ledger-provider.cabal",
+        "offchain/lockness-ledger-provider/lockness-ledger-provider.cabal",
         "conformance/conformance.cabal",
         "conformance/coverage/evaluation/spike.cabal",
         "applications/open-datum/offchain/open-datum.cabal",

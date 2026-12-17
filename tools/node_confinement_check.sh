@@ -28,6 +28,7 @@ set -euo pipefail
 # harness.
 scanned=(
   offchain/cli offchain/lib offchain/koios-ledger-provider/src
+  offchain/lockness-ledger-provider/src
   offchain/devnet offchain/e2e-test
   conformance/app conformance/lib
 )
