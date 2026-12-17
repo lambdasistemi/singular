@@ -961,7 +961,6 @@ def parse_manifests(root: Path) -> Manifests:
     cabal_files = [
         "offchain/singular-registry.cabal",
         "offchain/singular-ledger-provider/singular-ledger-provider.cabal",
-        "offchain/koios-ledger-provider/koios-ledger-provider.cabal",
         "offchain/lockness-ledger-provider/lockness-ledger-provider.cabal",
         "conformance/conformance.cabal",
         "conformance/coverage/evaluation/spike.cabal",

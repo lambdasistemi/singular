@@ -54,8 +54,7 @@ trap 'rm -rf "$work"' EXIT
 copy_tree() {
   mkdir -p "$work/$1"
   cp "$root/singular-registry.cabal" "$root/cabal.project" "$work/$1/"
-  for package in singular-ledger-provider koios-ledger-provider \
-    lockness-ledger-provider; do
+  for package in singular-ledger-provider lockness-ledger-provider; do
     mkdir -p "$work/$1/$package"
     cp "$root/$package/$package.cabal" "$work/$1/$package/"
   done

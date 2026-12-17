@@ -86,7 +86,6 @@
 
         inherit (project.project.hsPkgs.singular-registry) components;
         ledgerComponents = project.project.hsPkgs.singular-ledger-provider.components;
-        koiosComponents = project.project.hsPkgs.koios-ledger-provider.components;
         locknessComponents = project.project.hsPkgs.lockness-ledger-provider.components;
 
         # Recovery controllers run a separately configured whole package.
@@ -126,7 +125,6 @@
                 pkgs
                 components
                 ledgerComponents
-                koiosComponents
                 locknessComponents
                 ;
             };
@@ -143,7 +141,6 @@
             pkgs
             components
             ledgerComponents
-            koiosComponents
             locknessComponents
             ;
           inherit (project.project) shell;
@@ -382,7 +379,7 @@
         # funds a fresh key; the contract suite then reaches that node only
         # by the private probe socket in the devnet settings, magic and key.
         # This is retained private legacy characterization, not the shipping
-        # Koios constructor or row16 production-deletion evidence.
+        # provider construction or row16 production-deletion evidence.
         contract-external = pkgs.writeShellApplication {
           name = "contract-external";
           runtimeInputs = [

@@ -38,10 +38,10 @@ import Ouroboros.Consensus.HardFork.Combinator.AcrossEras
     ( OneEraHash (..)
     )
 import Ouroboros.Network.Block qualified as Chain
-import Singular.Provider.Koios.Scripted (txIdOfByte)
-import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.Private.Archive
+import Singular.Registry.Private.Codec qualified as Codec
 import Singular.Registry.TxBuilder.BookingFixture (payer)
+import Singular.Testing.Transactions (txIdOfByte)
 import System.Mem (performMajorGC)
 import Test.Hspec
 
@@ -55,8 +55,8 @@ spec = describe "Private full-block source archive" $ do
             let (parent, child) = dependentPair
                 parentReference = TxIn (txIdTx parent) (TxIx 0)
                 referenceOnly = TxIn (txIdTx parent) (TxIx 1)
-            Wire.txIdHex (txIdTx child)
-                `shouldSatisfy` (< Wire.txIdHex (txIdTx parent))
+            Codec.txIdHex (txIdTx child)
+                `shouldSatisfy` (< Codec.txIdHex (txIdTx parent))
             archive <- reached (appendBlock (point 1) 1 1 [parent, child] initial)
             block <- single "source block" (archiveBlocks archive)
             let records = archivedTransactions block
@@ -248,6 +248,6 @@ dependentPair = choose [1 .. 10000]
                         & outputsTxBodyL
                             .~ Seq.singleton (output 7_000_000)
                     )
-        in  if Wire.txIdHex (txIdTx child) < Wire.txIdHex (txIdTx parent)
+        in  if Codec.txIdHex (txIdTx child) < Codec.txIdHex (txIdTx parent)
                 then (parent, child)
                 else choose rest

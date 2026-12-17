@@ -302,9 +302,6 @@ locknessLedgerProviderObserved observe configured loadSource provider submitter 
                     else
                         pure . Left . HistoryReadFailure $
                             ReleasedSession identity
-            , history = \_ _ ->
-                pure . Left . HistoryReadFailure . BackendReadFailure $
-                    "the token path replaces asset history"
             , inclusion = \ids -> fact $ case NE.nonEmpty ids of
                 Nothing -> pure []
                 Just asked ->

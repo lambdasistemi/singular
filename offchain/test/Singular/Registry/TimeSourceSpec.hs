@@ -23,8 +23,6 @@ import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
-import Singular.Provider.Koios.FakeServer
-import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
@@ -36,6 +34,8 @@ import Singular.Registry.TimeSource
     ( TimeSource (..)
     , loadPinnedSource
     )
+import Singular.Testing.FakeService
+import Singular.Testing.Recorded (loadFixtureSet)
 
 spec :: Spec
 spec = describe "the pinned time source" $ do
@@ -81,10 +81,10 @@ spec = describe "the pinned time source" $ do
         "leaves no path of the machine in the refusal, the facts or the trace"
         $ withSystemTempDirectory "time-source"
         $ \directory -> do
-            loaded <- loadFixtureSet "test/fixtures/koios/preprod"
+            loaded <- loadFixtureSet "test/fixtures/exchanges/preprod"
             set <- either (fail . show) pure loaded
             let marker = "SYNTHETIC-PATH-MARKER-5b21e0"
-            withFakeKoios (replayFixtures set) $ \url _ -> do
+            withFakeService (replayFixtures set) $ \url _ -> do
                 capabilities <-
                     newCapabilities
                         nullTracer

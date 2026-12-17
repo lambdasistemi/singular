@@ -249,6 +249,7 @@ executable local-services-record
     ConfirmationSmoke
     EvaluationFixture
     Singular.Registry.Private.Archive
+    Singular.Registry.Private.Codec
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
     Singular.Registry.Private.RawFacts
@@ -263,6 +264,7 @@ executable local-services-record
     , bech32
     , bytestring
     , cardano-ledger-allegra
+    , cardano-crypto-class
     , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
@@ -296,7 +298,6 @@ executable local-services-record
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
     , singular-ledger-provider
     , text
     , time
@@ -304,9 +305,9 @@ executable local-services-record
     , wai
     , warp
 
--- #389: the live Koios transport and the read-only fixture recorder.
--- Public so the Koios ledger-provider instance and the commands that select
--- Koios link it; the main library carries no HTTP dependency.
+-- The provider construction: the one place the service's address and
+-- settings reach haskell-lockness's Koios provider and submitter. The
+-- main library carries no HTTP dependency.
 library koios-http
   import:           warnings
   default-language: GHC2021
@@ -341,6 +342,7 @@ executable devnet
     Devnet.Arguments
     Devnet.Probe
     Singular.Registry.Private.Archive
+    Singular.Registry.Private.Codec
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
     Singular.Registry.Private.Smoke
@@ -355,6 +357,7 @@ executable devnet
     , base16-bytestring
     , bytestring
     , cardano-ledger-alonzo
+    , cardano-crypto-class
     , cardano-ledger-api
     , cardano-ledger-binary
     , cardano-ledger-byron
@@ -385,7 +388,7 @@ executable devnet
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
+    , bech32
     , singular-ledger-provider
     , temporary
     , text
@@ -437,9 +440,6 @@ test-suite cage-tests
     Singular.CLI.VersionSpec
     Singular.CLI.WalletMountSpec
     Singular.PhaseLogFixture
-    Singular.Provider.Koios.ProviderSpec
-    Singular.Provider.Koios.PublicEvidenceSpec
-    Singular.Provider.Koios.ReferenceScriptsSpec
     Singular.Registry.AddressOracle
     Singular.Registry.AddressVectors
     Singular.Registry.AddressSpec
@@ -462,6 +462,7 @@ test-suite cage-tests
     Singular.Registry.PhaseLogSpec
     Singular.Registry.PlainJsonSpec
     Singular.Registry.Private.Archive
+    Singular.Registry.Private.Codec
     Singular.Registry.Private.ArchiveSpec
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
@@ -495,6 +496,7 @@ test-suite cage-tests
     Singular.Registry.TxBuilder.UpperSlotSpec
     Singular.Registry.TypesSpec
     Singular.Registry.WaitSpec
+    Singular.Testing.Transactions
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec
     Singular.State.StateGenesisSpec
@@ -560,8 +562,9 @@ test-suite cage-tests
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
-    , koios-ledger-provider:test-support
+    , haskell-lockness
+    , lockness-ledger-provider
+    , lockness-ledger-provider:test-support
     , singular-ledger-provider
     , singular-registry:registry-cli
     , temporary
@@ -571,7 +574,7 @@ test-suite cage-tests
     , wai
     , warp
 
-  -- #389: the loopback Koios server (warp) needs the threaded runtime.
+  -- The loopback service (warp) needs the threaded runtime.
   ghc-options:      -threaded "-with-rtsopts=-T"
 
 -- #326: one computed case list over raw fixture and shipping HTTP sessions.
@@ -589,6 +592,7 @@ test-suite contract-tests
     Singular.Registry.ContractNode
     Singular.Registry.ContractSuite
     Singular.Registry.Private.Archive
+    Singular.Registry.Private.Codec
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
     Singular.Registry.Private.Source
@@ -605,6 +609,7 @@ test-suite contract-tests
     , base16-bytestring
     , bytestring
     , cardano-ledger-allegra
+    , cardano-crypto-class
     , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary
@@ -638,7 +643,7 @@ test-suite contract-tests
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
+    , bech32
     , singular-ledger-provider
     , temporary
     , text
@@ -660,6 +665,7 @@ test-suite e2e-tests
     Singular.Registry.E2E.NodeSpec
     Singular.Registry.E2E.SubmitSpec
     Singular.Registry.Private.Archive
+    Singular.Registry.Private.Codec
     Singular.Registry.Private.EpochParameters
     Singular.Registry.Private.Facade
     Singular.Registry.SyntheticLedger
@@ -713,7 +719,7 @@ test-suite e2e-tests
     , serialise
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
+    , bech32
     , singular-ledger-provider
     , singular-registry:registry-cli
     , temporary

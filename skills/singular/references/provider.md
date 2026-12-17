@@ -1,6 +1,6 @@
 # The provider and the network
 
-Sources: `docs/singular-node.md`, `docs/offchain-koios-client.md`, `docs/preprod.md`; the help of `singular registry create` and `docs/wallet.md`.
+Sources: `docs/singular-node.md`, `docs/offchain-chain-provider.md`, `docs/preprod.md`; the help of `singular registry create` and `docs/wallet.md`.
 
 - `--koios-url URL`: the Koios API used to read the chain and to submit. `--network-magic N`: 1 for preprod, 42 for the generated development network. `--koios-token-file FILE`: a file holding a bearer token; its content is never printed and never opened by this skill.
 - `--network-time DIR`: the directory with the pinned `time-manifest.json`, `shelley-genesis.json` and `era-history.cbor`; the default is the preprod recording packaged with the program (the help of `singular registry create`). A development network needs its own directory.

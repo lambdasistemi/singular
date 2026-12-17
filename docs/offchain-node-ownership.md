@@ -24,7 +24,7 @@ The runtime's owners are three public components. `singular-ledger-provider` own
 the generic session and the fixed services computed from it; the main
 library owns the registry's application services and the bounds a
 command runs under; and `koios-http` owns the one live terminal
-composition and its transport. The generic ledger capabilities — the
+composition and the construction of its provider. The generic ledger capabilities — the
 session, its evidence, and the services computed from raw facts — know
 nothing of a registry's application, and no shipped module names a
 node.
@@ -32,7 +32,7 @@ node.
 ```mermaid
 flowchart TD
     CMD[singular commands] -->|capabilities handed once| T[Terminal — the sole live composition]
-    T -->|generic Koios constructor| P[LedgerProvider — sessions and raw facts]
+    T -->|built provider| P[LedgerProvider — sessions and raw facts]
     T -->|pinned time input| TM[TimeMaterial — source selection]
     P -->|raw facts| SV[SessionServices — fixed local evaluation and time]
     T -->|sealed bytes only| SG[Signing — payment-key witnesses]
@@ -59,9 +59,9 @@ flowchart TD
 | `Singular.Registry.Capabilities` | What a command or runner holds: the provider, the signed-only submission, the confirmation action, the facts and the trace of one scope. Later confirmation and prior funding scopes cannot enter a body's evidence. |
 | `Singular.Registry.Wait` | What a bounded wait is: the wait stages, the named failure a bound raises, the bounded signed submission and the wait-aware catch. The common transaction waits — submission and confirmation — run under its bound; a transport's own per-request bound stays inside its adapter. |
 | `Singular.Registry.Confirmation` | Exact-output confirmation from generic sessions and explicit clock effects; confirmation reads have their own acquisitions, after the body is prepared. |
-| `Singular.Registry.Terminal` | The sole live terminal composition in `koios-http`: the shared HTTP client and wire, the generic Koios constructor, pinned time input and explicit receipt sinks. The signed raw Koios submitter is its allowlisted composition. |
+| `Singular.Registry.Terminal` | The sole live terminal composition in `koios-http`: the provider the construction builds, pinned time input and explicit receipt sinks. |
 | `Singular.Registry.Runner` | Retained runners in `koios-http`, which receive a provider and a wallet explicitly and open only the shipping provider and the caller's signing-key file. |
-| `Singular.Provider.Koios.Http` and `Singular.Provider.Koios.Recorder` | The HTTP transport, and the read-only fixture recorder over it. |
+| `Singular.Registry.LocknessKoios` | The construction: the one module that gives the service's settings to haskell-lockness's Koios provider and submitter. |
 | `Singular.CLI.Session` | The environment a write command runs with and its journalled submissions: every transaction prepared, answered, confirmed and observed in synchronized phases, so a process killed anywhere leaves the journal saying how far it got. |
 
 The first twelve rows live in `singular-ledger-provider`, the next three in the main
@@ -76,8 +76,9 @@ their stable import paths, and their generated pages come from
 ## Where common changes land
 
 - A provider transport, its HTTP behaviour or the terminal composition:
-  `koios-http` — `Terminal`, and `Provider.Koios.Http` in `koios-ledger-provider` — with
-  `ProviderSettings` parsing what the operator supplies.
+  `koios-http` — `Terminal` and `LocknessKoios` — with `ProviderSettings`
+  parsing what the operator supplies; HTTP behaviour itself belongs to
+  haskell-lockness.
 - A read, its evidence or its verdict: `LedgerProvider`, `Evidence` or
   `SessionEvidence` in `singular-ledger-provider`. The witness type stays a
   parameter; Demo 1 ships the uninhabited one and the unverified verifier.
@@ -108,19 +109,17 @@ bound, and the development network's own machinery — the private
 Koios-shaped facade, its raw-facts recorder and the generated devnet — is
 test infrastructure that never ships with the terminal.
 
-What is deliberately not claimed here: the live Koios HTTP transport's
-production behaviour — its retries, rate limits and public URLs — is
-outside the provider ticket's scope and belongs to the Koios client
-ticket, [#389](https://github.com/lambdasistemi/singular/issues/389),
-whose implementation main already carries in `Provider.Koios.Http` and
-`Provider.Koios.Client`. This page records who owns what; it accepts
-and verifies nothing of that transport's production behaviour.
+What is deliberately not claimed here: the production behaviour of the live
+HTTP transport — its retries, rate limits and timeouts. It belongs to
+haskell-lockness, which Singular builds the provider from
+([the chain provider](offchain-chain-provider.md)). This page records who
+owns what; it accepts and verifies nothing of that behaviour.
 
 ## Decisions this ownership records
 
 | Decision | Chosen | Considered and not taken |
 | --- | --- | --- |
 | Where the retired node runtime's survivors went | The generic services moved to public components — `singular-ledger-provider`, `koios-http` and the main library — each under its original import path where callers had one. | Keeping a node path beside the provider: the operator's October 2–4 rulings retire it, because a runnable terminal must not need a node or a socket. |
-| Who composes the terminal | One live composition, `Terminal`, over the generic Koios constructor with pinned time input. | Adapter-selected evaluation or time hooks: evaluation and time conversion are fixed local services, so a provider cannot choose them. |
+| Who composes the terminal | One live composition, `Terminal`, over the built provider with pinned time input. | Adapter-selected evaluation or time hooks: evaluation and time conversion are fixed local services, so a provider cannot choose them. |
 | What a command holds | One `Capabilities` record per scope, carrying the provider, the signed-only submission, confirmation, and that scope's facts and trace. | Handing commands raw transport handles, which would let a later scope's confirmation enter an earlier body's evidence. |
 | How waiting is owned | One wait owner bounds the common submission and confirmation waits, with a stable failure identity shared with the journals. | Provider-owned confirmation awaits; a transport's per-request bound is its own concern, but never an await of the chain the model of confirmation does not give it. |

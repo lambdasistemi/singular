@@ -385,8 +385,8 @@ jobs:
       - name: Run the off-chain suite
         working-directory: offchain
         run: nix run --quiet .#cage-tests
-  koios-ledger-provider-tests:
-    name: Koios ledger provider tests
+  lockness-provider-tests:
+    name: Ledger provider adapter tests
     runs-on: nixos
     timeout-minutes: 20
     steps:
@@ -405,9 +405,6 @@ jobs:
       - name: Run the ledger provider adapter suite
         working-directory: offchain
         run: nix run --quiet .#lockness-provider-tests
-      - name: Run the Koios backend suite
-        working-directory: offchain
-        run: nix run --quiet .#koios-tests
   cli-recovery-partitions:
     name: CLI recovery — discover the hosted partitions
     needs: blueprint

@@ -10,7 +10,7 @@ License     : Apache-2.0
 A run that stages its whole chain before anything is signed or sent must
 build each later transaction against a chain that already holds the
 earlier ones. The chained view supplies that: one snapshot of the staged
-list per acquisition, every output query, the asset history and the mint
+list per acquisition, every output query, the token's path and the mint
 record answered as if the staged transactions had landed, and every other
 read the chain's own.
 
@@ -78,7 +78,6 @@ import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
 import Data.Sequence.Strict qualified as StrictSeq
@@ -101,7 +100,6 @@ import Singular.Registry.Evidence
 import Singular.Registry.Ledger
     ( AssetName (..)
     , Root (..)
-    , SlotNo (..)
     , TokenId (..)
     )
 import Singular.Registry.LedgerProvider
@@ -121,7 +119,6 @@ import Singular.Registry.SessionIO (outputsAt, parameters, withLatest)
 import Singular.Registry.StubSession
     ( stubSession
     , withAddressOutputs
-    , withTip
     )
 import Singular.Registry.SyntheticLedger
     ( unitProgram
@@ -378,36 +375,6 @@ fixtureMints chain assets =
     withLatest (rawChainProvider chain) $ \session ->
         traverse (fmap valueOf . mintRecord session) assets
 
-drainStream :: HistoryStream IO -> IO [HistoryBlock]
-drainStream stream =
-    nextBlock stream >>= \case
-        Left failure ->
-            error ("ChainedViewSpec: a history stream refused: " <> show failure)
-        Right Nothing -> pure []
-        Right (Just (block, rest)) -> (block :) <$> drainStream rest
-
-fixtureHistory :: RawChain -> Asset -> IO [HistoryBlock]
-fixtureHistory chain asset =
-    withLatest (rawChainProvider chain) $ \session -> do
-        supplied <- history session asset (HistoryRange Nothing Nothing)
-        stream <- case supplied of
-            Left failure -> error ("ChainedViewSpec: no history: " <> show failure)
-            Right ok -> pure ok
-        drainStream stream
-
-chainedHistoryOf
-    :: Session NoWitness IO
-    -> [StagedTransaction]
-    -> Asset
-    -> IO [HistoryBlock]
-chainedHistoryOf base staged asset = do
-    view <- chainedSession (pure staged) base
-    supplied <- history view asset (HistoryRange Nothing Nothing)
-    stream <- case supplied of
-        Left failure -> error ("ChainedViewSpec: no chained history: " <> show failure)
-        Right ok -> pure ok
-    drainStream stream
-
 -- ---------------------------------------------------------
 -- The assertion functions, each rejecting by its return status
 -- ---------------------------------------------------------
@@ -450,44 +417,6 @@ mintsAsLanded actual expected
                 <> T.pack (show expected)
             )
 
-{- | The complete replay material of two histories is the same: every
-transaction of every block, its identity, its bytes, its own body, every
-spent, reference and created output in full, and its validity — empty
-bytes or a wrong value behind a right reference is a failure. The
-heights need only ascend past each stream's own last block, which is all
-the trie replay requires of them, because applying a whole run to the
-chain records blocks the asset's own history never lists.
--}
-blocksAsLanded :: [HistoryBlock] -> [HistoryBlock] -> Either Text ()
-blocksAsLanded actual expected
-    | length actual == length expected
-    , and (zipWith sameMaterial actual expected)
-    , ascending (map blockHeight actual)
-    , ascending (map blockHeight expected) =
-        Right ()
-    | otherwise =
-        Left
-            ( "the chained history is not the landed chain's: "
-                <> T.pack (show (map identityOf actual))
-                <> " against "
-                <> T.pack (show (map identityOf expected))
-            )
-  where
-    sameMaterial whole other =
-        map record (NE.toList (blockTransactions whole))
-            == map record (NE.toList (blockTransactions other))
-    record HistoricalTransaction{..} =
-        ( historicalId
-        , historicalCbor
-        , historicalTx
-        , spentOutputs
-        , referenceOutputs
-        , createdOutputs
-        , scriptValid
-        )
-    identityOf block = map historicalId (NE.toList (blockTransactions block))
-    ascending heights = and (zipWith (<) heights (drop 1 heights))
-
 {- | One lovelace more on the first output of every answer: the right
 references paired with a wrong value, the corruption the landed-answer
 comparison must reject.
@@ -500,19 +429,6 @@ offByOneLovelace = fmap (fmap bump)
         (reference, out & coinTxOutL .~ Coin (coinOf out + 1)) : rest
     bump [] = []
     coinOf out = case out ^. coinTxOutL of Coin c -> c
-
-{- | The first block's transaction bytes emptied: identity and references
-stay, the replay material does not.
--}
-emptyFirstCbor :: [HistoryBlock] -> [HistoryBlock]
-emptyFirstCbor = \case
-    [] -> []
-    (first : rest) ->
-        first
-            { blockTransactions = case blockTransactions first of
-                record :| others -> record{historicalCbor = BS.empty} :| others
-            }
-            : rest
 
 {- | Two addresses whose answers name the same reference with outputs one
 lovelace apart: exactly the disagreement the provider's compound merge
@@ -549,48 +465,6 @@ conflictingLeaves =
                 ]
         )
         stubSession
-
-{- | One chain block at height 100, served while the read's from-height is
-at or below it and withheld above it: a bounded upstream, so the staged
-tail must honour the range itself.
--}
-boundedHistory :: ConwayTx -> Session NoWitness IO
-boundedHistory chainBody =
-    withTip
-        (TipObservation (SlotNo 100) (BS.replicate 32 0) 100 0)
-        stubSession
-            { history = \_ range -> pure (Right (upstreamOf range))
-            }
-  where
-    upstreamOf (HistoryRange (Just from) _)
-        | from > 100 = HistoryStream (pure (Right Nothing))
-    upstreamOf _ =
-        HistoryStream
-            (pure (Right (Just (chainBlock, HistoryStream (pure (Right Nothing))))))
-    chainBlock =
-        HistoryBlock
-            100
-            ( HistoricalTransaction
-                { historicalId = txIdTx chainBody
-                , historicalCbor =
-                    BL.toStrict (serialize (eraProtVerHigh @ConwayEra) chainBody)
-                , historicalTx = chainBody
-                , spentOutputs = []
-                , referenceOutputs = []
-                , createdOutputs = []
-                , scriptValid = True
-                }
-                :| []
-            )
-
-historyThrough
-    :: Session NoWitness IO -> HistoryRange -> IO [HistoryBlock]
-historyThrough view range = do
-    supplied <- history view stateAsset range
-    stream <- case supplied of
-        Left failure -> error ("ChainedViewSpec: no history: " <> show failure)
-        Right ok -> pure ok
-    drainStream stream
 
 -- ---------------------------------------------------------
 -- The run's staged list: a preparation, then the boot publication
@@ -1055,23 +929,6 @@ spec =
                 checked <- tokenPath view stateAsset [held]
                 void checked `shouldSatisfy` refusedByTheWalk
 
-        it "serves the asset history with the staged blocks after the chain's" $ do
-            (prepStaged, bootStaged) <- stagedRunWithPublication
-            let staged = [prepStaged, bootStaged]
-            oracle <- landedRun
-            expected <- fixtureHistory oracle stateAsset
-            chain <- newChain
-            actual <-
-                withLatest (rawChainProvider chain) $ \base ->
-                    chainedHistoryOf base staged stateAsset
-            blocksAsLanded actual expected `shouldBe` Right ()
-            defective <-
-                withLatest (rawChainProvider chain) $ \base ->
-                    chainedHistoryOf base [prepStaged] stateAsset
-            blocksAsLanded defective expected `shouldSatisfy` isLeft
-            blocksAsLanded (emptyFirstCbor actual) expected
-                `shouldSatisfy` isLeft
-
         it
             "refuses a reference two sub-answers disagree about, as the provider does"
             $ do
@@ -1090,58 +947,6 @@ spec =
                     stagedAnswer <- outputs withStaged query
                     fmap value stagedAnswer
                         `shouldBe` Left (ConflictingOutput sharedReference)
-
-        it "honours the read's range over the staged blocks too" $ do
-            (_, bootStaged) <- stagedRunWithPublication
-            view <-
-                chainedSession
-                    (pure [bootStaged])
-                    (boundedHistory (stagedBody bootStaged))
-            full <- historyThrough view (HistoryRange Nothing Nothing)
-            map blockHeight full `shouldBe` [100, 101]
-            throughHundred <-
-                historyThrough view (HistoryRange Nothing (Just 100))
-            map blockHeight throughHundred `shouldBe` [100]
-            fromHundredAndOne <-
-                historyThrough view (HistoryRange (Just 101) Nothing)
-            map blockHeight fromHundredAndOne `shouldBe` [101]
-            fromFifty <- historyThrough view (HistoryRange (Just 50) Nothing)
-            map blockHeight fromFifty `shouldBe` [100, 101]
-
-        it
-            "numbers the staged blocks after the view's tip, not the visible answer"
-            $ do
-                (_, bootStaged) <- stagedRunWithPublication
-                view <-
-                    chainedSession
-                        (pure [bootStaged])
-                        (boundedHistory (stagedBody bootStaged))
-                hiddenTail <- historyThrough view (HistoryRange (Just 101) Nothing)
-                map blockHeight hiddenTail `shouldBe` [101]
-                visibleTail <- historyThrough view (HistoryRange (Just 50) Nothing)
-                map blockHeight visibleTail `shouldBe` [100, 101]
-
-        it "returns no staged block past the read's upper bound" $ do
-            (_, bootStaged) <- stagedRunWithPublication
-            view <-
-                chainedSession
-                    (pure [bootStaged])
-                    (boundedHistory (stagedBody bootStaged))
-            bounded <- historyThrough view (HistoryRange Nothing (Just 100))
-            map blockHeight bounded `shouldBe` [100]
-            admitted <- historyThrough view (HistoryRange Nothing (Just 101))
-            map blockHeight admitted `shouldBe` [100, 101]
-
-        it "returns no staged block below the read's lower bound" $ do
-            (_, bootStaged) <- stagedRunWithPublication
-            view <-
-                chainedSession
-                    (pure [bootStaged])
-                    (boundedHistory (stagedBody bootStaged))
-            aboveAll <- historyThrough view (HistoryRange (Just 102) Nothing)
-            map blockHeight aboveAll `shouldBe` []
-            lastAdmitted <- historyThrough view (HistoryRange (Just 101) Nothing)
-            map blockHeight lastAdmitted `shouldBe` [101]
 
         it "keeps one view consistent while the staged list grows" $ do
             (prepStaged, bootStaged) <- stagedRunWithPublication

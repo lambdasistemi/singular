@@ -17,8 +17,8 @@ category:      Cardano
 build-type:    Simple
 extra-source-files:
   test/fixtures/PROVENANCE.md
-  test/fixtures/koios/preprod/*.json
-  test/fixtures/koios/preprod/expected/*.json
+  test/fixtures/exchanges/preprod/*.json
+  test/fixtures/exchanges/preprod/expected/*.json
 
 common warnings
   ghc-options:
@@ -71,6 +71,34 @@ library
     , singular-ledger-provider
     , text
     , time
+
+-- The loopback service and the recorded exchanges that the registry's and
+-- the applications' own tests serve to haskell-lockness's backend.
+library test-support
+  import:           warnings
+  default-language: GHC2021
+  visibility:       public
+  hs-source-dirs:   test-support
+  exposed-modules:
+    Singular.Testing.FakeService
+    Singular.Testing.Recorded
+
+  build-depends:
+    , aeson
+    , base              >=4.18 && <5
+    , base16-bytestring
+    , bytestring
+    , case-insensitive
+    , crypton
+    , directory
+    , filepath
+    , http-types
+    , memory
+    , text
+    , time
+    , wai
+    , warp
+
 
 test-suite lockness-provider-tests
   import:           warnings

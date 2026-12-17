@@ -128,8 +128,8 @@ registryFoldBare =
     ]
 
 -- | A valid registry fold without its url, for the url variant.
-registryFoldNoKoios :: [String]
-registryFoldNoKoios =
+registryFoldNoProvider :: [String]
+registryFoldNoProvider =
     [ "registry"
     , "create"
     , "--blueprint"
@@ -159,8 +159,8 @@ siblingFoldBare =
     ]
 
 -- | A valid sibling fold without its url, for the url variant.
-siblingFoldNoKoios :: [String]
-siblingFoldNoKoios =
+siblingFoldNoProvider :: [String]
+siblingFoldNoProvider =
     [ "fold"
     , "--pending"
     , replicate 64 'c' <> "#0"
@@ -266,7 +266,7 @@ productionVariants = describe "planted divergence through the parsers" $ do
         $ parseWithGroup
             renamedRegistry
             []
-            (registryFoldNoKoios <> ["--koios-url", "1"])
+            (registryFoldNoProvider <> ["--koios-url", "1"])
             `shouldBe` Left (registryUnknown "--koios-url")
     it "a dropped registry group still owns the flags it keeps" $
         parseWithGroup
@@ -286,7 +286,7 @@ productionVariants = describe "planted divergence through the parsers" $ do
         $ parseOpenDatumWithGroup
             renamedSibling
             []
-            (siblingFoldNoKoios <> ["--koios-url", "1"])
+            (siblingFoldNoProvider <> ["--koios-url", "1"])
             `shouldBe` Left (siblingUnknown "--koios-url")
     it "a dropped sibling group still owns the flags it keeps" $
         parseOpenDatumWithGroup

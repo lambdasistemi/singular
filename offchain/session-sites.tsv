@@ -8,11 +8,10 @@
 # Singular.Registry.SessionSites.
 #
 # The ledger-provider interface (singular-ledger-provider) and the backends
-# (koios-ledger-provider, lockness-ledger-provider) are classified here: none
+# (lockness-ledger-provider) are classified here: none
 # has a suite of its own that runs the census, and the registry suite reads
 # their sources and this table in the same run.
 
-koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs	koiosProvider	construction	1	builds
 lockness-ledger-provider/src/Singular/Provider/Lockness.hs	locknessLedgerProviderObserved	construction	1	builds
 lib/Singular/Registry/Lifecycle.hs	fundingView	update	1	answers-alike	only the answers of address queries are filtered
 singular-ledger-provider/src/Singular/Registry/ChainedView.hs	chainedSession	update	1	carries
@@ -25,7 +24,6 @@ test/Singular/Registry/ConfirmationRefusalSpec.hs	confirming	update	1	double	mak
 test/Singular/Registry/ConfirmationWaitSpec.hs	playWith	update	1	double	shows the awaited output only from a moment of the played clock
 test/Singular/Registry/ConfirmationWaitSpec.hs	spec	update	1	double	holds its exact read until the example releases it
 test/Singular/CLI/StateCommandSpec.hs	lyingAbout	update	1	answers-alike	only the answer to a script-carrier query is falsified
-test/Singular/Provider/Koios/ProviderSpec.hs	spec	update	1	double	makes every exact read refuse
 test/Singular/Registry/DeploymentSpec.hs	providerServing	update	1	answers-alike	only script-carrier queries are answered differently
 test/Singular/Registry/RawChainFixture.hs	rawChainProvider	update	1	carries
 test/Singular/Registry/ReaderSpec.hs	spec	update	2	world	its exact read answers no output reference

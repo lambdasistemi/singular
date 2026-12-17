@@ -247,21 +247,14 @@ failures =
     , LP.HistoryReadFailure (LP.ReleasedSession (SessionId "released"))
     , LP.HistoryReadFailure (LP.MissingOutput firstOutput)
     , LP.HistoryReadFailure (LP.ConflictingOutput firstOutput)
-    , LP.HistoryDependencyCycle (firstId :| [secondId])
-    , LP.MissingInBlockParent firstId secondId
-    , LP.DuplicateSpend firstOutput
     , LP.HistoryMaterialMismatch firstId "resolved output differs"
-    , LP.HistoryOrderMismatch 43 42
     , LP.HistoryTransactionUnavailable firstId
     , LP.HistoryWalkRefused "no live output holds the token"
     ]
 
 transactionOf :: LP.HistoryFailure -> Maybe TxId
-transactionOf (LP.HistoryDependencyCycle (tid :| _)) = Just tid
-transactionOf (LP.MissingInBlockParent tid _) = Just tid
 transactionOf (LP.HistoryTransactionUnavailable tid) = Just tid
 transactionOf (LP.HistoryMaterialMismatch tid _) = Just tid
-transactionOf (LP.DuplicateSpend (TxIn tid _)) = Just tid
 transactionOf (LP.HistoryReadFailure (LP.MissingOutput (TxIn tid _))) = Just tid
 transactionOf (LP.HistoryReadFailure (LP.ConflictingOutput (TxIn tid _))) = Just tid
 transactionOf _ = Nothing

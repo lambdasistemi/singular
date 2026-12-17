@@ -15,14 +15,14 @@ import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Char8 qualified as BC (replicate)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text qualified as T (unpack)
-import Singular.Provider.Koios.FakeServer qualified as Fake
-    ( replayFixtures
-    , withFakeKoios
-    )
-import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Terminal (withWritesObserved)
 import Singular.Registry.Wallet (loadWallet)
+import Singular.Testing.FakeService qualified as Fake
+    ( replayFixtures
+    , withFakeService
+    )
+import Singular.Testing.Recorded (loadFixtureSet)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -38,8 +38,9 @@ spec = do
             let keyPath = dir </> "payment.skey"
             BS.writeFile keyPath (B16.encode (BC.replicate 32 'w'))
             _ <- loadWallet 1 keyPath
-            set <- loadFixtureSet "test/fixtures/koios/preprod" >>= requireRight
-            Fake.withFakeKoios (Fake.replayFixtures set) $ \url _ -> do
+            set <-
+                loadFixtureSet "test/fixtures/exchanges/preprod" >>= requireRight
+            Fake.withFakeService (Fake.replayFixtures set) $ \url _ -> do
                 let settings = ProviderSettings (T.unpack url) 1 Nothing Nothing
                 ran <- newIORef False
                 _ <-

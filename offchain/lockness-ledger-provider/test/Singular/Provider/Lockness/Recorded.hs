@@ -17,7 +17,7 @@ module Singular.Provider.Lockness.Recorded
     ( fixtureDirectory
     , Recording (..)
     , loadRecordings
-    , withRecordedKoios
+    , withRecordedService
     , withRecordedProvider
     , preprod
     , recordedTransaction
@@ -103,7 +103,7 @@ import System.FilePath ((</>))
 
 -- | The recordings of the preprod network, relative to the package.
 fixtureDirectory :: FilePath
-fixtureDirectory = "test/fixtures/koios/preprod"
+fixtureDirectory = "test/fixtures/exchanges/preprod"
 
 -- | The preprod network magic.
 preprod :: O.Network
@@ -176,8 +176,8 @@ loadRecordings = do
 {- | Serve the recordings on a free local port for the action, with the
 base URL; afterwards, fail if any request had no recording.
 -}
-withRecordedKoios :: [Recording] -> (Text -> IO a) -> IO a
-withRecordedKoios recordings action = do
+withRecordedService :: [Recording] -> (Text -> IO a) -> IO a
+withRecordedService recordings action = do
     unrecorded <- newIORef []
     Warp.testWithApplication
         (pure (application recordings unrecorded))
@@ -198,7 +198,7 @@ page size they were recorded with.
 -}
 withRecordedProvider :: [Recording] -> (Provider -> IO a) -> IO a
 withRecordedProvider recordings action =
-    withRecordedKoios recordings $ \url -> do
+    withRecordedService recordings $ \url -> do
         provider <-
             koiosProvider
                 (defaultConfig preprod url){configPageSize = 20}

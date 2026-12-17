@@ -25,13 +25,10 @@ module Singular.Registry.LedgerProvider
     , ReferencedOutputs (..)
     , Asset
     , TipObservation (..)
-    , HistoryRange (..)
     , HistoryFailure (..)
     , HistoricalTransaction (..)
     , spentInputsOf
     , createdOutputsOf
-    , HistoryBlock (..)
-    , HistoryStream (..)
     , PathEnd (..)
     , TokenPath (..)
     , InclusionStatus (..)
@@ -191,21 +188,10 @@ data TipObservation = TipObservation
     }
     deriving stock (Eq, Show)
 
--- | Inclusive block-height bounds; absent bounds leave that side open.
-data HistoryRange = HistoryRange
-    { fromHeight :: Maybe Word64
-    , throughHeight :: Maybe Word64
-    }
-    deriving stock (Eq, Show)
-
--- | History refuses incomplete or inconsistent reconstruction material.
+-- | A walk refuses incomplete or inconsistent reconstruction material.
 data HistoryFailure
     = HistoryReadFailure ReadFailure
-    | HistoryDependencyCycle (NonEmpty TxId)
-    | MissingInBlockParent TxId TxId
-    | DuplicateSpend TxIn
     | HistoryMaterialMismatch TxId Text
-    | HistoryOrderMismatch Word64 Word64
     | {- | A transaction on the token's path, or one that created an output a
       step spends or references, that the provider does not supply.
       -}
@@ -272,18 +258,6 @@ data TokenPath = TokenPath
     , pathSteps :: [HistoricalTransaction]
     }
 
--- | One complete block, in creator-before-spender order within its height.
-data HistoryBlock = HistoryBlock
-    { blockHeight :: Word64
-    , blockTransactions :: NonEmpty HistoricalTransaction
-    }
-
--- | Deferred complete-block consumption; never joins the entire history first.
-newtype HistoryStream m = HistoryStream
-    { nextBlock
-        :: m (Either HistoryFailure (Maybe (HistoryBlock, HistoryStream m)))
-    }
-
 {- | Where a transaction sits on the provider's chain: found, with the
 chain point of the block that carries it and a confirmation count, or
 not found. Nothing else: no inference from outputs.
@@ -321,8 +295,6 @@ data Session w m = Session
     , mintRecord
         :: Asset -> m (Either ReadFailure (Evidenced w (Maybe MintRecord)))
     -- ^ No record for an asset the provider does not know
-    , history
-        :: Asset -> HistoryRange -> m (Either HistoryFailure (HistoryStream m))
     , tokenPath :: Asset -> [TxIn] -> m (Either HistoryFailure TokenPath)
     {- ^ The path of a token that exists once, from the newest of the
     given references on it, or from its mint, to the output holding it

@@ -20,7 +20,6 @@
   pkgs,
   components,
   ledgerComponents,
-  koiosComponents,
   locknessComponents,
 }:
 let
@@ -51,9 +50,9 @@ let
       # that may start a node.
       "devnet-argument-tests"
     ];
-    # #389: the Koios backend and the ledger-provider interface are packages of
-    # their own (rows below). Shipping composition links the koios-http
-    # boundary library; the old process-global node/indexer runtime is deleted.
+    # The adapter and the ledger-provider interface are packages of their own
+    # (rows below). Shipping composition links the koios-http construction
+    # library; the old process-global node/indexer runtime is deleted.
     sublibs = [
       "koios-http"
       # #528 slice 4: the application lives in its own tree; the entry
@@ -72,23 +71,15 @@ let
     tests = [ "packaged-lookup" ];
     sublibs = [ ];
   };
-  koiosBuiltHere = {
-    library = [ "koios-ledger-provider" ];
-    # #389: the read-only Koios probe and fixture recorder.
-    exes = [ "singular-koios" ];
-    # The backend's own suite, run by its own app and check.
-    tests = [ "koios-tests" ];
-    # The loopback server and scripted transport the registry's command specs
-    # and the application link.
-    sublibs = [ "test-support" ];
-  };
   locknessBuiltHere = {
     library = [ "lockness-ledger-provider" ];
     exes = [ ];
     # The adapter's suite over recorded answers, run by its own app and
     # check.
     tests = [ "lockness-provider-tests" ];
-    sublibs = [ ];
+    # The loopback service and recorded exchanges the registry's and the
+    # application's tests serve.
+    sublibs = [ "test-support" ];
   };
   packages = [
     {
@@ -98,10 +89,6 @@ let
     {
       components = ledgerComponents;
       set = ledgerBuiltHere;
-    }
-    {
-      components = koiosComponents;
-      set = koiosBuiltHere;
     }
     {
       components = locknessComponents;
@@ -262,7 +249,7 @@ let
   # .#component-build` itself. The manifest ships in the carrier output so
   # the published classification travels with the artifact.
   inventoryGate = pkgs.runCommand "component-inventory-gate" { } ''
-    ${lib.getExe checker} ${manifest} ${../singular-registry.cabal} ${../singular-ledger-provider/singular-ledger-provider.cabal} ${../koios-ledger-provider/koios-ledger-provider.cabal} ${../lockness-ledger-provider/lockness-ledger-provider.cabal}
+    ${lib.getExe checker} ${manifest} ${../singular-registry.cabal} ${../singular-ledger-provider/singular-ledger-provider.cabal} ${../lockness-ledger-provider/lockness-ledger-provider.cabal}
     mkdir -p "$out/share"
     install -m 0444 ${manifest} "$out/share/component-build-manifest"
   '';

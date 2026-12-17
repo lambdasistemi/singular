@@ -116,7 +116,7 @@ spec = describe "submission" $ do
                 ]
         length recordedRefusal `shouldBe` 1
         sends <- newIORef (0 :: Int)
-        withRecordedKoios (recordedRefusal <> recordings) $ \url -> do
+        withRecordedService (recordedRefusal <> recordings) $ \url -> do
             submitter <-
                 koiosSubmitter
                     (defaultConfig preprod url){configPageSize = 20}

@@ -86,7 +86,6 @@ import Ouroboros.Network.Protocol.Handshake.Type
     ( HandshakeProtocolError (HandshakeError)
     , RefuseReason (Refused)
     )
-import Singular.Provider.Koios.Wire (txIdHex)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.E2E.Fixture
     ( keepPrivateValue
@@ -101,6 +100,7 @@ import Singular.Registry.LedgerProvider
     , Session (..)
     , SubmitResult (..)
     )
+import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade (Facade (..))
 import Singular.Registry.Private.RawFacts
     ( RawFacts (..)

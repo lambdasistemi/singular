@@ -142,7 +142,7 @@ spec = describe "the phase log of the generic read interface (#363)" $ do
                 direct <- isoNow
                 isIsoMillis direct `shouldBe` True
 
-    -- Constructor HTTP/time log controls run in the retained Koios ProviderSpec.
+    -- Constructor HTTP/time log controls run in the adapter suite and LocknessKoiosSpec.
 
     it
         "logs independently evaluated units for both redeemers and their total"

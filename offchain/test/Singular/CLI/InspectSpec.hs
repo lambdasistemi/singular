@@ -54,10 +54,10 @@ import Cardano.Ledger.Mary.Value
     , PolicyID (..)
     )
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
-import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (forM_)
-import Control.Tracer (Tracer, nullTracer)
+import Control.Tracer (Tracer)
 import Data.Aeson
     ( Value (..)
     , decodeStrict'
@@ -105,20 +105,7 @@ import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session (Env (..), serviceEnv)
 import Singular.CLI.Trace (Trace)
 import Singular.CLI.Version (releaseTag)
-import Singular.Provider.Koios.Client qualified as Client
-import Singular.Provider.Koios.FakeServer
-    ( Seen (..)
-    , respond
-    , withFakeKoios
-    )
-import Singular.Provider.Koios.Http
-    ( defaultHttpConfig
-    , newHttpTransport
-    )
-import Singular.Provider.Koios.Provider (koiosProvider)
-import Singular.Provider.Koios.Runtime (newIORuntime)
-import Singular.Provider.Koios.Scripted (assetTxRow, pageAnswer)
-import Singular.Provider.Koios.Wire qualified as Wire
+import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Registry.Address (renderRegistryAddress)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.ContractTable
@@ -141,7 +128,10 @@ import Singular.Registry.Evidence
     , SessionBinding (..)
     )
 import Singular.Registry.LedgerProvider qualified as LP
+import Singular.Registry.LocknessKoios (locknessKoios)
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.Private.Codec qualified as Codec
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionEvidence (FactRecord (..))
 import Singular.Registry.StubSession (stubSession)
 import Singular.Registry.TimeSource (TimeSource (..))
@@ -162,6 +152,12 @@ import Singular.State.Records
     ( genesisRedeemer
     , locatorDatum
     , stateDatum
+    )
+import Singular.Testing.FakeService
+    ( Seen (..)
+    , respond
+    , respondPage
+    , withFakeService
     )
 import System.Exit (ExitCode (..))
 import Test.Hspec
@@ -369,42 +365,48 @@ spec = describe "inspect a registry key without a signer" $ do
             code `shouldBe` ExitSuccess
             document <- either fail pure (eitherDecodeStrict' out)
             field "guidance" document `shouldBe` Nothing
-    describe "inspect over the Koios provider on a loopback server" $ do
-        let journey rowsOf = withReaderHolding $ \line provider identity _ genuine -> do
+    describe "inspect over the provider on a loopback service" $ do
+        let journey = journeyServing (\held -> producing [held])
+            journeyServing cborOf rowsOf = withReaderHolding $ \line provider identity _ (_, holding) -> do
                 (manifest, genesis, eras, _) <- loadNetworkFixture "devnet"
                 let source = TimeSource manifest genesis eras
+                    producer = producing [holding]
+                    genuine = (TxIn (txIdTx producer) (TxIx 0), holding)
                     scene seen _ = case seenPath seen of
                         "/genesis" ->
                             respond
                                 200
                                 []
                                 (LBS.toStrict (encode [object ["networkmagic" .= (42 :: Int)]]))
-                        "/asset_utxos" -> case pageAnswer (rowsOf genuine) 0 20 of
-                            Client.Exchange _ (Right a) _ ->
-                                respond 200 (Client.answerHeaders a) (Client.answerBody a)
-                            _ -> respond 500 [] "no answer"
+                        "/asset_utxos" -> respondPage (rowsOf genuine) 0 20
+                        "/tx_cbor" ->
+                            respond
+                                200
+                                []
+                                (transactionAnswer (txIdTx producer) (cborOf holding))
                         _ -> respond 404 [] "none"
-                withFakeKoios scene $ \url _ -> do
-                    transport <-
-                        newHttpTransport (defaultHttpConfig url) >>= either (fail . show) pure
-                    runtime <- newIORuntime nullTracer (const (pure ()))
-                    let koios =
-                            koiosProvider
-                                runtime
+                withFakeService scene $ \url _ -> do
+                    backend <-
+                        locknessKoios
+                            (ProviderSettings (T.unpack url) 42 Nothing Nothing)
+                    (served, submitter) <- either (fail . T.unpack) pure backend
+                    let adapted =
+                            locknessLedgerProvider
                                 (LP.Network 42)
                                 (pure (Right source))
-                                (Client.Koios (Client.ClientConfig 20 10) transport)
-                        overKoios tracer =
+                                served
+                                submitter
+                        overService tracer =
                             let env = provider tracer
                             in  env
                                     { envReaderReads = \t k ->
                                         envReaderReads env t $ \caps ->
-                                            k caps{capReads = (LP.Network 42, koios)}
+                                            k caps{capReads = (LP.Network 42, adapted)}
                                     }
                     (code, out, _) <-
                         captured
                             ( runPackagedVia
-                                overKoios
+                                overService
                                 neutralPackaged
                                 (pure Nothing)
                                 (line <> ["--json"])
@@ -432,22 +434,32 @@ spec = describe "inspect a registry key without a signer" $ do
             ]
             $ \(quantity, what) ->
                 it
-                    ( "answers unavailable with the provider's refusal, naming the call and the output, when the row carries "
+                    ( "reads the holding from its producing transaction when the row carries "
                         <> what
                     )
                     $ do
-                        (code, document, _) <-
+                        (code, document, identity) <-
                             journey (\held -> [withQuantity quantity (servedRow held)])
-                        code `shouldBe` ExitFailure 1
-                        field "answer" document `shouldBe` Just (String "unavailable")
-                        forM_ ["CallAssetUtxos", "$[0]['asset_list'][0].quantity"] $ \named ->
-                            field "reason" document
-                                `shouldSatisfy` maybe False (\v -> named `T.isInfixOf` T.pack (show v))
+                        code `shouldBe` ExitSuccess
+                        field "answer" document `shouldBe` Just (String "active")
+                        field "application" document `shouldBe` Just (toJSON identity)
+                        field "datum" document `shouldBe` Just (object ["int" .= (7 :: Int)])
+        it
+            "answers unavailable when the service returns another transaction for the holding"
+            $ do
+                (code, document, _) <-
+                    journeyServing
+                        (\held -> producing [held, held])
+                        (\held -> [servedRow held])
+                code `shouldBe` ExitFailure 1
+                field "answer" document `shouldBe` Just (String "unavailable")
+                field "reason" document
+                    `shouldBe` Just (String "ProviderUnavailable <not published>")
     describe
-        "inspect over the ordinary Koios environment, reading the active token and then the state token"
+        "inspect over the ordinary provider environment, reading the active token and then the state token"
         $ do
             let run rowsOf = withCreated $ \created ->
-                    (,) created <$> inspectOverKoios created (rowsOf created)
+                    (,) created <$> inspectOverService created (rowsOf created)
                 askedNames served =
                     [ name
                     | seen <- served
@@ -467,7 +479,7 @@ spec = describe "inspect a registry key without a signer" $ do
                     [ fact
                     | fact <- facts
                     , "HoldingAsset" `T.isPrefixOf` factQuery fact
-                    , Wire.assetNameHex name `T.isInfixOf` factQuery fact
+                    , Codec.assetNameHex name `T.isInfixOf` factQuery fact
                     ]
                 -- Every fact of the one acquisition: its session, unbound
                 sessionOf facts = do
@@ -487,7 +499,7 @@ spec = describe "inspect a registry key without a signer" $ do
                         `shouldBe` Just (String (TE.decodeUtf8 (B16.encode emptyRoot)))
                     askedNames served
                         `shouldBe` map
-                            Wire.assetNameHex
+                            Codec.assetNameHex
                             [ createdActive created
                             , createdLocatorName created
                             , createdConfigurationName created
@@ -511,7 +523,7 @@ spec = describe "inspect a registry key without a signer" $ do
                             factValue active `shouldBe` toJSON ([] :: [Value])
                             T.pack (show (factValue state))
                                 `shouldSatisfy` T.isInfixOf
-                                    (Wire.txIdHex (let TxIn key _ = fst (createdState created) in key))
+                                    (Codec.txIdHex (let TxIn key _ = fst (createdState created) in key))
                         other -> expectationFailure ("not one fact per token: " <> show other)
             it
                 "answers that the state output was not found, after asking for both tokens, when the service holds none"
@@ -524,7 +536,7 @@ spec = describe "inspect a registry key without a signer" $ do
                         `shouldBe` "the registry's state output was not found"
                     askedNames served
                         `shouldBe` map
-                            Wire.assetNameHex
+                            Codec.assetNameHex
                             [ createdActive created
                             , createdLocatorName created
                             , createdConfigurationName created
@@ -880,14 +892,14 @@ servedRow :: (TxIn, TxOut ConwayEra) -> Value
 servedRow (TxIn key (TxIx index), output) =
     let MaryValue (Coin lovelace) (MultiAsset assets) = output ^. valueTxOutL
         base =
-            [ "tx_hash" .= Wire.txIdHex key
+            [ "tx_hash" .= Codec.txIdHex key
             , "tx_index" .= index
-            , "address" .= Wire.renderAddress (output ^. addrTxOutL)
+            , "address" .= Codec.renderAddress (output ^. addrTxOutL)
             , "value" .= show lovelace
             , "asset_list"
                 .= [ object
-                        [ "policy_id" .= Wire.policyHex policy
-                        , "asset_name" .= Wire.assetNameHex name
+                        [ "policy_id" .= Codec.policyHex policy
+                        , "asset_name" .= Codec.assetNameHex name
                         , "quantity" .= show quantity
                         ]
                    | (policy, names) <- Map.toList assets
@@ -907,6 +919,30 @@ servedRow (TxIn key (TxIx index), output) =
                 )
                     : base
             _ -> base
+
+-- | The transaction that creates exactly these outputs.
+producing :: [TxOut ConwayEra] -> ConwayTx
+producing outputs =
+    mkBasicTx
+        (mkBasicTxBody & outputsTxBodyL .~ StrictSeq.fromList outputs)
+
+{- | The answer to a transaction read: the transaction claimed to be the
+named one, as its bytes.
+-}
+transactionAnswer :: TxId -> ConwayTx -> BS.ByteString
+transactionAnswer named tx =
+    LBS.toStrict
+        ( encode
+            [ object
+                [ "tx_hash" .= Codec.txIdHex named
+                , "block_hash" .= T.replicate 64 "b"
+                , "absolute_slot" .= (1 :: Int)
+                , "cbor"
+                    .= TE.decodeUtf8
+                        (B16.encode (serialize' (eraProtVerHigh @ConwayEra) tx))
+                ]
+            ]
+        )
 
 -- | The same row with its one asset at another quantity on the wire.
 withQuantity :: Text -> Value -> Value
@@ -1077,17 +1113,17 @@ the server saw, and the facts its session recorded.
 data Inspected = Inspected ExitCode Value [Seen] [FactRecord] [Value]
 
 {- | The ordinary @registry inspect@ for the registry's key, over the
-shipping Koios environment and a loopback server. The server tells the
+shipping provider environment and a loopback server. The server tells the
 active token's query from the state token's by the asset the request names:
 the active token is held by nothing, the state token's rows are the ones
 given, and the registry's history is its genesis transaction. The
 capabilities the command opens are tapped after its read, for the facts their
 session recorded; the tap changes nothing the command does.
 -}
-inspectOverKoios :: Created -> [Value] -> IO Inspected
-inspectOverKoios = inspectOver 42
+inspectOverService :: Created -> [Value] -> IO Inspected
+inspectOverService = inspectOver 42
 
--- | 'inspectOverKoios' against a service that serves this network magic.
+-- | 'inspectOverService' against a service that serves this network magic.
 inspectOver :: Int -> Created -> [Value] -> IO Inspected
 inspectOver = inspectAfter (pure ())
 
@@ -1108,7 +1144,7 @@ inspectAfter followed served created stateRows = do
                                 <* (capTrace caps >>= writeIORef traced)
                                 <* followed
                     }
-    withFakeKoios scene $ \url requests -> do
+    withFakeService scene $ \url requests -> do
         (code, out, _) <-
             captured
                 ( runPackagedVia
@@ -1144,35 +1180,30 @@ inspectAfter followed served created stateRows = do
             respond 200 [] (jsonBytes [object ["networkmagic" .= served]])
         "/asset_utxos" -> case map snd (askedAssets seen) of
             [name]
-                | name == Wire.assetNameHex (createdActive created) -> paged seen []
-                | name == Wire.assetNameHex (createdLocatorName created) ->
+                | name == Codec.assetNameHex (createdActive created) -> paged seen []
+                | name == Codec.assetNameHex (createdLocatorName created) ->
                     paged seen [servedRow (createdLocator created)]
-                | name == Wire.assetNameHex (createdConfigurationName created) ->
+                | name == Codec.assetNameHex (createdConfigurationName created) ->
                     paged seen [servedRow (createdConfiguration created)]
-                | name == Wire.assetNameHex (createdStateName created) ->
+                | name == Codec.assetNameHex (createdStateName created) ->
                     paged seen stateRows
             _ -> respond 400 [] "an asset query this registry never makes"
-        "/asset_txs" ->
-            paged seen [assetTxRow (Wire.txIdHex genesisId) 500 20]
         "/tx_info" -> respond 200 [] (jsonBytes [informed])
         "/tx_cbor" ->
             respond 200 [] . jsonBytes $
                 [ serialized tx
                 | tx <- [createdGenesis created, createdFunding created]
-                , Wire.txIdHex (txIdTx tx) `elem` askedHashes seen
+                , Codec.txIdHex (txIdTx tx) `elem` askedHashes seen
                 ]
         _ -> respond 404 [] "none"
     paged seen rows =
         let number name fallback =
                 maybe fallback (read . T.unpack) (lookup name (seenQuery seen))
-        in  case pageAnswer rows (number "offset" 0) (number "limit" 1000) of
-                Client.Exchange _ (Right a) _ ->
-                    respond 200 (Client.answerHeaders a) (Client.answerBody a)
-                _ -> respond 500 [] "no answer"
+        in  respondPage rows (number "offset" 0) (number "limit" 1000)
     jsonBytes = LBS.toStrict . encode
     informed =
         object
-            [ "tx_hash" .= Wire.txIdHex genesisId
+            [ "tx_hash" .= Codec.txIdHex genesisId
             , "block_height" .= (20 :: Int)
             , "inputs" .= [resolved (createdSeed created)]
             , "reference_inputs" .= ([] :: [Value])
@@ -1187,7 +1218,7 @@ inspectAfter followed served created stateRows = do
             ]
     serialized tx =
         object
-            [ "tx_hash" .= Wire.txIdHex (txIdTx tx)
+            [ "tx_hash" .= Codec.txIdHex (txIdTx tx)
             , "block_hash" .= T.replicate 64 "5"
             , "absolute_slot" .= (500 :: Int)
             , "cbor"
@@ -1200,7 +1231,7 @@ inspectAfter followed served created stateRows = do
             Object
                 ( KM.insert
                     "payment_addr"
-                    (object ["bech32" .= Wire.renderAddress (output ^. addrTxOutL)])
+                    (object ["bech32" .= Codec.renderAddress (output ^. addrTxOutL)])
                     fields
                 )
         other -> other

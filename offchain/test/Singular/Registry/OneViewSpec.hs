@@ -17,7 +17,7 @@ acquired raw session, so the change never enters; the pre-change shape, the
 preview and the build each acquiring their own, lets it in.
 
 This private fixture snapshots its raw value at acquisition. Its explicit
-Unbound descriptor makes no claim about shipping Koios snapshot binding.
+Unbound descriptor makes no claim about shipping provider snapshot binding.
 
 The reached control runs a fresh operation after the change and
 requires it to differ from the unchanged body, so the change is one the

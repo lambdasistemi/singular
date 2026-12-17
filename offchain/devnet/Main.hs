@@ -152,7 +152,7 @@ import Cardano.Node.Client.E2E.Setup
 import Cardano.Tx.Balance (refScriptsSize)
 import Control.Tracer (nullTracer)
 import Devnet.Probe qualified as Probe
-import Singular.Provider.Koios.Wire (parseAddress)
+import Singular.Registry.Private.Codec (parseAddress)
 import Singular.Registry.Private.Facade
 import Singular.Registry.Private.Smoke (runFacadeSmoke)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))

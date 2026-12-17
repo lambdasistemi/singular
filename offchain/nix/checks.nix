@@ -2,7 +2,6 @@
   pkgs,
   components,
   ledgerComponents,
-  koiosComponents,
   locknessComponents,
   shell,
   cardanoNode,
@@ -32,8 +31,6 @@ let
       mkdir -p "$fixture_dir/test"
       cp -R ${../test/fixtures} "$fixture_dir/test/fixtures"
       chmod -R u+w "$fixture_dir/test/fixtures"
-      cp -R ${../koios-ledger-provider/test/fixtures}/. "$fixture_dir/test/fixtures/"
-      chmod -R u+w "$fixture_dir/test/fixtures"
       export SINGULAR_READER_CORPUS=${../../models/singular-application-held/reader-corpus.json}
       export SINGULAR_RELEASE_HISTORY=${../../CHANGELOG.md}
       export SINGULAR_COMPATIBILITY_ROWS=${../../docs/compatibility.rows.json}
@@ -42,21 +39,6 @@ let
       export SINGULAR_HASKELL_SOURCES=${haskellSources}
       cd "$fixture_dir"
       ${pkgs.lib.getExe components.tests.cage-tests} "$@"
-    '';
-  };
-  # The backend's own suite reads its recorded answers relative to cwd, as
-  # cage-tests does, from a writable staged copy.
-  koiosTestsWrapped = pkgs.writeShellApplication {
-    name = "koios-tests";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      fixture_dir=$(mktemp -d)
-      trap 'rm -rf "$fixture_dir"' EXIT
-      mkdir -p "$fixture_dir/test"
-      cp -R ${../koios-ledger-provider/test/fixtures} "$fixture_dir/test/fixtures"
-      chmod -R u+w "$fixture_dir/test/fixtures"
-      cd "$fixture_dir"
-      ${pkgs.lib.getExe koiosComponents.tests.koios-tests} "$@"
     '';
   };
   # The adapter over haskell-lockness serves its recorded answers over a
@@ -171,7 +153,7 @@ let
     fi
     grep -q "not found" control.log
   '';
-  # The primary registry library builds without the Koios backend: its sources
+  # The primary registry library builds without the chain backend: its sources
   # are compiled by the project's GHC against exactly the packages the library
   # declares, which include the interface package and not the backend. The
   # control plants an import of a backend module in a primary-library module
@@ -215,13 +197,13 @@ let
         compile "$src/offchain/lib" "$work/plain" > "$out"
         cp -r "$src/offchain/lib" "$work/planted-lib"
         chmod -R u+w "$work/planted-lib"
-        sed -i '0,/^import /s//import Singular.Provider.Koios.Client ()\nimport /' "$work/planted-lib/Singular/Reader.hs"
-        grep -q '^import Singular.Provider.Koios.Client ()' "$work/planted-lib/Singular/Reader.hs"
+        sed -i '0,/^import /s//import Lockness.Koios ()\nimport /' "$work/planted-lib/Singular/Reader.hs"
+        grep -q '^import Lockness.Koios ()' "$work/planted-lib/Singular/Reader.hs"
         if compile "$work/planted-lib" "$work/planted" > "$work/planted.log" 2>&1; then
           echo "control: a backend import in the primary library compiled" >&2
           exit 1
         fi
-        grep -q "Singular.Provider.Koios.Client" "$work/planted.log"
+        grep -q "Lockness.Koios" "$work/planted.log"
         echo "control: the planted backend import fails the build" >> "$out"
       '';
   # #528 slice 4 retired the application-boundary pair (the temporary
@@ -235,11 +217,9 @@ in
   registry-core-without-backend = registryCoreWithoutBackend;
   apps = {
     cage-tests = cageTestsWrapped;
-    koios-tests = koiosTestsWrapped;
     lockness-provider-tests = locknessTestsWrapped;
   };
   cage-tests = unitCheck "cage-tests" cageTestsWrapped;
-  koios-tests = unitCheck "koios-tests" koiosTestsWrapped;
   lockness-provider-tests = unitCheck "lockness-provider-tests" locknessTestsWrapped;
   cage-tests-e2e = e2eTestsWrapped;
   lint = pkgs.writeShellApplication {
@@ -278,7 +258,7 @@ in
       # Empty discovery is refused directly too: a Cabal parse miss must not
       # degrade to the literal control directory.
       cabal_dirs=$(
-        for cabal in singular-registry.cabal singular-ledger-provider/singular-ledger-provider.cabal koios-ledger-provider/koios-ledger-provider.cabal lockness-ledger-provider/lockness-ledger-provider.cabal; do
+        for cabal in singular-registry.cabal singular-ledger-provider/singular-ledger-provider.cabal lockness-ledger-provider/lockness-ledger-provider.cabal; do
           base=$(dirname "$cabal")
           awk -v base="$base" '/^[ \t]*hs-source-dirs:/ {
             sub(/^[ \t]*hs-source-dirs:[ \t]*/, "")

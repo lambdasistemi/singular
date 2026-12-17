@@ -59,17 +59,17 @@ import Ouroboros.Consensus.HardFork.Combinator.AcrossEras
     ( OneEraHash (..)
     )
 import Ouroboros.Network.Block qualified as Chain
-import Singular.Provider.Koios.Scripted (txIdOfByte)
-import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.NetworkTime (validateNetworkTime)
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.Private.Archive
+import Singular.Registry.Private.Codec qualified as Codec
 import Singular.Registry.Private.Facade
     ( SlotLocator
     , archiveAnswer
     , networkLocator
     )
 import Singular.Registry.TxBuilder.BookingFixture (payer)
+import Singular.Testing.Transactions (txIdOfByte)
 import Test.Hspec
 
 {- | The rows the development network's Koios facade answers for the
@@ -155,7 +155,7 @@ spec = describe "Devnet Koios facade transaction rows" $ do
         one <- rowsWith locator cbor [hashOf secondOne]
         map (KeyMap.lookup "tx_hash") one
             `shouldBe` [Just (String (hashOf secondOne))]
-        none <- rowsWith locator cbor [Wire.txIdHex (txIdOfByte 99)]
+        none <- rowsWith locator cbor [Codec.txIdHex (txIdOfByte 99)]
         none `shouldBe` []
     forM_ [(cbor, "tx_cbor"), (info, "tx_info")] $ \(route, name) ->
         it
@@ -168,7 +168,7 @@ spec = describe "Devnet Koios facade transaction rows" $ do
                     answerWith
                         (fail "the time facts cannot be acquired")
                         route
-                        [Wire.txIdHex (txIdOfByte 99)]
+                        [Codec.txIdHex (txIdOfByte 99)]
                 answerStatus `shouldBe` status200
                 (eitherDecode body :: Either String [Object])
                     `shouldBe` Right []
@@ -284,7 +284,7 @@ recordedKeys :: IO (Set Text)
 recordedKeys = do
     bytes <-
         BS.readFile
-            "test/fixtures/koios/preprod/tx_cbor-08b0dfdcc4b1e901.json"
+            "test/fixtures/exchanges/preprod/tx_cbor-08b0dfdcc4b1e901.json"
     recording <- either fail pure (eitherDecodeStrict' bytes)
     body <- case recording of
         Object fields
@@ -366,7 +366,7 @@ data Expected = Expected
     }
 
 hashOf :: Expected -> Text
-hashOf = Wire.txIdHex . txIdTx . transaction
+hashOf = Codec.txIdHex . txIdTx . transaction
 
 -- | The keys both kinds of row carry for the block of their transaction.
 locationKeys :: Expected -> [(Key, Value)]
@@ -467,16 +467,16 @@ spend inputs references fee amounts =
 -- | A spendable output as the rows list it.
 seen :: TxIn -> Integer -> Listed
 seen (TxIn identity (TxIx index)) amount =
-    ( Wire.txIdHex identity
+    ( Codec.txIdHex identity
     , fromIntegral index
     , amount
-    , Wire.renderAddress payer
+    , Codec.renderAddress payer
     )
 
 -- | The outputs a transaction creates, as the rows list them.
 produced :: ConwayTx -> [Integer] -> [Listed]
 produced tx amounts =
-    [ (Wire.txIdHex (txIdTx tx), index, amount, Wire.renderAddress payer)
+    [ (Codec.txIdHex (txIdTx tx), index, amount, Codec.renderAddress payer)
     | (index, amount) <- zip [0 ..] amounts
     ]
 

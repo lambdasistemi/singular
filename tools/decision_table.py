@@ -33,7 +33,7 @@ BATCH_HISTORY = (
 # the file now lives; the sourceSha256 the receipt recorded still decides that it
 # is the same recording.
 MOVED_RECORDINGS = {
-    "offchain/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json": "offchain/koios-ledger-provider/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json",
+    "offchain/test/fixtures/koios/preprod/cli_protocol_params-b777448425778d13.json": "offchain/test/fixtures/exchanges/preprod/cli_protocol_params-b777448425778d13.json",
 }
 PAGE = "docs/release-decision-table.md"
 REPOSITORY = "https://github.com/lambdasistemi/singular/blob/main/"

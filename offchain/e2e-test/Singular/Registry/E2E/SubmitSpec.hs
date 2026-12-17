@@ -118,7 +118,6 @@ import Singular.CLI.Command (parseCommand, renderCLIError)
 import Singular.CLI.Session (Env (..), serviceEnv)
 import Singular.CLI.WalletMount (runWalletTree)
 import Singular.CLI.WriteSubmit (signBundle)
-import Singular.Provider.Koios.Wire (txIdHex)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.E2E.Fixture (Posted (..), withDevnetObserved)
 import Singular.Registry.Evidence (NoWitness)
@@ -133,6 +132,7 @@ import Singular.Registry.Private.Archive
     , ArchivedTransaction (..)
     , archiveBlocks
     )
+import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services

@@ -41,8 +41,8 @@ classify fails the run instead of slipping through.
 
 | Category | Directories | Sources |
 | --- | --- | --- |
-| Production | the registry library, the naming sources, the local-services and Koios libraries, the command library, the application libraries | 143 |
-| Tools | deployment, devnet, the recorder entry points, the archive commands, the application entry points, the `singular` entry | 31 |
+| Production | the registry library, the naming sources, the local-services and provider libraries, the command library, the application libraries | 143 |
+| Tools | deployment, devnet, the archive commands, the application entry points, the `singular` entry | 31 |
 | Conformance library | the suite's programs, bindings, comparisons and receipts | 33 |
 | Conformance runner | the live row runners and their command-line controls | 40 |
 | Application host | the adversarial host package | 6 |
@@ -116,9 +116,7 @@ reader's summary.
 | --- | --- | --- |
 | The command session | one connection flag and the blueprint progress | one command; serial on the calling thread |
 | The reconcile lookup | one view cache | one reader call; fresh per call, serial |
-| The fixture recorder | recorded exchanges | one recorder command; written out as fixtures |
 | The terminal capabilities | raw and fact buffers | one observed session; partial evidence survives exceptions |
-| The Koios runtime | the open-session registry | process composition; masked acquire with finally release |
 | The pure trie adapter | one handle per caller | one serial builder, replay or mirror run; externally serialized |
 | The trie manager | one per-token map | one serial run; speculation in State, never on the shared map |
 | The observation session | the last-observation cell | one observation call; horizon continuity across polls |

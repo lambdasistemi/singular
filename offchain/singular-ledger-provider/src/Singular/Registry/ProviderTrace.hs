@@ -86,7 +86,6 @@ tracedLedgerProvider source tracer inner =
             , referencedOutputs =
                 call s "referencedOutputs" (Just . answered . value)
                     . referencedOutputs s
-            , history = \asset range -> call s "history" none (history s asset range)
             , tokenPath = \asset checkpoints ->
                 call s "tokenPath" (Just . length . pathSteps) $
                     tokenPath s asset checkpoints

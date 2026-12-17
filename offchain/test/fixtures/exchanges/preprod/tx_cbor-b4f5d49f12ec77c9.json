@@ -1,0 +1,68 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"b4f5d49f12ec77c9503c845302e1c16e5c4630f4dd0a9e80d10e20720b00eca5\",\"block_hash\":\"4737ea4d4c960e59e6f916320cad840e660602a9e50506653f3b9e5814fa8b85\",\"block_height\":5259751,\"epoch_no\":317,\"absolute_slot\":135588061,\"tx_timestamp\":1791271261,\"cbor\":\"84aa00d9010283825820785b121436e92592bec3a97483f092c4ef48013567289eceb0ca9df7c252019900825820785b121436e92592bec3a97483f092c4ef48013567289eceb0ca9df7c25201990182582090cb99d7cbe1838105b6a00e8859e5e02a22430a872e5765f688314f42942fd0000dd9010281825820785b121436e92592bec3a97483f092c4ef48013567289eceb0ca9df7c25201990112d90102868258202c3b135678dca8c940f50fe809abfdf8623f99022df1801e1f530ec3eb9029f9008258208a530d83f3854de67405cf40ad411a4397b69d201d42561cc6c3ed11f52a81fa008258209c823210f66bafdacb067e974324d582d1f95fadf7ce72bd53ef9365ee28763500825820af60f780fca341aac1db4e8b1cb595bb575eee501bc03f34c4aeab5ceb757f7000825820efc1eb6a6bb02fcb2e2df9f7d988262bf38680bd5bac8026a97361bfab3f91e600825820fe3ebb564bf6357b90bc678229608d4652e4a7625e45077f1054282872b98a43000183a300581d707c58a200ab88798562d98e3223dff44d27e2be29b18387c1b1bd450c01821a001e8480a1581c7c58a200ab88798562d98e3223dff44d27e2be29b18387c1b1bd450ca15820bfccfebd9805e0693acfb26ec54fa67ca65b4acd8d4b90d56db9159bd12f774c01028201d81858b1d87a9fd8799f582058397587c712dcf8e99043ab07b63dfe38fe3628000a1b09e4805f647570b76b1a000f42401a000927c01a000493e0581cf8e19e74a2b58e9238c19568095dbd91c94c4124ea3bbbb700b15427581cc8a423bc72e25bc90f547579a2d5f4b1ccf547f8ab7015e7d53823ed581c94553d76278e0fcaa85c6a3db96f8b784f773a0cf85489b6b14b6b65581cd759ccd042923ed462ded6878396612710103d502c18d1460c0cb984ffff82581d606313a3e0817302323a5b0d232f8c100a394a989f2d56af381b57fc291a002dc6c082581d606313a3e0817302323a5b0d232f8c100a394a989f2d56af381b57fc29821a082d72bea1581cf8e19e74a2b58e9238c19568095dbd91c94c4124ea3bbbb700b15427a1582098f1bbf064fc2e29a6f4df3b40c31660edd8755ec82c9739010d789bf863ac64011082581d606313a3e0817302323a5b0d232f8c100a394a989f2d56af381b57fc291a0817b028111a00138101021a000d00ab031a0814e92e081a0814e8900b582060cf40797d72d937c550446c1b15348c73d57a4d8fc1bff217e422356a847d16a200d901028182582000621d3fb0038df55643b59d95f238ff1ff2db61e2613f95f395f14da4efeae25840d32f883123bd57211efa990b2e60b2756b668370ea66d54de6f1957fabb03393d902630c43fc72f08100e6dcad0438e4312ec079fe5d18e28f17ca4255ebd40805a282000082d87a9fd8799f582090cb99d7cbe1838105b6a00e8859e5e02a22430a872e5765f688314f42942fd000ffff821a0003d4161a05506c5d82000282d87b9f9fd87a80ffff821a000af7b91a0ee3b563f5f6\"}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 17 Dec 2026 20:45:35 GMT"
+            ],
+            [
+                "content-range",
+                "0-0/*"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ],
+            [
+                "connection",
+                "close"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-17T20:45:34.960225Z",
+    "request": {
+        "body": {
+            "json": {
+                "_tx_hashes": [
+                    "b4f5d49f12ec77c9503c845302e1c16e5c4630f4dd0a9e80d10e20720b00eca5"
+                ]
+            }
+        },
+        "call": "tx_cbor",
+        "method": "POST",
+        "path": "/tx_cbor",
+        "query": []
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "58d6422923c82fb61594a4035761234458e5d76ee6fe1a5d217367ca2dbfba24"
+}

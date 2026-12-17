@@ -77,8 +77,8 @@ data RawChain = RawChain
     { chainNetwork :: Network
     , chainFacts :: IORef ChainFacts
     , chainConnected :: IORef Bool
-    , chainHistory :: IORef [HistoryBlock]
-    -- ^ Every transaction recorded, oldest first, one block each
+    , chainHistory :: IORef [HistoricalTransaction]
+    -- ^ Every transaction recorded, oldest first, one per block
     , chainAcquisitions :: IORef Int
     -- ^ How many views were acquired: each view is named by its count
     , chainPlacements :: IORef (Map TxId (Word64, ChainPoint))
@@ -115,7 +115,7 @@ of its own, after every block recorded before it.
 recordTransaction :: RawChain -> ConwayTx -> IO ()
 recordTransaction chain tx = do
     facts <- readIORef (chainFacts chain)
-    blocks <- readIORef (chainHistory chain)
+    records <- readIORef (chainHistory chain)
     let live = csUTxO facts
         txid = txIdTx tx
         resolved ins = [(i, out) | i <- ins, Just out <- [Map.lookup i live]]
@@ -131,14 +131,14 @@ recordTransaction chain tx = do
                 , createdOutputs = createdOutputsOf tx
                 , scriptValid = tx ^. isValidTxL == IsValid True
                 }
-        height = fromIntegral (length blocks) + 1
+        height = fromIntegral (length records) + 1
         -- the point of the block this record creates: the next slot the
         -- chain reaches once its caller applies the transaction, spelled
         -- exactly as the tip the advance derives from the same state
         nextSlot = maybe 1 (succ . fst) (csTip facts)
         point = At nextSlot (blockHash nextSlot)
     atomicModifyIORef' (chainHistory chain) $ \known ->
-        (known <> [HistoryBlock height (record NE.:| [])], ())
+        (known <> [record], ())
     atomicModifyIORef' (chainPlacements chain) $ \placed ->
         (Map.insert txid (height, point) placed, ())
 
@@ -194,8 +194,6 @@ rawChainProvider chain =
                                             , networkTime = fact (csNetworkTime captured)
                                             , scriptRegistered = \script -> fact (Set.member script (csRegistered captured))
                                             , mintRecord = fact . findMint recorded
-                                            , history = \asset _ ->
-                                                pure (Right (streamOf (filter (touches asset) recorded)))
                                             , tokenPath = \asset checkpoints ->
                                                 pure (Right (pathOf asset checkpoints recorded))
                                             , inclusion = \asked -> do
@@ -231,40 +229,16 @@ rawChainProvider chain =
   where
     configured = chainNetwork chain
 
-{- | The recorded blocks whose transaction spends, references, creates, mints
-or burns the asset, as the public history of that asset. Every range is
-answered whole.
--}
-touches :: Asset -> HistoryBlock -> Bool
-touches (policy, name) block =
-    any involved (NE.toList (blockTransactions block))
-  where
-    involved record =
-        any
-            (holds . snd)
-            ( spentOutputs record
-                <> referenceOutputs record
-                <> createdOutputs record
-            )
-            || minted (historicalTx record ^. bodyTxL . mintTxBodyL)
-    holds out = let MaryValue _ assets = out ^. valueTxOutL in minted assets
-    minted (MultiAsset assets) =
-        maybe
-            False
-            ((/= 0) . Map.findWithDefault 0 name)
-            (Map.lookup policy assets)
-
 {- | The path of a token that exists once over the recorded blocks: every
 transaction spending or creating an output that holds it, oldest first, cut
 after the newest of the checkpoints among the outputs they create.
 -}
-pathOf :: Asset -> [TxIn] -> [HistoryBlock] -> TokenPath
-pathOf (policy, name) checkpoints blocks = cut [] (reverse moves)
+pathOf :: Asset -> [TxIn] -> [HistoricalTransaction] -> TokenPath
+pathOf (policy, name) checkpoints records = cut [] (reverse moves)
   where
     moves =
         [ record
-        | block <- blocks
-        , record <- NE.toList (blockTransactions block)
+        | record <- records
         , any
             (carries . snd)
             (spentOutputs record <> createdOutputs record)
@@ -294,8 +268,8 @@ minted, as a provider that does not know it answers. The minting
 transaction is the latest one that minted it; its inputs are that
 transaction's own, as the resolver reads the seed from them.
 -}
-findMint :: [HistoryBlock] -> Asset -> Maybe MintRecord
-findMint blocks asset = case minted of
+findMint :: [HistoricalTransaction] -> Asset -> Maybe MintRecord
+findMint records asset = case minted of
     [] -> Nothing
     _ ->
         Just
@@ -307,16 +281,14 @@ findMint blocks asset = case minted of
   where
     minted =
         [ tx
-        | block <- blocks
-        , record <- NE.toList (blockTransactions block)
+        | record <- records
         , let tx = historicalTx record
         , asset `elem` [a | (a, q) <- mintedOf tx, q > 0]
         ]
     supply =
         sum
             [ q
-            | block <- blocks
-            , record <- NE.toList (blockTransactions block)
+            | record <- records
             , (a, q) <- mintedOf (historicalTx record)
             , a == asset
             ]
@@ -328,11 +300,6 @@ findMint blocks asset = case minted of
             | (policy, named) <- Map.toList assets
             , (name, q) <- Map.toList named
             ]
-
-streamOf :: [HistoryBlock] -> HistoryStream IO
-streamOf = \case
-    [] -> HistoryStream (pure (Right Nothing))
-    b : bs -> HistoryStream (pure (Right (Just (b, streamOf bs))))
 
 selectOutputs
     :: Map TxIn (TxOut ConwayEra)

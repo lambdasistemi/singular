@@ -68,8 +68,8 @@ import Lens.Micro ((&), (.~), (^.))
 import System.Timeout (timeout)
 import Test.Hspec
 
-import Singular.Provider.Koios.FakeServer
-import Singular.Provider.Koios.Recorded (loadFixtureSet)
+import Singular.Testing.FakeService
+import Singular.Testing.Recorded (loadFixtureSet)
 
 import Cardano.Ledger.Core (TxOut)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -241,7 +241,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
     it "cancels a stalled window read under its own IO bound" $ do
         hold <- newEmptyMVar
         let scene _ _ = readMVar hold >> respond 404 [] "released"
-        withFakeKoios scene $ \url serverSeen -> do
+        withFakeService scene $ \url serverSeen -> do
             capabilities <- shipping url
             let (network, provider) = capReads capabilities
             ( do
@@ -316,7 +316,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
                 timeout 1000000 (readMVar released) `shouldReturn` Just ()
 
     it "is interrupted in a real HTTP read by a caller's shorter deadline" $ do
-        loaded <- loadFixtureSet "test/fixtures/koios/preprod"
+        loaded <- loadFixtureSet "test/fixtures/exchanges/preprod"
         set <- either (fail . show) pure loaded
         armed <- newIORef False
         entered <- newEmptyMVar
@@ -333,7 +333,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
                         )
                             `finally` putMVar released ()
                     else replayFixtures set seen number
-        withFakeKoios scene $ \url serverSeen -> do
+        withFakeService scene $ \url serverSeen -> do
             capabilities <- shipping url
             let (network, provider) = capReads capabilities
             runtime <- newIOConfirmationRuntime

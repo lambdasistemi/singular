@@ -8,7 +8,7 @@ License     : Apache-2.0
 A run that stages a whole bundle before anything is signed or sent builds
 its later transactions against a chain that does not hold the earlier ones
 yet. This module supplies that view: every output query, the several-reference
-read, the asset history and the mint record are answered as the chain would answer them after a
+read, the token's path and the mint record are answered as the chain would answer them after a
 list of staged transactions had landed in build order — their outputs
 present, the references they spend absent — while the tip, the protocol
 parameters, the network time, script registration and the session's own
@@ -24,8 +24,6 @@ or signers: the staged list's owner is the run that holds it.
 module Singular.Registry.ChainedView
     ( StagedTransaction (..)
     , chainedAnswer
-    , chainedHistory
-    , chainedHistoryStream
     , chainedMintRecord
     , chainedSession
     ) where
@@ -61,16 +59,12 @@ import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Data.Word (Word64)
 import Lens.Micro ((^.))
 import Singular.Registry.Evidence (Evidenced (..))
 import Singular.Registry.LedgerProvider
     ( Asset
     , HistoricalTransaction (..)
-    , HistoryBlock (..)
     , HistoryFailure (..)
-    , HistoryRange (..)
-    , HistoryStream (..)
     , MintRecord (..)
     , OutputQuery (..)
     , Outputs
@@ -78,7 +72,6 @@ import Singular.Registry.LedgerProvider
     , ReadFailure (..)
     , ReferencedOutputs (..)
     , Session (..)
-    , TipObservation (..)
     , TokenPath (..)
     )
 
@@ -245,71 +238,6 @@ chainedReferenced staged references chainAnswer =
                     )
             }
 
-{- | The asset's history blocks followed by one block per staged
-transaction that spends or creates an output holding that asset, in
-staged order — numbered after the held view's tip height, never after
-the visible part of a range-limited answer — and returned only while
-their heights fall inside the requested inclusive bounds, each carrying
-the material the trie replay needs: the transaction, its bytes, the
-outputs it spends, the reference outputs it reads, the outputs it
-creates, and whether its scripts passed. Pure.
--}
-chainedHistory
-    :: [StagedTransaction]
-    -> Asset
-    -> Word64
-    -- ^ the held view's tip height
-    -> HistoryRange
-    -> [HistoryBlock]
-    -> [HistoryBlock]
-chainedHistory staged asset tipHeight range chainBlocks =
-    chainBlocks
-        <> filter (inRange . blockHeight) stagedBlocks
-  where
-    stagedBlocks = stagedBlocksFrom asset tipHeight staged
-    inRange height =
-        maybe True (height >=) (fromHeight range)
-            && maybe True (height <=) (throughHeight range)
-
-{- | 'chainedHistory' over a deferred stream, honouring the read's range
-over the whole decorated history: the chain's own range-limited blocks
-as the chain yields them, then the staged blocks — numbered after the
-held view's tip height — returned only while their heights fall inside
-the requested inclusive bounds. An upstream that ends because of the
-range is not a licence to append out-of-range blocks, and a range that
-hides the chain's tail never renumbers the staged blocks after it.
--}
-chainedHistoryStream
-    :: (Monad m)
-    => [StagedTransaction]
-    -> Asset
-    -> Word64
-    -- ^ the held view's tip height
-    -> HistoryRange
-    -> HistoryStream m
-    -> HistoryStream m
-chainedHistoryStream staged asset tipHeight range = follow
-  where
-    follow stream = HistoryStream $ do
-        step <- nextBlock stream
-        pure $ case step of
-            Left failure -> Left failure
-            Right Nothing -> Right afterChain
-            Right (Just (block, rest)) ->
-                Right (Just (block, follow rest))
-    afterChain =
-        case filter (inRange . blockHeight) blocks of
-            [] -> Nothing
-            first : rest -> Just (first, listStream rest)
-    blocks = stagedBlocksFrom asset tipHeight staged
-    inRange height =
-        maybe True (height >=) (fromHeight range)
-            && maybe True (height <=) (throughHeight range)
-    listStream = \case
-        [] -> HistoryStream (pure (Right Nothing))
-        block : rest ->
-            HistoryStream (pure (Right (Just (block, listStream rest))))
-
 {- | The mint record of the asset: from the staged transaction that mints
 it, when one does — its identity, the inputs it spends, and the supply
 after it, counting what the chain already minted — and the chain's own
@@ -371,21 +299,6 @@ chainedSession stagedNow session = do
                     )
                     chain
                 )
-        streaming asset range = do
-            tip <- tipObservation session
-            supplied <- history session asset range
-            pure $ case (tip, supplied) of
-                (Left failure, _) -> Left (HistoryReadFailure failure)
-                (_, Left failure) -> Left failure
-                (Right tipFact, Right stream) ->
-                    Right
-                        ( chainedHistoryStream
-                            staged
-                            asset
-                            (observedHeight (value tipFact))
-                            range
-                            stream
-                        )
         walking asset checkpoints =
             case stagedPath asset checkpoints staged of
                 Right (settled, later) ->
@@ -398,7 +311,6 @@ chainedSession stagedNow session = do
             { outputs = answering
             , referencedOutputs = referencing
             , mintRecord = recording
-            , history = streaming
             , tokenPath = walking
             }
 
@@ -426,18 +338,6 @@ createdOf staged =
         (\ix out -> (TxIn (txIdTx (stagedBody staged)) (TxIx ix), out))
         [0 ..]
         (toList (stagedBody staged ^. bodyTxL . outputsTxBodyL))
-
-{- | The staged blocks after the chain's last one, one per staged
-transaction that spends or creates an output holding the asset, in staged
-order, their heights ascending from the chain's last.
--}
-stagedBlocksFrom
-    :: Asset -> Word64 -> [StagedTransaction] -> [HistoryBlock]
-stagedBlocksFrom asset startHeight staged =
-    [ HistoryBlock height (stagedRecord stagedTx :| [])
-    | (height, stagedTx) <- zip [startHeight + 1 ..] staged
-    , touches asset stagedTx
-    ]
 
 {- | What the staged transactions settle of a token's path by themselves.
 When one of them creates one of the checkpoints or mints the asset, the newest

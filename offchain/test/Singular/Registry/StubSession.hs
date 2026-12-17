@@ -20,7 +20,6 @@ import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
 import Control.Exception (finally)
 import Control.Tracer (nullTracer)
-import Data.Bifunctor qualified
 import Data.ByteString qualified as BS
 import Data.Either (lefts, rights)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -65,11 +64,6 @@ stubSession =
         , mintRecord =
             const
                 (pure (Left (BackendReadFailure "fixture supplies no mint record")))
-        , history = \_ _ ->
-            pure
-                ( Left
-                    (HistoryReadFailure (BackendReadFailure "fixture supplies no history"))
-                )
         , tokenPath = \_ _ ->
             fail "the fixture serves no token path"
         , inclusion = \_ ->
@@ -230,13 +224,6 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 if alive
                                     then readBlocks
                                     else pure (Left (HistoryReadFailure (ReleasedSession identity)))
-                        guardedStream stream = HistoryStream $ guardedHistory $ do
-                            result <- nextBlock stream
-                            pure
-                                ( fmap
-                                    (fmap (\pair -> pair `seq` Data.Bifunctor.second guardedStream pair))
-                                    result
-                                )
                         acquired =
                             supplied
                                 { sessionId = identity
@@ -250,9 +237,6 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 , mintRecord = guarded . mintRecord supplied
                                 , tokenPath = \asset checkpoints ->
                                     guardedHistory (tokenPath supplied asset checkpoints)
-                                , history = \asset range ->
-                                    guardedHistory $
-                                        fmap (fmap guardedStream) (history supplied asset range)
                                 }
                     (Right <$> action acquired) `finally` writeIORef open False
             , submitTx = \wanted _ ->

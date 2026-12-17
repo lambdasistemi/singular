@@ -15,10 +15,10 @@ import Control.Exception
     )
 import Control.Monad qualified
 import Data.IORef (newIORef, readIORef, writeIORef)
-import Singular.Provider.Koios.Scripted (signedTransaction)
 import Singular.Registry.LedgerProvider (SubmitResult (..))
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.Wait
+import Singular.Testing.Transactions (signedTransaction)
 import System.Timeout (timeout)
 import Test.Hspec
 

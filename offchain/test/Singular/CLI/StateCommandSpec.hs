@@ -135,14 +135,6 @@ import Singular.CLI.Session (Env (..), serviceEnv, txIdHex)
 import Singular.CLI.State (neutralHost)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
-import Singular.Provider.Koios.FakeServer
-    ( Scene
-    , Seen (..)
-    , replayFixtures
-    , respond
-    , withFakeKoios
-    )
-import Singular.Provider.Koios.Recorded (loadFixtureSet)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
@@ -196,6 +188,14 @@ import Singular.State.Script
     , stateScriptFromBlueprint
     )
 import Singular.State.StateWorld (hourPastTip, validityOf)
+import Singular.Testing.FakeService
+    ( Scene
+    , Seen (..)
+    , replayFixtures
+    , respond
+    , withFakeService
+    )
+import Singular.Testing.Recorded (loadFixtureSet)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -1604,7 +1604,7 @@ call the provider traces for it.
 factLabels :: [(Text, Text)]
 factLabels = [("protocolParameters", "Protocol parameters")]
 
-{- | The ordinary staged create over the shipping Koios environment and a
+{- | The ordinary staged create over the shipping provider environment and a
 loopback server that answers the startup read with a status and a body, with
 what the command's own trace recorded meanwhile. The trace is an observer of
 the session independent of the receipt: it names the session the provider
@@ -1646,14 +1646,14 @@ refusedAtStartupWith rig extra (status, body) = startedOver rig scene servedMagi
         "/cli_protocol_params" -> respond status [] body
         _ -> respond 404 [] "none"
 
-{- | The ordinary staged create over the shipping Koios environment and a
+{- | The ordinary staged create over the shipping provider environment and a
 loopback service with this script, on this network, with more flags.
 -}
 startedOver :: Rig -> Scene -> Int -> [String] -> IO Startup
 startedOver rig scene magic extra = do
     traced <- newIORef []
     let env = serviceEnv (Tracer (\event -> modifyIORef' traced (event :)))
-    withFakeKoios scene $ \url served -> do
+    withFakeService scene $ \url served -> do
         command <-
             either (fail . show) pure . parseCommand $
                 ["registry", "create"]
@@ -1766,7 +1766,7 @@ service, on preprod: its startup read of the protocol parameters succeeds.
 startedOverRecording :: Rig -> [String] -> IO Startup
 startedOverRecording rig extra = do
     set <-
-        loadFixtureSet "test/fixtures/koios/preprod"
+        loadFixtureSet "test/fixtures/exchanges/preprod"
             >>= either (fail . show) pure
     startedOver rig (replayFixtures set) 1 extra
 

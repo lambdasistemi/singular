@@ -25,15 +25,16 @@ provenance:
   served by the recorded fixture set.
 
 Provider provenance of the recorded core: every chain read it makes
-comes from the recorded preprod Koios fixture set
-@test/fixtures/koios/preprod@ — raw status, headers and body recorded
-read-only from @https://preprod.koios.rest/api/v1@ by the @koios-http@
-recorder, replayed through the recorded transport
-("Singular.Provider.Koios.Recorded") and the shipping Koios provider
-constructor. No node runs and no block is waited for in either group.
+comes from the recorded preprod set
+@test/fixtures/exchanges/preprod@ — raw status, headers and body recorded
+read-only from the public preprod service, served over loopback
+("Singular.Testing.FakeService") to haskell-lockness's Koios provider
+under Singular's adapter. No node runs and no block is waited for in either group.
 Most answers were recorded on 4 October 2026; the @address_utxos@ pages
 for the candidate address the October set did not cover were recorded
-with the same recorder on 8 October 2026. The set is therefore not one
+on 8 October 2026, and the @tx_cbor@ answers of the transactions that
+produced its outputs on 17 December 2026 (read only, by
+@specs/880-lockness-provider/evidence/record_tx_cbor.py@). The set is therefore not one
 simultaneous ledger snapshot: each answer replays its own moment, and
 nothing here claims recovery behavior beyond those answer streams.
 
@@ -54,7 +55,7 @@ production "Singular.CLI.ReceiptBody" reader:
   'submitBuilt' seam with a deterministic test key, spending inputs the
   recorded snapshot shows live. These are never sent anywhere: the
   injected submitter either loses the answer or reports an acceptance,
-  and the recorded transport cannot submit at all.
+  and the recorded set cannot submit at all.
 
 Every compared value in the recorded core is obtained at run time from
 the producer: the candidate transactions are discovered from the
@@ -94,7 +95,7 @@ import Data.ByteString.Short qualified as SBS
 import Data.Char (isSpace)
 import Data.Either qualified as Either
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
@@ -157,6 +158,9 @@ import MPF.Backend.Pure (emptyMPFInMemoryDB)
 import PlutusCore.Data qualified as PLC
 
 import Control.Tracer (nullTracer)
+import Lockness.Koios (Config (..), defaultConfig, koiosProvider)
+import Lockness.Seam.Objects qualified as O
+import Lockness.Submit (Submitter (..))
 import Singular.Application.OpenDatum.Envelope
     ( Control (..)
     , Envelope (..)
@@ -208,23 +212,7 @@ import Singular.CLI.Session
     , submitBuilt
     , txIdHex
     )
-import Singular.Provider.Koios.Client
-    ( Answer (..)
-    , RawRequest (..)
-    , Transport (..)
-    )
-import Singular.Provider.Koios.Provider (koiosProvider)
-import Singular.Provider.Koios.Recorded
-    ( Fixture (..)
-    , FixtureRequest (..)
-    , FixtureSet (..)
-    , loadFixtureSet
-    , recordedTransport
-    )
-import Singular.Provider.Koios.Runtime (newIORuntime)
-import Singular.Provider.Koios.Scripted (koiosWith)
-import Singular.Provider.Koios.Wire (Body (..))
-import Singular.Provider.Koios.Wire qualified as Wire
+import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Registry.Application
     ( ApplicationPinStanding (..)
     , DecodedHolding (..)
@@ -283,6 +271,19 @@ import Singular.Registry.Types
     , edgeUpdateTerminal
     )
 import Singular.Registry.Wallet (Wallet (..), loadWallet)
+import Singular.Testing.FakeService
+    ( Seen (..)
+    , replayFixtures
+    , withFakeService
+    )
+import Singular.Testing.Recorded
+    ( Answer (..)
+    , Body (..)
+    , Fixture (..)
+    , FixtureRequest (..)
+    , FixtureSet (..)
+    , loadFixtureSet
+    )
 
 spec :: Spec
 spec = do
@@ -594,36 +595,50 @@ data Recorded = Recorded
 
 fixtureSet :: IO FixtureSet
 fixtureSet = do
-    loaded <- loadFixtureSet "test/fixtures/koios/preprod"
+    loaded <- loadFixtureSet "test/fixtures/exchanges/preprod"
     either
         (fail . ("the recorded preprod set does not load: " <>) . show)
         pure
         loaded
 
 {- | Run one story over a provider served only by the recorded set, and
-require at the end that only recorded reads reached the transport.
+require at the end that only recorded reads reached the service.
 -}
 withRecordedStory :: (Recorded -> IO a) -> IO a
 withRecordedStory story = do
-    (transport, calls) <- countedRecordedTransport
-    runtime <- newIORuntime nullTracer (\_ -> pure ())
-    let client = koiosWith 20 10 transport
-        provider = koiosProvider runtime (Cage.Network 1) noTimeSource client
-    Cage.withLatest (Cage.Network 1, provider) $ \view -> do
-        candidates <- inclusionCandidates view
-        tip <- Cage.tip view
-        result <-
-            story
-                Recorded
-                    { recordedView = view
-                    , recordedProvider = (Cage.Network 1, provider)
-                    , recordedCandidates = candidates
-                    , recordedTip = Cage.observedSlot tip
-                    }
-        seen <- calls
-        seen `shouldSatisfy` all (`elem` ["tip", "address_utxos"])
-        seen `shouldNotSatisfy` elem ("submittx" :: Text)
-        pure result
+    set <- fixtureSet
+    withFakeService (replayFixtures set) $ \url requests -> do
+        made <- koiosProvider (recordedConfig url)
+        served <- either (fail . T.unpack) pure made
+        let provider =
+                locknessLedgerProvider
+                    (Cage.Network 1)
+                    noTimeSource
+                    served
+                    (Submitter (\_ -> fail "a recorded set submits nothing"))
+        Cage.withLatest (Cage.Network 1, provider) $ \view -> do
+            candidates <- inclusionCandidates view
+            tip <- Cage.tip view
+            result <-
+                story
+                    Recorded
+                        { recordedView = view
+                        , recordedProvider = (Cage.Network 1, provider)
+                        , recordedCandidates = candidates
+                        , recordedTip = Cage.observedSlot tip
+                        }
+            seen <- map seenPath <$> requests
+            seen
+                `shouldSatisfy` all (`elem` ["/tip", "/address_utxos", "/tx_cbor"])
+            seen `shouldNotSatisfy` elem "/submittx"
+            pure result
+  where
+    -- the recordings hold pages of twenty rows
+    recordedConfig url =
+        (defaultConfig (O.Network 1) url)
+            { configPageSize = 20
+            , configPageCeiling = 10
+            }
 
 -- | The recorded set has no time source; recovery reads none.
 noTimeSource :: IO (Either Cage.ReadFailure TimeSource)
@@ -631,19 +646,6 @@ noTimeSource =
     pure
         ( Left
             (Cage.BackendReadFailure "the recorded set records no time source")
-        )
-
--- | The recorded transport, counting every raw request it is handed.
-countedRecordedTransport :: IO (Transport IO, IO [Text])
-countedRecordedTransport = do
-    set <- fixtureSet
-    seen <- newIORef []
-    let Transport answer = recordedTransport set
-    pure
-        ( Transport $ \raw -> do
-            modifyIORef' seen (<> [Wire.callName (rawCall raw)])
-            answer raw
-        , readIORef seen
         )
 
 -- | Run a story needing two distinct recorded candidates.
@@ -705,7 +707,7 @@ txCborFixtures :: FixtureSet -> [Fixture]
 txCborFixtures set =
     [ f
     | f <- setFixtures set
-    , fixtureCall (fixtureRequest f) == Wire.CallTxCbor
+    , fixtureCall (fixtureRequest f) == "tx_cbor"
     ]
 
 {- | One fixture's recorded transaction, decoded by the ledger from its

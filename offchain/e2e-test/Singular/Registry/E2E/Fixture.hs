@@ -47,9 +47,9 @@ import Data.IORef
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
 import Data.Unique (hashUnique, newUnique)
-import Singular.Provider.Koios.Wire (txIdHex)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Evidence (NoWitness)
+import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade
     ( Facade (..)
     , GenesisFunding (..)

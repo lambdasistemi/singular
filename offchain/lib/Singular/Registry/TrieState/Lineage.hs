@@ -23,7 +23,6 @@ import Control.Monad (foldM, unless)
 import Control.Monad.State.Strict (runState)
 import Data.ByteString.Lazy qualified as BSL
 import Data.List (sort)
-import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
@@ -184,9 +183,6 @@ providerRefusal who failure = HistoryIncomplete who transaction (ProviderHistory
     transaction = case failure of
         LP.HistoryReadFailure (LP.MissingOutput input) -> Just (inputId input)
         LP.HistoryReadFailure (LP.ConflictingOutput input) -> Just (inputId input)
-        LP.HistoryDependencyCycle (tx NE.:| _) -> Just tx
-        LP.MissingInBlockParent tx _ -> Just tx
-        LP.DuplicateSpend input -> Just (inputId input)
         LP.HistoryMaterialMismatch tx _ -> Just tx
         LP.HistoryTransactionUnavailable tx -> Just tx
         _ -> Nothing
