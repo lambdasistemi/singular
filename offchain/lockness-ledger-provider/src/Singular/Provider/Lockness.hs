@@ -52,7 +52,7 @@ import Control.Monad.Except
     , throwError
     )
 import Control.Tracer (nullTracer)
-import Data.Bifunctor (first)
+import Data.Bifunctor (bimap, first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -158,7 +158,7 @@ locknessLedgerProvider configured loadSource provider submitter =
                     Nothing ->
                         pure (Left (PointNotSupported unsupported))
                     Just here ->
-                        probe identity unsupported at reader here >>= \case
+                        probe unsupported at reader here >>= \case
                             Left refused -> pure (Left refused)
                             Right () ->
                                 Right
@@ -168,33 +168,25 @@ locknessLedgerProvider configured loadSource provider submitter =
                                         (Stand reader here)
                                         action
         pure $ case made of
-            Left refusal -> Left (acquisitionRefusal refusal)
+            Left refusal ->
+                Left
+                    (acquisitionRefusal (uncurry At <$> asked) refusal)
             Right result -> result
     binding = \case
         Nothing -> Unbound
         Just (SlotNo slot, hash) -> Bound (toInteger slot) hash
     -- a named point is asked about once before the session exists
     probe
-        :: SessionId
-        -> ChainPoint
+        :: ChainPoint
         -> O.ReadAt
         -> Reader p
         -> At p
         -> IO (Either AcquireFailure ())
-    probe identity point at reader here = case at of
+    probe point at reader here = case at of
         O.AtTip -> pure (Right ())
         O.AtPoint _ ->
-            R.protocolParameters reader here >>= \case
-                Left (Refused (O.RefuseUnavailablePoint _)) ->
-                    pure (Left (PointNotSupported point))
-                Left refusal ->
-                    pure
-                        ( Left
-                            ( AcquisitionReadFailure
-                                (readFailure identity refusal)
-                            )
-                        )
-                Right _ -> pure (Right ())
+            bimap (probeRefusal point) (const ())
+                <$> R.protocolParameters reader here
     opened
         :: SessionId
         -> SessionBinding
@@ -500,7 +492,7 @@ tokenPath provider network asset checkpoints = do
         provider
         (toNetwork network)
         O.AtTip
-        (acquisitionFailure . acquisitionRefusal)
+        (acquisitionFailure . acquisitionRefusal Nothing)
         (readFailure identity)
         asset
         checkpoints

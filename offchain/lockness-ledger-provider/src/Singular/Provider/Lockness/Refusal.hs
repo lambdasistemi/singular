@@ -10,6 +10,7 @@ reason in words.
 module Singular.Provider.Lockness.Refusal
     ( readFailure
     , acquisitionRefusal
+    , probeRefusal
     , profileFailure
     ) where
 
@@ -25,6 +26,7 @@ import Lockness.Seam.Reader
 import Singular.Registry.Evidence (SessionId)
 import Singular.Registry.LedgerProvider
     ( AcquireFailure (..)
+    , ChainPoint
     , Network (..)
     , ReadFailure (..)
     )
@@ -33,41 +35,56 @@ import Singular.Registry.LedgerProvider
 readFailure :: SessionId -> ReadRefusal -> ReadFailure
 readFailure session = \case
     Refused (O.RefuseUnavailablePoint _) -> ReleasedSession session
-    Refused refusal -> BackendReadFailure (words' refusal)
-    AnswerForOtherNetwork asked named ->
-        BackendReadFailure
-            ( "the answer is for network "
-                <> network named
-                <> ", not "
-                <> network asked
-            )
-    AnswerBoundElsewhere asked named ->
-        BackendReadFailure
-            ( "the answer is stated at "
-                <> readAt named
-                <> ", not at "
-                <> readAt asked
-            )
-    refusal ->
-        BackendReadFailure (Text.pack (show refusal))
+    refusal -> BackendReadFailure (reasonOf refusal)
 
--- | A provider that refused to be acquired.
-acquisitionRefusal :: ProfileRefusal -> AcquireFailure
-acquisitionRefusal = \case
-    RefusedProfile
-        (O.RefuseWrongNetwork (O.WrongNetworkRefusal asked served)) ->
-            WrongNetwork (singular served) (singular asked)
+-- | A provider that refused to be acquired, at the named point if any.
+acquisitionRefusal
+    :: Maybe ChainPoint -> ProfileRefusal -> AcquireFailure
+acquisitionRefusal point = \case
+    RefusedProfile refusal -> refusedAcquiring point refusal
     ProfileForOtherNetwork asked named ->
         WrongNetwork (singular named) (singular asked)
-    RefusedProfile refusal ->
-        profileFailure (words' refusal)
     refusal -> profileFailure (Text.pack (show refusal))
-  where
-    singular (O.Network magic) = Network (fromIntegral magic)
+
+-- | A read refused while the session at the named point was acquired.
+probeRefusal :: ChainPoint -> ReadRefusal -> AcquireFailure
+probeRefusal point = \case
+    Refused refusal -> refusedAcquiring (Just point) refusal
+    AnswerForOtherNetwork asked named ->
+        WrongNetwork (singular named) (singular asked)
+    refusal -> profileFailure (reasonOf refusal)
 
 -- | An acquisition that failed for the reason in words.
 profileFailure :: Text -> AcquireFailure
 profileFailure = AcquisitionReadFailure . BackendReadFailure
+
+-- what a refusal means while a session is acquired, whichever read raised it
+refusedAcquiring
+    :: Maybe ChainPoint -> O.Refusal -> AcquireFailure
+refusedAcquiring point = \case
+    O.RefuseUnavailablePoint _
+        | Just named <- point -> PointNotSupported named
+    O.RefuseWrongNetwork (O.WrongNetworkRefusal asked served) ->
+        WrongNetwork (singular served) (singular asked)
+    refusal -> profileFailure (words' refusal)
+
+singular :: O.Network -> Network
+singular (O.Network magic) = Network (fromIntegral magic)
+
+reasonOf :: ReadRefusal -> Text
+reasonOf = \case
+    Refused refusal -> words' refusal
+    AnswerForOtherNetwork asked named ->
+        "the answer is for network "
+            <> network named
+            <> ", not "
+            <> network asked
+    AnswerBoundElsewhere asked named ->
+        "the answer is stated at "
+            <> readAt named
+            <> ", not at "
+            <> readAt asked
+    refusal -> Text.pack (show refusal)
 
 words' :: O.Refusal -> Text
 words' = \case

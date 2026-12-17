@@ -317,6 +317,65 @@ spec = do
                 asked >>= \requests ->
                     map askedOperation requests
                         `shouldBe` [O.OperationProfile]
+        it "refuses as any acquisition does when the point's probe is" $
+            recorded $ \p -> do
+                live <- newIORef True
+                let probing refusal =
+                        (holding held live p)
+                            { providerProtocolParameters = \_ ->
+                                pure (Left refusal)
+                            }
+                    refused refusal =
+                        acquireAt
+                            (probing refusal)
+                            point
+                            (const (pure ()))
+                refused
+                    ( O.RefuseWrongNetwork
+                        ( O.WrongNetworkRefusal
+                            (O.Network 1)
+                            (O.Network 2)
+                        )
+                    )
+                    `shouldReturn` Left
+                        (WrongNetwork (Network 2) (Network 1))
+                -- the profile's refusal reads the same way
+                let unavailable =
+                        O.RefuseUnavailablePoint
+                            ( O.UnavailablePointRefusal
+                                (O.Network 1)
+                                held
+                            )
+                acquireAt
+                    p
+                        { providerProfile =
+                            const (pure (Left unavailable))
+                        }
+                    point
+                    (const (pure ()))
+                    `shouldReturn` Left (PointNotSupported point)
+                mapM_
+                    ( \(refusal, reason) ->
+                        refused refusal >>= \case
+                            Left (AcquisitionReadFailure failure) ->
+                                namesAll [reason] (Left failure)
+                            other -> fail (show other)
+                    )
+                    [
+                        ( O.RefuseNotCovered
+                            ( O.NotCoveredRefusal
+                                O.OperationProtocolParameters
+                            )
+                        , "OperationProtocolParameters"
+                        )
+                    ,
+                        ( O.RefuseUnavailable
+                            ( O.UnavailableRefusal
+                                "the archive is rebuilding"
+                            )
+                        , "the archive is rebuilding"
+                        )
+                    ]
         it "refuses the genesis point, which names no block" $
             recorded $ \p -> do
                 live <- newIORef True
