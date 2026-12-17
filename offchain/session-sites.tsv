@@ -7,12 +7,13 @@
 # several-reference read. The decisions are described in
 # Singular.Registry.SessionSites.
 #
-# The ledger-provider interface (singular-ledger-provider) and the Koios
-# backend (koios-ledger-provider) are classified here: neither has a suite of
-# its own that runs the census, and the registry suite reads their sources and
-# this table in the same run.
+# The ledger-provider interface (singular-ledger-provider) and the backends
+# (koios-ledger-provider, lockness-ledger-provider) are classified here: none
+# has a suite of its own that runs the census, and the registry suite reads
+# their sources and this table in the same run.
 
 koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs	koiosProvider	construction	1	builds
+lockness-ledger-provider/src/Singular/Provider/Lockness.hs	locknessLedgerProvider	construction	1	builds
 lib/Singular/Registry/Lifecycle.hs	fundingView	update	1	answers-alike	only the answers of address queries are filtered
 singular-ledger-provider/src/Singular/Registry/ChainedView.hs	chainedSession	update	1	carries
 singular-ledger-provider/src/Singular/Registry/ProviderTrace.hs	tracedLedgerProvider	update	1	carries

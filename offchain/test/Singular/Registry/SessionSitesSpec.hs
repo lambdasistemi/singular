@@ -255,6 +255,7 @@ spec = describe "every place that sets a session's exact read" $ do
                     [ "offchain"
                     , "offchain/singular-ledger-provider"
                     , "offchain/koios-ledger-provider"
+                    , "offchain/lockness-ledger-provider"
                     , "conformance"
                     ]
               , required `notElem` packages
