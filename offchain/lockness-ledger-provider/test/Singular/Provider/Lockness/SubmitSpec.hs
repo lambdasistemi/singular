@@ -76,12 +76,23 @@ spec = describe "submission" $ do
             `shouldReturn` ( SubmitAccepted (txIdTx (signedTx signed))
                            , [sent]
                            )
-    it "is uncertain when another transaction is named" $ do
-        (result, _) <-
+    it "is uncertain when another transaction is named, sent once" $ do
+        (result, sends) <-
             submitting
                 (L.Submitted (O.TxId (BS.replicate 32 7)))
                 submit
         result `shouldSatisfy` isUncertain
+        sends `shouldBe` [sent]
+    it "is uncertain when the send fails, sent once" $ do
+        seen <- newIORef []
+        let submitter = L.Submitter $ \bytes -> do
+                modifyIORef' seen (L.signedTransactionBytes bytes :)
+                fail "the connection dropped"
+        result <-
+            withRecordedProvider recordings $ \p ->
+                submit (adapter p submitter)
+        result `shouldSatisfy` isUncertain
+        readIORef seen `shouldReturn` [sent]
     it "refuses with the node's verdict" $
         submitting (L.Rejected "BadInputsUTxO") submit
             `shouldReturn` (SubmitRefused "BadInputsUTxO", [sent])
@@ -104,18 +115,23 @@ spec = describe "submission" $ do
                 , recPath r == "/submittx"
                 ]
         length recordedRefusal `shouldBe` 1
+        sends <- newIORef (0 :: Int)
         withRecordedKoios (recordedRefusal <> recordings) $ \url -> do
             submitter <-
                 koiosSubmitter
                     (defaultConfig preprod url){configPageSize = 20}
                     >>= either (fail . Text.unpack) pure
+            let counting = L.Submitter $ \bytes -> do
+                    modifyIORef' sends (+ 1)
+                    L.submitTx submitter bytes
             withRecordedProvider recordings $ \p ->
-                submit (adapter p submitter) >>= \case
+                submit (adapter p counting) >>= \case
                     SubmitRefused verdict ->
                         verdict
                             `shouldSatisfy` Text.isInfixOf
                                 "TxCmdTxSubmitValidationError"
                     other -> fail (show other)
+        readIORef sends `shouldReturn` 1
   where
     bytesOf :: SignedTx -> BS.ByteString
     bytesOf =

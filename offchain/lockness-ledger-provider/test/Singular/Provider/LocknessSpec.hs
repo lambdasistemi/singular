@@ -15,7 +15,7 @@ import Cardano.Ledger.Api.Tx.Out (addrTxOutL)
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
-import Control.Monad (void)
+import Control.Monad (forM_, void)
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -118,35 +118,50 @@ spec = do
                     `shouldReturn` Left (MissingOutput reference)
         it "composes queries as their union and intersection" $
             recorded $ \p -> do
-                [(input, _)] <- entries "outputs-input-9c82.json"
-                [(other, _)] <- entries "outputs-input-e8f6.json"
-                union <- entries "outputs-anyof-input-ref.json"
+                input <- entries "outputs-input-9c82.json"
+                other <- entries "outputs-input-e8f6.json"
+                token <- entries "outputs-asset-bb41.json"
+                policy <- entries "outputs-policy-8ac9.json"
+                (asked, apart) <- case (input, other) of
+                    ([(one, _)], [(two, _)]) -> pure (one, two)
+                    _ -> fail "one reference each expected"
+                let held = HoldingAsset registryToken
+                    either' a b = sortOn fst (a <> b)
+                -- a union that neither operand answers alone
+                length (either' input token) `shouldBe` 2
+                outputsOf (AnyOf (AtTxIn asked :| [held])) p
+                    `shouldReturn` Right (either' input token)
                 outputsOf
                     ( AnyOf
-                        ( AtTxIn input
-                            :| [CarryingReferenceScript scriptC05d]
-                        )
+                        (CarryingReferenceScript scriptC05d :| [held])
                     )
                     p
-                    `shouldReturn` Right union
-                both <- entries "outputs-allof-input-ref.json"
+                    `shouldReturn` Right (either' input token)
+                -- an intersection smaller than its first operand
+                length policy `shouldBe` 2
+                length token `shouldBe` 1
+                outputsOf
+                    (AllOf (HoldingPolicy policy8ac9 :| [held]))
+                    p
+                    `shouldReturn` Right token
+                -- operands with nothing in common
                 outputsOf
                     ( AllOf
-                        ( AtTxIn other
+                        ( AtTxIn asked
                             :| [CarryingReferenceScript scriptA93d]
                         )
                     )
                     p
-                    `shouldReturn` Right both
-                shared <- entries "outputs-allof-asset-policy.json"
+                    `shouldReturn` Right []
+                -- and one that keeps what both name
                 outputsOf
                     ( AllOf
-                        ( HoldingAsset registryToken
-                            :| [HoldingPolicy policy8ac9]
+                        ( AtTxIn apart
+                            :| [CarryingReferenceScript scriptA93d]
                         )
                     )
                     p
-                    `shouldReturn` Right shared
+                    `shouldReturn` Right other
         it "answers several references once, live or missing" $
             recorded $ \p -> do
                 [first'] <- entries "outputs-input-9c82.json"
@@ -446,6 +461,19 @@ spec = do
                     >>= (`shouldBe` released)
                 answered' (tipObservation session)
                     >>= (`shouldBe` released)
+                answered' (servedNetwork session)
+                    >>= (`shouldBe` released)
+                answered' (scriptRegistered session registeredScript)
+                    >>= (`shouldBe` released)
+                answered' (mintRecord session mintedAsset)
+                    >>= (`shouldBe` released)
+                answered' (inclusion session [])
+                    >>= (`shouldBe` released)
+                input <- entries "outputs-input-9c82.json"
+                forM_ input $ \(reference, _) ->
+                    answered'
+                        (referencedOutputs session (reference :| []))
+                        >>= (`shouldBe` released)
   where
     answered' action = void <$> action
     txIdOf (TxIn key _) = key
