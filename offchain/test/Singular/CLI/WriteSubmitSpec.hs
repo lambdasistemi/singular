@@ -1,4 +1,3 @@
-{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
@@ -16,13 +15,6 @@ ends as.
 -}
 module Singular.CLI.WriteSubmitSpec (spec) where
 
-import Cardano.Crypto.Hash.Class (hashToBytes)
-import Cardano.Ledger.Api.Tx (mkBasicTx, txIdTx)
-import Cardano.Ledger.Api.Tx.Body (mkBasicTxBody)
-import Cardano.Ledger.Hashes (extractHash)
-import Cardano.Ledger.TxIn (TxId (..))
-import Cardano.Tx.Ledger (ConwayTx)
-import Cardano.Wallet.Tools.Wallet.Backend qualified as Lib
 import Cardano.Wallet.Tools.Wallet.Receipt
     ( Entry (..)
     , How (..)
@@ -31,8 +23,6 @@ import Cardano.Wallet.Tools.Wallet.Receipt
     )
 import Data.Aeson (Value, object, (.=))
 import Data.ByteString qualified as BS
-import Lockness.Seam.Objects qualified as O
-import Lockness.Submit qualified as L
 import System.Exit (ExitCode (..))
 import Test.Hspec
 
@@ -41,12 +31,6 @@ import Singular.CLI.WriteSubmit
     ( endingClass
     , submissionOf
     )
-import Singular.Registry.LedgerProvider (SubmitResult (..))
-import Singular.Registry.LibrarySubmit
-    ( libraryProvider
-    , submitResultOf
-    )
-import Singular.Registry.ProviderSettings (ProviderSettings (..))
 
 identity :: BS.ByteString
 identity = BS.replicate 32 0xab
@@ -54,9 +38,9 @@ identity = BS.replicate 32 0xab
 point :: Point
 point = Point 1234 (BS.replicate 32 0xcd) 3
 
--- | Both halves of the seam: the receipt entries, and the submitter's answers.
+-- | The receipt entries and the class a write ends as.
 spec :: Spec
-spec = receiptSpec >> submitResultSpec
+spec = receiptSpec
 
 receiptSpec :: Spec
 receiptSpec = describe "a registry write's submissions are the library's receipt" $ do
@@ -99,20 +83,6 @@ receiptSpec = describe "a registry write's submissions are the library's receipt
                        , Partial
                        , Partial
                        ]
-    it "the write's provider settings are the library's" $
-        libraryProvider
-            ProviderSettings
-                { providerUrl = "http://koios.test/api/v1"
-                , providerMagic = 42
-                , providerTokenFile = Just "/run/token"
-                , providerTimeDirectory = Just "/var/time"
-                }
-            `shouldBe` Lib.ProviderSettings
-                { Lib.koiosUrl = "http://koios.test/api/v1"
-                , Lib.koiosTokenFile = Just "/run/token"
-                , Lib.koiosNetworkTime = Just "/var/time"
-                , Lib.koiosMagic = 42
-                }
   where
     hexIdentity =
         "abababababababababababababababababababababababababababababababab"
@@ -140,31 +110,3 @@ receiptSpec = describe "a registry write's submissions are the library's receipt
             , "how" .= how
             , "claims" .= ([] :: [String])
             ]
-
-{- | What the wallet library's submitter says of one transaction is what a
-registry write's journal reads: a verdict of the ledger is a refusal, an
-accepted transaction is accepted only under its own identity, and any other
-answer is an outcome nobody knows.
--}
-submitResultSpec :: Spec
-submitResultSpec = describe "the answer of the library's submitter" $ do
-    it "names the transaction that was sent: accepted" $
-        submitResultOf own (L.Submitted (O.TxId ownBytes))
-            `shouldBe` SubmitAccepted own
-    it "names another transaction: unknown, never accepted" $
-        submitResultOf own (L.Submitted (O.TxId (BS.replicate 32 0x01)))
-            `shouldSatisfy` \case
-                SubmitUncertain _ -> True
-                _ -> False
-    it
-        "is the ledger's verdict: refused, with the verdict's words, never accepted"
-        $ submitResultOf own (L.Rejected "BadInputsUTxO")
-            `shouldBe` SubmitRefused "BadInputsUTxO"
-    it
-        "is no answer: unknown, with the reason, neither refused nor accepted"
-        $ submitResultOf own (L.NotKnown "connection reset")
-            `shouldBe` SubmitUncertain "connection reset"
-  where
-    own = txIdTx (mkBasicTx mkBasicTxBody :: ConwayTx)
-    TxId ownHash = own
-    ownBytes = hashToBytes (extractHash ownHash)

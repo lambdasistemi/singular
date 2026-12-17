@@ -93,7 +93,7 @@ failWithFields c why fields = throwIO (CommandFailure c why fields)
 
 {- | What a command runs with, composed by the entry point: where it traces, and
 how it opens the provider its caller named, for reads and for writes. The
-packaged command opens Koios ('koiosEnv'); a test opens its own.
+packaged command opens the chain service ('serviceEnv'); a test opens its own.
 -}
 data Env = Env
     { envTracer :: Tracer IO Trace

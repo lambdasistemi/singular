@@ -43,7 +43,7 @@ import Singular.Application.OpenDatum.Help (openDatumProgram)
 import Singular.Application.OpenDatum.Run (runOpenDatum)
 import Singular.CLI.Options (builtinCommand)
 import Singular.CLI.Root (containFailure, standardError)
-import Singular.CLI.Session (Env, koiosEnv)
+import Singular.CLI.Session (Env, serviceEnv)
 import Singular.CLI.Trace (Trace, withTracing)
 import Singular.Registry.Application (Application, neutralApplication)
 import System.Exit (ExitCode (..))
@@ -56,7 +56,7 @@ runOpenDatumSingular
     -> [(String, String)]
     -> [String]
     -> IO ExitCode
-runOpenDatumSingular = runOpenDatumSingularVia koiosEnv
+runOpenDatumSingular = runOpenDatumSingularVia serviceEnv
 
 -- | The same, over the chain provider built from the composed tracer.
 runOpenDatumSingularVia
@@ -115,7 +115,7 @@ runPackagedOpenDatumWith
     -> [String]
     -> [(String, String)]
     -> IO ExitCode
-runPackagedOpenDatumWith = runPackagedOpenDatumVia koiosEnv
+runPackagedOpenDatumWith = runPackagedOpenDatumVia serviceEnv
 
 {- | The packaged open-datum command over the chain provider built from the composed
 tracer: every step of the packaged composition, its standard error taken,

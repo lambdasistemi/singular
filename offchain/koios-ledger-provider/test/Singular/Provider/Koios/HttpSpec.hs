@@ -121,12 +121,7 @@ spec = describe "Koios HTTP transport" $ do
             result <- exchange transport (rawRequest tipRequest)
             calls <- countAt "/tip" <$> logOf
             exchangeWork result
-                `shouldBe` QueryWork
-                    (toInteger calls)
-                    3
-                    ( toInteger
-                        (BS.length "[{\"busy\":true},{\"retry\":true}]" + BS.length tipBody)
-                    )
+                `shouldBe` QueryWork (toInteger calls) 3
             calls `shouldBe` 2
     retrySpec
     pageSpec

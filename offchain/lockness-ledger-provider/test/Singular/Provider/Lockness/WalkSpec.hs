@@ -260,8 +260,8 @@ spec = do
                             )
                             p
                 walk [] unavailable >>= \case
-                    Left (HistoryReadFailure (BackendReadFailure why)) ->
-                        why
+                    Left (HistoryReadFailure (ProviderUnavailable why)) ->
+                        withheldText why
                             `shouldSatisfy` Text.isInfixOf "rebuilding"
                     other -> fail (show (void other))
                 Adapter.tokenPath p otherNetwork registryToken [] >>= \case

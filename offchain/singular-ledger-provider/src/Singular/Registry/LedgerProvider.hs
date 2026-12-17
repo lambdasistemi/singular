@@ -17,6 +17,7 @@ module Singular.Registry.LedgerProvider
     , Acquisition (..)
     , AcquireFailure (..)
     , ReadFailure (..)
+    , WithheldText (..)
     , SubmitResult (..)
     , OutputQuery (..)
     , MintRecord (..)
@@ -92,12 +93,26 @@ data AcquireFailure
 
 instance Exception AcquireFailure
 
+{- | Words that may hold text the chain service sent or a local path. A caller
+reads them; 'show' never writes them, so no receipt or trace made from a
+failure can carry them.
+-}
+newtype WithheldText = WithheldText
+    { withheldText :: Text
+    }
+    deriving stock (Eq)
+
+instance Show WithheldText where
+    show _ = "<not published>"
+
 -- | Read refusals retain the missing/conflicting identity or backend reason.
 data ReadFailure
     = ReleasedSession SessionId
     | MissingOutput TxIn
     | ConflictingOutput TxIn
     | BackendReadFailure Text
+    | -- | the provider refused this read as unavailable, in its own words
+      ProviderUnavailable WithheldText
     | NetworkTimeRefusal NetworkTimeFailure
     deriving stock (Eq, Show)
 

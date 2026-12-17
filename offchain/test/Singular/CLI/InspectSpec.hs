@@ -102,7 +102,7 @@ import Singular.CLI.CommandRunSpec
     )
 import Singular.CLI.Packaged (neutralPackaged)
 import Singular.CLI.Root (runPackagedVia)
-import Singular.CLI.Session (Env (..), koiosEnv)
+import Singular.CLI.Session (Env (..), serviceEnv)
 import Singular.CLI.Trace (Trace)
 import Singular.CLI.Version (releaseTag)
 import Singular.Provider.Koios.Client qualified as Client
@@ -236,8 +236,8 @@ spec = describe "inspect a registry key without a signer" $ do
             field "queryWork" document
                 `shouldBe` Just
                     ( object
-                        [ "reads" .= object ["network" .= work 1 1 13, "asset" .= work 2 3 29]
-                        , "total" .= work 3 4 42
+                        [ "reads" .= object ["network" .= work 1 1, "asset" .= work 2 3]
+                        , "total" .= work 3 4
                         ]
                     )
     it
@@ -492,10 +492,11 @@ spec = describe "inspect a registry key without a signer" $ do
                             , createdLocatorName created
                             , createdConfigurationName created
                             , createdStateName created
+                            , -- the walk of the token's path asks its output again
+                              createdStateName created
                             ]
-                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (4 :: Int))
-                    forM_ ["asset_txs", "tx_info", "tx_cbor"] $ \history ->
-                        callsOf history document `shouldSatisfy` (/= Nothing)
+                    callsOf "outputs" document `shouldBe` Just (toJSON (5 :: Int))
+                    callsOf "transactions" document `shouldSatisfy` (/= Nothing)
                     sessionOf facts
                     case ( lookupsOf (createdActive created) facts
                          , lookupsOf (createdLocatorName created) facts
@@ -529,8 +530,8 @@ spec = describe "inspect a registry key without a signer" $ do
                             , createdConfigurationName created
                             , createdStateName created
                             ]
-                    callsOf "asset_utxos" document `shouldBe` Just (toJSON (4 :: Int))
-                    callsOf "asset_txs" document `shouldBe` Nothing
+                    callsOf "outputs" document `shouldBe` Just (toJSON (4 :: Int))
+                    callsOf "transactions" document `shouldBe` Nothing
                     sessionOf facts
                     case ( lookupsOf (createdActive created) facts
                          , lookupsOf (createdLocatorName created) facts
@@ -552,13 +553,13 @@ spec = describe "inspect a registry key without a signer" $ do
                     field "answer" document `shouldBe` Just (String "unavailable")
                     field "read" document `shouldBe` Just (String "state")
                     let why = reasonOf document
-                    why `shouldSatisfy` T.isInfixOf "asset_utxos"
+                    why `shouldSatisfy` T.isInfixOf "without the requested asset"
                     why
                         `shouldSatisfy` T.isInfixOf
                             (renderOutRef (fst (createdForeign created)))
                     why
                         `shouldNotBe` "the registry's state output was not found"
-                    callsOf "asset_txs" document `shouldBe` Nothing
+                    callsOf "transactions" document `shouldBe` Nothing
                     sessionOf facts
                     case ( lookupsOf (createdActive created) facts
                          , lookupsOf (createdLocatorName created) facts
@@ -571,7 +572,7 @@ spec = describe "inspect a registry key without a signer" $ do
                             factReason state `shouldBe` Nothing
                             let refusal = T.pack (show (factValue state))
                             forM_
-                                [ "asset_utxos"
+                                [ "without the requested asset"
                                 , T.pack (show (renderOutRef (fst (createdForeign created))))
                                 ]
                                 $ \named ->
@@ -661,11 +662,10 @@ spec = describe "inspect a registry key without a signer" $ do
   where
     field key (Object o) = KM.lookup key o
     field _ _ = Nothing
-    work calls rows bytes =
+    work calls rows =
         object
             [ "calls" .= (calls :: Int)
             , "rows" .= (rows :: Int)
-            , "bytes" .= (bytes :: Int)
             ]
 
 withTable :: (ContractTable -> IO a) -> IO a
@@ -823,10 +823,10 @@ withReaderHolding use = withRig $ \rig -> do
                                 )
                             , capTrace =
                                 pure
-                                    [ exchange "raw-builder-fixture" "network" 1 1 13
-                                    , exchange "raw-builder-fixture" "asset" 1 1 11
-                                    , exchange "raw-builder-fixture" "asset" 1 2 18
-                                    , exchange "another-session" "asset" 99 99 99
+                                    [ exchange "raw-builder-fixture" "network" 1 1
+                                    , exchange "raw-builder-fixture" "asset" 1 1
+                                    , exchange "raw-builder-fixture" "asset" 1 2
+                                    , exchange "another-session" "asset" 99 99
                                     ]
                             }
                         )
@@ -845,16 +845,15 @@ withReaderHolding use = withRig $ \rig -> do
             ]
     use line provider identity seen (reference, holding)
   where
-    exchange session call calls rows bytes =
+    exchange session call calls rows =
         object
-            [ "kind" .= ("raw-exchange" :: Text)
+            [ "kind" .= ("operation" :: Text)
             , "session" .= (session :: Text)
             , "call" .= (call :: Text)
             , "work"
                 .= object
                     [ "calls" .= (calls :: Int)
                     , "rows" .= (rows :: Int)
-                    , "bytes" .= (bytes :: Int)
                     ]
             ]
 
@@ -926,6 +925,7 @@ data Created = Created
     , createdConfigurationName :: AssetName
     , createdStateName :: AssetName
     , createdSeed :: (TxIn, TxOut ConwayEra)
+    , createdFunding :: ConwayTx
     , createdGenesis :: ConwayTx
     , createdState :: (TxIn, TxOut ConwayEra)
     , createdLocator :: (TxIn, TxOut ConwayEra)
@@ -942,7 +942,18 @@ withCreated use = do
     identity <- case applicationRows table of
         one : _ -> pure one
         [] -> fail "packaged release table has no application"
-    seed <- either fail pure (parseOutRef (T.replicate 64 "a" <> "#0"))
+    origin <- either fail pure (parseOutRef (T.replicate 64 "a" <> "#0"))
+    -- the seed is an output of a transaction the service holds: a walk
+    -- resolves every input of the transactions on a token's path
+    let paid =
+            mkBasicTxOut payer (MaryValue (Coin 10000000) (MultiAsset Map.empty))
+        funding =
+            mkBasicTx
+                ( mkBasicTxBody
+                    & inputsTxBodyL .~ Set.singleton origin
+                    & outputsTxBodyL .~ StrictSeq.singleton paid
+                )
+        seed = TxIn (txIdTx funding) (TxIx 0)
     let registry =
             RegistryIdentity
                 (StatePolicyId (appliedStatePolicy identity))
@@ -997,14 +1008,13 @@ withCreated use = do
             mkBasicTxOut stateAddress (holding active)
                 & datumTxOutL
                     .~ mkInlineDatum (stateDatum emptyRoot)
-        seedOut =
-            mkBasicTxOut payer (MaryValue (Coin 10000000) (MultiAsset Map.empty))
         genesis =
             mkBasicTx
                 ( mkBasicTxBody
                     & inputsTxBodyL .~ Set.singleton seed
                     & outputsTxBodyL
-                        .~ StrictSeq.fromList [stateOut, locatorOut, configurationOut]
+                        .~ StrictSeq.fromList
+                            [stateOut, locatorOut, configurationOut, foreignOut]
                     & mintTxBodyL
                         .~ MultiAsset
                             ( Map.fromList
@@ -1036,7 +1046,8 @@ withCreated use = do
             , createdLocatorName = locatorName
             , createdConfigurationName = configurationName
             , createdStateName = stateName
-            , createdSeed = (seed, seedOut)
+            , createdSeed = (seed, paid)
+            , createdFunding = funding
             , createdGenesis = genesis
             , createdState = (TxIn created (TxIx 0), stateOut)
             , createdLocator = (TxIn created (TxIx 1), locatorOut)
@@ -1072,7 +1083,7 @@ inspectAfter followed served created stateRows = do
     recorded <- newIORef []
     traced <- newIORef []
     let tapped tracer =
-            let env = koiosEnv tracer
+            let env = serviceEnv tracer
             in  env
                     { envReaderReads = \settings use ->
                         envReaderReads env settings $ \caps ->
@@ -1128,7 +1139,12 @@ inspectAfter followed served created stateRows = do
         "/asset_txs" ->
             paged seen [assetTxRow (Wire.txIdHex genesisId) 500 20]
         "/tx_info" -> respond 200 [] (jsonBytes [informed])
-        "/tx_cbor" -> respond 200 [] (jsonBytes [serialized])
+        "/tx_cbor" ->
+            respond 200 [] . jsonBytes $
+                [ serialized tx
+                | tx <- [createdGenesis created, createdFunding created]
+                , Wire.txIdHex (txIdTx tx) `elem` askedHashes seen
+                ]
         _ -> respond 404 [] "none"
     paged seen rows =
         let number name fallback =
@@ -1153,14 +1169,14 @@ inspectAfter followed served created stateRows = do
                     ]
             , "valid_contract" .= True
             ]
-    serialized =
+    serialized tx =
         object
-            [ "tx_hash" .= Wire.txIdHex genesisId
+            [ "tx_hash" .= Wire.txIdHex (txIdTx tx)
+            , "block_hash" .= T.replicate 64 "5"
+            , "absolute_slot" .= (500 :: Int)
             , "cbor"
                 .= TE.decodeUtf8
-                    ( B16.encode
-                        (serialize' (eraProtVerHigh @ConwayEra) (createdGenesis created))
-                    )
+                    (B16.encode (serialize' (eraProtVerHigh @ConwayEra) tx))
             , "valid_contract" .= True
             ]
     resolved pair@(_, output) = case servedRow pair of
@@ -1182,4 +1198,12 @@ askedAssets seen = case decodeStrict' (seenBody seen) of
             | Array pair <- toList entries
             , [String policy, String name] <- [toList pair]
             ]
+    _ -> []
+
+-- | The transaction identities a request body asks for.
+askedHashes :: Seen -> [Text]
+askedHashes seen = case decodeStrict' (seenBody seen) of
+    Just (Object body)
+        | Just (Array hashes) <- KM.lookup "_tx_hashes" body ->
+            [hash | String hash <- toList hashes]
     _ -> []

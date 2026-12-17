@@ -232,7 +232,6 @@ library registry-cli
     , safe-coloured-text
     , singular-registry
     , singular-registry:koios-http
-    , koios-ledger-provider
     , singular-ledger-provider
     , text
     , time
@@ -314,25 +313,22 @@ library koios-http
   visibility:       public
   hs-source-dirs:   koios-http/src
   exposed-modules:
-    Singular.Registry.LibrarySubmit
+    Singular.Registry.LocknessKoios
     Singular.Registry.Runner
+    Singular.Registry.ServiceEvidence
     Singular.Registry.Terminal
 
   build-depends:
     , aeson
     , base                              >=4.14 && <5
     , bytestring
-    , cardano-crypto-class
-    , cardano-ledger-api
-    , cardano-ledger-binary
-    , cardano-ledger-conway
-    , cardano-ledger-core
     , cardano-tx-tools:tx-build
-    , cardano-wallet-tools:wallet
     , contra-tracer
     , haskell-lockness
+    , haskell-lockness:koios
+    , lockness-ledger-provider
+    , base16-bytestring
     , singular-registry
-    , koios-ledger-provider
     , singular-ledger-provider
     , text
 
@@ -536,7 +532,6 @@ test-suite cage-tests
     , cborg
     , containers
     , contra-tracer
-    , haskell-lockness
     , crypton
     , directory
     , filepath

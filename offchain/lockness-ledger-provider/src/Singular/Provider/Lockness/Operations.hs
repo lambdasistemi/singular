@@ -18,12 +18,18 @@ module Singular.Provider.Lockness.Operations
     ) where
 
 import Control.Exception (SomeException, throwIO, try)
+import Data.ByteString (ByteString)
+import Data.ByteString.Base16 qualified as B16
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8)
 import Lockness.Seam.Objects
     ( OperationAnswer (..)
     , Refusal (..)
     )
+import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider (..))
 import Singular.Registry.Trace
     ( ErrorClass (..)
@@ -36,7 +42,7 @@ data Operation = Operation
     { operationName :: Text
     -- ^ The operation's name in the Lockness data format
     , operationRequest :: Text
-    -- ^ The request as asked
+    -- ^ The request: what was asked for, its identities in hexadecimal
     , operationOutcome :: OperationOutcome
     , operationEntries :: Maybe Int
     -- ^ How many entries the answer holds, where it holds a list
@@ -58,7 +64,11 @@ observedProvider :: (Operation -> IO ()) -> Provider -> Provider
 observedProvider record provider =
     Provider
         { providerOutputs =
-            recording "outputs" counted (providerOutputs provider)
+            recordingAs
+                "outputs"
+                (\(O.OutputsRequest _ _ query) -> written query)
+                counted
+                (providerOutputs provider)
         , providerProtocolParameters =
             recording
                 "protocol-parameters"
@@ -82,10 +92,15 @@ observedProvider record provider =
         , providerHistory =
             recording "history" counted (providerHistory provider)
         , providerInclusion =
-            recording "inclusion" counted (providerInclusion provider)
+            recordingAs
+                "inclusion"
+                (\(O.InclusionRequest _ _ ids) -> identities ids)
+                counted
+                (providerInclusion provider)
         , providerTransactions =
-            recording
+            recordingAs
                 "transactions"
+                (\(O.TransactionsRequest _ ids) -> identities ids)
                 counted
                 (providerTransactions provider)
         , providerLineage =
@@ -114,14 +129,22 @@ observedProvider record provider =
         -> (request -> IO (Either Refusal answer))
         -> request
         -> IO (Either Refusal answer)
-    recording name entries ask request = do
+    recording name = recordingAs name (Text.pack . show)
+    recordingAs
+        :: Text
+        -> (request -> Text)
+        -> (answer -> Maybe Int)
+        -> (request -> IO (Either Refusal answer))
+        -> request
+        -> IO (Either Refusal answer)
+    recordingAs name summary entries ask request = do
         elapsed <- startTimer
         let ended outcome count = do
                 millis <- elapsed
                 record $
                     Operation
                         name
-                        (Text.pack (show request))
+                        (summary request)
                         outcome
                         count
                         millis
@@ -144,3 +167,31 @@ refusalName = \case
     RefuseWrongNetwork{} -> "wrong-network"
     RefuseNotCovered{} -> "not-covered"
     RefuseUnavailable{} -> "unavailable"
+
+-- an outputs query as a record writes it
+written :: O.OutputQuery -> Text
+written = \case
+    O.QueryAddress (O.Address bytes) -> "address " <> hex bytes
+    O.QueryAsset (O.Asset (O.PolicyId policy) (O.AssetName name)) ->
+        "asset " <> hex policy <> "." <> hex name
+    O.QueryPolicy (O.PolicyId policy) -> "policy " <> hex policy
+    O.QueryInput (O.TxInput (O.TxId key) index) ->
+        "input " <> hex key <> "#" <> Text.pack (show index)
+    O.QueryReferenceScript (O.ScriptHash script) ->
+        "reference-script " <> hex script
+    O.QueryAnyOf queries -> several "any of" queries
+    O.QueryAllOf queries -> several "all of" queries
+
+several :: Text -> NonEmpty O.OutputQuery -> Text
+several how queries =
+    how
+        <> " ("
+        <> Text.intercalate ", " (map written (toList queries))
+        <> ")"
+
+identities :: NonEmpty O.TxId -> Text
+identities ids =
+    Text.unwords [hex key | O.TxId key <- toList ids]
+
+hex :: ByteString -> Text
+hex = decodeUtf8 . B16.encode

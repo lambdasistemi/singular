@@ -211,9 +211,11 @@ spec = aroundAll withSource $ do
                     outputFacts = filter (isOutputQuery . factQuery) confirmationFacts
                     exactFacts = filter ((== "Unverified") . factVerdict) outputFacts
                     transactionReads =
-                        [ fields
+                        [ request
                         | Object fields <- drop (length traceBefore) traceAfter
-                        , KeyMap.lookup "call" fields == Just (String "tx_info")
+                        , KeyMap.lookup "call" fields == Just (String "outputs")
+                        , Just (String request) <- [KeyMap.lookup "request" fields]
+                        , "input " `Text.isPrefixOf` request
                         ]
                 shouldSatisfy outputFacts (not . null)
                 shouldBe
@@ -225,17 +227,10 @@ spec = aroundAll withSource $ do
                     shouldBe (factReason fact) (Just "NoVerifierConfigured")
                     shouldBe (factWitnessPresent fact) False
                 -- The adapter may query the resolved address to establish
-                -- unspentness. Its transaction lookup still names this body.
+                -- unspentness. Its lookup of the output still names this body.
                 shouldSatisfy transactionReads (not . null)
-                forM_ transactionReads $ \fields ->
-                    case KeyMap.lookup "body" fields of
-                        Just (Object request) -> case KeyMap.lookup "value" request of
-                            Just (Object document) ->
-                                shouldBe
-                                    (KeyMap.lookup "_tx_hashes" document)
-                                    (Just (toJSON [txIdHex (txIdTx body)]))
-                            _ -> fail "confirmation tx_info request lacks its JSON document"
-                        _ -> fail "confirmation tx_info request lacks its body"
+                forM_ transactionReads $ \request ->
+                    shouldBe request ("input " <> txIdHex (txIdTx body) <> "#0")
                 withPrivateConnection socket $ \oracle ->
                     Services.withLatest (capReads caps) $ \session -> do
                         actual <- Services.outputsAt session (walletAddr wallet)

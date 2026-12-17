@@ -66,9 +66,9 @@ import Singular.CLI.Packaged
 import Singular.CLI.Root (runPackagedVia)
 import Singular.CLI.Session
     ( Env (..)
-    , koiosEnv
     , openSigner
     , openWriteSigner
+    , serviceEnv
     , walletOfOpenedKey
     )
 import Singular.CLI.Sources (noSources)
@@ -190,7 +190,7 @@ run app environment args = do
     (code, out, err) <-
         captured
             ( runPackagedVia
-                (\tracer -> (koiosEnv tracer){envSource = "in-memory"})
+                (\tracer -> (serviceEnv tracer){envSource = "in-memory"})
                 app
                 (pure (Just stderr))
                 args

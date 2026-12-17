@@ -370,7 +370,8 @@ and payload, or identifies pending termination. Both retain the authenticated
 state requirement for absence and every neutral refusal.
 
 Human text is the default; `--json` selects one JSON object. `--query-work`
-adds measured calls, rows and bytes per provider read and in total. Answers
+adds the provider calls and answered rows per read and in total; bytes and
+attempts are not measured. Answers
 exit 0, unavailable reads exit 1, and refused evidence or invalid command lines
 exit 2. See [reading a key](singular-node.md#reading-a-key) for settings,
 classification order, refusal reasons and measurement limits.

@@ -29,12 +29,14 @@ import Singular.Registry.LedgerProvider
     , ChainPoint
     , Network (..)
     , ReadFailure (..)
+    , WithheldText (..)
     )
 
 -- | A refused read of the session of this identity.
 readFailure :: SessionId -> ReadRefusal -> ReadFailure
 readFailure session = \case
     Refused (O.RefuseUnavailablePoint _) -> ReleasedSession session
+    Refused refusal -> failureOf refusal
     refusal -> BackendReadFailure (reasonOf refusal)
 
 -- | A provider that refused to be acquired, at the named point if any.
@@ -66,7 +68,15 @@ refusedAcquiring point = \case
         | Just named <- point -> PointNotSupported named
     O.RefuseWrongNetwork (O.WrongNetworkRefusal asked served) ->
         WrongNetwork (singular served) (singular asked)
-    refusal -> profileFailure (words' refusal)
+    refusal -> AcquisitionReadFailure (failureOf refusal)
+
+-- a refused read as a failure; an unavailable provider's words may hold
+-- what the service sent, so they are withheld from whatever is written
+failureOf :: O.Refusal -> ReadFailure
+failureOf = \case
+    O.RefuseUnavailable (O.UnavailableRefusal reason) ->
+        ProviderUnavailable (WithheldText reason)
+    refusal -> BackendReadFailure (words' refusal)
 
 singular :: O.Network -> Network
 singular (O.Network magic) = Network (fromIntegral magic)

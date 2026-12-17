@@ -127,32 +127,33 @@ data Query = Query
     }
     deriving stock (Eq, Show, Data)
 
--- | Work actually observed at the provider transport, including each page.
+{- | The work of a read as the provider interface shows it: the calls made
+and the entries they answered. Bytes on the wire and attempts are not
+observable through the interface.
+-}
 data QueryWork = QueryWork
     { workCalls :: Integer
     , workRows :: Integer
-    , workBytes :: Integer
     }
     deriving stock (Eq, Show, Data)
 
 instance Semigroup QueryWork where
-    QueryWork ac ar ab <> QueryWork bc br bb = QueryWork (ac + bc) (ar + br) (ab + bb)
+    QueryWork ac ar <> QueryWork bc br = QueryWork (ac + bc) (ar + br)
 
 instance Monoid QueryWork where
-    mempty = QueryWork 0 0 0
+    mempty = QueryWork 0 0
 
 instance ToJSON QueryWork where
     toJSON work =
         object
             [ "calls" .= workCalls work
             , "rows" .= workRows work
-            , "bytes" .= workBytes work
             ]
 
 instance FromJSON QueryWork where
     parseJSON = withObject "query work" $ \o -> do
-        work <- QueryWork <$> o .: "calls" <*> o .: "rows" <*> o .: "bytes"
-        if all (>= 0) [workCalls work, workRows work, workBytes work]
+        work <- QueryWork <$> o .: "calls" <*> o .: "rows"
+        if all (>= 0) [workCalls work, workRows work]
             then pure work
             else fail "query work cannot be negative"
 

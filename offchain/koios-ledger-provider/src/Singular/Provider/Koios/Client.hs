@@ -101,7 +101,6 @@ module Singular.Provider.Koios.Client
 import Data.Aeson (Value (..), decodeStrict')
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as BS
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Foldable (toList)
 import Data.List (find)
@@ -254,21 +253,20 @@ data Exchange = Exchange
 singleExchange :: Either NoAnswer Answer -> Exchange
 singleExchange result = Exchange 1 result (answerWork result)
 
-{- | One transport attempt's received work. Bytes count complete response
-bodies, without headers; rows count JSON array entries, or one JSON object
-or scalar. A malformed body retains its bytes and has zero decoded rows.
-An attempt without a complete answer has zero rows and bytes and still counts
-its call.
+{- | One transport attempt's received work: rows count JSON array entries, or
+one JSON object or scalar. A malformed body, or an attempt without a
+complete answer, has no rows and still counts its call.
 -}
 answerWork :: Either NoAnswer Answer -> QueryWork
-answerWork result = QueryWork 1 rows bytes
+answerWork result = QueryWork 1 rows
   where
-    (rows, bytes) = case result of
-        Left _ -> (0, 0)
+    rows = case result of
+        Left _ -> 0
         Right response ->
-            let body = answerBody response
-                count = maybe 0 (toInteger . rowCount) (decodeStrict' body)
-            in  (count, toInteger (BS.length body))
+            maybe
+                0
+                (toInteger . rowCount)
+                (decodeStrict' (answerBody response))
 
 -- | One request to one raw answer, in any monad.
 newtype Transport m = Transport

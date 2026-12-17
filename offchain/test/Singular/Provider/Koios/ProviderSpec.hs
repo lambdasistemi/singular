@@ -630,11 +630,6 @@ spec = describe "Koios ledger provider constructor" $ do
                     | Object fields <- logged
                     , KM.lookup "query" fields == Just (String "address_utxos")
                     ]
-                bodySize offset = case Client.exchangeResult (pageAnswer rows offset 2) of
-                    Right response -> BS.length (Client.answerBody response)
-                    Left _ -> error "page fixture has no answer"
-            map (KM.lookup "bytes") measured
-                `shouldBe` map (Just . toJSON . bodySize) [0, 2]
             map (KM.lookup "calls") measured
                 `shouldBe` replicate 2 (Just (toJSON (1 :: Int)))
             let identities = [identity | q <- pages, Just identity <- [querySession q]]
@@ -644,8 +639,6 @@ spec = describe "Koios ledger provider constructor" $ do
                         summary = sessionQueryWork identity (observed <> unrelated)
                     workCalls (totalWork summary) `shouldBe` 2
                     workRows (totalWork summary) `shouldBe` 3
-                    workBytes (totalWork summary)
-                        `shouldBe` toInteger (sum (map bodySize [0, 2]))
                     Map.keys (perReadWork summary) `shouldBe` ["address_utxos"]
                     totalWork summary `shouldBe` fold (perReadWork summary)
                 [] -> expectationFailure "paged exchanges have no session identity"

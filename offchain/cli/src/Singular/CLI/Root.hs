@@ -57,7 +57,7 @@ import Singular.CLI.Packaged
     , readPackaged
     , runInvocation
     )
-import Singular.CLI.Session (Env, koiosEnv)
+import Singular.CLI.Session (Env, serviceEnv)
 import Singular.CLI.Trace (Trace, withTracing)
 import Singular.CLI.WalletMount (runWalletTree)
 import System.Exit (ExitCode (..))
@@ -79,7 +79,7 @@ runSingular
     -> [(String, String)]
     -> [String]
     -> IO ExitCode
-runSingular = runSingularVia koiosEnv
+runSingular = runSingularVia serviceEnv
 
 -- | The same, over the chain provider built from the composed tracer.
 runSingularVia
@@ -167,7 +167,7 @@ runPackagedWith
     -> [String]
     -> [(String, String)]
     -> IO ExitCode
-runPackagedWith = runPackagedVia koiosEnv
+runPackagedWith = runPackagedVia serviceEnv
 
 {- | The packaged command over the chain provider built from the composed
 tracer: every step of the packaged composition, its standard error taken,

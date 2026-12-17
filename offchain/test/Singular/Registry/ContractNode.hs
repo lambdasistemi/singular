@@ -102,7 +102,7 @@ import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
-import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Text.Encoding (decodeUtf8)
 import Data.Unique (hashUnique, newUnique)
 import Lens.Micro ((&), (.~), (^.))
 import Ouroboros.Consensus.Cardano.Block
@@ -505,7 +505,7 @@ phaseLogOnDevnet =
                                     facts <- capFacts caps
                                     pure (answer, trace, facts)
                             shouldSatisfy answer (not . null)
-                            checkExtent path trace facts "cli_protocol_params"
+                            checkExtent path trace facts "protocol-parameters"
             it
                 "the shipping key-free reader reconciles every raw time and parameter query and released Unbound scope with its trace"
                 $ withGenerated
@@ -540,7 +540,7 @@ phaseLogOnDevnet =
                 rawRead
                 [ row
                 | Object row <- trace
-                , KeyMap.lookup "kind" row == Just (String "raw-exchange")
+                , KeyMap.lookup "kind" row == Just (String "operation")
                     || KeyMap.lookup "kind" row == Just (String "raw-time")
                 ]
         shouldSatisfy expected (not . null)
@@ -623,20 +623,11 @@ phaseLogOnDevnet =
         identity <- requiredText "session" row
         query <- case KeyMap.lookup "kind" row of
             Just (String "raw-time") -> pure "network-time"
-            Just (String "raw-exchange") -> requiredText "call" row
+            Just (String "operation") -> requiredText "call" row
             _ -> fail "the trace row is not an actual successful raw read"
-        size <- case KeyMap.lookup "kind" row of
-            Just (String "raw-time") -> pure Nothing
-            _ -> case KeyMap.lookup "result" row of
-                Just (Object result) -> do
-                    body <- requiredText "bodyHex" result
-                    bytes <- either fail pure (B16.decode (encodeUtf8 body))
-                    value <- either fail pure (eitherDecodeStrict' bytes)
-                    pure
-                        ( Just
-                            (case value of Array entries -> fromIntegral (length entries); _ -> 1)
-                        )
-                _ -> fail "raw exchange lacks its answer"
+        let size = case KeyMap.lookup "entries" row of
+                Just (Number entries) -> Just (truncate entries)
+                _ -> Nothing
         pure (Just identity, Just query, size)
 
 -- | The payment key hash of a wallet, read from its enterprise address.

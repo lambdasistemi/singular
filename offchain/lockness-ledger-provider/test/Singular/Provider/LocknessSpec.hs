@@ -57,6 +57,7 @@ import Test.Hspec
     , it
     , runIO
     , shouldBe
+    , shouldNotSatisfy
     , shouldReturn
     , shouldSatisfy
     )
@@ -654,7 +655,7 @@ spec = do
                 map fst operations
                     `shouldSatisfy` all (== identity)
                 map (operationRequest . snd) (named "outputs" operations)
-                    `shouldSatisfy` all (Text.isInfixOf "QueryAsset")
+                    `shouldSatisfy` all (Text.isPrefixOf "asset ")
         it "names the refusal of an operation" $
             recorded $ \p -> do
                 let refusal =
@@ -782,13 +783,19 @@ spec = do
             }
     namesAll :: [Text] -> Either ReadFailure () -> IO ()
     namesAll words' = \case
-        Left (BackendReadFailure reason) ->
-            mapM_
-                ( \w ->
-                    reason `shouldSatisfy` Text.isInfixOf w
-                )
-                words'
+        Left (BackendReadFailure reason) -> named reason
+        -- the provider's words reach the caller and are never written
+        Left failure@(ProviderUnavailable (WithheldText reason)) -> do
+            named reason
+            forM_ words' $ \w ->
+                Text.pack (show failure)
+                    `shouldNotSatisfy` Text.isInfixOf w
         other -> fail ("not a backend failure: " <> show other)
+      where
+        named reason =
+            mapM_
+                (\w -> reason `shouldSatisfy` Text.isInfixOf w)
+                words'
 
 -- | A read of each state capability.
 stateReads :: Session w IO -> IO ()

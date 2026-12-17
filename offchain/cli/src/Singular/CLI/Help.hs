@@ -217,7 +217,7 @@ inspectLeaf =
                     , Takes
                         ( switch'
                             "--query-work"
-                            "Report provider calls, rows and bytes per read and in total."
+                            "Report provider calls and answered rows per read and in total."
                         )
                     , tracingShape
                     ]
