@@ -24,8 +24,11 @@ module Singular.Provider.Lockness
     , tokenPath
     ) where
 
+import Cardano.Ledger.Api.Tx (txIdTx)
 import Cardano.Ledger.Api.Tx.Out (TxOut, valueTxOutL)
+import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Mary.Value
     ( MaryValue (..)
     , MultiAsset (..)
@@ -33,7 +36,14 @@ import Cardano.Ledger.Mary.Value
     )
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
-import Control.Exception (finally)
+import Control.Exception
+    ( SomeAsyncException (..)
+    , SomeException
+    , finally
+    , fromException
+    , throwIO
+    , try
+    )
 import Control.Monad (foldM)
 import Control.Monad.Except
     ( ExceptT (..)
@@ -51,6 +61,8 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8With)
+import Data.Text.Encoding.Error (lenientDecode)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Unique (hashUnique, newUnique)
@@ -67,6 +79,7 @@ import Lockness.Seam.Reader
     )
 import Lockness.Seam.Reader qualified as R
 import Lockness.Submit (Submitter)
+import Lockness.Submit qualified as L
 import Singular.Provider.Lockness.Convert
 import Singular.Provider.Lockness.Parameters (ledgerParameters)
 import Singular.Provider.Lockness.Refusal
@@ -82,6 +95,7 @@ import Singular.Registry.NetworkTime
     ( NetworkTime
     , validateNetworkTime
     )
+import Singular.Registry.Signing (SignedTx, signedTx)
 
 import Singular.Registry.TimeSource (TimeSource (..))
 
@@ -96,7 +110,7 @@ locknessLedgerProvider
     -> Provider
     -> Submitter
     -> LedgerProvider NoWitness IO
-locknessLedgerProvider configured loadSource provider _ =
+locknessLedgerProvider configured loadSource provider submitter =
     LedgerProvider
         { acquire = \requested action -> case requested of
             Latest network ->
@@ -107,7 +121,10 @@ locknessLedgerProvider configured loadSource provider _ =
                     Genesis -> pure (Left (PointNotSupported point))
                     At slot hash ->
                         acquireAt (Just (slot, hash)) action
-        , submitTx = \_ _ -> pure (SubmitFailed "not implemented")
+        , submitTx = \network signed ->
+            if network == configured
+                then submit submitter signed
+                else pure (SubmitWrongNetwork configured network)
         }
   where
     serving
@@ -441,6 +458,31 @@ networkContext (Network magic) loaded = do
     first
         NetworkTimeRefusal
         (validateNetworkTime magic manifest genesis eras)
+
+{- | The signed bytes go to the submitter once. An interrupted or failed send
+leaves the outcome unknown, never refused.
+-}
+submit :: Submitter -> SignedTx -> IO SubmitResult
+submit submitter signed = do
+    let transaction = signedTx signed
+        own = txIdTx transaction
+        bytes = serialize' (eraProtVerHigh @ConwayEra) transaction
+    sent <-
+        try (L.submitTx submitter (L.SignedTransaction bytes))
+    case sent of
+        Left (e :: SomeException)
+            | Just (SomeAsyncException _) <- fromException e -> throwIO e
+            | otherwise ->
+                pure . SubmitUncertain $
+                    "the submission failed: " <> Text.pack (show e)
+        Right (L.Submitted named)
+            | named == toTxId own -> pure (SubmitAccepted own)
+            | otherwise ->
+                pure . SubmitUncertain $
+                    "the provider named another transaction than the one sent"
+        Right (L.Rejected verdict) ->
+            pure (SubmitRefused (decodeUtf8With lenientDecode verdict))
+        Right (L.NotKnown reason) -> pure (SubmitUncertain reason)
 
 {- | The walk of the token from its live output, at the tip, back to the
 newest of the checkpoints on its path or to its mint, each step's outputs
