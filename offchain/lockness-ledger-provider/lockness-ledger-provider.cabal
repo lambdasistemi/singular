@@ -40,7 +40,9 @@ library
   import:           warnings
   default-language: GHC2021
   hs-source-dirs:   src
-  exposed-modules:  Singular.Provider.Lockness
+  exposed-modules:
+    Singular.Provider.Lockness
+    Singular.Provider.Lockness.Operations
   other-modules:
     Singular.Provider.Lockness.Convert
     Singular.Provider.Lockness.Parameters

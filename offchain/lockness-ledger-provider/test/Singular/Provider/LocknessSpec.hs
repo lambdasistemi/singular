@@ -15,6 +15,7 @@ import Cardano.Ledger.Api.Tx.Out (addrTxOutL)
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
+import Control.Exception (IOException, try)
 import Control.Monad (forM_, void)
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
@@ -22,7 +23,8 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (parseEither)
 import Data.ByteString qualified as BS
-import Data.IORef (newIORef, writeIORef)
+import Data.Either (isLeft)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
@@ -33,6 +35,7 @@ import Lens.Micro ((^.))
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider (..))
 import Singular.Provider.Lockness.Fixtures
+import Singular.Provider.Lockness.Operations
 import Singular.Provider.Lockness.Providers
 import Singular.Provider.Lockness.Recorded
 import Singular.Registry.Evidence
@@ -575,6 +578,92 @@ spec = do
                         ( HistoryReadFailure
                             (ReleasedSession (sessionId session))
                         )
+
+    describe "the record of provider operations" $ do
+        let observed provider use = do
+                seen <- newIORef []
+                let note identity operation =
+                        modifyIORef' seen ((identity, operation) :)
+                    adapted = observedAdapter note provider
+                result <- use adapted
+                operations <- reverse <$> readIORef seen
+                pure (result, operations)
+            summary operation =
+                ( operationName operation
+                , operationOutcome operation
+                , operationEntries operation
+                )
+            named name =
+                filter ((== name) . operationName . snd)
+        it "has one entry per operation, with its answered entries" $
+            recorded $ \p -> do
+                (identity, operations) <- observed p $ \adapted ->
+                    acquire
+                        adapted
+                        (Latest network)
+                        ( \session -> do
+                            void (outputs session (HoldingAsset registryToken))
+                            void (tipObservation session)
+                            pure (sessionId session)
+                        )
+                        >>= either (fail . show) pure
+                map (summary . snd) (named "outputs" operations)
+                    `shouldBe` [("outputs", OperationAnswered, Just 1)]
+                map (summary . snd) (named "tip" operations)
+                    `shouldBe` [("tip", OperationAnswered, Nothing)]
+                map fst operations
+                    `shouldSatisfy` all (== identity)
+                map (operationRequest . snd) (named "outputs" operations)
+                    `shouldSatisfy` all (Text.isInfixOf "QueryAsset")
+        it "names the refusal of an operation" $
+            recorded $ \p -> do
+                let refusal =
+                        O.RefuseUnavailable
+                            (O.UnavailableRefusal "the archive is rebuilding")
+                ((), operations) <-
+                    observed (refusing refusal p) $ \adapted ->
+                        acquire
+                            adapted
+                            (Latest network)
+                            (void . tipObservation)
+                            >>= either (fail . show) pure
+                map (summary . snd) (named "tip" operations)
+                    `shouldBe` [
+                                   ( "tip"
+                                   , OperationRefused "unavailable"
+                                   , Nothing
+                                   )
+                               ]
+        it "records an operation that threw and lets it throw" $
+            recorded $ \p -> do
+                let failing =
+                        p{providerTip = \_ -> ioError (userError "cut off")}
+                (thrown, operations) <- observed failing $ \adapted ->
+                    try @IOException $
+                        acquire adapted (Latest network) $ \session ->
+                            void (tipObservation session)
+                void thrown `shouldSatisfy` isLeft
+                map (summary . snd) (named "tip" operations)
+                    `shouldBe` [
+                                   ( "tip"
+                                   , OperationFailed "IOException"
+                                   , Nothing
+                                   )
+                               ]
+        it "records the walk of a token's path under its session" $
+            recorded $ \p -> do
+                (identity, operations) <- observed p $ \adapted ->
+                    acquire
+                        adapted
+                        (Latest network)
+                        ( \session -> do
+                            void (tokenPath session registryToken [])
+                            pure (sessionId session)
+                        )
+                        >>= either (fail . show) pure
+                let walked = named "transactions" operations
+                walked `shouldSatisfy` (not . null)
+                map fst walked `shouldSatisfy` all (== identity)
 
     describe "a session after its scope" $
         it "refuses every read as released" $

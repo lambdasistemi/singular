@@ -11,6 +11,7 @@ module Singular.Provider.Lockness.Fixtures
     , otherNetwork
     , noSubmitter
     , adapter
+    , observedAdapter
     , withAdapter
     , withSession
     , fact
@@ -50,7 +51,11 @@ import Data.Vector qualified as V
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider)
 import Lockness.Submit (Submitter (..))
-import Singular.Provider.Lockness (locknessLedgerProvider)
+import Singular.Provider.Lockness
+    ( locknessLedgerProvider
+    , locknessLedgerProviderObserved
+    )
+import Singular.Provider.Lockness.Operations (Operation)
 import Singular.Provider.Lockness.Recorded
     ( Recording
     , expectedJson
@@ -59,7 +64,11 @@ import Singular.Provider.Lockness.Recorded
     , txIn
     , unhex
     )
-import Singular.Registry.Evidence (Evidenced (..), NoWitness)
+import Singular.Registry.Evidence
+    ( Evidenced (..)
+    , NoWitness
+    , SessionId
+    )
 import Singular.Registry.LedgerProvider
     ( Acquisition (..)
     , Asset
@@ -82,6 +91,19 @@ noSubmitter = Submitter (const (fail "no submission in this case"))
 adapter :: Provider -> Submitter -> LedgerProvider NoWitness IO
 adapter =
     locknessLedgerProvider network (loadPinnedSource 1 Nothing)
+
+-- | The adapter reporting each operation it asks of the provider.
+observedAdapter
+    :: (SessionId -> Operation -> IO ())
+    -> Provider
+    -> LedgerProvider NoWitness IO
+observedAdapter note provider =
+    locknessLedgerProviderObserved
+        note
+        network
+        (loadPinnedSource 1 Nothing)
+        provider
+        noSubmitter
 
 withAdapter
     :: Provider -> (LedgerProvider NoWitness IO -> IO a) -> IO a

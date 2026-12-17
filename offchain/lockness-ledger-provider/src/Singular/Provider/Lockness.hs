@@ -22,6 +22,7 @@ as not registered: the adapter passes haskell-lockness's answer through.
 -}
 module Singular.Provider.Lockness
     ( locknessLedgerProvider
+    , locknessLedgerProviderObserved
     , Singular.Provider.Lockness.tokenPath
     ) where
 
@@ -83,6 +84,10 @@ import Lockness.Seam.Reader qualified as R
 import Lockness.Submit (Submitter)
 import Lockness.Submit qualified as L
 import Singular.Provider.Lockness.Convert
+import Singular.Provider.Lockness.Operations
+    ( Operation
+    , observedProvider
+    )
 import Singular.Provider.Lockness.Parameters (ledgerParameters)
 import Singular.Provider.Lockness.Refusal
 import Singular.Provider.Lockness.Stand (standing)
@@ -112,7 +117,20 @@ locknessLedgerProvider
     -> Provider
     -> Submitter
     -> LedgerProvider NoWitness IO
-locknessLedgerProvider configured loadSource provider submitter =
+locknessLedgerProvider =
+    locknessLedgerProviderObserved (\_ _ -> pure ())
+
+{- | 'locknessLedgerProvider' with every operation asked of the provider
+reported as it ends, under the identity of the session that asked it.
+-}
+locknessLedgerProviderObserved
+    :: (SessionId -> Operation -> IO ())
+    -> Network
+    -> IO (Either ReadFailure TimeSource)
+    -> Provider
+    -> Submitter
+    -> LedgerProvider NoWitness IO
+locknessLedgerProviderObserved observe configured loadSource provider submitter =
     LedgerProvider
         { acquire = \requested action -> case requested of
             Latest network ->
@@ -144,6 +162,7 @@ locknessLedgerProvider configured loadSource provider submitter =
         -> IO (Either AcquireFailure a)
     acquireAt asked action = do
         identity <- newSessionId
+        let asking = observedProvider (observe identity) provider
         let at = case asked of
                 Nothing -> O.AtTip
                 Just (SlotNo slot, hash) ->
@@ -155,7 +174,7 @@ locknessLedgerProvider configured loadSource provider submitter =
                     (uncurry At)
                     asked
         made <-
-            withProvider needNothing seamNetwork provider $ \reader ->
+            withProvider needNothing seamNetwork asking $ \reader ->
                 case standing (profileOf reader) at of
                     Nothing ->
                         pure (Left (PointNotSupported unsupported))
@@ -165,6 +184,7 @@ locknessLedgerProvider configured loadSource provider submitter =
                             Right () ->
                                 Right
                                     <$> opened
+                                        asking
                                         identity
                                         at
                                         (uncurry At <$> asked)
@@ -192,20 +212,21 @@ locknessLedgerProvider configured loadSource provider submitter =
             bimap (probeRefusal point) (const ())
                 <$> R.protocolParameters reader here
     opened
-        :: SessionId
+        :: Provider
+        -> SessionId
         -> O.ReadAt
         -> Maybe ChainPoint
         -> SessionBinding
         -> Stand
         -> (Session NoWitness IO -> IO a)
         -> IO a
-    opened identity at point bound stand action = do
+    opened asking identity at point bound stand action = do
         open <- newIORef True
         time <- networkContext configured <$> loadSource
         action
-            (session identity at point bound stand open time)
+            (session asking identity at point bound stand open time)
             `finally` writeIORef open False
-    session identity at point bound stand open time =
+    session asking identity at point bound stand open time =
         Session
             { sessionNetwork = configured
             , sessionId = identity
@@ -253,7 +274,7 @@ locknessLedgerProvider configured loadSource provider submitter =
                 if stillOpen
                     then
                         walkPath
-                            provider
+                            asking
                             seamNetwork
                             at
                             (unacquiredFailure point)
