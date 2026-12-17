@@ -12,10 +12,13 @@ test.
 -}
 module Singular.Provider.LocknessSpec (spec) where
 
+import Cardano.Crypto.Hash.Class (hashToBytes)
 import Cardano.Ledger.Api.PParams (PParams)
 import Cardano.Ledger.Api.Tx.Out (addrTxOutL)
+import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Conway (ConwayEra)
-import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Ledger.Hashes (extractHash)
+import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Control.Exception (IOException, try)
 import Control.Monad (forM_, void)
@@ -25,6 +28,7 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (parseEither)
 import Data.ByteString qualified as BS
+import Data.ByteString.Base16 qualified as B16
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isSubsequenceOf, sortOn)
@@ -440,6 +444,40 @@ spec = do
                             >>= (`shouldBe` expired)
                 either (fail . show) pure result
 
+    describe "an output that does not hold what was asked" $
+        it "is refused naming the output" $
+            recorded $ \p -> do
+                -- every asset query is answered with the registry token's
+                let swapped =
+                        p
+                            { providerOutputs =
+                                \(O.OutputsRequest n at _) ->
+                                    providerOutputs
+                                        p
+                                        (O.OutputsRequest n at registryQuery)
+                            }
+                    registryQuery =
+                        O.QueryAsset
+                            ( O.Asset
+                                ( O.PolicyId
+                                    (unhex "8ac9562f5fb6be9b9b913ae2ad2cc1d9e038f7f7039256f1ac9f7a62")
+                                )
+                                ( O.AssetName
+                                    ( unhex
+                                        "bb41081f54d9c2cad883dbefe690affb0db49cff800e7574822fd1f57d76e778"
+                                    )
+                                )
+                            )
+                [(reference, _)] <-
+                    withSession p $ \session ->
+                        fact (outputs session (HoldingAsset registryToken))
+                withSession swapped $ \session ->
+                    answered' (outputs session (HoldingAsset mintedAsset))
+                        >>= namesAll
+                            [ "without the requested asset"
+                            , writtenReference reference
+                            ]
+
     describe "a refusal" $ do
         let refusals =
                 [
@@ -828,3 +866,10 @@ recordName = \case
     O.OperationLineage -> "lineage"
     O.OperationProfile -> "profile"
     O.OperationPoints -> "points"
+
+-- an output reference as a refusal writes it
+writtenReference :: TxIn -> Text
+writtenReference (TxIn (TxId key) (TxIx index)) =
+    TE.decodeUtf8 (B16.encode (hashToBytes (extractHash key)))
+        <> "#"
+        <> Text.pack (show index)

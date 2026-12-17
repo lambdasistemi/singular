@@ -56,6 +56,7 @@ import Control.Monad.Except
 import Control.Tracer (nullTracer)
 import Data.Bifunctor (bimap, first)
 import Data.ByteString (ByteString)
+import Data.ByteString.Base16 qualified as B16
 import Data.Foldable (toList)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty qualified as NE
@@ -64,6 +65,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8With)
+import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error (lenientDecode)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
@@ -372,13 +374,22 @@ locknessLedgerProviderObserved observe configured loadSource provider submitter 
             reads'
                 (\reader here -> valued (R.outputs reader here query))
                 (converted . traverse fromEntry)
-        only what holds found
-            | all holds found = merge found
-            | otherwise =
+        only what holds found = case filter (not . holds) found of
+            [] -> merge found
+            (reference, _) : _ ->
                 throwError
                     ( BackendReadFailure
-                        ("the provider answered " <> what)
+                        ( "the provider answered "
+                            <> what
+                            <> ": "
+                            <> written reference
+                        )
                     )
+        written reference =
+            let O.TxInput (O.TxId key) index = toInput reference
+            in  TE.decodeUtf8 (B16.encode key)
+                    <> "#"
+                    <> Text.pack (show index)
         referenced references = do
             let distinct =
                     Set.toAscList
