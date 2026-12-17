@@ -30,6 +30,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.SessionEvidence (FactRecord (..))
 import Singular.Registry.Terminal (newCapabilities)
 import Singular.Registry.TimeSource
     ( TimeSource (..)
@@ -108,10 +109,11 @@ spec = describe "the pinned time source" $ do
                     other ->
                         expectationFailure
                             ("the source was not refused: " <> show other)
-                later <- fmap void (networkTime session)
-                later `shouldBe` Left (ReleasedSession (sessionId session))
                 facts <- capFacts capabilities
                 trace <- capTrace capabilities
+                -- collected above, before this read adds a refusal of its own
+                later <- fmap void (networkTime session)
+                later `shouldBe` Left (ReleasedSession (sessionId session))
                 let kinds =
                         [ kind
                         | Object fields <- trace
@@ -123,7 +125,11 @@ spec = describe "the pinned time source" $ do
                         , KM.lookup "kind" fields == Just (String "operation")
                         , Just (String call) <- [KM.lookup "call" fields]
                         ]
-                facts `shouldSatisfy` (not . null)
+                [ factVerdict fact
+                  | fact <- facts
+                  , factQuery fact == "Validated pinned time context"
+                  ]
+                    `shouldBe` ["Refused"]
                 filter (== "time-source-refusal") kinds
                     `shouldBe` ["time-source-refusal"]
                 -- nothing but the provider's profile was asked for

@@ -43,7 +43,6 @@ import Control.Concurrent
     ( newEmptyMVar
     , putMVar
     , readMVar
-    , threadDelay
     , tryPutMVar
     )
 import Control.Exception (finally, try)
@@ -68,11 +67,6 @@ import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((&), (.~), (^.))
 import System.Timeout (timeout)
 import Test.Hspec
-
-import Lockness.Seam.Provider (Provider (..))
-import Singular.Provider.Lockness (locknessLedgerProvider)
-import Singular.Registry.LocknessKoios (locknessKoios)
-import Singular.Registry.TimeSource (loadPinnedSource)
 
 import Singular.Provider.Koios.FakeServer
 import Singular.Provider.Koios.Recorded (loadFixtureSet)
@@ -240,57 +234,44 @@ spec = describe "a confirmation waiting for its transaction" $ do
         playedSessions played `shouldBe` 2
         playedOpen played `shouldBe` 0
 
-    -- the provider's own tip operation stalls behind the real adapter, so
-    -- that only cancellation can end it: an HTTP client's response timeout
-    -- is shorter than the bound and would end it first
+    -- the sessions counted are the ones the capabilities open and close
+    -- themselves. The backend gives a request 20 s to answer, less than the
+    -- 30 s bound: the window's read fails, the clock's fallback reads the tip
+    -- once more, and the bound cancels that one
     it "cancels a stalled window read under its own IO bound" $ do
-        backend <- locknessKoios (preprod "http://127.0.0.1:1/api/v1")
-        (served, submitter) <- either (fail . T.unpack) pure backend
-        asked <- newIORef (0 :: Int)
-        cancelled <- newIORef False
-        opened <- newIORef (0 :: Int)
-        closed <- newIORef (0 :: Int)
-        let stalled =
-                served
-                    { providerTip = \_ ->
-                        ( modifyIORef' asked (+ 1)
-                            >> threadDelay 60000000
-                            >> fail "the stalled tip was not cancelled"
-                        )
-                            `finally` writeIORef cancelled True
-                    }
-            adapted =
-                locknessLedgerProvider
-                    (LP.Network 1)
-                    (loadPinnedSource 1 Nothing)
-                    stalled
-                    submitter
-            counted =
-                adapted
-                    { LP.acquire = \acquisition action ->
-                        LP.acquire adapted acquisition $ \session ->
-                            (modifyIORef' opened (+ 1) >> action session)
-                                `finally` modifyIORef' closed (+ 1)
-                    }
-        result <-
-            try
-                ( timeout
-                    35000000
-                    (awaitTransaction counted (LP.Network 1) unbounded)
+        hold <- newEmptyMVar
+        let scene _ _ = readMVar hold >> respond 404 [] "released"
+        withFakeKoios scene $ \url serverSeen -> do
+            capabilities <- shipping url
+            let (network, provider) = capReads capabilities
+            ( do
+                    result <-
+                        try
+                            ( timeout
+                                35000000
+                                (awaitTransaction provider network unbounded)
+                            )
+                    case result :: Either WaitFailure (Maybe ()) of
+                        Left failure -> do
+                            waitStage failure
+                                `shouldBe` SessionConfirmationWait
+                            waitTxId failure `shouldBe` txIdTx unbounded
+                            waitBound failure `shouldBe` 30
+                            waitClosedAt failure `shouldBe` Nothing
+                            waitElapsed failure
+                                `shouldSatisfy` ( \seconds ->
+                                                    seconds >= 29.9 && seconds < 35
+                                                )
+                        Right _ ->
+                            expectationFailure
+                                "the stalled read was not cancelled"
+                    map seenPath <$> serverSeen
+                        `shouldReturn` ["/tip", "/tip"]
+                    (opened, closed) <- sessionsOf capabilities
+                    opened `shouldBe` closed
+                    length opened `shouldBe` 2
                 )
-        case result :: Either WaitFailure (Maybe ()) of
-            Left failure -> do
-                waitStage failure `shouldBe` SessionConfirmationWait
-                waitTxId failure `shouldBe` txIdTx unbounded
-                waitBound failure `shouldBe` 30
-                waitClosedAt failure `shouldBe` Nothing
-                waitElapsed failure
-                    `shouldSatisfy` (\seconds -> seconds >= 29.9 && seconds < 35)
-            Right _ -> expectationFailure "the stalled read was not cancelled"
-        readIORef cancelled `shouldReturn` True
-        readIORef asked `shouldReturn` 1
-        readIORef opened `shouldReturn` 1
-        readIORef closed `shouldReturn` 1
+                `finally` void (tryPutMVar hold ())
 
     it "is interrupted in a read in flight by a caller's shorter deadline" $ do
         acquired <- newIORef (0 :: Int)
@@ -359,6 +340,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
             window <- confirmationWindow runtime provider network unbounded
             either (fail . show) (const (pure ())) window
             setup <- countAt "/tip" <$> serverSeen
+            setup `shouldBe` 1
             writeIORef armed True
             ( do
                     started <- getMonotonicTime
@@ -375,7 +357,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
                     (finished - started)
                         -- a second of scheduler tolerance past the deadline
                         `shouldSatisfy` (\seconds -> seconds >= 0.25 && seconds < 1.3)
-                    countAt "/tip" <$> serverSeen `shouldReturn` setup + 1
+                    countAt "/tip" <$> serverSeen `shouldReturn` 2
                     (opened, closed) <- sessionsOf capabilities
                     opened `shouldBe` closed
                     length opened `shouldBe` 2
