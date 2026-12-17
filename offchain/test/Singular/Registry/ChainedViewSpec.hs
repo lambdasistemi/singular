@@ -730,6 +730,21 @@ spec =
                         )
                 foreignPolicy =
                     PolicyID (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 12))))
+                -- an output holding only the same name under another policy:
+                -- the staged transaction creates it, and the policy's
+                -- holdings do not include it
+                foreignOnly =
+                    mkBasicTxOut
+                        payer
+                        ( MaryValue
+                            (Coin 5_000_000)
+                            ( MultiAsset
+                                ( Map.singleton
+                                    foreignPolicy
+                                    (Map.singleton (AssetName "a") 1)
+                                )
+                            )
+                        )
                 producer :: ConwayTx
                 producer =
                     mkBasicTx
@@ -744,7 +759,7 @@ spec =
                     mkBasicTx
                         ( mkBasicTxBody
                             & inputsTxBodyL .~ Set.singleton (fst spent)
-                            & outputsTxBodyL .~ StrictSeq.fromList outputs'
+                            & outputsTxBodyL .~ StrictSeq.fromList (outputs' <> [foreignOnly])
                             & feeTxBodyL .~ Coin 1
                         )
                 created =

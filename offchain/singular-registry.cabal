@@ -496,6 +496,7 @@ test-suite cage-tests
     Singular.Registry.TxBuilder.UpperSlotSpec
     Singular.Registry.TypesSpec
     Singular.Registry.WaitSpec
+    Singular.Testing.RecordedSpec
     Singular.Testing.Transactions
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec

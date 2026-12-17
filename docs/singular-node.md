@@ -492,16 +492,18 @@ its `scope` (outermost first) and its `event` with that event's fields, in
 full. The last line of every stream is `command-ended`, naming the command,
 the outcome class of its receipt and its elapsed time. No event carries a signing key or the message of a thrown
 exception: such a failure names only its type. A read the provider refuses by returning a refusal also carries, in a
-`refusal` field beside its class, the public rendering of that refusal, the same text the receipt's session evidence and the
-command's reason give: the failure, the call, the attempts and, when the service answered, its status. A message or body
-the service, the parser or the connection produced is never part of it. The raw exchange a receipt keeps holds an
-answer's headers and bytes only when the read that made it ended answered; for an answer the client refused, whatever its
-status, it names the status and the size of the body and nothing else. A failure of the machine's own files, an unreadable
-token file or time source, is named by its class, never by a path or by what the file held. The exchange of a submission
-follows the rule of a read: its answer's headers and bytes are part of the evidence only when the node accepted the
-transaction that was submitted, each submission settled by its own end even when submissions overlap. The pinned time source's own
-bytes, its genesis and era history, are part of a receipt only when the session validated the source, digests and content
-included; a source that is read and refused is named by the class of its refusal and its bytes are not published.
+`refusal` field beside its class, the refusal's name and the identities it
+concerns, the same text the receipt's session evidence holds; the command's
+reason publishes only the kind of the refusal. The provider's own message, which may quote the service, is replaced by
+`<not published>`. Each read the session made is one operation record: its name,
+request, end and answered rows. The records hold no answer's status, headers,
+bytes or attempt count: the backend makes those requests, and its transport is
+not observable from Singular. A failure of the machine's own
+files, an unreadable token file or time source, is named by its class, never by a
+path or by what the file held. The pinned time source's own bytes, its genesis and
+era history, are part of a receipt only when the session validated the source,
+digests and content included; a source that is read and refused is named by the
+class of its refusal and its bytes are not published.
 
 ```sh
 open-datum fold --pending "$pending" --state-dir ./reg --blueprint onchain/plutus.json \

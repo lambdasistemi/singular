@@ -13,8 +13,9 @@ As a user, I give a command the address of a Koios service with
 `--koios-url`, the network with `--network-magic` and, if I have one, a
 file holding my bearer token with `--koios-token-file`. Every read and
 every submission of the command goes to that service. A token file that
-cannot be read, is empty or holds a character that is not visible ASCII is
-refused before any request, and the refusal never prints the token.
+cannot be read, is empty or, once the whitespace around the token is trimmed
+(so one trailing newline is accepted), holds a character that is not visible
+ASCII is refused before any request, and the refusal never prints the token.
 
 As a user of a busy endpoint, I see a read either answer or be refused. A
 command publishes the kind of the refusal and none of the service's text.
@@ -44,8 +45,9 @@ flowchart TD
   backend.
 - The adapter is the
   <a href="https://github.com/lambdasistemi/singular/tree/main/offchain/lockness-ledger-provider">`lockness-ledger-provider`</a>
-  package. It depends on haskell-lockness's main library and on the
-  interface only.
+  package. Its library depends on haskell-lockness's main library and on the
+  interface only, with no backend dependency; its test suite also uses
+  `haskell-lockness:koios` to serve recordings.
 - The construction is
   <a href="https://github.com/lambdasistemi/singular/blob/main/offchain/koios-http/src/Singular/Registry/LocknessKoios.hs">`Singular.Registry.LocknessKoios`</a>,
   the one module that gives the service's settings to
@@ -59,7 +61,12 @@ haskell-lockness's Koios provider, and the registry's and the applications'
 command tests do the same with the recordings under
 `offchain/test/fixtures/exchanges/preprod`. Each file holds a request, the
 service's schema revision, the time of recording and the SHA-256 of the
-answer body, and a directory that disagrees with itself does not load. They
-were recorded read-only from the public preprod service at different times,
+answer body. The registry's loader
+(`Singular.Testing.Recorded.loadFixtureSet`) refuses a directory whose schema
+revisions differ, an answer whose bytes no longer match their hash, an
+unreadable file (naming it), two recordings of one request and an empty
+directory; the adapter's own loader
+reads the files without checking the revision or the hash. The recordings
+were made read-only from the public preprod service at different times,
 so they are not one snapshot of the chain, and they say nothing about what
 the service answers today.

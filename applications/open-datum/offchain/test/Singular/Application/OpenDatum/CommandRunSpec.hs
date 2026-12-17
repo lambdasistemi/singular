@@ -14,7 +14,7 @@ License     : Apache-2.0
 
 Each command the command line can name is run through 'runCommand', the
 same dispatch the packaged command runs, over an environment that serves a
-chain fixture instead of Koios: the fixture applies every submitted
+chain fixture instead of a chain service: the fixture applies every submitted
 transaction to its own outputs, and the registry's scripts are accept-all
 programs of the arities the builders apply, so the handlers build, sign,
 submit and read back as they do on a network. The fixture is not a ledger:

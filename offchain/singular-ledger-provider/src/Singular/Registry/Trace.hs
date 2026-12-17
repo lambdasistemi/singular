@@ -112,7 +112,7 @@ data BackendEvent
 data Query = Query
     { queryName :: Text
     , querySource :: Text
-    -- ^ What answered it: a backend (@Koios@, @node@) or the local services
+    -- ^ What answered it: a backend or the local services
     , querySession :: Maybe Text
     , queryElapsed :: Double
     -- ^ Milliseconds

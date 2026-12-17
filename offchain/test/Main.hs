@@ -72,6 +72,7 @@ import Singular.State.StateMeasurementSpec qualified (spec)
 import Singular.State.StatePublicationSpec qualified (spec)
 import Singular.State.StateRecordsSpec qualified (spec)
 import Singular.State.StateWindowSpec qualified (spec)
+import Singular.Testing.RecordedSpec qualified (spec)
 import Test.Hspec (describe, hspec)
 import Test.Tags (Area (..), tagged)
 
@@ -128,6 +129,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.TimeSource" [Time, Provider])
         Singular.Registry.TimeSourceSpec.spec
+    describe
+        (tagged "Singular.Testing.Recorded" [Provider])
+        Singular.Testing.RecordedSpec.spec
     describe
         (tagged "Singular.Registry.StateIdentity" [Provider])
         Singular.Registry.StateIdentitySpec.spec
