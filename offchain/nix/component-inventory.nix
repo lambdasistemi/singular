@@ -21,6 +21,7 @@
   components,
   ledgerComponents,
   koiosComponents,
+  locknessComponents,
 }:
 let
   inherit (pkgs) lib;
@@ -81,6 +82,14 @@ let
     # and the application link.
     sublibs = [ "test-support" ];
   };
+  locknessBuiltHere = {
+    library = [ "lockness-ledger-provider" ];
+    exes = [ ];
+    # The adapter's suite over recorded answers, run by its own app and
+    # check.
+    tests = [ "lockness-provider-tests" ];
+    sublibs = [ ];
+  };
   packages = [
     {
       inherit components;
@@ -93,6 +102,10 @@ let
     {
       components = koiosComponents;
       set = koiosBuiltHere;
+    }
+    {
+      components = locknessComponents;
+      set = locknessBuiltHere;
     }
   ];
 
@@ -249,7 +262,7 @@ let
   # .#component-build` itself. The manifest ships in the carrier output so
   # the published classification travels with the artifact.
   inventoryGate = pkgs.runCommand "component-inventory-gate" { } ''
-    ${lib.getExe checker} ${manifest} ${../singular-registry.cabal} ${../singular-ledger-provider/singular-ledger-provider.cabal} ${../koios-ledger-provider/koios-ledger-provider.cabal}
+    ${lib.getExe checker} ${manifest} ${../singular-registry.cabal} ${../singular-ledger-provider/singular-ledger-provider.cabal} ${../koios-ledger-provider/koios-ledger-provider.cabal} ${../lockness-ledger-provider/lockness-ledger-provider.cabal}
     mkdir -p "$out/share"
     install -m 0444 ${manifest} "$out/share/component-build-manifest"
   '';

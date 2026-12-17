@@ -402,6 +402,9 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Run the ledger provider adapter suite
+        working-directory: offchain
+        run: nix run --quiet .#lockness-provider-tests
       - name: Run the Koios backend suite
         working-directory: offchain
         run: nix run --quiet .#koios-tests

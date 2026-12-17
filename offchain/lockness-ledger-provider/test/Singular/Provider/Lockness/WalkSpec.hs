@@ -1,0 +1,227 @@
+{- |
+Module      : Singular.Provider.Lockness.WalkSpec
+Description : The path of the registry's state token, walked over recordings
+License     : Apache-2.0
+
+The preprod registry's state token was minted and moved four times. The
+expected path comes from the recorded @tx_info@ answers
+(@expected/unique-token-walk.json@); every output and transaction byte is
+compared with what the ledger reads in the recorded @tx_cbor@ answers.
+-}
+module Singular.Provider.Lockness.WalkSpec (spec) where
+
+import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
+import Cardano.Ledger.Api.Tx.Body
+    ( inputsTxBodyL
+    , referenceInputsTxBodyL
+    )
+import Cardano.Ledger.BaseTypes (TxIx (..))
+import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
+import Control.Monad (forM, forM_, void)
+import Data.Aeson (Value (..))
+import Data.Aeson.KeyMap qualified as KM
+import Data.List (nub, (\\))
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Vector qualified as V
+import Lens.Micro ((^.))
+import Lockness.Seam.Objects qualified as O
+import Lockness.Seam.Provider (Provider (..))
+import Singular.Provider.Lockness (tokenPath)
+import Singular.Provider.Lockness.Fixtures
+import Singular.Provider.Lockness.Providers
+import Singular.Provider.Lockness.Recorded
+import Singular.Registry.LedgerProvider
+import Test.Hspec
+    ( Spec
+    , describe
+    , it
+    , runIO
+    , shouldBe
+    , shouldSatisfy
+    )
+
+-- | One transaction of the expected path.
+data Moved = Moved
+    { movedTx :: Text
+    , movedSpent :: Maybe TxIn
+    , movedCreated :: TxIn
+    }
+
+expectedPath :: IO [Moved]
+expectedPath =
+    expectedJson "unique-token-walk.json" >>= \case
+        Array rows -> pure (map moved (V.toList rows))
+        _ -> fail "the expected path is not a list"
+  where
+    moved row =
+        Moved
+            { movedTx = textAt "tx" row
+            , movedSpent = case row of
+                Object o
+                    | Just (String s) <- KM.lookup "spent" o ->
+                        Just (txIn s)
+                _ -> Nothing
+            , movedCreated = txIn (textAt "created" row)
+            }
+
+spec :: Spec
+spec = do
+    recordings <- runIO loadRecordings
+    path <- runIO expectedPath
+    let created = map movedCreated path
+        ids = map (txIdHex . movedTx) path
+        walk checkpoints p =
+            tokenPath p network registryToken checkpoints
+        walked checkpoints p =
+            walk checkpoints p >>= either (fail . show) pure
+        recorded = withRecordedProvider recordings
+        summary found =
+            ( pathEnd found
+            , map historicalId (pathSteps found)
+            )
+        inputsOf set =
+            [ (r, recordedOutput recordings r)
+            | r <- Set.toAscList set
+            ]
+
+    describe "the recorded preprod registry token" $ do
+        it "moved at least three times after its mint" $
+            length path `shouldSatisfy` (>= 4)
+        it "is walked whole, oldest first, from its mint" $
+            recorded $ \p -> do
+                found <- walked [] p
+                summary found `shouldBe` (MintReached, ids)
+        it "carries each transaction and output as the chain holds it" $
+            recorded $ \p -> do
+                found <- walked [] p
+                forM_ (zip path (pathSteps found)) $ \(m, step) -> do
+                    let tx = recordedTransaction recordings (movedTx m)
+                        body = tx ^. bodyTxL
+                    historicalCbor step
+                        `shouldBe` recordedTransactionBytes
+                            recordings
+                            (movedTx m)
+                    historicalTx step `shouldBe` tx
+                    historicalId step `shouldBe` txIdTx tx
+                    createdOutputs step
+                        `shouldBe` recordedOutputs recordings (movedTx m)
+                    spentOutputs step
+                        `shouldBe` inputsOf (body ^. inputsTxBodyL)
+                    referenceOutputs step
+                        `shouldBe` inputsOf
+                            (body ^. referenceInputsTxBodyL)
+                    scriptValid step `shouldBe` True
+                    forM_ (movedSpent m) $ \spent ->
+                        map fst (spentOutputs step)
+                            `shouldSatisfy` elem spent
+                -- the recorded transactions read reference scripts
+                concatMap referenceOutputs (pathSteps found)
+                    `shouldSatisfy` (not . null)
+        it "stops at a checkpoint and returns only what came after" $
+            recorded $ \p ->
+                forM_ [0 .. length path - 2] $ \n -> do
+                    let checkpoint = created !! n
+                    found <- walked [checkpoint] p
+                    summary found
+                        `shouldBe` ( CheckpointMet checkpoint
+                                   , drop (n + 1) ids
+                                   )
+        it "returns no step when the checkpoint holds the token now" $
+            recorded $ \p -> do
+                let current = last created
+                found <- walked [current] p
+                summary found `shouldBe` (CheckpointMet current, [])
+        it "meets the newest of several, passing a rolled-back one" $
+            recorded $ \p -> do
+                let rolledBack = TxIn (txIdHex (Text.replicate 64 "a")) (TxIx 0)
+                forM_
+                    [ [rolledBack, created !! 3, created !! 1]
+                    , [created !! 1, created !! 3, rolledBack]
+                    ]
+                    $ \checkpoints -> do
+                        found <- walked checkpoints p
+                        summary found
+                            `shouldBe` ( CheckpointMet (created !! 3)
+                                       , drop 4 ids
+                                       )
+        it "walks to the mint when no checkpoint is on the path" $
+            recorded $ \p -> do
+                oldest <- case created of
+                    TxIn key _ : _ -> pure key
+                    [] -> fail "the expected path is empty"
+                let off =
+                        [ TxIn (txIdHex (Text.replicate 64 "a")) (TxIx 0)
+                        , TxIn (txIdHex (Text.replicate 64 "c")) (TxIx 2)
+                        , TxIn oldest (TxIx 1)
+                        ]
+                found <- walked off p
+                summary found `shouldBe` (MintReached, ids)
+
+    describe "a walk that cannot be completed" $ do
+        it "refuses a transaction an input names that is not supplied" $
+            recorded $ \p -> do
+                let creators =
+                        nub
+                            [ key
+                            | m <- path
+                            , let body =
+                                    recordedTransaction
+                                        recordings
+                                        (movedTx m)
+                                        ^. bodyTxL
+                            , TxIn key _ <-
+                                Set.toList (body ^. inputsTxBodyL)
+                                    <> Set.toList
+                                        (body ^. referenceInputsTxBodyL)
+                            ]
+                            \\ ids
+                creators `shouldSatisfy` (not . null)
+                answers <- forM creators $ \missing@(TxId _) -> do
+                    result <-
+                        walk
+                            []
+                            ( withoutTransaction
+                                (lockId missing)
+                                p
+                            )
+                    pure (missing, either Just (const Nothing) result)
+                answers
+                    `shouldBe` [ ( c
+                                 , Just
+                                    (HistoryTransactionUnavailable c)
+                                 )
+                               | c <- creators
+                               ]
+        it "refuses when no live output holds the token" $
+            recorded $ \p -> do
+                let none =
+                        p
+                            { providerOutputs =
+                                fmap (fmap (\a -> a{O.answerValue = []}))
+                                    . providerOutputs p
+                            }
+                walk [] none >>= \case
+                    Left (HistoryWalkRefused _) -> pure ()
+                    other -> fail (show (void other))
+        it "keeps a provider's refusal and another network's" $
+            recorded $ \p -> do
+                let unavailable =
+                        refusing
+                            ( O.RefuseUnavailable
+                                (O.UnavailableRefusal "rebuilding")
+                            )
+                            p
+                walk [] unavailable >>= \case
+                    Left (HistoryReadFailure (BackendReadFailure why)) ->
+                        why
+                            `shouldSatisfy` Text.isInfixOf "rebuilding"
+                    other -> fail (show (void other))
+                tokenPath p otherNetwork registryToken [] >>= \case
+                    Left (HistoryReadFailure _) -> pure ()
+                    other -> fail (show (void other))
+  where
+    lockId key =
+        case lockInput (TxIn key (TxIx 0)) of
+            O.TxInput identity _ -> identity

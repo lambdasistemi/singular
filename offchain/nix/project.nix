@@ -50,7 +50,7 @@ let
 
   standaloneProject =
     pkgs.lib.replaceStrings
-      [ "packages:\n  .\n  singular-ledger-provider\n  koios-ledger-provider\n" ]
+      [ "packages:\n  .\n  singular-ledger-provider\n  koios-ledger-provider\n  lockness-ledger-provider\n" ]
       [ "packages:\n  singular-ledger-provider\n" ]
       (builtins.readFile ../cabal.project);
 

@@ -1,0 +1,200 @@
+{- |
+Module      : Singular.Provider.Lockness.Providers
+Description : Provider values over a recorded provider, for cases Koios cannot make
+License     : Apache-2.0
+
+haskell-lockness's Koios backend holds no named point, so the cases that need
+one (a point session, a view that expires, a transaction the archive does not
+supply) are provider values built over the recorded answers: they pass every
+request to the recorded provider at the tip and change only what the case is
+about.
+-}
+module Singular.Provider.Lockness.Providers
+    ( tracing
+    , holding
+    , restating
+    , refusing
+    , withoutTransaction
+    , Asked (..)
+    ) where
+
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NE
+import Lockness.Seam.Objects
+import Lockness.Seam.Provider (Provider (..))
+
+-- | One request a provider received: the point it named, when it can name one.
+data Asked = Asked
+    { askedOperation :: OperationName
+    , askedAt :: Maybe ReadAt
+    }
+    deriving stock (Eq, Show)
+
+-- | The provider with every request it receives recorded, oldest first.
+tracing :: Provider -> IO (Provider, IO [Asked])
+tracing p = do
+    seen <- newIORef []
+    let note operation at = modifyIORef' seen (Asked operation at :)
+    pure (traced note p, reverse <$> readIORef seen)
+
+traced
+    :: (OperationName -> Maybe ReadAt -> IO ())
+    -> Provider
+    -> Provider
+traced note p =
+    Provider
+        { providerOutputs = \r ->
+            note OperationOutputs (Just (outputsAt r))
+                >> providerOutputs p r
+        , providerProtocolParameters = \r ->
+            note
+                OperationProtocolParameters
+                (Just (protocolParametersAt r))
+                >> providerProtocolParameters p r
+        , providerNetworkTime = \r ->
+            note OperationNetworkTime (Just (networkTimeAt r))
+                >> providerNetworkTime p r
+        , providerScriptRegistered = \r ->
+            note
+                OperationScriptRegistered
+                (Just (scriptRegisteredAt r))
+                >> providerScriptRegistered p r
+        , providerMintRecord = \r ->
+            note OperationMintRecord (Just (mintRecordAt r))
+                >> providerMintRecord p r
+        , providerHistory = \r ->
+            note OperationHistory (Just (historyAt r))
+                >> providerHistory p r
+        , providerInclusion = \r ->
+            note OperationInclusion (Just (inclusionAt r))
+                >> providerInclusion p r
+        , providerTransactions = \r ->
+            note OperationTransactions Nothing
+                >> providerTransactions p r
+        , providerLineage = \r ->
+            note OperationLineage Nothing >> providerLineage p r
+        , providerTip = \r ->
+            note OperationTip Nothing >> providerTip p r
+        , providerServedNetwork = \r ->
+            note OperationServedNetwork Nothing
+                >> providerServedNetwork p r
+        , providerProfile = \r ->
+            note OperationProfile Nothing >> providerProfile p r
+        , providerPoints = \r ->
+            note OperationPoints Nothing >> providerPoints p r
+        }
+
+{- | A provider that binds points and holds the given one, while the
+reference says so. A state read at it is answered by the provider at the tip
+and says the point; a state read at any other point, or at it once it is no
+longer held, is refused @unavailable-point@. A read at the tip is passed
+through.
+-}
+holding :: ChainPoint -> IORef Bool -> Provider -> Provider
+holding point held p =
+    p
+        { providerProfile =
+            fmap
+                ( fmap
+                    ( \answer ->
+                        answer
+                            { answerValue =
+                                (answerValue answer)
+                                    { profileBindsPoints = True
+                                    }
+                            }
+                    )
+                )
+                . providerProfile p
+        , providerOutputs = \(OutputsRequest n at q) ->
+            bound n at (\t -> providerOutputs p (OutputsRequest n t q))
+        , providerProtocolParameters = \(ProtocolParametersRequest n at) ->
+            bound n at $ \t ->
+                providerProtocolParameters p (ProtocolParametersRequest n t)
+        , providerScriptRegistered = \(ScriptRegisteredRequest n at s) ->
+            bound n at $ \t ->
+                providerScriptRegistered p (ScriptRegisteredRequest n t s)
+        , providerMintRecord = \(MintRecordRequest n at a) ->
+            bound n at $ \t ->
+                providerMintRecord p (MintRecordRequest n t a)
+        , providerInclusion = \(InclusionRequest n at ids) ->
+            bound n at $ \t ->
+                providerInclusion p (InclusionRequest n t ids)
+        }
+  where
+    bound
+        :: Network
+        -> ReadAt
+        -> ( ReadAt
+             -> IO (Either Refusal (OperationAnswer value witness))
+           )
+        -> IO (Either Refusal (OperationAnswer value witness))
+    bound network at run = case at of
+        AtTip -> run AtTip
+        AtPoint asked -> do
+            current <- readIORef held
+            if current && asked == point
+                then
+                    fmap
+                        (fmap (\answer -> answer{answerAt = at}))
+                        (run AtTip)
+                else
+                    pure . Left . RefuseUnavailablePoint $
+                        UnavailablePointRefusal network asked
+
+-- | Every operation but the profile is refused with the refusal.
+refusing :: Refusal -> Provider -> Provider
+refusing refusal p =
+    p
+        { providerOutputs = no
+        , providerProtocolParameters = no
+        , providerNetworkTime = no
+        , providerScriptRegistered = no
+        , providerMintRecord = no
+        , providerHistory = no
+        , providerInclusion = no
+        , providerTransactions = no
+        , providerLineage = no
+        , providerTip = no
+        , providerServedNetwork = no
+        }
+  where
+    no :: request -> IO (Either Refusal answer)
+    no _ = pure (Left refusal)
+
+-- | The provider answers @not found@ for one transaction of the archive.
+withoutTransaction :: TxId -> Provider -> Provider
+withoutTransaction missing p =
+    p
+        { providerTransactions = \r@(TransactionsRequest _ ids) ->
+            fmap (fmap (mask ids)) (providerTransactions p r)
+        }
+  where
+    mask
+        :: NonEmpty TxId
+        -> TransactionsAnswer
+        -> TransactionsAnswer
+    mask ids answer =
+        answer
+            { answerValue =
+                NE.zipWith
+                    ( \asked found ->
+                        if asked == missing
+                            then TransactionNotFound
+                            else found
+                    )
+                    ids
+                    (answerValue answer)
+            }
+
+{- | The provider states the given point on every @outputs@ answer, whatever
+point was asked.
+-}
+restating :: ReadAt -> Provider -> Provider
+restating stated p =
+    p
+        { providerOutputs =
+            fmap (fmap (\answer -> answer{answerAt = stated}))
+                . providerOutputs p
+        }

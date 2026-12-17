@@ -3,6 +3,7 @@
   components,
   ledgerComponents,
   koiosComponents,
+  locknessComponents,
   shell,
   cardanoNode,
   ghc,
@@ -56,6 +57,21 @@ let
       chmod -R u+w "$fixture_dir/test/fixtures"
       cd "$fixture_dir"
       ${pkgs.lib.getExe koiosComponents.tests.koios-tests} "$@"
+    '';
+  };
+  # The adapter over haskell-lockness serves its recorded answers over a
+  # local server; they are read relative to cwd.
+  locknessTestsWrapped = pkgs.writeShellApplication {
+    name = "lockness-provider-tests";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      fixture_dir=$(mktemp -d)
+      trap 'rm -rf "$fixture_dir"' EXIT
+      mkdir -p "$fixture_dir/test"
+      cp -R ${../lockness-ledger-provider/test/fixtures} "$fixture_dir/test/fixtures"
+      chmod -R u+w "$fixture_dir/test/fixtures"
+      cd "$fixture_dir"
+      ${pkgs.lib.getExe locknessComponents.tests.lockness-provider-tests} "$@"
     '';
   };
   # The devnet end-to-end spawns cardano-node as a subprocess via
@@ -220,9 +236,12 @@ in
   apps = {
     cage-tests = cageTestsWrapped;
     koios-tests = koiosTestsWrapped;
+    lockness-provider-tests = locknessTestsWrapped;
   };
   cage-tests = unitCheck "cage-tests" cageTestsWrapped;
   koios-tests = unitCheck "koios-tests" koiosTestsWrapped;
+  lockness-provider-tests =
+    unitCheck "lockness-provider-tests" locknessTestsWrapped;
   cage-tests-e2e = e2eTestsWrapped;
   lint = pkgs.writeShellApplication {
     name = "lint";
@@ -260,7 +279,7 @@ in
       # Empty discovery is refused directly too: a Cabal parse miss must not
       # degrade to the literal control directory.
       cabal_dirs=$(
-        for cabal in singular-registry.cabal singular-ledger-provider/singular-ledger-provider.cabal koios-ledger-provider/koios-ledger-provider.cabal; do
+        for cabal in singular-registry.cabal singular-ledger-provider/singular-ledger-provider.cabal koios-ledger-provider/koios-ledger-provider.cabal lockness-ledger-provider/lockness-ledger-provider.cabal; do
           base=$(dirname "$cabal")
           awk -v base="$base" '/^[ \t]*hs-source-dirs:/ {
             sub(/^[ \t]*hs-source-dirs:[ \t]*/, "")

@@ -87,6 +87,8 @@
         inherit (project.project.hsPkgs.singular-registry) components;
         ledgerComponents = project.project.hsPkgs.singular-ledger-provider.components;
         koiosComponents = project.project.hsPkgs.koios-ledger-provider.components;
+        locknessComponents =
+          project.project.hsPkgs.lockness-ledger-provider.components;
 
         # Recovery controllers run a separately configured whole package.
         # No ordinary package or released executable consumes this project.
@@ -126,6 +128,7 @@
                 components
                 ledgerComponents
                 koiosComponents
+                locknessComponents
                 ;
             };
           in
@@ -142,6 +145,7 @@
             components
             ledgerComponents
             koiosComponents
+            locknessComponents
             ;
           inherit (project.project) shell;
           inherit cardanoNode;

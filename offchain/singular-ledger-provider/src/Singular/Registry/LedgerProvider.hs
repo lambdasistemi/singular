@@ -29,6 +29,8 @@ module Singular.Registry.LedgerProvider
     , HistoricalTransaction (..)
     , HistoryBlock (..)
     , HistoryStream (..)
+    , PathEnd (..)
+    , TokenPath (..)
     , InclusionStatus (..)
     ) where
 
@@ -174,6 +176,12 @@ data HistoryFailure
     | DuplicateSpend TxIn
     | HistoryMaterialMismatch TxId Text
     | HistoryOrderMismatch Word64 Word64
+    | {- | A transaction on the token's path, or one that created an output a
+      step spends or references, that the provider does not supply.
+      -}
+      HistoryTransactionUnavailable TxId
+    | -- | The walk of the token has no answer, with the reason in words.
+      HistoryWalkRefused Text
     deriving stock (Eq, Show)
 
 instance Exception HistoryFailure
@@ -189,6 +197,25 @@ data HistoricalTransaction = HistoricalTransaction
     , referenceOutputs :: Outputs
     , createdOutputs :: Outputs
     , scriptValid :: Bool
+    }
+
+-- | Where the walk of a token's path ended.
+data PathEnd
+    = {- | The newest of the caller's checkpoints that is on the path: the
+      first step spends it, and there is no step when it holds the token now.
+      -}
+      CheckpointMet TxIn
+    | -- | No checkpoint was on the path: the first step mints the token.
+      MintReached
+    deriving stock (Eq, Show)
+
+{- | The path of a token that exists once: the transactions after the end,
+oldest first. Each step after the first spends the output holding the token
+that the step before it created, and every output a step names is the chain's.
+-}
+data TokenPath = TokenPath
+    { pathEnd :: PathEnd
+    , pathSteps :: [HistoricalTransaction]
     }
 
 -- | One complete block, in creator-before-spender order within its height.
