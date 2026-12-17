@@ -134,7 +134,7 @@ what it does; standard output carries only the command's result.
 | `--trace-to SINK` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Where the narration goes: `stderr`, or `file:PATH`, appended a line at a time as each event happens. Give it more than once to narrate to several places; standard error when not given. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE_TO` or the key `trace-to` of the config file gives one place; repeat the flag to narrate to several. |
 | `--trace-format FORMAT` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | `text`, indented lines for a person, or `json`, one JSON object per line for a program. When not given: text on standard error, JSON in a file. When the flag is absent, `SINGULAR_TRACE_FORMAT` or the key `trace-format` of the config file gives it. |
 | `--json` | `singular registry inspect`, `open-datum inspect` | Print one JSON answer instead of human text. This switch is typed on the command. |
-| `--query-work` | `singular registry inspect`, `open-datum inspect` | Report provider calls, rows and response bytes per read and in total, from the reader session's measured trace. This switch is typed on the command. |
+| `--query-work` | `singular registry inspect`, `open-datum inspect` | Report provider calls and answered rows per read and in total, from the reader session's measured trace. This switch is typed on the command. |
 
 The URL, network magic and one signer (a key file, a vault, or an address with its bundle file) travel together on a write: naming only some of
 them is refused as partially configured, and so is a write that names none,
@@ -459,10 +459,11 @@ script. Exit status 0 means an answer, including terminal and never registered;
 1 means unavailable; 2 means refused evidence or an invalid command line.
 Neither command accepts signing settings.
 
-`--query-work` adds calls, rows and response bytes for each provider read and
+`--query-work` adds the calls and answered rows for each provider read and
 the total. JSON carries them in `queryWork.reads` and `queryWork.total`; human
-text shows the same counts. Measurements include each transport page and
-exclude provider startup and other sessions. When measured trace evidence is
+text shows the same counts. Response bytes, attempts and raw answer bodies are
+not measured: the backend's transport is not observable from Singular.
+Measurements exclude provider startup and other sessions. When measured trace evidence is
 missing, `queryWork.unavailable` explains that limit instead of inventing zero
 work. These counts describe this read, not a coherent chain snapshot.
 

@@ -107,7 +107,7 @@
       "note": "Separate packaged-command development-network evidence does not establish model correspondence or change this receipt-derived standing.",
       "evidence": "Separate evidence boundary, not a comparison with the model: the hosted jobs no-pin-registration-journey and no-pin-registration-refusals run the packaged reading commands on a development network, compare connected answers with independent chain views and reject altered answers. They establish what they run and nothing about agreement with the model.",
       "id": "reading-query-work",
-      "requirement": "A known live key is read with one asset query, without scanning the application's address or the registry's history. On a development network with another registry's live holdings at the same application address, the receipt publishes provider-measured calls, rows and bytes for each read and in total, and identifies the other holdings that coexisted with the lookup.",
+      "requirement": "A known live key is read with one asset query, without scanning the application's address or the registry's history. On a development network with another registry's live holdings at the same application address, the receipt publishes the provider calls and answered rows for each read and in total, and identifies the other holdings that coexisted with the lookup. Response bytes, attempts and raw answer bodies are not measured: the backend's transport is not observable from Singular.",
       "source": "SingularApplicationHeld.NeutralReaderStatements.holding_answer_ignores_state; SingularApplicationHeld.ReaderQuery"
     },
     {

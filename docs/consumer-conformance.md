@@ -38,8 +38,10 @@ they run and do not establish agreement with the model.
 
 As a reader, I give a registry address and key without a signer, blueprint or
 local registry state. The reading requirements describe the neutral key status, open
-datum's live holding and pending termination, measured provider calls, rows and
-bytes with another registry's holdings at the same address, and named refusals.
+datum's live holding and pending termination, measured provider calls and rows
+with another registry's holdings at the same address, and named refusals. Bytes,
+attempts and raw answer bodies are not measured: the backend's transport is not
+observable from Singular.
 Their standings are computed in the summary above. The command observations
 below supply no executable comparison with the application-held model.
 
