@@ -41,11 +41,31 @@ library
   default-language: GHC2021
   hs-source-dirs:   src
   exposed-modules:  Singular.Provider.Lockness
+  other-modules:
+    Singular.Provider.Lockness.Convert
+    Singular.Provider.Lockness.Parameters
+    Singular.Provider.Lockness.Refusal
+    Singular.Provider.Lockness.Stand
+
   build-depends:
     , base                      >=4.18 && <5
+    , base16-bytestring
+    , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
     , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-slotting
+    , containers
+    , contra-tracer
     , haskell-lockness
+    , microlens
+    , mtl
     , singular-ledger-provider
+    , text
+    , time
 
 test-suite lockness-provider-tests
   import:           warnings

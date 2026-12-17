@@ -223,6 +223,7 @@ application recordings unrecorded request respond = do
                     | (k, v) <- recHeaders r
                     , CI.mk k /= CI.mk ("content-length" :: Text)
                     , CI.mk k /= CI.mk ("transfer-encoding" :: Text)
+                    , CI.mk k /= CI.mk ("content-encoding" :: Text)
                     ]
                     (LBS.fromStrict (recAnswer r))
         [] -> case severalTransactions method path query json of

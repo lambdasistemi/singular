@@ -477,7 +477,7 @@ stateReads :: Session w IO -> IO ()
 stateReads session = do
     _ <- fact' (outputs session (HoldingAsset registryToken))
     _ <- fact' (protocolParameters session)
-    _ <- fact' (scriptRegistered session scriptA93d)
+    _ <- fact' (scriptRegistered session registeredScript)
     _ <- fact' (mintRecord session mintedAsset)
     _ <-
         fact'

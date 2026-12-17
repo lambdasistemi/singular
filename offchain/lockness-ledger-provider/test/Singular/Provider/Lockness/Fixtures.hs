@@ -20,6 +20,7 @@ module Singular.Provider.Lockness.Fixtures
     , scriptC05d
     , scriptA93d
     , stakeScript
+    , registeredScript
     , assetOfHex
     , scriptHash
     , expectedRefs
@@ -138,6 +139,12 @@ scriptC05d =
 scriptA93d =
     scriptHash
         "4d31c0bffb84f13bc885c4ccd55e70eab8cdb0e9a36a64115eafd0e3"
+
+-- | A script whose stake credential the recordings show registered.
+registeredScript :: ScriptHash
+registeredScript =
+    stakeScript
+        "stake_test17zy7ujlley7twgsnlqmpkue5338vgkqucz2uky864020czgktxcpl"
 
 -- | The script of a stake address written in bech32.
 stakeScript :: Text -> ScriptHash
