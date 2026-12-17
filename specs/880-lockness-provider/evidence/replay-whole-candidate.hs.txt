@@ -1,0 +1,86 @@
+{-# LANGUAGE LambdaCase #-}
+module Main (main) where
+
+import "base16-bytestring" Data.ByteString.Base16 qualified as Base16
+import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
+import Cardano.Crypto.Hash (hashFromBytes)
+import Data.ByteString (ByteString)
+import Data.ByteString.Char8 qualified as B8
+import Data.ByteString.Short qualified as SBS
+import Data.Maybe (fromJust)
+import Singular.Registry.Evidence qualified as Cage
+import Singular.Registry.Ledger (Root (..))
+import Singular.Registry.LedgerProvider
+    ( Acquisition (..)
+    , LedgerProvider (..)
+    , Network (..)
+    , Session (..)
+    )
+import Singular.Registry.LocknessKoios (withLocknessKoios)
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.StateToken (findStateOutput, renderIdentityRefusal)
+import Singular.Registry.TrieState qualified as TS
+import Singular.Registry.TrieState.Lineage (lineageTrieStateObserved)
+import Singular.Registry.Wire.Primitive (OnChainRoot (..))
+import Singular.Registry.Wire.State (OnChainTokenState (..))
+import System.Environment (getArgs)
+
+hex :: ByteString -> String
+hex = B8.unpack . Base16.encode
+
+main :: IO ()
+main = do
+    url : policyHex : nameHex : rest <- getArgs
+    let Right policy = Base16.decode (B8.pack policyHex)
+        Right name = Base16.decode (B8.pack nameHex)
+        asset =
+            ( PolicyID (ScriptHash (fromJust (hashFromBytes policy)))
+            , AssetName (SBS.toShort name)
+            )
+        identity = TS.RegistryIdentity (TS.StatePolicyId policy) (AssetName (SBS.toShort name))
+        corrupt = rest == ["corrupt-root"]
+        settings = ProviderSettings url 1 Nothing Nothing
+    result <- withLocknessKoios settings $ \provider ->
+        acquire provider (Latest (Network 1)) $ \session -> do
+            found <- findStateOutput asset session
+            case found of
+                Left refusal ->
+                    putStrLn ("state output refused: " <> show (renderIdentityRefusal refusal))
+                Right (stateIn, _, st) -> do
+                    let observed = unOnChainRoot (stateRoot st)
+                        used = if corrupt then B8.map succ (B8.take 1 observed) <> B8.drop 1 observed else observed
+                        Cage.SessionId label = sessionId session
+                        binding = case sessionBinding session of
+                            Cage.Unbound -> TS.Unbound
+                            Cage.Bound slot header -> TS.Bound slot header
+                        chosen =
+                            TS.TrieSelection
+                                identity
+                                (TS.StatePoint (TS.SessionId label) binding stateIn)
+                                (Root used)
+                    putStrLn ("selected state output: " <> show stateIn)
+                    putStrLn ("observed root: " <> hex observed)
+                    putStrLn ("root used for the selection: " <> hex used)
+                    TS.withTrieState (lineageTrieStateObserved session (const (pure ()))) chosen
+                        ( \snapshot -> do
+                            putStrLn ("replayed trie root: " <> hex (unRoot (TS.trieRoot snapshot)))
+                            putStrLn ("coverage: " <> show (TS.trieCoverage snapshot))
+                            case TS.trieLineage snapshot of
+                                Nothing -> putStrLn "lineage: none"
+                                Just (TS.PublicLineage create folds keys) -> do
+                                    putStrLn ("create: " <> show create)
+                                    putStrLn ("folds: " <> show (length folds))
+                                    mapM_ (putStrLn . ("  fold " <>) . show) folds
+                                    putStrLn ("keys: " <> show (length keys))
+                                    mapM_
+                                        ( \key ->
+                                            TS.leafAt snapshot key >>= \leaf ->
+                                                putStrLn ("  key " <> hex key <> " -> " <> either (("refused " <>) . show) (show . TS.leafName) leaf)
+                                        )
+                                        keys
+                        )
+                        >>= \case
+                            Left failure -> putStrLn ("replay refused: " <> show failure)
+                            Right () -> putStrLn "replay: accepted"
+    either (putStrLn . ("construction refused: " <>) . show) (either (putStrLn . ("acquire refused: " <>) . show) pure) result

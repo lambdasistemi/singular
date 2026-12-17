@@ -1,0 +1,18 @@
+# base 2026-12-17T23:21:25Z 
+selected state output: TxIn (TxId {unTxId = SafeHash "c8c5be03023b828cffd1dc623b345c3ef061f73b0d7ddb1b8b4d924d2a1c57a3"}) (TxIx {unTxIx = 0})
+observed root: b203676facaa35f6fa5fdb8c7373595f52715f3af335fc201bcac96bacfa329b
+root used for the selection: b203676facaa35f6fa5fdb8c7373595f52715f3af335fc201bcac96bacfa329b
+replay refused: UndecodableRequest (RegistryIdentity (StatePolicyId "\138\201V/_\182\190\155\155\145:\226\173,\193\217\224\&8\247\247\ETX\146V\241\172\159zb") "bb41081f54d9c2cad883dbefe690affb0db49cff800e7574822fd1f57d76e778") (Just (TxId {unTxId = SafeHash "03933597c0fd71f289af95320a0215e2594e12fc56223c1fde386749d39b8ecf"})) (ActionCount 1 0)
+# exit=0
+# candidate 2026-12-17T23:21:31Z 
+selected state output: TxIn (TxId {unTxId = SafeHash "c8c5be03023b828cffd1dc623b345c3ef061f73b0d7ddb1b8b4d924d2a1c57a3"}) (TxIx {unTxIx = 0})
+observed root: b203676facaa35f6fa5fdb8c7373595f52715f3af335fc201bcac96bacfa329b
+root used for the selection: b203676facaa35f6fa5fdb8c7373595f52715f3af335fc201bcac96bacfa329b
+replay refused: UndecodableRequest (RegistryIdentity (StatePolicyId "\138\201V/_\182\190\155\155\145:\226\173,\193\217\224\&8\247\247\ETX\146V\241\172\159zb") "bb41081f54d9c2cad883dbefe690affb0db49cff800e7574822fd1f57d76e778") (Just (TxId {unTxId = SafeHash "03933597c0fd71f289af95320a0215e2594e12fc56223c1fde386749d39b8ecf"})) (ActionCount 1 0)
+# exit=0
+# base 2026-12-17T23:21:34Z 
+selected state output: TxIn (TxId {unTxId = SafeHash "c8c5be03023b828cffd1dc623b345c3ef061f73b0d7ddb1b8b4d924d2a1c57a3"}) (TxIx {unTxIx = 0})
+observed root: b203676facaa35f6fa5fdb8c7373595f52715f3af335fc201bcac96bacfa329b
+root used for the selection: b203676facaa35f6fa5fdb8c7373595f52715f3af335fc201bcac96bacfa329b
+replay refused: UndecodableRequest (RegistryIdentity (StatePolicyId "\138\201V/_\182\190\155\155\145:\226\173,\193\217\224\&8\247\247\ETX\146V\241\172\159zb") "bb41081f54d9c2cad883dbefe690affb0db49cff800e7574822fd1f57d76e778") (Just (TxId {unTxId = SafeHash "03933597c0fd71f289af95320a0215e2594e12fc56223c1fde386749d39b8ecf"})) (ActionCount 1 0)
+# exit=0

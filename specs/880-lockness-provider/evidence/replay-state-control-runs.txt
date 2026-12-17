@@ -1,0 +1,24 @@
+# base 2026-12-17T23:25:24Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53 corrupt-root
+selected state output: TxIn (TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}) (TxIx {unTxIx = 0})
+observed root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+root used for the selection: 181a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+replay refused: StaleState (RegistryIdentity (StatePolicyId "\242\237\167\t\200\NAK\240GR\172\148m\229\140S\254@\128\SUB4\207\255\153\198aKhz") "ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53") Nothing (StaleRoot (Root {unRoot = "\CAN\SUB\139\NAK\243\159\&3\244\130\152X\138\US\236#\215\v[\177)2,N\154T\t\197\140\146\138a^"}) (Root {unRoot = "\ETB\SUB\139\NAK\243\159\&3\244\130\152X\138\US\236#\215\v[\177)2,N\154T\t\197\140\146\138a^"}))
+# exit=0
+# candidate 2026-12-17T23:25:27Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53 corrupt-root
+selected state output: TxIn (TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}) (TxIx {unTxIx = 0})
+observed root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+root used for the selection: 181a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+replay refused: StaleState (RegistryIdentity (StatePolicyId "\242\237\167\t\200\NAK\240GR\172\148m\229\140S\254@\128\SUB4\207\255\153\198aKhz") "ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53") Nothing (StaleRoot (Root {unRoot = "\CAN\SUB\139\NAK\243\159\&3\244\130\152X\138\US\236#\215\v[\177)2,N\154T\t\197\140\146\138a^"}) (Root {unRoot = "\ETB\SUB\139\NAK\243\159\&3\244\130\152X\138\US\236#\215\v[\177)2,N\154T\t\197\140\146\138a^"}))
+# exit=0
+# base 2026-12-17T23:25:36Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc corrupt-root
+selected state output: TxIn (TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}) (TxIx {unTxIx = 0})
+observed root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+root used for the selection: 24815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+replay refused: StaleState (RegistryIdentity (StatePolicyId "\242\237\167\t\200\NAK\240GR\172\148m\229\140S\254@\128\SUB4\207\255\153\198aKhz") "fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc") Nothing (StaleRoot (Root {unRoot = "$\129P\SOHB\CANX\253\239\f_\137\211\DC4\150B\163\203}\227\140t:H~\236\249\SOH!\218'\197"}) (Root {unRoot = "#\129P\SOHB\CANX\253\239\f_\137\211\DC4\150B\163\203}\227\140t:H~\236\249\SOH!\218'\197"}))
+# exit=0
+# candidate 2026-12-17T23:25:38Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc corrupt-root
+selected state output: TxIn (TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}) (TxIx {unTxIx = 0})
+observed root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+root used for the selection: 24815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+replay refused: StaleState (RegistryIdentity (StatePolicyId "\242\237\167\t\200\NAK\240GR\172\148m\229\140S\254@\128\SUB4\207\255\153\198aKhz") "fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc") Nothing (StaleRoot (Root {unRoot = "$\129P\SOHB\CANX\253\239\f_\137\211\DC4\150B\163\203}\227\140t:H~\236\249\SOH!\218'\197"}) (Root {unRoot = "#\129P\SOHB\CANX\253\239\f_\137\211\DC4\150B\163\203}\227\140t:H~\236\249\SOH!\218'\197"}))
+# exit=0

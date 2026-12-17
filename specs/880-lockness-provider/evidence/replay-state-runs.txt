@@ -1,0 +1,78 @@
+# base 2026-12-17T23:25:18Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53 
+selected state output: TxIn (TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}) (TxIx {unTxIx = 0})
+observed root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+root used for the selection: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+replayed trie root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+coverage: CompleteFromCreate {coverageTransitions = 1}
+create: TxId {unTxId = SafeHash "0359540cd9617cc65ae3d60c47fbb2df308032aafe97f28579e012c27e6c1f22"}
+folds: 1
+  fold TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}
+keys: 1
+  key 45482d686346456a354d737a447469365679455262597267476435484f34443963327532753979683077714a -> "active"
+replay: accepted
+# exit=0
+# candidate 2026-12-17T23:25:20Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53 
+selected state output: TxIn (TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}) (TxIx {unTxIx = 0})
+observed root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+root used for the selection: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+replayed trie root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+coverage: CompleteFromCreate {coverageTransitions = 1}
+create: TxId {unTxId = SafeHash "0359540cd9617cc65ae3d60c47fbb2df308032aafe97f28579e012c27e6c1f22"}
+folds: 1
+  fold TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}
+keys: 1
+  key 45482d686346456a354d737a447469365679455262597267476435484f34443963327532753979683077714a -> "active"
+replay: accepted
+# exit=0
+# base 2026-12-17T23:25:22Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.ebec1270f96a9fc7295c6c57f6f44456c7db1427f0f677b7fb84ac4b0a201a53 
+selected state output: TxIn (TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}) (TxIx {unTxIx = 0})
+observed root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+root used for the selection: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+replayed trie root: 171a8b15f39f33f48298588a1fec23d70b5bb129322c4e9a5409c58c928a615e
+coverage: CompleteFromCreate {coverageTransitions = 1}
+create: TxId {unTxId = SafeHash "0359540cd9617cc65ae3d60c47fbb2df308032aafe97f28579e012c27e6c1f22"}
+folds: 1
+  fold TxId {unTxId = SafeHash "e5e998fce666ee8babf3165aca33122b1e4274f22f3f8e3ddd9515d026776c33"}
+keys: 1
+  key 45482d686346456a354d737a447469365679455262597267476435484f34443963327532753979683077714a -> "active"
+replay: accepted
+# exit=0
+# base 2026-12-17T23:25:29Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc 
+selected state output: TxIn (TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}) (TxIx {unTxIx = 0})
+observed root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+root used for the selection: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+replayed trie root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+coverage: CompleteFromCreate {coverageTransitions = 1}
+create: TxId {unTxId = SafeHash "dba1639f8eff6939c7911fefc86ff9356b3a646a3281ff880e13c4d489276853"}
+folds: 1
+  fold TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}
+keys: 1
+  key 455037746e7a546f66683933315238523349575735786a4762747448646266434664736e3957706b31446a37 -> "active"
+replay: accepted
+# exit=0
+# candidate 2026-12-17T23:25:32Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc 
+selected state output: TxIn (TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}) (TxIx {unTxIx = 0})
+observed root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+root used for the selection: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+replayed trie root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+coverage: CompleteFromCreate {coverageTransitions = 1}
+create: TxId {unTxId = SafeHash "dba1639f8eff6939c7911fefc86ff9356b3a646a3281ff880e13c4d489276853"}
+folds: 1
+  fold TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}
+keys: 1
+  key 455037746e7a546f66683933315238523349575735786a4762747448646266434664736e3957706b31446a37 -> "active"
+replay: accepted
+# exit=0
+# base 2026-12-17T23:25:34Z token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.fb8dd058cedb28e2683c86bfc86b800fc9862c0ed23cfd96e120760a365324fc 
+selected state output: TxIn (TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}) (TxIx {unTxIx = 0})
+observed root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+root used for the selection: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+replayed trie root: 23815001421858fdef0c5f89d3149642a3cb7de38c743a487eecf90121da27c5
+coverage: CompleteFromCreate {coverageTransitions = 1}
+create: TxId {unTxId = SafeHash "dba1639f8eff6939c7911fefc86ff9356b3a646a3281ff880e13c4d489276853"}
+folds: 1
+  fold TxId {unTxId = SafeHash "c9c1730d9821eef1993309a7b6f41ed3da9b33178745b8134c3cd0f7be95a5f8"}
+keys: 1
+  key 455037746e7a546f66683933315238523349575735786a4762747448646266434664736e3957706b31446a37 -> "active"
+replay: accepted
+# exit=0
