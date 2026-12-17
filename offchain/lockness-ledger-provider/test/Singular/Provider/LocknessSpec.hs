@@ -127,6 +127,17 @@ spec = do
                     _ -> fail "one reference each expected"
                 let held = HoldingAsset registryToken
                     either' a b = sortOn fst (a <> b)
+                -- a union of operands that answer the same output
+                recordedUnion <- entries "outputs-anyof-input-ref.json"
+                recordedUnion `shouldBe` input
+                outputsOf
+                    ( AnyOf
+                        ( AtTxIn asked
+                            :| [CarryingReferenceScript scriptC05d]
+                        )
+                    )
+                    p
+                    `shouldReturn` Right recordedUnion
                 -- a union that neither operand answers alone
                 length (either' input token) `shouldBe` 2
                 outputsOf (AnyOf (AtTxIn asked :| [held])) p
