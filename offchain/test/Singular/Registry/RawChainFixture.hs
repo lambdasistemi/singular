@@ -15,6 +15,7 @@ module Singular.Registry.RawChainFixture
     , jumpChainTo
     , loseConnection
     , recordTransaction
+    , recordedTransaction
     ) where
 
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
@@ -42,6 +43,7 @@ import Data.Bits (shiftR)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.List (find)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -107,6 +109,16 @@ jumpChainTo chain slot = atomicModifyIORef' (chainFacts chain) $ \facts ->
 
 loseConnection :: RawChain -> IO ()
 loseConnection chain = atomicModifyIORef' (chainConnected chain) (const (False, ()))
+
+-- | What the chain records of a transaction, if it holds it.
+recordedTransaction
+    :: RawChain -> TxId -> IO (Maybe HistoricalTransaction)
+recordedTransaction chain wanted = do
+    blocks <- readIORef (chainHistory chain)
+    pure $
+        find
+            ((== wanted) . historicalId)
+            (concatMap (NE.toList . blockTransactions) blocks)
 
 {- | Record a transaction the chain is about to apply as public history, its
 inputs and references resolved against the outputs live before it: a block
