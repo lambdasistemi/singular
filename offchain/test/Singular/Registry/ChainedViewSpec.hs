@@ -61,7 +61,7 @@ import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Monad (forM_)
+import Control.Monad (forM_, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
@@ -76,7 +76,7 @@ import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Lens.Micro ((&), (.~), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
 import MPF.Backend.Pure (emptyMPFInMemoryDB)
 import Test.Hspec
 
@@ -947,6 +947,42 @@ spec =
                         , [stepMaterial (recordOf moved)]
                         )
 
+        it
+            "refuses a staged spend of an output the chain has since spent otherwise"
+            $ do
+                oracle <- landedRun
+                (_, moved) <- movingOn <$> tokenPathOf oracle []
+                chain <- landedRun
+                let competitor = competingWith moved
+                applyToChain chain competitor
+                unchecked <- chainedPathOf chain [moved] []
+                void unchecked `shouldSatisfy` refusedByTheWalk
+                checked <-
+                    chainedPathOf
+                        chain
+                        [moved]
+                        [TxIn (txIdTx competitor) (TxIx 0)]
+                void checked `shouldSatisfy` refusedByTheWalk
+        it
+            "refuses two staged spends of one output after a staged mint"
+            $ do
+                (_, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                (held, moved) <- movingOn <$> tokenPathOf oracle []
+                view <-
+                    chainedSession
+                        ( pure
+                            [ bootStaged
+                            , moved
+                            , moved{stagedBody = competingWith moved}
+                            ]
+                        )
+                        unaskedPath
+                unchecked <- tokenPath view stateAsset []
+                void unchecked `shouldSatisfy` refusedByTheWalk
+                checked <- tokenPath view stateAsset [held]
+                void checked `shouldSatisfy` refusedByTheWalk
+
         it "serves the asset history with the staged blocks after the chain's" $ do
             (prepStaged, bootStaged) <- stagedRunWithPublication
             let staged = [prepStaged, bootStaged]
@@ -1315,3 +1351,15 @@ stepMaterial HistoricalTransaction{..} =
     , createdOutputs
     , scriptValid
     )
+
+-- the same move paying one lovelace more, so another transaction
+competingWith :: StagedTransaction -> ConwayTx
+competingWith staged =
+    stagedBody staged
+        & bodyTxL . outputsTxBodyL
+            %~ fmap (\out -> out & coinTxOutL %~ (<> Coin 1))
+
+refusedByTheWalk :: Either HistoryFailure () -> Bool
+refusedByTheWalk = \case
+    Left (HistoryWalkRefused _) -> True
+    _ -> False

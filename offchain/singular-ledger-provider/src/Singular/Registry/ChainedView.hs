@@ -57,8 +57,10 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Text qualified as Text
 import Data.Word (Word64)
 import Lens.Micro ((^.))
 import Singular.Registry.Evidence (Evidenced (..))
@@ -386,12 +388,11 @@ chainedSession stagedNow session = do
                         )
         walking asset checkpoints =
             case stagedPath asset checkpoints staged of
-                Right settled -> pure (Right settled)
+                Right (settled, later) ->
+                    pure (following asset settled later)
                 Left later ->
-                    fmap (`followedBy` later)
+                    (>>= \chain -> following asset chain later)
                         <$> tokenPath session asset checkpoints
-        followedBy path later =
-            path{pathSteps = pathSteps path <> later}
     pure
         session
             { outputs = answering
@@ -438,16 +439,19 @@ stagedBlocksFrom asset startHeight staged =
     , touches asset stagedTx
     ]
 
-{- | What the staged transactions settle of a token's path: the whole answer
-when one of them creates one of the checkpoints or mints the asset, the
-newest such one deciding; otherwise their steps, oldest first, that follow
-the chain's path.
+{- | What the staged transactions settle of a token's path by themselves.
+When one of them creates one of the checkpoints or mints the asset, the newest
+such one decides: the path it settles, and the steps staged after it. Without
+one, every staged step holding the asset, oldest first, to follow the chain's
+path.
 -}
 stagedPath
     :: Asset
     -> [TxIn]
     -> [StagedTransaction]
-    -> Either [HistoricalTransaction] TokenPath
+    -> Either
+        [HistoricalTransaction]
+        (TokenPath, [HistoricalTransaction])
 stagedPath asset checkpoints =
     cut [] . reverse . map stagedRecord . filter (touches asset)
   where
@@ -455,10 +459,10 @@ stagedPath asset checkpoints =
         [] -> Left later
         step : older -> case met step of
             reference : _ ->
-                Right (TokenPath (CheckpointMet reference) later)
+                Right (TokenPath (CheckpointMet reference) [], later)
             []
                 | minted asset (historicalTx step) > 0 ->
-                    Right (TokenPath MintReached (step : later))
+                    Right (TokenPath MintReached [step], later)
                 | otherwise -> cut (step : later) older
     met step =
         [ reference
@@ -466,6 +470,38 @@ stagedPath asset checkpoints =
         , holds asset output
         , reference `elem` checkpoints
         ]
+
+{- | A path followed by staged steps. Each must spend the output holding the
+asset that the path then ends at: a step that spends another, because the
+chain or an earlier staged step has spent that one already, is refused.
+-}
+following
+    :: Asset
+    -> TokenPath
+    -> [HistoricalTransaction]
+    -> Either HistoryFailure TokenPath
+following asset path = go ending (pathSteps path)
+  where
+    ending = case (reverse (pathSteps path), pathEnd path) of
+        (latest : _, _) -> holding latest
+        ([], CheckpointMet reference) -> Just reference
+        ([], MintReached) -> Nothing
+    holding step =
+        listToMaybe
+            [ reference
+            | (reference, output) <- createdOutputs step
+            , holds asset output
+            ]
+    go _ sofar [] = Right path{pathSteps = sofar}
+    go end sofar (step : later)
+        | Just held <- end
+        , held `elem` map fst (spentOutputs step) =
+            go (holding step) (sofar <> [step]) later
+        | otherwise =
+            Left . HistoryWalkRefused $
+                "staged transaction "
+                    <> Text.pack (show (historicalId step))
+                    <> " does not spend the output the token's path ends at"
 
 stagedRecord :: StagedTransaction -> HistoricalTransaction
 stagedRecord staged =
