@@ -247,34 +247,37 @@ def measurement(work):
             value["keyHex"] == own[0]["datum"]["fields"][0]["fields"][2]["bytes"],
             "wrong measured key",
         )
+        # The provider records one entry per operation it was asked, with
+        # the entries of its answer. The bytes on the wire are the backend's
+        # own and are not recorded.
         reads = value["queryWork"]["reads"]
         require(
-            set(reads) == {"genesis", "asset_utxos"},
+            set(reads) == {"profile", "served-network", "outputs"},
             "the live lookup performed additional reads",
         )
         require(
-            reads["asset_utxos"]["calls"] == 1 and reads["asset_utxos"]["rows"] == 1,
-            "the lookup was not one asset query returning one row",
+            reads["outputs"] == {"calls": 1, "rows": 1},
+            "the lookup was not one output read returning one entry",
         )
         require(
-            all(
-                r["bytes"] > 0 and r["rows"] > 0 and r["calls"] > 0
-                for r in reads.values()
-            ),
-            "unmeasured read",
+            all(r["calls"] == 1 for r in reads.values()),
+            "an operation was asked more than once",
         )
         require(
             value["queryWork"]["total"]
-            == {
-                k: sum(r[k] for r in reads.values()) for k in ("calls", "rows", "bytes")
-            },
+            == {k: sum(r[k] for r in reads.values()) for k in ("calls", "rows")},
             "inaccurate totals",
         )
 
     judge(document)
-    bad = copy.deepcopy(document["queryWork"])
-    bad["reads"]["asset_utxos"]["calls"] += 1
-    altered_rejected(judge, document, "queryWork", bad)
+    repeated = copy.deepcopy(document["queryWork"])
+    repeated["reads"]["outputs"]["calls"] += 1
+    repeated["total"]["calls"] += 1
+    altered_rejected(judge, document, "queryWork", repeated)
+    further = copy.deepcopy(document["queryWork"])
+    further["reads"]["tip"] = {"calls": 1, "rows": 0}
+    further["total"]["calls"] += 1
+    altered_rejected(judge, document, "queryWork", further)
     altered_rejected(judge, document, "outputRef", others[0]["ref"])
     return {
         "registry": document["registry"],
@@ -282,6 +285,10 @@ def measurement(work):
         "otherRegistry": later["registry"],
         "otherHoldingsAtSameAddress": len(others),
         "queryWork": document["queryWork"],
+        "notMeasured": {
+            "fields": ["bytes", "attempts", "answer bodies"],
+            "reason": "the backend's transport is not observable from Singular",
+        },
         "controlsRejected": True,
     }
 
