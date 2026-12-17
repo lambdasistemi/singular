@@ -1,0 +1,56 @@
+{-# LANGUAGE OverloadedStrings #-}
+module Main (main) where
+
+import Cardano.Ledger.Api.Tx (txIdTx)
+import Cardano.Ledger.Mary.Value (AssetName (..))
+import Crypto.Hash (Digest, SHA256, hash)
+import "base16-bytestring" Data.ByteString.Base16 qualified as Base16
+import Data.ByteString.Char8 qualified as B8
+import Data.ByteString.Short qualified as SBS
+import Data.Map.Strict qualified as Map
+import Singular.Registry.LedgerProvider
+    ( LedgerProvider (..)
+    , Network (..)
+    , Acquisition (..)
+    )
+import Control.Tracer (nullTracer)
+import Singular.Registry.Capabilities (Capabilities (..))
+import Singular.Registry.Terminal (newCapabilities)
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.TrieState.Lineage (publicHistory)
+import Singular.Registry.TrieState
+    ( RegistryIdentity (..)
+    , StatePolicyId (..)
+    )
+import System.Environment (getArgs)
+
+main :: IO ()
+main = do
+    [url, policyHex, nameHex] <- getArgs
+    let Right policy = Base16.decode (B8.pack policyHex)
+        Right name = Base16.decode (B8.pack nameHex)
+        identity =
+            RegistryIdentity
+                (StatePolicyId policy)
+                (AssetName (SBS.toShort name))
+        settings = ProviderSettings url 1 Nothing Nothing
+    capabilities <- newCapabilities nullTracer settings
+    let (network, provider) = capReads capabilities
+    result <-
+        acquire provider (Latest network) $ \session ->
+            publicHistory session identity
+    case result of
+        Left failure -> putStrLn ("acquire refused: " <> show failure)
+        Right (Left failure) -> putStrLn ("replay refused: " <> show failure)
+        Right (Right (resolved, transactions)) -> do
+            putStrLn ("resolved outputs: " <> show (Map.size resolved))
+            putStrLn ("transactions: " <> show (length transactions))
+            mapM_ (putStrLn . ("  transaction " <>) . show . txIdTx) transactions
+            putStrLn
+                ( "outputs digest (sha256 of the shown map): "
+                    <> show (hash (B8.pack (show resolved)) :: Digest SHA256)
+                )
+            putStrLn
+                ( "transactions digest (sha256 of the shown list): "
+                    <> show (hash (B8.pack (show transactions)) :: Digest SHA256)
+                )
