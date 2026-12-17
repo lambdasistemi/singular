@@ -60,7 +60,7 @@ import GHC.Exts qualified as Exts
 import Lens.Micro ((&), (.~), (^.))
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider (..))
-import Singular.Provider.Lockness (tokenPath)
+import Singular.Provider.Lockness qualified as Adapter
 import Singular.Provider.Lockness.Fixtures
 import Singular.Provider.Lockness.Providers
 import Singular.Provider.Lockness.Recorded
@@ -105,7 +105,7 @@ spec = do
     let created = map movedCreated path
         ids = map (txIdHex . movedTx) path
         walk checkpoints p =
-            tokenPath p network registryToken checkpoints
+            Adapter.tokenPath p network registryToken checkpoints
         walked checkpoints p =
             walk checkpoints p >>= either (fail . show) pure
         recorded = withRecordedProvider recordings
@@ -292,7 +292,7 @@ spec = do
                         why
                             `shouldSatisfy` Text.isInfixOf "rebuilding"
                     other -> fail (show (void other))
-                tokenPath p otherNetwork registryToken [] >>= \case
+                Adapter.tokenPath p otherNetwork registryToken [] >>= \case
                     Left (HistoryReadFailure _) -> pure ()
                     other -> fail (show (void other))
   where

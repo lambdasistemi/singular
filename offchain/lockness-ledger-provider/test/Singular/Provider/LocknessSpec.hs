@@ -32,6 +32,7 @@ import Data.Vector qualified as V
 import Lens.Micro ((^.))
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider (..))
+import Singular.Provider.Lockness qualified as Adapter
 import Singular.Provider.Lockness.Fixtures
 import Singular.Provider.Lockness.Providers
 import Singular.Provider.Lockness.Recorded
@@ -516,6 +517,57 @@ spec = do
                         `shouldReturn` Left
                             (WrongNetwork network otherNetwork)
                 asked `shouldReturn` []
+
+    describe "the token path of a session" $ do
+        let material found =
+                ( pathEnd found
+                , [ ( historicalId step
+                    , historicalCbor step
+                    , spentOutputs step
+                    , createdOutputs step
+                    )
+                  | step <- pathSteps found
+                  ]
+                )
+        it "is the walk from the live output" $
+            recorded $ \p -> do
+                walked <-
+                    Adapter.tokenPath p network registryToken []
+                        >>= either (fail . show) pure
+                withSession p $ \session -> do
+                    found <- tokenPath session registryToken []
+                    fmap material found `shouldBe` Right (material walked)
+        it "reads the live output at the session's point" $
+            recorded $ \p -> do
+                live <- newIORef True
+                let held =
+                        O.ChainPoint
+                            133795571
+                            (O.BlockHash (BS.replicate 32 0x69))
+                    point =
+                        At (SlotNo 133795571) (BS.replicate 32 0x69)
+                (traced, asked) <- tracing (holding held live p)
+                withAdapter traced $ \provider -> do
+                    result <-
+                        acquire provider (AtPoint network point) $
+                            \session ->
+                                tokenPath session registryToken []
+                                    >>= either (fail . show) (const (pure ()))
+                    either (fail . show) pure result
+                requests <- asked
+                [ at
+                  | Asked O.OperationOutputs (Just at) <- requests
+                  ]
+                    `shouldBe` [O.AtPoint held]
+        it "is refused once the session is released" $
+            recorded $ \p -> do
+                session <- withSession p pure
+                found <- tokenPath session registryToken []
+                void found
+                    `shouldBe` Left
+                        ( HistoryReadFailure
+                            (ReleasedSession (sessionId session))
+                        )
 
     describe "a session after its scope" $
         it "refuses every read as released" $

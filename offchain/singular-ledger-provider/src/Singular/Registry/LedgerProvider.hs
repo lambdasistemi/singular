@@ -269,6 +269,10 @@ data Session w m = Session
     -- ^ No record for an asset the provider does not know
     , history
         :: Asset -> HistoryRange -> m (Either HistoryFailure (HistoryStream m))
+    , tokenPath :: Asset -> [TxIn] -> m (Either HistoryFailure TokenPath)
+    {- ^ The path of a token that exists once, from the newest of the
+    given references on it, or from its mint, to the output holding it
+    -}
     , inclusion
         :: [TxId] -> m (Either ReadFailure (Evidenced w [InclusionStatus]))
     {- ^ Where each named transaction sits on this provider's chain, in

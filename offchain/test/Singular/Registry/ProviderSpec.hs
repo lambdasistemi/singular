@@ -8,7 +8,10 @@ their removed mechanics are not renamed into this fixture.
 -}
 module Singular.Registry.ProviderSpec (spec) where
 
+import Cardano.Crypto.Hash.Class (hashFromBytes)
 import Cardano.Ledger.Api.PParams (emptyPParams)
+import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Control.Exception (ErrorCall (..), throwIO, try)
 import Control.Monad (void)
@@ -18,7 +21,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromJust, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -30,15 +33,19 @@ import Singular.CLI.Trace
     )
 import Singular.Registry.ContractMemory (memoryHarness)
 import Singular.Registry.ContractSuite (contractSuite)
-import Singular.Registry.Evidence (value)
+import Singular.Registry.Evidence (unverifiedVerifier, value)
 import Singular.Registry.LedgerProvider
     ( Acquisition (..)
+    , Asset
+    , HistoryFailure (..)
     , LedgerProvider (..)
     , Network (..)
+    , PathEnd (..)
     , ReadFailure (..)
     , Session (..)
     , SubmitResult (..)
     , TipObservation (..)
+    , TokenPath (..)
     )
 import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
 import Singular.Registry.ProviderTrace (tracedLedgerProvider)
@@ -48,6 +55,10 @@ import Singular.Registry.RawChainFixture
     , loseConnection
     , newRawChain
     , rawChainProvider
+    )
+import Singular.Registry.SessionEvidence
+    ( FactRecord (..)
+    , observeProvider
     )
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.SessionServices qualified as Common
@@ -164,6 +175,46 @@ spec = describe
                     `shouldBe` [Just "ErrorCall"]
                 map (text "refusal") (lineOf "networkTime") `shouldBe` [Nothing]
                 BS.concat rendered `shouldNotSatisfy` BS.isInfixOf "CRED-7f3a9"
+        it "the trace and the recorded facts name the token path read" $ do
+            traced <- newIORef []
+            recorded <- newIORef []
+            let refusal = HistoryWalkRefused "fixture refuses the path"
+                answering found =
+                    stubSession{tokenPath = \_ _ -> pure found}
+                providerOf session =
+                    observeProvider
+                        unverifiedVerifier
+                        (\fact -> modifyIORef' recorded (fact :))
+                        $ tracedLedgerProvider
+                            "fixture"
+                            (Tracer (\event -> modifyIORef' traced (event :)))
+                            LedgerProvider
+                                { acquire = \_ action ->
+                                    Right <$> action session
+                                , submitTx = \_ _ ->
+                                    pure (SubmitFailed "unused")
+                                }
+                reading found =
+                    acquire
+                        (providerOf (answering found))
+                        (Latest (Network 42))
+                        (\s -> tokenPath s pathAsset [])
+                        >>= either (fail . show) pure
+            answered <- reading (Right (TokenPath MintReached []))
+            fmap pathEnd answered `shouldBe` Right MintReached
+            refused <- reading (Left refusal)
+            void refused `shouldBe` Left refusal
+            facts <- reverse <$> readIORef recorded
+            map (T.isPrefixOf "Token path" . factQuery) facts
+                `shouldBe` [True, True]
+            map factVerdict facts `shouldBe` ["Unverified", "Refused"]
+            rendered <-
+                map (renderJsonLine . Trace [] . How . Read) . reverse
+                    <$> readIORef traced
+            [ KeyMap.lookup "name" row
+              | Just row <- map Aeson.decodeStrict rendered
+              ]
+                `shouldBe` replicate 2 (Just (Aeson.String "tokenPath"))
 
 genesis :: ChainFacts
 genesis =
@@ -175,3 +226,9 @@ genesis =
         , csRegistered = Set.empty
         , csNetworkTime = syntheticTime
         }
+
+pathAsset :: Asset
+pathAsset =
+    ( PolicyID (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 7))))
+    , AssetName "t"
+    )

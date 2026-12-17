@@ -289,6 +289,9 @@ koiosProvider runtime configured loadSource client =
                         . runExceptT
                         . mintRecordOf scopedClient
                 , history = readHistory
+                , tokenPath = \_ _ ->
+                    pure . Left . HistoryWalkRefused $
+                        "the token path is not walked by this backend"
                 , inclusion =
                     guarded identity
                         . fmap (fmap (`Evidenced` Nothing))

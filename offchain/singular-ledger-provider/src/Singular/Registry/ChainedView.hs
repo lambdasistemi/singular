@@ -388,6 +388,8 @@ chainedSession stagedNow session = do
             , referencedOutputs = referencing
             , mintRecord = recording
             , history = streaming
+            , tokenPath = \_ _ ->
+                pure (Left (HistoryWalkRefused "not implemented"))
             }
 
 -- ---------------------------------------------------------

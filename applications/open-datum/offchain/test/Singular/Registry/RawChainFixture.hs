@@ -201,6 +201,8 @@ rawChainProvider chain =
                                             , mintRecord = fact . findMint recorded
                                             , history = \asset _ ->
                                                 pure (Right (streamOf (filter (touches asset) recorded)))
+                                            , tokenPath = \asset checkpoints ->
+                                                pure (Right (pathOf asset checkpoints recorded))
                                             , inclusion = \asked -> do
                                                 connected <- readIORef (chainConnected chain)
                                                 pure $
@@ -256,6 +258,40 @@ touches (policy, name) block =
             False
             ((/= 0) . Map.findWithDefault 0 name)
             (Map.lookup policy assets)
+
+{- | The path of a token that exists once over the recorded blocks: every
+transaction spending or creating an output that holds it, oldest first, cut
+after the newest of the checkpoints among the outputs they create.
+-}
+pathOf :: Asset -> [TxIn] -> [HistoryBlock] -> TokenPath
+pathOf (policy, name) checkpoints blocks = cut [] (reverse moves)
+  where
+    moves =
+        [ record
+        | block <- blocks
+        , record <- NE.toList (blockTransactions block)
+        , any
+            (carries . snd)
+            (spentOutputs record <> createdOutputs record)
+        ]
+    cut after = \case
+        [] -> TokenPath MintReached after
+        record : older -> case met record of
+            reference : _ ->
+                TokenPath (CheckpointMet reference) after
+            [] -> cut (record : after) older
+    met record =
+        [ reference
+        | (reference, output) <- createdOutputs record
+        , carries output
+        , reference `elem` checkpoints
+        ]
+    carries output =
+        let MaryValue _ (MultiAsset assets) = output ^. valueTxOutL
+        in  maybe
+                False
+                ((/= 0) . Map.findWithDefault 0 name)
+                (Map.lookup policy assets)
 
 {- | The mint record of an asset the fixture's history minted, with its
 current total supply: Nothing for an asset no recorded transaction ever

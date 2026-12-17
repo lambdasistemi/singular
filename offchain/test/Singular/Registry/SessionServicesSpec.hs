@@ -98,6 +98,10 @@ rawSession context resolved =
                 ( Left
                     (HistoryReadFailure (BackendReadFailure "unused fixture history"))
                 )
+        , tokenPath = \_ _ ->
+            observed
+                "token-path"
+                (Left (HistoryWalkRefused "unused fixture token path"))
         , inclusion = \_ ->
             observed
                 "inclusion"

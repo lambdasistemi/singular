@@ -59,7 +59,7 @@ import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
 import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
-import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
@@ -890,6 +890,63 @@ spec =
             mintsAsLanded (zip names defective) (zip names expected)
                 `shouldSatisfy` isLeft
 
+        it
+            "continues the token path with the staged transactions that move it"
+            $ do
+                (prepStaged, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                landed <- tokenPathOf oracle []
+                let (held, moved) = movingOn landed
+                chain <- landedRun
+                actual <- chainedPathOf chain [moved] []
+                pathMaterial <$> actual
+                    `shouldBe` Right
+                        ( MintReached
+                        , snd (pathMaterial landed)
+                            <> [stepMaterial (recordOf moved)]
+                        )
+                cut <- chainedPathOf chain [moved] [held]
+                pathMaterial <$> cut
+                    `shouldBe` Right
+                        ( CheckpointMet held
+                        , [stepMaterial (recordOf moved)]
+                        )
+                fresh <- newChain
+                built <-
+                    chainedPathOf fresh [prepStaged, bootStaged] []
+                pathMaterial <$> built
+                    `shouldBe` Right (pathMaterial landed)
+        it
+            "does not ask the chain for a token a staged transaction mints"
+            $ do
+                (prepStaged, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                landed <- tokenPathOf oracle []
+                view <-
+                    chainedSession
+                        (pure [prepStaged, bootStaged])
+                        unaskedPath
+                actual <- tokenPath view stateAsset []
+                pathMaterial <$> actual
+                    `shouldBe` Right (pathMaterial landed)
+        it
+            "stops at a checkpoint a staged transaction created, unasked"
+            $ do
+                (_, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                landed <- tokenPathOf oracle []
+                let (held, moved) = movingOn landed
+                view <-
+                    chainedSession
+                        (pure [bootStaged, moved])
+                        unaskedPath
+                actual <- tokenPath view stateAsset [held]
+                pathMaterial <$> actual
+                    `shouldBe` Right
+                        ( CheckpointMet held
+                        , [stepMaterial (recordOf moved)]
+                        )
+
         it "serves the asset history with the staged blocks after the chain's" $ do
             (prepStaged, bootStaged) <- stagedRunWithPublication
             let staged = [prepStaged, bootStaged]
@@ -1152,3 +1209,109 @@ fixtureFold view boot = do
                     )
   where
     stateIn = stateRefOf boot
+
+-- the path of the state token as a chain answers it
+tokenPathOf :: RawChain -> [TxIn] -> IO TokenPath
+tokenPathOf chain checkpoints =
+    withLatest (rawChainProvider chain) $ \session ->
+        tokenPath session stateAsset checkpoints
+            >>= either (error . show) pure
+
+chainedPathOf
+    :: RawChain
+    -> [StagedTransaction]
+    -> [TxIn]
+    -> IO (Either HistoryFailure TokenPath)
+chainedPathOf chain staged checkpoints =
+    withLatest (rawChainProvider chain) $ \base -> do
+        view <- chainedSession (pure staged) base
+        tokenPath view stateAsset checkpoints
+
+-- a session whose chain must not be asked for the path
+unaskedPath :: Session NoWitness IO
+unaskedPath =
+    stubSession
+        { tokenPath = \_ _ ->
+            error "ChainedViewSpec: the chain was asked for the path"
+        }
+
+{- | A staged transaction that spends the output holding the token after the
+path and pays it on, with that output's reference.
+-}
+movingOn :: TokenPath -> (TxIn, StagedTransaction)
+movingOn path =
+    case [ (reference, output)
+         | step <- reverse (pathSteps path)
+         , (reference, output) <- createdOutputs step
+         , holdsState output
+         ] of
+        (reference, output) : _ ->
+            ( reference
+            , StagedTransaction
+                { stagedBody =
+                    mkBasicTx $
+                        mkBasicTxBody
+                            & inputsTxBodyL .~ Set.singleton reference
+                            & outputsTxBodyL
+                                .~ StrictSeq.singleton output
+                , stagedSpentOutputs = [(reference, output)]
+                , stagedReferenceOutputs = []
+                }
+            )
+        [] -> error "ChainedViewSpec: no output holds the token"
+  where
+    holdsState output =
+        let (policy, name) = stateAsset
+            MaryValue _ (MultiAsset assets) = output ^. valueTxOutL
+        in  maybe
+                False
+                (Map.member name)
+                (Map.lookup policy assets)
+
+-- the step a staged transaction adds to a path
+recordOf :: StagedTransaction -> HistoricalTransaction
+recordOf staged =
+    HistoricalTransaction
+        { historicalId = txIdTx body
+        , historicalCbor =
+            BL.toStrict (serialize (eraProtVerHigh @ConwayEra) body)
+        , historicalTx = body
+        , spentOutputs = stagedSpentOutputs staged
+        , referenceOutputs = stagedReferenceOutputs staged
+        , createdOutputs =
+            zipWith
+                (\ix out -> (TxIn (txIdTx body) (TxIx ix), out))
+                [0 ..]
+                (toList (body ^. bodyTxL . outputsTxBodyL))
+        , scriptValid = True
+        }
+  where
+    body = stagedBody staged
+
+pathMaterial
+    :: TokenPath
+    -> ( PathEnd
+       , [ ( TxId
+           , ByteString
+           , ConwayTx
+           , Outputs
+           , Outputs
+           , Outputs
+           , Bool
+           )
+         ]
+       )
+pathMaterial path = (pathEnd path, map stepMaterial (pathSteps path))
+
+stepMaterial
+    :: HistoricalTransaction
+    -> (TxId, ByteString, ConwayTx, Outputs, Outputs, Outputs, Bool)
+stepMaterial HistoricalTransaction{..} =
+    ( historicalId
+    , historicalCbor
+    , historicalTx
+    , spentOutputs
+    , referenceOutputs
+    , createdOutputs
+    , scriptValid
+    )

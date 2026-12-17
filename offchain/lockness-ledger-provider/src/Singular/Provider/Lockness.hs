@@ -1,4 +1,5 @@
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE DisambiguateRecordFields #-}
 {-# LANGUAGE GADTs #-}
 
 {- |
@@ -21,7 +22,7 @@ as not registered: the adapter passes haskell-lockness's answer through.
 -}
 module Singular.Provider.Lockness
     ( locknessLedgerProvider
-    , tokenPath
+    , Singular.Provider.Lockness.tokenPath
     ) where
 
 import Cardano.Ledger.Api.Tx (txIdTx)
@@ -242,6 +243,8 @@ locknessLedgerProvider configured loadSource provider submitter =
                                 (R.mintRecord reader here (toAsset asset))
                         )
                         (converted . traverse ledgerRecord)
+            , tokenPath = \_ _ ->
+                pure (Left (HistoryWalkRefused "not implemented"))
             , history = \_ _ ->
                 pure . Left . HistoryReadFailure . BackendReadFailure $
                     "the token path replaces asset history"
