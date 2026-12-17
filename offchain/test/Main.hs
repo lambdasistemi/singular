@@ -32,6 +32,7 @@ import Singular.Registry.AddressSpec qualified (spec)
 import Singular.Registry.BlueprintParametersSpec qualified (spec)
 import Singular.Registry.BundleInspectionSpec qualified (spec)
 import Singular.Registry.ChainedViewSpec qualified (spec)
+import Singular.Registry.ConfirmationRefusalSpec qualified (spec)
 import Singular.Registry.ContractTableSpec qualified (spec)
 import Singular.Registry.DeploymentSpec qualified (spec)
 import Singular.Registry.FailureMatchSpec qualified (spec)
@@ -40,6 +41,7 @@ import Singular.Registry.LifecycleSpec qualified (spec)
 import Singular.Registry.LineageSpec qualified (spec)
 import Singular.Registry.LocalEvaluationSpec qualified (spec)
 import Singular.Registry.LocalServicesCallerSpec qualified (spec)
+import Singular.Registry.LocknessKoiosSpec qualified (spec)
 import Singular.Registry.NetworkTimeSpec qualified (spec)
 import Singular.Registry.OneViewSpec qualified (spec)
 import Singular.Registry.PhaseLogSpec qualified (spec)
@@ -119,6 +121,12 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.SessionServices" [Provider])
         Singular.Registry.SessionServicesSpec.spec
+    describe
+        (tagged "Singular.Registry.ConfirmationRefusal" [Time, Provider])
+        Singular.Registry.ConfirmationRefusalSpec.spec
+    describe
+        (tagged "Singular.Registry.LocknessKoios" [Provider])
+        Singular.Registry.LocknessKoiosSpec.spec
     describe
         (tagged "Singular.Registry.Wait" [Time, Provider])
         Singular.Registry.WaitSpec.spec

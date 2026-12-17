@@ -59,11 +59,11 @@ locknessKoios settings = do
             }
     -- the refusal of a token file names the file: its path is kept out of
     -- everything the command writes
-    unnamed reason =
-        maybe
-            reason
-            (\path -> Text.replace (Text.pack path) "(not shown)" reason)
-            (providerTokenFile settings)
+    unnamed reason = case providerTokenFile settings of
+        -- an empty path names nothing, and 'Text.replace' raises on one
+        Just path@(_ : _) ->
+            Text.replace (Text.pack path) "(not shown)" reason
+        _ -> reason
 
 -- | Run an action with Singular's provider over the settings.
 withLocknessKoios

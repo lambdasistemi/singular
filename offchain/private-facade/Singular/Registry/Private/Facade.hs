@@ -458,7 +458,7 @@ withFacadeSession start funding socket observer previous action = do
                 )
                 $ \follower -> do
                     link follower
-                    withinStartup (awaitArchive server initial)
+                    withinStartup (awaitArchive server (sourcePoint initial))
                     when (funding == FundGenesis) (bootstrapGenesis server)
                     -- the genesis allocation was observed and validated above, before any transaction of the transition; the blocks of the
                     -- transition are replayed by the follower before the first external reader is told the chain is ready
@@ -468,7 +468,7 @@ withFacadeSession start funding socket observer previous action = do
                         -- the time source names the protocol version it was taken at, and a read of parameters of another version is refused:
                         -- the source of the enacted chain replaces the one of the chain before the transition
                         void (publishTime timeRoot (seedGenesis seed) (timeFactsOf enacted))
-                        withinStartup (awaitArchive server enacted)
+                        withinStartup (awaitArchive server (sourcePoint enacted))
                     result <- testWithApplication (pure (application server)) $ \port ->
                         action
                             Facade
@@ -565,15 +565,20 @@ withinStartup action =
     timeout 300_000_000 action
         >>= maybe (fail "private facade startup bound expired") pure
 
-awaitArchive :: Server -> LedgerSource -> IO ()
-awaitArchive server initial = do
+{- | Wait until the archive holds a block at this ledger point or a later one.
+A listing is read from the ledger and the bytes of the transactions from the
+archive, which follows it: a client reads an output's creating transaction
+right after seeing it listed.
+-}
+awaitArchive :: Server -> Chain.Point Block -> IO ()
+awaitArchive server point = do
     blocks <- archiveBlocks <$> readIORef (serverArchive server)
-    let wanted = case Chain.pointSlot (sourcePoint initial) of
+    let wanted = case Chain.pointSlot point of
             Point.Origin -> SlotNo 0
             Point.At slot -> slot
     if any ((>= wanted) . archivedSlot) blocks
         then pure ()
-        else threadDelay 20_000 >> awaitArchive server initial
+        else threadDelay 20_000 >> awaitArchive server point
 
 intersector :: Server -> Intersector HeaderPoint SlotNo Fetched
 intersector server = scope
@@ -953,6 +958,7 @@ answerCarriers
     -> IO (Status, [(HeaderName, ByteString)], LBS.ByteString, Value)
 answerCarriers server request body = do
     source <- readOutputSourceFacts (serverLSQ server)
+    awaitArchive server (outputSourcePoint source)
     archive <- readIORef (serverArchive server)
     let current = outputSourceOutputs source
         origin extent =
@@ -1155,6 +1161,7 @@ answerOutputs server request body = do
             source <- readOutputSourceFacts (serverLSQ server)
             pure (source, object ["query" .= ("GetUTxOWhole" :: Text)])
         _ -> fail "private facade output endpoint is not mapped"
+    awaitArchive server (outputSourcePoint source)
     let outputs = Map.toAscList (outputSourceOutputs source)
     selected <- case rawPathInfo request of
         "/api/v1/address_utxos" -> do

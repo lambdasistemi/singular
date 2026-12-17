@@ -62,6 +62,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
+import GHC.Generics (Generic)
 import Lens.Micro ((^.))
 import Singular.Registry.Evidence
     ( Evidenced
@@ -114,7 +115,7 @@ data ReadFailure
     | -- | the provider refused this read as unavailable, in its own words
       ProviderUnavailable WithheldText
     | NetworkTimeRefusal NetworkTimeFailure
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Show, Generic)
 
 instance Exception ReadFailure
 

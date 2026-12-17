@@ -476,6 +476,8 @@ test-suite cage-tests
     Singular.Registry.RunStreams
     Singular.Registry.SessionServicesSpec
     Singular.Registry.SessionSites
+    Singular.Registry.ConfirmationRefusalSpec
+    Singular.Registry.LocknessKoiosSpec
     Singular.Registry.SessionSitesSpec
     Singular.Registry.StubSession
     Singular.Registry.SyntheticLedger

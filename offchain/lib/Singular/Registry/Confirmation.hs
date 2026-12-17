@@ -109,16 +109,11 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
         now <- currentPosixMs runtime
         observed <- readScope provider network $ \session -> do
             exact <- outputs session (AtTxIn wanted)
-            case exact of
-                Right fact | any ((== wanted) . fst) (value fact) -> pure (Right OutputVisible)
-                Left (MissingOutput missing)
-                    | missing /= wanted ->
-                        pure (Left (ConfirmationReadFailure (MissingOutput missing)))
-                Left failure@(ConflictingOutput _) -> pure (Left (ConfirmationReadFailure failure))
-                Left failure@(ReleasedSession _) -> pure (Left (ConfirmationReadFailure failure))
-                Left failure@(BackendReadFailure _) -> pure (Left (ConfirmationReadFailure failure))
-                Left failure@(NetworkTimeRefusal _) -> pure (Left (ConfirmationReadFailure failure))
-                _ -> do
+            -- only an output that is not there yet is waited for. Every way
+            -- a read can fail is named, so that a new one cannot be polled
+            -- as though the output were merely missing
+            let ended = pure . Left . ConfirmationReadFailure
+                waited = do
                     tip <- tipObservation session
                     pure $ case tip of
                         Left failure -> Left (ConfirmationReadFailure failure)
@@ -132,6 +127,20 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
                                     then WindowClosed
                                     else WindowOpen
                                 )
+            case exact of
+                Right fact
+                    | any ((== wanted) . fst) (value fact) ->
+                        pure (Right OutputVisible)
+                    | otherwise -> waited
+                Left failure -> case failure of
+                    MissingOutput missing
+                        | missing == wanted -> waited
+                        | otherwise -> ended failure
+                    ConflictingOutput _ -> ended failure
+                    ReleasedSession _ -> ended failure
+                    BackendReadFailure _ -> ended failure
+                    ProviderUnavailable _ -> ended failure
+                    NetworkTimeRefusal _ -> ended failure
         case observed of
             Left failure -> pure (Right (Left failure))
             Right WindowClosed -> pure (Left deadline)
