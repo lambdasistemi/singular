@@ -38,6 +38,7 @@ import Test.Hspec
     , it
     , runIO
     , shouldBe
+    , shouldNotBe
     , shouldSatisfy
     )
 
@@ -183,6 +184,33 @@ spec = do
                                         Left (HistoryMaterialMismatch got _) ->
                                             got `shouldBe` named
                                         other -> fail (show other)
+        it
+            "with a transaction of another id than the asked one refuses the whole read, naming the asked id"
+            $ recorded
+            $ \p -> case held of
+                tx : _ -> do
+                    let (named, material) = relabelled tx
+                    -- the control: the supplied parts do decode, to another id
+                    named `shouldNotBe` txIdTx tx
+                    withSession
+                        ( answeringTransactions
+                            ( NE.map $ \key ->
+                                if key == lockTxId named
+                                    then O.TransactionFound material
+                                    else archiveAnswer held key
+                            )
+                            p
+                        )
+                        $ \session ->
+                            reading session [idAt 0, named, idAt 1]
+                                >>= \case
+                                    Left (HistoryMaterialMismatch got why) ->
+                                        (got, why)
+                                            `shouldBe` ( named
+                                                       , "the transaction supplied is not the one named"
+                                                       )
+                                    other -> fail (show other)
+                [] -> fail "no recorded transaction"
 
     describe "a read that cannot be made" $ do
         forM_
@@ -245,13 +273,37 @@ them (the hash of the body bytes) and the material that carries them.
 -}
 hostile :: ByteString -> (TxId, O.TxMaterial)
 hostile body =
-    ( TxId (unsafeMakeSafeHash (castHash digest))
+    ( hashOfBytes body
     , O.TxMaterial
         (O.TransactionBody body)
         (O.WitnessSet (BS.pack [0xa0]))
         Nothing
         True
     )
+
+{- | A transaction supplied under the id of its body followed by its witnesses.
+The reader accepts that id, because it hashes the body part supplied, but the
+four parts rebuild the same complete transaction, whose id is that of its
+body alone.
+-}
+relabelled :: ConwayTx -> (TxId, O.TxMaterial)
+relabelled tx = case materialOf tx of
+    O.TxMaterial
+        (O.TransactionBody body)
+        (O.WitnessSet witnesses)
+        auxiliary
+        valid ->
+            ( hashOfBytes (body <> witnesses)
+            , O.TxMaterial
+                (O.TransactionBody (body <> witnesses))
+                (O.WitnessSet BS.empty)
+                auxiliary
+                valid
+            )
+
+-- | The id the reader accepts for these body bytes: their blake2b-256 hash.
+hashOfBytes :: ByteString -> TxId
+hashOfBytes bytes = TxId (unsafeMakeSafeHash (castHash digest))
   where
     digest :: Hash HASH ByteString
-    digest = hashWith id body
+    digest = hashWith id bytes

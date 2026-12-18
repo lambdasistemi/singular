@@ -26,8 +26,6 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Text (Text)
-import Data.Text qualified as Text
 import Lens.Micro ((&), (.~))
 import Singular.CLI.Trace
     ( Event (..)
@@ -83,27 +81,39 @@ genesis =
 transactionOf :: Integer -> ConwayTx
 transactionOf fee = mkBasicTx (mkBasicTxBody & feeTxBodyL .~ Coin fee)
 
-{- | The provider, and each wrapper a session passes through over it: the
-chained view, the session evidence and the trace.
+{- | The provider itself and each wrapper a session passes through over it:
+the chained view, the session evidence and the trace.
 -}
-wrapped
-    :: LedgerProvider NoWitness IO
-    -> [(Text, LedgerProvider NoWitness IO)]
-wrapped base =
-    [ ("the session itself", base)
+wrappers
+    :: [ ( String
+         , LedgerProvider NoWitness IO -> LedgerProvider NoWitness IO
+         )
+       ]
+wrappers =
+    [ ("the session itself", id)
     ,
         ( "the chained view"
-        , base
-            { acquire = \request action ->
-                acquire base request (chainedSession (pure []) >=> action)
-            }
+        , \base ->
+            base
+                { acquire = \request action ->
+                    acquire base request (chainedSession (pure []) >=> action)
+                }
         )
     ,
         ( "the session evidence"
-        , observeProvider unverifiedVerifier (\_ -> pure ()) base
+        , observeProvider unverifiedVerifier (\_ -> pure ())
         )
-    , ("the trace", tracedLedgerProvider "fixture" nullTracer base)
+    , ("the trace", tracedLedgerProvider "fixture" nullTracer)
     ]
+
+-- | A session of the provider; an acquisition that is refused fails the example.
+through
+    :: LedgerProvider NoWitness IO
+    -> Network
+    -> (Session NoWitness IO -> IO a)
+    -> IO a
+through provider network use =
+    acquire provider (Latest network) use >>= either (fail . show) pure
 
 -- | A provider whose one session is this one.
 providing :: Session NoWitness IO -> LedgerProvider NoWitness IO
@@ -115,57 +125,51 @@ providing session =
 
 carried :: Spec
 carried =
-    describe "every wrapper of a session carries the read" $ do
-        it "answers each asked position in the asked order, held or not held" $ do
-            chain <- newRawChain genesis
-            let recorded = map transactionOf [1, 2, 3]
-                (network, base) = rawChainProvider chain
-            forM_ recorded (recordTransaction chain)
-            advanceChain chain id
-            let ids = map txIdTx recorded
-                idAt = (ids !!)
-                unrecorded = txIdTx (transactionOf 99)
-                asked = [idAt 2, unrecorded, idAt 0, idAt 2, idAt 1]
-            -- what the chain recorded, obtained from the chain
-            expected <- forM asked $ \identity ->
-                recordedTransaction chain identity >>= \case
-                    Nothing -> pure (NotHeldByArchive identity)
-                    Just found ->
-                        pure . HeldByArchive $
-                            ArchivedTransaction
-                                { archivedId = historicalId found
-                                , archivedCbor = historicalCbor found
-                                , archivedTx = historicalTx found
-                                , archivedScriptValid = scriptValid found
-                                }
-            length [() | HeldByArchive _ <- expected] `shouldBe` 4
-            forM_ (wrapped base) $ \(name, provider) ->
-                annotate (Text.unpack name) $
-                    acquire provider (Latest network) $ \session ->
-                        transactions session (NE.fromList asked)
-                            >>= (`shouldBe` Right (NE.fromList expected))
-        it "refuses as released once the scope is over" $ do
-            chain <- newRawChain genesis
-            forM_ [1, 2] (recordTransaction chain . transactionOf)
-            advanceChain chain id
-            let (network, base) = rawChainProvider chain
-            forM_ (wrapped base) $ \(name, provider) -> annotate (Text.unpack name) $ do
-                escaped <-
-                    acquire provider (Latest network) pure
-                        >>= either (fail . show) pure
+    describe "every wrapper of a session carries the read" $
+        forM_ wrappers $ \(name, wrap) -> describe name $ do
+            it "answers each asked position in the asked order, held or not held" $ do
+                chain <- newRawChain genesis
+                let recorded = map transactionOf [1, 2, 3]
+                    (network, base) = rawChainProvider chain
+                forM_ recorded (recordTransaction chain)
+                advanceChain chain id
+                let ids = map txIdTx recorded
+                    idAt = (ids !!)
+                    unrecorded = txIdTx (transactionOf 99)
+                    asked = [idAt 2, unrecorded, idAt 0, idAt 2, idAt 1]
+                -- what the chain recorded, obtained from the chain
+                expected <- forM asked $ \identity ->
+                    recordedTransaction chain identity >>= \case
+                        Nothing -> pure (NotHeldByArchive identity)
+                        Just found ->
+                            pure . HeldByArchive $
+                                ArchivedTransaction
+                                    { archivedId = historicalId found
+                                    , archivedCbor = historicalCbor found
+                                    , archivedTx = historicalTx found
+                                    , archivedScriptValid = scriptValid found
+                                    }
+                length [() | HeldByArchive _ <- expected] `shouldBe` 4
+                through (wrap base) network $ \session ->
+                    transactions session (NE.fromList asked)
+                        >>= (`shouldBe` Right (NE.fromList expected))
+            it "refuses as released once the scope is over" $ do
+                chain <- newRawChain genesis
+                forM_ [1, 2] (recordTransaction chain . transactionOf)
+                advanceChain chain id
+                let (network, base) = rawChainProvider chain
+                escaped <- through (wrap base) network pure
                 result <- transactions escaped (txIdTx (transactionOf 1) :| [])
                 void result
                     `shouldBe` Left
                         (HistoryReadFailure (ReleasedSession (sessionId escaped)))
-        it "passes on the refusal the session gave" $ do
-            let refusal =
-                    HistoryReadFailure (BackendReadFailure "the archive is down")
-                refusing = stubSession{transactions = \_ -> pure (Left refusal)}
-            forM_ (wrapped (providing refusing)) $ \(name, provider) ->
-                annotate (Text.unpack name) $
-                    acquire provider (Latest (Network 42)) $ \session -> do
-                        result <- transactions session (txIdTx (transactionOf 1) :| [])
-                        void result `shouldBe` Left refusal
+            it "passes on the refusal the session gave" $ do
+                let refusal =
+                        HistoryReadFailure (BackendReadFailure "the archive is down")
+                    refusing = stubSession{transactions = \_ -> pure (Left refusal)}
+                through (wrap (providing refusing)) (Network 42) $ \session -> do
+                    result <- transactions session (txIdTx (transactionOf 1) :| [])
+                    void result `shouldBe` Left refusal
 
 traced :: Spec
 traced =
