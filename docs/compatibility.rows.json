@@ -1,7 +1,7 @@
 {
   "table": {
     "file": "offchain/singular-ledger-provider/data/contracts/state-contracts.json",
-    "sha256": "18957425b809efa566ae503e6765da6add82facd707d64687c36c6c2ed12492e"
+    "sha256": "d9d2abd3e2e9d903eb1ff16659ab13f1fdfb6965006ab3f9a70e955087ce0163"
   },
   "last-release-without-the-table": "v0.15.0",
   "packaged-application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
@@ -212,6 +212,13 @@
       "served-by": {
         "kind": "this-release"
       }
+    },
+    {
+      "release": "v3.0.0",
+      "state-contract": "f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a",
+      "served-by": {
+        "kind": "this-release"
+      }
     }
   ],
   "contracts-without-release": [
@@ -251,11 +258,13 @@
       "application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
       "singular-releases": [
         "v1.2.0",
-        "v2.0.0"
+        "v2.0.0",
+        "v3.0.0"
       ],
       "application-releases": [
         "v1.2.0",
-        "v2.0.0"
+        "v2.0.0",
+        "v3.0.0"
       ],
       "served-by": {
         "kind": "this-release"
