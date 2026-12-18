@@ -54,6 +54,12 @@ flowchart TD
   <a href="https://github.com/lambdasistemi/haskell-lockness">haskell-lockness</a>.
   How requests are made, paged and timed out is that project's.
 
+## A stake address the service has never seen
+
+The script-registration read answers "not registered" (`False`) for a stake
+address the service has never seen. That is haskell-lockness's answer; the
+removed client named it as a failure.
+
 ## What the recorded exchanges establish
 
 The adapter's suite serves recorded answers over loopback to

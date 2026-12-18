@@ -292,6 +292,10 @@ data Session w m = Session
     , networkTime :: m (Either ReadFailure (Evidenced w NetworkTime))
     , scriptRegistered
         :: ScriptHash -> m (Either ReadFailure (Evidenced w Bool))
+    {- ^ Whether the stake credential of the script is registered. A stake
+    address the service has never seen is answered @False@, the answer of
+    haskell-lockness's provider; it is not a failure.
+    -}
     , mintRecord
         :: Asset -> m (Either ReadFailure (Evidenced w (Maybe MintRecord)))
     -- ^ No record for an asset the provider does not know
