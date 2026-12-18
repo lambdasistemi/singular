@@ -76,3 +76,30 @@ reads the files without checking the revision or the hash. The recordings
 were made read-only from the public preprod service at different times,
 so they are not one snapshot of the chain, and they say nothing about what
 the service answers today.
+
+## A transaction read by its id
+
+As an application that holds a transaction id, for example the booking
+transaction a fold spent and whose minted tags the fold then burned, I ask
+the session for the transactions of several ids in one call. For each id I
+asked, in the order I asked, I get either the transaction's complete bytes,
+those bytes decoded and the script-validity flag they carry, or the statement
+that the provider's archive does not hold that id. An id I asked twice is
+answered at both positions. I never need a Koios client to do this: the read
+is one of haskell-lockness's, and the adapter adds only the decoding.
+
+The token-path read cannot serve this case, because it starts from the one
+live output holding a token and refuses once the token has been burned.
+
+- **Held.** The entry carries the asked id, the bytes as the provider served
+  them, the decoded transaction and the validity flag. The decoded
+  transaction's id is the asked id.
+- **Not held by the archive.** The entry names the id and says only that this
+  archive does not hold it. It is not a proof that the transaction does not
+  exist, and it never fails the other entries of the same call.
+- **Refused whole.** An answer with the wrong number of entries, with a body
+  that is not the asked id's, with bytes that do not decode as a Conway
+  transaction, or that decode to another id, refuses the whole read by name;
+  no entry is returned.
+- **Failures.** A refusal by the provider, an unavailable provider and a
+  released session refuse the read as they refuse the path of a token.
