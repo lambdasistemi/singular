@@ -16,17 +16,12 @@ module Singular.Provider.Lockness.Walk
     ( walkPath
     ) where
 
-import Cardano.Ledger.Alonzo.Tx (IsValid (..))
-import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
+import Cardano.Ledger.Api.Tx (bodyTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( referenceInputsTxBodyL
     )
-import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
-import Cardano.Ledger.Conway (ConwayEra)
-import Cardano.Ledger.Core (eraProtVerHigh)
-import Cardano.Ledger.TxIn (TxId, TxIn (..))
+import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Monad (unless)
 import Control.Monad.Except
     ( ExceptT (..)
     , liftEither
@@ -35,9 +30,6 @@ import Control.Monad.Except
     )
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
-import Data.ByteString (ByteString)
-import Data.ByteString qualified as BS
-import Data.ByteString.Lazy qualified as LBS
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -45,7 +37,6 @@ import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Lens.Micro ((^.))
 import Lockness.Seam.Capability (needNothing)
@@ -69,6 +60,11 @@ import Lockness.Seam.UniqueToken
     , walkUniqueToken
     )
 import Singular.Provider.Lockness.Convert
+import Singular.Provider.Lockness.Material
+    ( decodeMaterial
+    , isScriptValid
+    , transactionBytes
+    )
 import Singular.Provider.Lockness.Stand (standing)
 import Singular.Registry.LedgerProvider
     ( Asset
@@ -216,53 +212,12 @@ resolve failed reader steps = do
                 , spentOutputs = spent
                 , referenceOutputs = references
                 , createdOutputs = createdOutputsOf tx
-                , scriptValid = valid tx
+                , scriptValid = isScriptValid tx
                 }
 
 referencedBy :: ConwayTx -> [TxIn]
 referencedBy tx =
     Set.toAscList (tx ^. bodyTxL . referenceInputsTxBodyL)
-
-valid :: ConwayTx -> Bool
-valid tx = tx ^. isValidTxL == IsValid True
-
--- | The bytes of a transaction as a block's four parts make it.
-transactionBytes :: O.TxMaterial -> ByteString
-transactionBytes
-    ( O.TxMaterial
-            (O.TransactionBody body)
-            (O.WitnessSet witnesses)
-            auxiliary
-            isValid
-        ) =
-        BS.concat
-            [ BS.singleton 0x84
-            , body
-            , witnesses
-            , BS.singleton (if isValid then 0xf5 else 0xf4)
-            , maybe
-                (BS.singleton 0xf6)
-                (\(O.AuxiliaryData bytes) -> bytes)
-                auxiliary
-            ]
-
--- | The transaction of the material, which must be the one named.
-decodeMaterial
-    :: TxId -> O.TxMaterial -> Either HistoryFailure ConwayTx
-decodeMaterial key material = do
-    tx <-
-        first (mismatch . Text.pack . show) $
-            decodeFullAnnotator
-                (eraProtVerHigh @ConwayEra)
-                "ConwayTx"
-                decCBOR
-                (LBS.fromStrict (transactionBytes material))
-    unless (txIdTx tx == key) $
-        Left (mismatch "the transaction supplied is not the one named")
-    pure tx
-  where
-    mismatch :: Text -> HistoryFailure
-    mismatch = HistoryMaterialMismatch key
 
 {- | The provider, answering a transaction it has already given from what it
 gave: the walk and the resolution of outputs ask for no transaction twice.

@@ -45,6 +45,7 @@ library
     Singular.Provider.Lockness.Operations
   other-modules:
     Singular.Provider.Lockness.Convert
+    Singular.Provider.Lockness.Material
     Singular.Provider.Lockness.Parameters
     Singular.Provider.Lockness.Refusal
     Singular.Provider.Lockness.Stand
