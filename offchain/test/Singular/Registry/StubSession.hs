@@ -68,6 +68,8 @@ stubSession =
             fail "the fixture serves no token path"
         , inclusion = \_ ->
             fail "not implemented: the fixture's inclusion read"
+        , transactions = \_ ->
+            fail "not implemented: the fixture's transaction read"
         , referencedOutputs =
             const
                 ( pure
@@ -237,6 +239,8 @@ servingSessionWithId allocate supplied = (configured, provider)
                                 , mintRecord = guarded . mintRecord supplied
                                 , tokenPath = \asset checkpoints ->
                                     guardedHistory (tokenPath supplied asset checkpoints)
+                                , transactions =
+                                    guardedHistory . transactions supplied
                                 }
                     (Right <$> action acquired) `finally` writeIORef open False
             , submitTx = \wanted _ ->

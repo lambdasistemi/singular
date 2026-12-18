@@ -204,6 +204,13 @@ rawChainProvider chain =
                                             , mintRecord = fact . findMint recorded
                                             , tokenPath = \asset checkpoints ->
                                                 pure (Right (pathOf asset checkpoints recorded))
+                                            , transactions = \asked -> do
+                                                connected <- readIORef (chainConnected chain)
+                                                pure $
+                                                    if connected
+                                                        then Right (NE.map (lookedUp recorded) asked)
+                                                        else
+                                                            Left (HistoryReadFailure (BackendReadFailure "ViewConnectionLost"))
                                             , inclusion = \asked -> do
                                                 connected <- readIORef (chainConnected chain)
                                                 pure $
@@ -236,6 +243,24 @@ rawChainProvider chain =
     )
   where
     configured = chainNetwork chain
+
+{- | What the recorded blocks hold under an asked id: the transaction as
+recorded, or not held.
+-}
+lookedUp :: [HistoricalTransaction] -> TxId -> TransactionLookup
+lookedUp records asked =
+    maybe
+        (NotHeldByArchive asked)
+        ( \record ->
+            HeldByArchive
+                ArchivedTransaction
+                    { archivedId = historicalId record
+                    , archivedCbor = historicalCbor record
+                    , archivedTx = historicalTx record
+                    , archivedScriptValid = scriptValid record
+                    }
+        )
+        (find ((== asked) . historicalId) records)
 
 {- | The path of a token that exists once over the recorded blocks: every
 transaction spending or creating an output that holds it, oldest first, cut

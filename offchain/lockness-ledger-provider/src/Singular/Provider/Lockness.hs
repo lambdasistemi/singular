@@ -314,6 +314,9 @@ locknessLedgerProviderObserved observe configured loadSource provider submitter 
                                     (NE.map toTxId asked)
                         )
                         (pure . map status . toList)
+            , transactions = \_ ->
+                pure . Left $
+                    HistoryWalkRefused "the transaction read is not built"
             , referencedOutputs = fact . referenced
             }
       where
