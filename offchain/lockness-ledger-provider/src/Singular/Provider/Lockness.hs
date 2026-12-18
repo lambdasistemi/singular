@@ -86,6 +86,7 @@ import Lockness.Seam.Reader qualified as R
 import Lockness.Submit (Submitter)
 import Lockness.Submit qualified as L
 import Singular.Provider.Lockness.Convert
+import Singular.Provider.Lockness.Material (archivedTransactions)
 import Singular.Provider.Lockness.Operations
     ( Operation
     , observedProvider
@@ -314,6 +315,18 @@ locknessLedgerProviderObserved observe configured loadSource provider submitter 
                                     (NE.map toTxId asked)
                         )
                         (pure . map status . toList)
+            , transactions = \asked -> do
+                stillOpen <- readIORef open
+                if stillOpen
+                    then case stand of
+                        Stand reader _ ->
+                            archivedTransactions
+                                (readFailure identity)
+                                reader
+                                asked
+                    else
+                        pure . Left . HistoryReadFailure $
+                            ReleasedSession identity
             , referencedOutputs = fact . referenced
             }
       where

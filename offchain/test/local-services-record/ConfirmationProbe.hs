@@ -136,6 +136,7 @@ probeConfirmation output magic snapshot (SystemStart start) history horizon pp =
                                     , mintRecord = const unused
                                     , tokenPath = \_ _ -> unused
                                     , inclusion = const unused
+                                    , transactions = const unused
                                     , referencedOutputs = const unused
                                     }
                         (Right <$> action session) `finally` writeIORef open False

@@ -65,6 +65,7 @@ offchain/test/Singular/Registry/LineageSpec.hs: ioref — harness; owner=the exa
 offchain/test/Singular/Registry/LocalServicesCallerSpec.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; caller refs for assertions
 offchain/test/Singular/Registry/PhaseLogSpec.hs: async,ioref — harness; owner=the examples in this file; lifetime=single example; independent example shards joined by mapConcurrently_; phase-log counts accumulated for assertions
 offchain/test/Singular/Registry/RawChainFixture.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; raw-chain fixture refs for assertions
+offchain/test/Singular/Registry/TransactionReadSpec.hs: ioref — harness; owner=the trace example; lifetime=single example; serial on the example thread; the events the traced provider reported, rendered once after the reads
 offchain/test/Singular/Registry/StubSession.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; stub-session refs for assertions
 offchain/test/Singular/Registry/TrieStateSpec.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; trie-state refs for assertions
 offchain/test/Singular/Registry/TxBuilder/ReferencePublicationSpec.hs: ioref — harness; owner=the examples in this file; lifetime=single example; serial; publication refs for assertions

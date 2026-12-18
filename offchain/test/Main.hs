@@ -52,6 +52,7 @@ import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SessionSitesSpec qualified (spec)
 import Singular.Registry.StateIdentitySpec qualified (spec)
 import Singular.Registry.TimeSourceSpec qualified (spec)
+import Singular.Registry.TransactionReadSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
 import Singular.Registry.TrieStateSpec qualified (spec)
 import Singular.Registry.TxBuilder.PrepareSpec qualified (spec)
@@ -159,6 +160,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.ReferencedOutputs" [Provider])
         Singular.Registry.ReferencedOutputsSpec.spec
+    describe
+        (tagged "Singular.Registry.TransactionRead" [Provider, History])
+        Singular.Registry.TransactionReadSpec.spec
     describe
         (tagged "Singular.Registry.SessionSites" [Provider])
         Singular.Registry.SessionSitesSpec.spec

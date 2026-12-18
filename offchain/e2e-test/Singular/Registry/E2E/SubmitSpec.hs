@@ -17,16 +17,26 @@ module Singular.Registry.E2E.SubmitSpec (spec) where
 
 import Cardano.Crypto.DSIGN (rawSerialiseSignKeyDSIGN)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.Api.Tx (addrTxWitsL, mkBasicTx, txIdTx, witsTxL)
+import Cardano.Ledger.Allegra.Scripts (mkRequireSignatureTimelock)
+import Cardano.Ledger.Alonzo.Scripts (AlonzoScript (NativeScript))
+import Cardano.Ledger.Api.Tx
+    ( addrTxWitsL
+    , bodyTxL
+    , mkBasicTx
+    , txIdTx
+    , witsTxL
+    )
 import Cardano.Ledger.Api.Tx.Body
     ( ValidityInterval (..)
     , feeTxBodyL
     , inputsTxBodyL
+    , mintTxBodyL
     , mkBasicTxBody
     , outputsTxBodyL
     , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut, valueTxOutL)
+import Cardano.Ledger.Api.Tx.Wits (scriptTxWitsL)
 import Cardano.Ledger.BaseTypes
     ( Network (Testnet)
     , SlotNo (..)
@@ -39,8 +49,10 @@ import Cardano.Ledger.Credential
     ( Credential (..)
     , StakeReference (..)
     )
+import Cardano.Ledger.Keys (coerceKeyRole)
 import Cardano.Ledger.Mary.Value
-    ( MaryValue (MaryValue)
+    ( AssetName (..)
+    , MaryValue (MaryValue)
     , MultiAsset (..)
     , PolicyID (..)
     )
@@ -123,15 +135,19 @@ import Singular.Registry.E2E.Fixture (Posted (..), withDevnetObserved)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra)
 import Singular.Registry.LedgerProvider
-    ( Outputs
+    ( Acquisition (..)
+    , LedgerProvider (..)
+    , Outputs
     , SubmitResult (..)
     , TipObservation (..)
     )
+import Singular.Registry.LedgerProvider qualified as LP
 import Singular.Registry.Private.Archive
     ( ArchivedBlock (..)
     , ArchivedTransaction (..)
     , archiveBlocks
     )
+import Singular.Registry.Private.Archive qualified as Archive
 import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
@@ -397,6 +413,87 @@ spec =
                         (inEverySubmission "tx" (Text.replicate 64 "0") receipt)
                         `shouldSatisfy` isLeft
                     rejectionHolds [] receipt `shouldSatisfy` isLeft
+
+            it
+                "reads by its id the transaction that minted a token the next \
+                \one burned, and answers an id no transaction has as not held"
+                $ \devnet -> do
+                    held <- heldBy devnet
+                    bound <- far devnet
+                    let caps = contextCapabilities devnet
+                        (network, provider) = capReads caps
+                        signer = case walletAddr (contextWallet devnet) of
+                            Addr _ (KeyHashObj key) _ -> coerceKeyRole key
+                            other -> error ("not a key address: " <> show other)
+                        script =
+                            NativeScript (mkRequireSignatureTimelock signer)
+                                :: Script ConwayEra
+                        policy = PolicyID (hashScript script)
+                        asset n =
+                            MultiAsset
+                                (Map.singleton policy (Map.singleton (AssetName "burned") n))
+                        total = foldMap ((^. valueTxOutL) . snd) held
+                        withPolicy body =
+                            body
+                                & witsTxL . scriptTxWitsL
+                                    .~ Map.singleton (hashScript script) script
+                        minting =
+                            withPolicy
+                                ( payment
+                                    devnet
+                                    (map fst held)
+                                    bound
+                                    [ (total <-> inject fee)
+                                        <> MaryValue (Coin 0) (asset 1)
+                                    ]
+                                    & bodyTxL . mintTxBodyL .~ asset 1
+                                )
+                        burning =
+                            withPolicy
+                                ( payment
+                                    devnet
+                                    [TxIn (txIdTx minting) (TxIx 0)]
+                                    bound
+                                    [(total <-> inject fee) <-> inject fee]
+                                    & bodyTxL . mintTxBodyL .~ asset (-1)
+                                )
+                        unheld =
+                            txIdTx (mkBasicTx (mkBasicTxBody & feeTxBodyL .~ Coin 7) :: ConwayTx)
+                    forM_ [minting, burning] $ \body -> do
+                        let sealed = signTxWithKey genesisSignKey body
+                        capSubmit caps sealed >>= \case
+                            SubmitAccepted _ -> capConfirm caps (signedTx sealed)
+                            other -> fail ("not accepted: " <> show other)
+                    -- the independent record of the chain: the block archive
+                    archive <- facadeArchive (contextFacade devnet)
+                    let archivedBytes identity =
+                            [ archivedCBOR archived
+                            | block <- archiveBlocks archive
+                            , archived <- archivedTransactions block
+                            , Archive.archivedId archived == identity
+                            ]
+                    answer <-
+                        acquire provider (Latest network) $ \session ->
+                            LP.transactions
+                                session
+                                (txIdTx minting :| [unheld, txIdTx burning, txIdTx minting])
+                    case answer of
+                        Right
+                            ( Right
+                                    ( LP.HeldByArchive first
+                                            :| [lost, LP.HeldByArchive second, LP.HeldByArchive again]
+                                        )
+                                ) -> do
+                                [LP.archivedCbor first] `shouldBe` archivedBytes (txIdTx minting)
+                                [LP.archivedCbor second] `shouldBe` archivedBytes (txIdTx burning)
+                                LP.archivedId first `shouldBe` txIdTx minting
+                                txIdTx (LP.archivedTx first) `shouldBe` txIdTx minting
+                                (LP.archivedTx first ^. bodyTxL . mintTxBodyL) `shouldBe` asset 1
+                                (LP.archivedTx second ^. bodyTxL . mintTxBodyL) `shouldBe` asset (-1)
+                                LP.archivedScriptValid first `shouldBe` True
+                                again `shouldBe` first
+                                lost `shouldBe` LP.NotHeldByArchive unheld
+                        other -> expectationFailure (show other)
 
 {- | What a refused registry write must show: the facade received exactly one
 post, answered 400, and the receipt's one step of that very transaction is

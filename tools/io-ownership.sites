@@ -94,7 +94,7 @@ applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs jumpC
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs loseConnection atomicModifyIORef' 1
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs newRawChain newIORef 5
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider atomicModifyIORef' 1
-applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider readIORef 7
+applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider readIORef 8
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction atomicModifyIORef' 2
 applications/open-datum/offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction readIORef 2
 applications/open-datum/offchain/test/Singular/Registry/StubSession.hs servingSessionWithId newIORef 1
@@ -179,7 +179,7 @@ offchain/lib/Singular/Registry/Trie/PureManager.hs pureWithSpeculativeTrie readI
 offchain/lib/Singular/Registry/Trie/PureManager.hs pureWithTrie IORef 3
 offchain/lib/Singular/Registry/Trie/PureManager.hs pureWithTrie readIORef 2
 offchain/lockness-ledger-provider/src/Singular/Provider/Lockness.hs locknessLedgerProviderObserved newIORef 1
-offchain/lockness-ledger-provider/src/Singular/Provider/Lockness.hs locknessLedgerProviderObserved readIORef 2
+offchain/lockness-ledger-provider/src/Singular/Provider/Lockness.hs locknessLedgerProviderObserved readIORef 3
 offchain/lockness-ledger-provider/src/Singular/Provider/Lockness.hs locknessLedgerProviderObserved writeIORef 1
 offchain/lockness-ledger-provider/src/Singular/Provider/Lockness/Walk.hs remembering IORef 1
 offchain/lockness-ledger-provider/src/Singular/Provider/Lockness/Walk.hs remembering modifyIORef' 1
@@ -352,7 +352,7 @@ offchain/test/Singular/Registry/RawChainFixture.hs jumpChainTo atomicModifyIORef
 offchain/test/Singular/Registry/RawChainFixture.hs loseConnection atomicModifyIORef' 1
 offchain/test/Singular/Registry/RawChainFixture.hs newRawChain newIORef 5
 offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider atomicModifyIORef' 1
-offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider readIORef 7
+offchain/test/Singular/Registry/RawChainFixture.hs rawChainProvider readIORef 8
 offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction atomicModifyIORef' 2
 offchain/test/Singular/Registry/RawChainFixture.hs recordTransaction readIORef 2
 offchain/test/Singular/Registry/RawChainFixture.hs recordedTransaction readIORef 1
@@ -368,6 +368,9 @@ offchain/test/Singular/Registry/ReferencedOutputsSpec.hs wrapperSpec readIORef 4
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId newIORef 1
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId readIORef 2
 offchain/test/Singular/Registry/StubSession.hs servingSessionWithId writeIORef 1
+offchain/test/Singular/Registry/TransactionReadSpec.hs traced modifyIORef' 1
+offchain/test/Singular/Registry/TransactionReadSpec.hs traced newIORef 1
+offchain/test/Singular/Registry/TransactionReadSpec.hs traced readIORef 1
 offchain/test/Singular/Registry/TrieStateSpec.hs frozenSpeculation newIORef 1
 offchain/test/Singular/Registry/TxBuilder/ReferencePublicationSpec.hs publish modifyIORef 1
 offchain/test/Singular/Registry/TxBuilder/ReferencePublicationSpec.hs publish newIORef 1

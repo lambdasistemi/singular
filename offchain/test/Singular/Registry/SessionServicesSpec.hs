@@ -100,6 +100,10 @@ rawSession context resolved =
             observed
                 "inclusion"
                 (Left (BackendReadFailure "unused fixture inclusion"))
+        , transactions = \_ ->
+            observed
+                "transactions"
+                (Left (HistoryWalkRefused "unused fixture transactions"))
         , referencedOutputs = \_ ->
             observed
                 "referenced-outputs"

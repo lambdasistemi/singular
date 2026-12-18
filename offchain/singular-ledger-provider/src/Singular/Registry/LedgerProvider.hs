@@ -27,6 +27,8 @@ module Singular.Registry.LedgerProvider
     , TipObservation (..)
     , HistoryFailure (..)
     , HistoricalTransaction (..)
+    , ArchivedTransaction (..)
+    , TransactionLookup (..)
     , spentInputsOf
     , createdOutputsOf
     , PathEnd (..)
@@ -202,6 +204,29 @@ data HistoryFailure
 
 instance Exception HistoryFailure
 
+{- | A transaction the provider's archive holds, read by its exact id: the
+complete bytes as served, those bytes decoded, and the script-validity flag
+the bytes carry. The decoded transaction's id is the asked id. Its spent and
+referenced outputs are not resolved; that is the token-path read.
+-}
+data ArchivedTransaction = ArchivedTransaction
+    { archivedId :: TxId
+    , archivedCbor :: ByteString
+    , archivedTx :: ConwayTx
+    , archivedScriptValid :: Bool
+    }
+    deriving stock (Eq, Show)
+
+{- | What the provider's archive answers for one asked id. Not holding an id
+says only that this archive does not hold it; it never proves that the
+transaction does not exist, and it is an entry, not a refusal.
+-}
+data TransactionLookup
+    = HeldByArchive ArchivedTransaction
+    | -- | the archive holds no transaction under this id
+      NotHeldByArchive TxId
+    deriving stock (Eq, Show)
+
 {- | Complete CBOR plus resolved inputs, references and outputs, with validity.
 These are reconstruction material, without an evidence verdict.
 -}
@@ -308,6 +333,21 @@ data Session w m = Session
     {- ^ Where each named transaction sits on this provider's chain, in
     the order asked: found with the chain point of its block and a
     confirmation count, or not found. A failure is a named read failure.
+    -}
+    , transactions
+        :: NonEmpty TxId
+        -> m (Either HistoryFailure (NonEmpty TransactionLookup))
+    {- ^ The transactions of the asked ids, each by its exact id, in this
+    session: one lookup per asked position, in the asked order; an id asked
+    twice is answered at both positions. An id the provider's archive does
+    not hold is a 'NotHeldByArchive' entry and never fails the other
+    entries; it is not a proof that the transaction does not exist. A
+    provider refusal, an unavailable provider and a released session refuse
+    the whole read as 'HistoryReadFailure'; an answer of the wrong length or
+    with a body that is not the asked id's refuses the whole read the same
+    way, and bytes that do not decode as a Conway transaction of the asked
+    id refuse it as 'HistoryMaterialMismatch'. No entry is returned with a
+    refusal.
     -}
     , referencedOutputs
         :: NonEmpty TxIn

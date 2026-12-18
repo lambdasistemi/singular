@@ -45,6 +45,7 @@ library
     Singular.Provider.Lockness.Operations
   other-modules:
     Singular.Provider.Lockness.Convert
+    Singular.Provider.Lockness.Material
     Singular.Provider.Lockness.Parameters
     Singular.Provider.Lockness.Refusal
     Singular.Provider.Lockness.Stand
@@ -111,6 +112,7 @@ test-suite lockness-provider-tests
     Singular.Provider.Lockness.Providers
     Singular.Provider.Lockness.Recorded
     Singular.Provider.Lockness.SubmitSpec
+    Singular.Provider.Lockness.TransactionsSpec
     Singular.Provider.Lockness.WalkSpec
     Singular.Provider.LocknessSpec
     Test.Tags

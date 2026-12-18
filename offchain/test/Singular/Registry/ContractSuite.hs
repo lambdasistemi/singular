@@ -58,7 +58,7 @@ import Cardano.Ledger.Address (Addr)
 import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.Mary.Value (AssetName (..), PolicyID (..))
-import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -358,6 +358,8 @@ run c ch = case c of
         refused (scriptRegistered escaped (chUnregistered ch))
         fmap void (tokenPath escaped asset [])
             `shouldReturn` Left (HistoryReadFailure failure)
+        fmap void (transactions escaped (identityOf reference :| []))
+            `shouldReturn` Left (HistoryReadFailure failure)
         try @ReadFailure (Services.floorSlot escaped 5_000)
             `shouldReturn` Left failure
     SessionWrongNetwork -> do
@@ -387,3 +389,7 @@ nowMs = floor . (* 1_000) <$> getPOSIXTime
 -- | Original whole-case bound, generated actor startup included.
 caseBound :: Int
 caseBound = 300_000_000
+
+-- | The transaction that created an output.
+identityOf :: TxIn -> TxId
+identityOf (TxIn identity _) = identity
