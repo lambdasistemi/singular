@@ -24,7 +24,8 @@
     "v0.19.0": "8285c623f08e4df9240ca9ebbd4e40b2ad3483d74bb3eb94af9d99e608e9d63d",
     "v1.0.0": "3e2d32f90df20ff46c86251b65880d9f73fcf278f5eb48fb5ae47a094fdbeccb",
     "v1.1.0": "39cdee92ca39436cb29662b25935e847da21b6696d65ad677b50c734546e4677",
-    "v1.2.0": "3c8a429759ae2492be85faaa315b2b93086f69fad36114e368e2c54ef5f9a446"
+    "v1.2.0": "3c8a429759ae2492be85faaa315b2b93086f69fad36114e368e2c54ef5f9a446",
+    "v2.0.0": "7a7ed2ba6550f883da92b3f23501061c1451df91a1c64a081f38c032bd1fde9e"
   },
   "left-out": [
     {
@@ -111,10 +112,12 @@
       "application-policy": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
       "application-script": "e699bc8e9b8e7f8d01caed9dec5f67ae5629a098f5d0c0943a8486a5",
       "singular-releases": [
-        "v1.2.0"
+        "v1.2.0",
+        "v2.0.0"
       ],
       "application-releases": [
-        "v1.2.0"
+        "v1.2.0",
+        "v2.0.0"
       ]
     }
   ]
