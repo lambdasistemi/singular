@@ -17,7 +17,6 @@ import Cardano.Ledger.Api.Tx
     , isValidTxL
     , mkBasicTx
     , txIdTx
-    , witsTxL
     )
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
@@ -340,15 +339,9 @@ supplying transactions (live, held) p =
         maybe
             O.TransactionNotFound
             O.TransactionFound
-            (lookup key [(identity tx, material tx) | tx <- transactions])
+            (lookup key [(identity tx, materialOf tx) | tx <- transactions])
     identity tx = case lockInput (out tx 0) of
         O.TxInput key _ -> key
-    material tx =
-        O.TxMaterial
-            (O.TransactionBody (bytes (tx ^. bodyTxL)))
-            (O.WitnessSet (bytes (tx ^. witsTxL)))
-            Nothing
-            (tx ^. isValidTxL == IsValid True)
 
 head' :: [a] -> a
 head' = \case

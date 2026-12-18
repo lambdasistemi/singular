@@ -481,6 +481,7 @@ test-suite cage-tests
     Singular.Registry.ConfirmationWaitSpec
     Singular.Registry.StateIdentitySpec
     Singular.Registry.TimeSourceSpec
+    Singular.Registry.TransactionReadSpec
     Singular.Registry.LocknessKoiosSpec
     Singular.Registry.SessionSitesSpec
     Singular.Registry.StubSession
@@ -683,6 +684,7 @@ test-suite e2e-tests
     , bytestring
     , cardano-diffusion:api
     , cardano-crypto-class
+    , cardano-ledger-allegra
     , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-ledger-binary

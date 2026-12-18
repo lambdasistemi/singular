@@ -15,12 +15,35 @@ module Singular.Provider.Lockness.Providers
     , restating
     , refusing
     , withoutTransaction
+    , answeringTransactions
+    , holdingTransactions
+    , archiveAnswer
+    , materialOf
+    , lockTxId
     , Asked (..)
     ) where
 
+import Cardano.Crypto.Hash.Class (hashToBytes)
+import Cardano.Ledger.Alonzo.Tx (IsValid (..))
+import Cardano.Ledger.Api.Tx
+    ( auxDataTxL
+    , bodyTxL
+    , isValidTxL
+    , txIdTx
+    , witsTxL
+    )
+import Cardano.Ledger.BaseTypes (StrictMaybe (..))
+import Cardano.Ledger.Binary (EncCBOR, serialize')
+import Cardano.Ledger.Conway (ConwayEra)
+import Cardano.Ledger.Core (eraProtVerHigh)
+import Cardano.Ledger.Hashes (extractHash)
+import Cardano.Ledger.TxIn qualified as Ledger
+import Cardano.Tx.Ledger (ConwayTx)
+import Data.ByteString (ByteString)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
+import Lens.Micro ((^.))
 import Lockness.Seam.Objects
 import Lockness.Seam.Provider (Provider (..))
 
@@ -198,3 +221,55 @@ restating stated p =
             fmap (fmap (\answer -> answer{answerAt = stated}))
                 . providerOutputs p
         }
+
+{- | The provider answers every transaction read with what the function makes
+of the asked ids, whatever the archive holds: a stand-in for an answer the
+service got wrong.
+-}
+answeringTransactions
+    :: (NonEmpty TxId -> NonEmpty TransactionResult)
+    -> Provider
+    -> Provider
+answeringTransactions answered p =
+    p
+        { providerTransactions = \(TransactionsRequest network ids) ->
+            pure . Right $
+                OperationAnswer
+                    { answerNetwork = network
+                    , answerAt = AtTip
+                    , answerValue = answered ids
+                    , answerWitness = ()
+                    }
+        }
+
+-- | The four parts of a transaction as a block carries them.
+materialOf :: ConwayTx -> TxMaterial
+materialOf tx =
+    TxMaterial
+        (TransactionBody (bytes (tx ^. bodyTxL)))
+        (WitnessSet (bytes (tx ^. witsTxL)))
+        ( case tx ^. auxDataTxL of
+            SNothing -> Nothing
+            SJust auxiliary -> Just (AuxiliaryData (bytes auxiliary))
+        )
+        (tx ^. isValidTxL == IsValid True)
+  where
+    bytes :: (EncCBOR a) => a -> ByteString
+    bytes = serialize' (eraProtVerHigh @ConwayEra)
+
+-- | A transaction id as haskell-lockness names it.
+lockTxId :: Ledger.TxId -> TxId
+lockTxId (Ledger.TxId key) = TxId (hashToBytes (extractHash key))
+
+-- | The archive holds exactly these transactions, and answers the rest not found.
+holdingTransactions :: [ConwayTx] -> Provider -> Provider
+holdingTransactions held =
+    answeringTransactions (NE.map (archiveAnswer held))
+
+-- | What an archive holding exactly these transactions answers for one id.
+archiveAnswer :: [ConwayTx] -> TxId -> TransactionResult
+archiveAnswer held key =
+    maybe
+        TransactionNotFound
+        TransactionFound
+        (lookup key [(lockTxId (txIdTx tx), materialOf tx) | tx <- held])
