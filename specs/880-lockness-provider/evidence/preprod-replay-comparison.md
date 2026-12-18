@@ -21,6 +21,48 @@ The two registries of the last row are the replayable preprod registries of the 
 command stops at the application check before replaying them, so the replay comparison below calls the library replay on both
 trees, with the state output and root read the way the reader reads them (the live holding of the token and its datum's root).
 
+## How the programs were built and run
+
+Every command below is the one that was run, taken from the session record; the scratch directory is `$T/scratch` with
+`T=/code/.lanes-tmp/keri-m1/singular-880/commit-owner`, and every compile ran under `systemd-run --user --scope -p MemoryMax=…
+-p MemorySwapMax=0 timeout …`. The base tree is a detached checkout of `d38aca66e` at `$T/base-tree`; the candidate tree is the
+repository worktree at the head named above. The sources in this folder are the final ones that were compiled.
+
+History programs (`replay-compare-base.hs.txt`, `replay-compare-candidate.hs.txt`), compiled from `offchain/` of each tree:
+
+```
+nix develop --quiet -c cabal exec -O0 -- ghc -O0 -XGHC2021 -XPackageImports -outputdir $T/scratch/cand-o -o $T/scratch/compare-candidate $T/scratch/CompareCandidate.hs   # candidate tree
+nix develop --quiet -c cabal exec -O0 -- ghc -O0 -XGHC2021 -XPackageImports -outputdir $T/scratch/base-o  -o $T/scratch/compare-base      $T/scratch/CompareBase.hs        # base tree
+./compare-<base|candidate> https://preprod.koios.rest/api/v1 <policy hex> <name hex>      # from $T/scratch
+```
+
+Replay programs (`replay-whole-*.hs.txt` and `replay-state-*.hs.txt`). The package environment of each tree was captured from
+`cabal exec` and two lines were removed so the library sources could be compiled in, hidden modules included:
+
+```
+cd offchain   # candidate tree, then base tree
+nix develop --quiet -c cabal exec -O0 -- bash -c 'cp "$GHC_ENVIRONMENT" $T/scratch/<cand|base>.env'
+grep -v 'base16-1.0-\|package-id singular-registry' $T/scratch/<cand|base>.env > $T/scratch/<cand|base>2.env
+EXT="-XGHC2021 -XPackageImports -XDerivingStrategies -XDuplicateRecordFields -XOverloadedStrings -XRecordWildCards -XStrictData"
+nix develop --quiet -c ghc -O0 $EXT -package-env $T/scratch/<cand|base>2.env -ilib -ikoios-http/src \
+  -outputdir $T/scratch/<rcand-o|rbase-o> -o $T/scratch/<name> $T/scratch/<source>
+```
+
+with `<name>` and `<source>` being `replay-candidate` from `ReplayCandidate.hs`, `replay-base` from `ReplayBase.hs`,
+`replaystate-candidate` from `ReplayStateCandidate.hs` and `replaystate-base` from `ReplayStateBase.hs` (the `replay-whole-*` and
+`replay-state-*` files here). The base programs are compiled from `offchain/` of the base tree against `base2.env`, the candidate
+programs from `offchain/` of the candidate tree against `cand2.env`.
+
+Runs, from `$T/scratch`, each as `./<name> https://preprod.koios.rest/api/v1 <policy hex> <name hex> [corrupt-root]` with a timeout of
+900 s and the shell function `run` that wrote the `# <side> <time> <argument>` header lines kept in the `*-runs.txt` files:
+`replay-<side>` for the manifest registry, `replaystate-<side>` for the two registries of policy `f2eda709…`, in the order
+base, candidate, base (control: base, candidate). The packaged command was run as printed in the header lines of
+`replay-packaged-command-runs.txt`, with `timeout 300`, its output through `jq -S -c 'del(.sessionEvidence)'`.
+
+What is not recorded: the shell history is not kept apart from the session record, so the compile of the first, rejected versions of
+the sources (they failed to compile on name clashes and were edited) is not in this folder; only the commands of the final builds
+above are.
+
 ## Comparison 1: the two replayable registries
 
 Each program (`replay-state-base.hs.txt`, `replay-state-candidate.hs.txt` beside this file; renamed so no formatter reads them)
@@ -36,8 +78,10 @@ Runs (`replay-state-runs.txt`): base, candidate, base again, for each registry, 
 | `ebec1270…` | `e5e998fc…#0` | `171a8b15f39f33f4…` | `0359540c…` | 1 | 1 | active | base, candidate, base: identical (SHA-256 of the printed lines `7353728133b0…` each) |
 | `fb8dd058…` | `c9c1730d…#0` | `23815001421858fd…` | `dba1639f…` | 1 | 1 | active | base, candidate, base: identical (`f3348a08aad7…` each) |
 
-The base sandwiching the candidate shows that no transaction of the registry landed between the reads: the selected output and
-root are the same before and after. Full output is in `replay-state-runs.txt`.
+Observed: the first and the last base run, with the candidate run between them, selected the same state output and the same root.
+That is three observations of the service's view of the tip, a few seconds apart; a service that lags behind the chain could hide a
+transaction that landed in between, so this shows agreement, not that the registry did not move. Full output is in
+`replay-state-runs.txt`.
 
 Control that reaches the replay: the same programs with the first byte of the root changed before the selection
 (`replay-state-control-runs.txt`): both sides refuse with `StaleState … (StaleRoot …)` for both registries, identical on both
