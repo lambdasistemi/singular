@@ -25,9 +25,11 @@ Issue: https://github.com/lambdasistemi/singular/issues/880
 | haskell-lockness refusal | at acquisition | inside a session |
 |---|---|---|
 | unavailable point | named-point refusal | released-session read failure |
-| wrong network | wrong-network acquisition refusal | backend read failure naming both networks |
+| wrong network | wrong-network acquisition refusal | the served-network read answers the network the refusal names; every other read is a backend read failure naming both networks |
 | not covered | acquisition read failure keeping the reason | backend read failure keeping the reason |
-| unavailable | acquisition read failure keeping the reason | backend read failure keeping the reason |
+| unavailable | acquisition read failure keeping the reason | provider-unavailable read failure; the reason is kept for library callers and withheld from what a command publishes |
+
+A session at a named point refuses by name an answer stated at another point.
 
 ## Submission mapping
 

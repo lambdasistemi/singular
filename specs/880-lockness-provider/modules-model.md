@@ -8,12 +8,13 @@ Data in [data-model.md](data-model.md); signatures in [functions-model.md](funct
 
 - **lockness-ledger-provider package** (`offchain/lockness-ledger-provider`): the adapter from a haskell-lockness
   `Provider` and `Submitter` to Singular's `LedgerProvider`. Depends on haskell-lockness's main library and on
-  `singular-ledger-provider`; never on haskell-lockness's Koios library, so the adapter names no backend. Owns the
-  mapping of points, answers, refusals and submission results, and the walk capability built on
-  `Lockness.Seam.UniqueToken`.
-- **lockness Koios construction** (one module, in the package that builds providers for the commands today): builds the
-  haskell-lockness Koios provider and submitter from Singular's provider settings and hands them to the adapter. The
-  only module that names `Lockness.Koios`.
+  `singular-ledger-provider`; its library never depends on haskell-lockness's Koios library, so the adapter names no
+  backend (its test suite uses that library to serve recorded exchanges). Owns the mapping of points, answers, refusals
+  and submission results, the walk capability built on `Lockness.Seam.UniqueToken`, and one record per operation asked
+  of the provider.
+- **lockness Koios construction** (`Singular.Registry.LocknessKoios`, in the sublibrary `singular-registry:koios-http`,
+  which builds providers for the commands): builds the haskell-lockness Koios provider and submitter from Singular's
+  provider settings and hands them to the adapter. The only production module that names `Lockness.Koios`.
 
 ## Changed
 
@@ -24,8 +25,11 @@ Data in [data-model.md](data-model.md); signatures in [functions-model.md](funct
   history read.
 - **construction sites** (the command session, the terminal runner, the devnet tool, the end-to-end fixture, the private
   facade's own clients if any): build through the lockness Koios construction.
+- **ServiceEvidence**: receipts, evidence facts and traces carry the operation records and the refusal's kind, never the
+  text the service sent.
 - **private facade**: answers every Koios call the haskell-lockness Koios provider and submitter make on the development
-  network.
+  network; its output listings wait for the block archive, so a listed output's transaction can always be fetched. It
+  stays until haskell-lockness's development-network provider replaces it.
 - **node confinement check**: scanned roots and allowlist follow the deleted package and the new adapter.
 
 ## Deleted

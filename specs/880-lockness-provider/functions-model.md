@@ -6,9 +6,12 @@ Only new or changed signatures. Names are binding; argument names are explicit.
 
 ## Adapter package
 
-- `locknessLedgerProvider :: (network :: Network) -> (provider :: Lockness.Seam.Provider.Provider) -> (submitter :: Lockness.Submit.Submitter) -> LedgerProvider NoWitness IO`
+- `locknessLedgerProvider :: (configured :: Network) -> (loadSource :: IO (Either ReadFailure TimeSource)) -> (provider :: Lockness.Seam.Provider.Provider) -> (submitter :: Lockness.Submit.Submitter) -> LedgerProvider NoWitness IO`
   — every acquisition and read through `provider`, every submission through `submitter`; a request for another network
-  than `network` is refused before anything is asked.
+  than `configured` is refused before anything is asked; `loadSource` is the pinned network time each session reads.
+- `locknessLedgerProviderObserved :: (observe :: SessionId -> Operation -> IO ()) -> (configured :: Network) -> (loadSource :: IO (Either ReadFailure TimeSource)) -> (provider :: Provider) -> (submitter :: Submitter) -> LedgerProvider NoWitness IO`
+  — the same, with every operation asked of `provider` reported as it ends, under the identity of the session that
+  asked it (the measured read work).
 - `tokenPath :: (provider :: Provider) -> (network :: Network) -> (asset :: Asset) -> (checkpoints :: [TxIn]) -> IO (Either HistoryFailure TokenPath)`
   — the unique-token walk from the live output, each step's outputs resolved; exported for the replay comparison and its
   tests.
@@ -16,8 +19,10 @@ Only new or changed signatures. Names are binding; argument names are explicit.
 ## Construction
 
 - `withLocknessKoios :: (settings :: ProviderSettings) -> (use :: LedgerProvider NoWitness IO -> IO a) -> IO (Either Text a)`
-  — builds the haskell-lockness Koios provider and submitter from the settings; the only Koios entry point. The exact
-  settings type follows the one the command session uses today.
+  — builds the haskell-lockness Koios provider and submitter from the settings; the only Koios entry point. It lives in
+  `Singular.Registry.LocknessKoios` in the sublibrary `singular-registry:koios-http`.
+- `withLocknessKoiosObserved :: (report :: ServiceEvent -> IO ()) -> (settings :: ProviderSettings) -> (use :: LedgerProvider NoWitness IO -> IO a) -> IO (Either Text a)`
+  — the same, with every session's opening, network time, operations and closing reported.
 
 ## Session (changed field)
 
