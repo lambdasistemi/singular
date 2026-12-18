@@ -11,8 +11,9 @@ yet. This module supplies that view: every output query, the several-reference
 read, the token's path and the mint record are answered as the chain would answer them after a
 list of staged transactions had landed in build order — their outputs
 present, the references they spend absent — while the tip, the protocol
-parameters, the network time, script registration and the session's own
-identity and binding stay the chain's.
+parameters, the network time, script registration, the read of transactions
+by their exact ids (the archive holds what the chain holds, never a staged
+transaction) and the session's own identity and binding stay the chain's.
 
 The answers are pure functions of the staged list and the chain's own
 answers; 'chainedSession' is the only effect here. It reads the staged

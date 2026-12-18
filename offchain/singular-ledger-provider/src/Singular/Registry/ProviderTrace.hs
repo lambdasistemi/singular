@@ -89,6 +89,8 @@ tracedLedgerProvider source tracer inner =
             , tokenPath = \asset checkpoints ->
                 call s "tokenPath" (Just . length . pathSteps) $
                     tokenPath s asset checkpoints
+            , transactions =
+                call s "transactions" (Just . length) . transactions s
             }
     none = const Nothing
     answered answer =
