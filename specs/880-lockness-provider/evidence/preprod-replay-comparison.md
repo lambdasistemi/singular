@@ -23,8 +23,8 @@ trees, with the state output and root read the way the reader reads them (the li
 
 ## How the programs were built and run
 
-Every command below is the one that was run, taken from the session record; the scratch directory is `$T/scratch` with
-`T=/code/.lanes-tmp/keri-m1/singular-880/commit-owner`, and every compile ran under `systemd-run --user --scope -p MemoryMax=…
+Every command below is the one that was run, taken from the session record; `$T` is a scratch directory outside the repository, the programs
+being in `$T/scratch`, and every compile ran under `systemd-run --user --scope -p MemoryMax=…
 -p MemorySwapMax=0 timeout …`. The base tree is a detached checkout of `d38aca66e` at `$T/base-tree`; the candidate tree is the
 repository worktree at the head named above. The sources in this folder are the final ones that were compiled.
 
