@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.1.0](https://github.com/lambdasistemi/singular/compare/v3.0.0...v3.1.0) (2026-12-18)
+
+
+### Features
+
+* **provider:** read transactions by exact id through the lockness adapter ([c5075d5](https://github.com/lambdasistemi/singular/commit/c5075d52d05a63f567149cb252854bde767ac44d))
+* **provider:** read transactions by exact id through the session ([978197c](https://github.com/lambdasistemi/singular/commit/978197cc1e0df232ec5c897a7b4060a40af3d41c))
+* **provider:** the session carries a read of transactions by exact id ([f3e7d18](https://github.com/lambdasistemi/singular/commit/f3e7d18d8214c49f5ca7095495ef15e2c34ad40d))
+* **provider:** the trace names the transaction read ([d8bb1f5](https://github.com/lambdasistemi/singular/commit/d8bb1f5657e43708c1cae895c5f447fa61ae170e))
+
+
+### Documentation
+
+* **provider:** the chain-provider page names the read of transactions by exact id ([cf7e673](https://github.com/lambdasistemi/singular/commit/cf7e673d4fe564825c5d56942b8810fa67d5a047))
+* **specs:** mandate for reading transactions by exact id through the session ([a9b189f](https://github.com/lambdasistemi/singular/commit/a9b189ffaa44c6c8a11fbeb5918c4cdaa7b16489))
+* **specs:** stamp the transaction read tasks ([1cda53e](https://github.com/lambdasistemi/singular/commit/1cda53e5c64296d74304da999c5c7687555967b3))
+
 ## [3.0.0](https://github.com/lambdasistemi/singular/compare/v2.0.0...v3.0.0) (2026-12-18)
 
 
