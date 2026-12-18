@@ -1,5 +1,51 @@
 # Changelog
 
+## [3.0.0](https://github.com/lambdasistemi/singular/compare/v2.0.0...v3.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* the package koios-ledger-provider, its test-support sublibrary and the singular-koios program are removed. The ledger provider session has no history field, and HistoryRange, HistoryBlock and HistoryStream are removed; read a token's path with tokenPath. HistoryFailure loses HistoryDependencyCycle, MissingInBlockParent, DuplicateSpend and HistoryOrderMismatch. ChainedView loses chainedHistory and chainedHistoryStream.
+
+### Features
+
+* ledger provider over haskell-lockness ([e967b2d](https://github.com/lambdasistemi/singular/commit/e967b2d25d8875a34fc1387cd7abc7c0a68aed3b))
+* **ledger-provider:** read a unique token's path through the session ([774a42e](https://github.com/lambdasistemi/singular/commit/774a42ea01b19cc6db4d68a8b1ac18f369e61540))
+* **lockness-provider:** record each operation asked of the provider ([f59c34d](https://github.com/lambdasistemi/singular/commit/f59c34de3a0e52c09ec7aabf7179de9c4603a62e))
+* **lockness-provider:** sessions and named refusals over haskell-lockness ([a7f5c61](https://github.com/lambdasistemi/singular/commit/a7f5c61481223b019b6674c44d277b1f1da8668a))
+* **lockness-provider:** submit through haskell-lockness's submitter ([980e55b](https://github.com/lambdasistemi/singular/commit/980e55bef30a3969008742da731bba64794b0513))
+* **lockness-provider:** walk the path of a unique token ([2429308](https://github.com/lambdasistemi/singular/commit/242930836798e7ec68950d91675f408e8008b22e))
+* **registry:** commands read and submit through haskell-lockness ([13f5c32](https://github.com/lambdasistemi/singular/commit/13f5c324ab71215a058ffdcadf0f37d43d474698))
+* **registry:** replay reads the state token's path ([ce74051](https://github.com/lambdasistemi/singular/commit/ce740519dfdadf388c2f26b478aec3ba3c7b4490))
+* remove the Koios client; the chain is read through haskell-lockness alone ([f1dd3fe](https://github.com/lambdasistemi/singular/commit/f1dd3feb0cf4ae6e16f9e01ef0f678ffbd2e37ec))
+
+
+### Fixes
+
+* **docs,test:** name the two revisions the loader refuses on, and the record unit as coded ([688e921](https://github.com/lambdasistemi/singular/commit/688e921c09898a9bb2dc08048d26f0a074dabbcf))
+* **docs,test:** say what the provider records, and assert what the loader refuses ([982dcea](https://github.com/lambdasistemi/singular/commit/982dcea355471daf228244c0fc5ac6c255b59dc2))
+* **ledger-provider:** the staged view's token path stays connected ([cebb3d2](https://github.com/lambdasistemi/singular/commit/cebb3d22867d4d23c7e13df8607cd374c8bb7862))
+* **lockness-provider:** a failed transaction spends its collateral ([1cc399d](https://github.com/lambdasistemi/singular/commit/1cc399da631666eebb04f04b0840d32d90310165))
+* **lockness-provider:** a refused output is named ([ee8f014](https://github.com/lambdasistemi/singular/commit/ee8f014fb2e1fd4b95aa85970ce556947cf1ae08))
+* **lockness-provider:** classify the adapter's session and copy its package ([020adf1](https://github.com/lambdasistemi/singular/commit/020adf1a4e4631353e6430d70eae315692c6b1fd))
+* **lockness-provider:** one mapping for every refusal while acquiring ([bc4f8a6](https://github.com/lambdasistemi/singular/commit/bc4f8a6cc35bb226ebc7d7e60a0122bd86022bb8))
+* **lockness-provider:** register the adapter package where packages are listed ([9953ed1](https://github.com/lambdasistemi/singular/commit/9953ed1af723e30e6795b3505ccdb80544eeb4b6))
+* **lockness-provider:** the served network is read when it is another one ([2564ada](https://github.com/lambdasistemi/singular/commit/2564adaca16308dff722f08e7ca0983ac572cb2b))
+* **registry:** a refused confirmation read ends the wait ([cccb5b1](https://github.com/lambdasistemi/singular/commit/cccb5b15d44a565561eb8189f02d337207c13d65))
+* **replay:** a step whose scripts failed is read by its collateral ([5996244](https://github.com/lambdasistemi/singular/commit/5996244970f275504b63ba9f18d498d1e1f4e941))
+
+
+### Documentation
+
+* **conformance:** the measured reading work is calls and rows ([4e4d124](https://github.com/lambdasistemi/singular/commit/4e4d1243f5db1c07b4c123ecf79e064c08551874))
+* **evidence:** name the scratch directory generically ([3a37da1](https://github.com/lambdasistemi/singular/commit/3a37da1288db8a40609c1313e1d9be7273447231))
+* **evidence:** record how the replay comparison programs were built and run ([f56e976](https://github.com/lambdasistemi/singular/commit/f56e976b85f46f796de9e2fdb9deb96dcc73e930))
+* **evidence:** replay two preprod registries and the manifest registry on both sides ([08f8e43](https://github.com/lambdasistemi/singular/commit/08f8e43dcd60ffd4aa888f0b58b76718c0682321))
+* **evidence:** the preprod registry replays to the same history through the adapter ([17ed9d2](https://github.com/lambdasistemi/singular/commit/17ed9d26f5eab1ec5969fb1e27eb221a3c421c65))
+* **provider:** a stake address the service has never seen is not registered ([98575e1](https://github.com/lambdasistemi/singular/commit/98575e1aa7f4986e631ff755055a98d793fb3493))
+* **specs:** mandate for the ledger provider over haskell-lockness ([d38aca6](https://github.com/lambdasistemi/singular/commit/d38aca66e53b59d52ab2a93f6c5cab853110c301))
+* **specs:** the mandate as the provider change was decided, tasks done ([10f9fab](https://github.com/lambdasistemi/singular/commit/10f9fab852b8be939e3f2eb761a03f744daed298))
+
 ## [2.0.0](https://github.com/lambdasistemi/singular/compare/v1.2.0...v2.0.0) (2026-12-16)
 
 
