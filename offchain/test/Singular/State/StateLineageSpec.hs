@@ -31,7 +31,11 @@ import MPF.Backend.Pure (MPFInMemoryDB)
 
 import Singular.Registry.Ledger (Root (..))
 import Singular.Registry.LedgerProvider (Session (..))
-import Singular.Registry.RawChainFixture (recordTransaction)
+import Singular.Registry.LedgerProvider qualified as LP
+import Singular.Registry.RawChainFixture
+    ( recordTransaction
+    , recordedTransaction
+    )
 import Singular.Registry.Trie.Pure (rootFromDb)
 import Singular.Registry.TrieState
     ( Leaf (..)
@@ -125,7 +129,22 @@ spec = do
                 (worldChain (rgWorld rg))
                 (poisoned & isValidTxL .~ IsValid False)
             (fold, state) <- foldAndApply rg 'q' ["key two"]
-            result <- replayAt rg state (oracleRoot ["key two"])
+            Just failed <-
+                recordedTransaction
+                    (worldChain (rgWorld rg))
+                    (txIdTx poisoned)
+            -- a provider that lists the failed fold on the token's path
+            let beforeLast path =
+                    let steps = LP.pathSteps path
+                        (earlier, latest) = splitAt (length steps - 1) steps
+                    in  path{LP.pathSteps = earlier <> (failed : latest)}
+            result <- withSession (rgWorld rg) $ \session -> do
+                let listing asset checkpoints =
+                        fmap beforeLast
+                            <$> LP.tokenPath session asset checkpoints
+                replayRegistry
+                    session{LP.tokenPath = listing}
+                    (selectionOf rg session state (oracleRoot ["key two"]))
             (replayed, _) <- expectReplayed result
             replayedFolds replayed `shouldBe` [txIdTx fold]
 

@@ -134,7 +134,7 @@ what it does; standard output carries only the command's result.
 | `--trace-to SINK` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Where the narration goes: `stderr`, or `file:PATH`, appended a line at a time as each event happens. Give it more than once to narrate to several places; standard error when not given. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE_TO` or the key `trace-to` of the config file gives one place; repeat the flag to narrate to several. |
 | `--trace-format FORMAT` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | `text`, indented lines for a person, or `json`, one JSON object per line for a program. When not given: text on standard error, JSON in a file. When the flag is absent, `SINGULAR_TRACE_FORMAT` or the key `trace-format` of the config file gives it. |
 | `--json` | `singular registry inspect`, `open-datum inspect` | Print one JSON answer instead of human text. This switch is typed on the command. |
-| `--query-work` | `singular registry inspect`, `open-datum inspect` | Report provider calls, rows and response bytes per read and in total, from the reader session's measured trace. This switch is typed on the command. |
+| `--query-work` | `singular registry inspect`, `open-datum inspect` | Report provider calls and answered rows per read and in total, from the reader session's measured trace. This switch is typed on the command. |
 
 The URL, network magic and one signer (a key file, a vault, or an address with its bundle file) travel together on a write: naming only some of
 them is refused as partially configured, and so is a write that names none,
@@ -459,10 +459,11 @@ script. Exit status 0 means an answer, including terminal and never registered;
 1 means unavailable; 2 means refused evidence or an invalid command line.
 Neither command accepts signing settings.
 
-`--query-work` adds calls, rows and response bytes for each provider read and
+`--query-work` adds the calls and answered rows for each provider read and
 the total. JSON carries them in `queryWork.reads` and `queryWork.total`; human
-text shows the same counts. Measurements include each transport page and
-exclude provider startup and other sessions. When measured trace evidence is
+text shows the same counts. Response bytes, attempts and raw answer bodies are
+not measured: the backend's transport is not observable from Singular.
+Measurements exclude provider startup and other sessions. When measured trace evidence is
 missing, `queryWork.unavailable` explains that limit instead of inventing zero
 work. These counts describe this read, not a coherent chain snapshot.
 
@@ -491,16 +492,22 @@ its `scope` (outermost first) and its `event` with that event's fields, in
 full. The last line of every stream is `command-ended`, naming the command,
 the outcome class of its receipt and its elapsed time. No event carries a signing key or the message of a thrown
 exception: such a failure names only its type. A read the provider refuses by returning a refusal also carries, in a
-`refusal` field beside its class, the public rendering of that refusal, the same text the receipt's session evidence and the
-command's reason give: the failure, the call, the attempts and, when the service answered, its status. A message or body
-the service, the parser or the connection produced is never part of it. The raw exchange a receipt keeps holds an
-answer's headers and bytes only when the read that made it ended answered; for an answer the client refused, whatever its
-status, it names the status and the size of the body and nothing else. A failure of the machine's own files, an unreadable
-token file or time source, is named by its class, never by a path or by what the file held. The exchange of a submission
-follows the rule of a read: its answer's headers and bytes are part of the evidence only when the node accepted the
-transaction that was submitted, each submission settled by its own end even when submissions overlap. The pinned time source's own
-bytes, its genesis and era history, are part of a receipt only when the session validated the source, digests and content
-included; a source that is read and refused is named by the class of its refusal and its bytes are not published.
+`refusal` field beside its class, the refusal's name and the identities it
+concerns, the same text the receipt's session evidence holds; the command's
+reason publishes only the kind of the refusal. The provider's own message, which may quote the service, is replaced by
+`<not published>`. Each call a session makes to the provider is one operation
+record: its name, request, end and answered rows. One read can make several
+calls: the path of a token asks the provider for the transactions of each step, one record
+per call. The network time asks the provider nothing, because it is read
+from the pinned time source, so it has no operation record; the trace names it
+as one call that answers no entries. The records hold no answer's status, headers,
+bytes or attempt count: the backend makes those requests, and its transport is
+not observable from Singular. A failure of the machine's own
+files, an unreadable token file or time source, is named by its class, never by a
+path or by what the file held. The pinned time source's own bytes, its genesis and
+era history, are part of a receipt only when the session validated the source,
+digests and content included; a source that is read and refused is named by the
+class of its refusal and its bytes are not published.
 
 ```sh
 open-datum fold --pending "$pending" --state-dir ./reg --blueprint onchain/plutus.json \

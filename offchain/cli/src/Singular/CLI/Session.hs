@@ -39,7 +39,7 @@ module Singular.CLI.Session
 
       -- * The environment
     , Env (..)
-    , koiosEnv
+    , serviceEnv
 
       -- * Writes
     , WriteContext (..)
@@ -272,7 +272,6 @@ import Singular.CLI.Trace
     , within
     )
 import Singular.CLI.WriteSubmit (signBundle, submitSigned)
-import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Capabilities
     ( sessionReceipt
     , sessionReceipts
@@ -284,6 +283,7 @@ import Singular.Registry.ChainedView
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence qualified as Cage
 import Singular.Registry.LedgerProvider qualified as Cage
+import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionIO qualified as Cage
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Terminal
@@ -309,19 +309,19 @@ import Singular.Registry.Wallet
     , parseSignKey
     )
 
--- | The environment over Koios, its mechanics and reads traced into this tracer.
-koiosEnv :: Tracer IO Trace -> Env
-koiosEnv tracer =
+-- | The environment over the chain service, its mechanics and reads traced into this tracer.
+serviceEnv :: Tracer IO Trace -> Env
+serviceEnv tracer =
     Env
         { envTracer = tracer
-        , envSource = koiosSource
+        , envSource = serviceSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)
         , envWrites =
             writesWithEvidence (backendUnder tracer) (readsUnder tracer)
         }
 
-{- | Open the write capabilities of Koios. A refusal at their startup read, before
+{- | Open the write capabilities of the service. A refusal at their startup read, before
 the command's body is entered, ends as node-unavailable and carries the session
 evidence the capabilities had recorded by then: the fact the refused read left.
 A failure of the body is the body's own and passes unchanged.

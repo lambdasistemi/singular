@@ -409,8 +409,8 @@ foldStory =
                 ( Exchanged
                     ( Query
                         "address_utxos"
-                        "Koios"
-                        (Just "koios-1")
+                        "Chain"
+                        (Just "chain-1")
                         401.0
                         (Answered Nothing)
                         Nothing
@@ -426,8 +426,8 @@ foldStory =
                 ( Queried
                     ( Query
                         "outputs"
-                        "Koios"
-                        (Just "koios-1")
+                        "Chain"
+                        (Just "chain-1")
                         402.5
                         (Answered (Just 3))
                         Nothing
@@ -438,7 +438,7 @@ foldStory =
         )
     , Trace
         tx0
-        (How (Fetched (Fetch ["state", "requests"] "Koios" 812.5 Done)))
+        (How (Fetched (Fetch ["state", "requests"] "Chain" 812.5 Done)))
     , Trace
         req
         ( What
@@ -490,7 +490,7 @@ narration = describe "the indented narration" $ do
         "nests registry, request, edge and transaction, each how under its what"
         $ mapMaybe renderText foldStory
             `shouldBe` [ "registry 7c58a200… (root 58397587…, 1 pending)"
-                       , "  how  read state, requests via Koios ................................... 0.8s"
+                       , "  how  read state, requests via Chain ................................... 0.8s"
                        , "  request 5e0f19c2…#0 insertActive \"alice-3\" (deadline 2026-10-06 07:31:26Z, slot 135588686)"
                        , "    fold insertActive"
                        , "      how  evaluate 3 scripts ✓ (mem 1.24M, steps 439M) ................. 0.4s"
@@ -680,7 +680,6 @@ genQuery =
             ( QueryWork
                 <$> chooseInteger (0, 10)
                 <*> chooseInteger (0, 100)
-                <*> chooseInteger (0, 10_000)
             )
         <*> genMaybe genText
 
@@ -1245,8 +1244,8 @@ lineKinds =
                 ( Queried
                     ( Query
                         "outputs"
-                        "Koios"
-                        (Just "koios-1")
+                        "Chain"
+                        (Just "chain-1")
                         1.5
                         (Answered (Just 2))
                         Nothing
@@ -1261,8 +1260,8 @@ lineKinds =
             ( Exchanged
                 ( Query
                     "address_utxos"
-                    "Koios"
-                    (Just "koios-1")
+                    "Chain"
+                    (Just "chain-1")
                     1.5
                     (Answered Nothing)
                     Nothing
@@ -1276,8 +1275,8 @@ lineKinds =
             ( Exchanged
                 ( Query
                     "tx_info"
-                    "Koios"
-                    (Just "koios-1")
+                    "Chain"
+                    (Just "chain-1")
                     1.5
                     (QueryFailed failure)
                     Nothing
@@ -1293,13 +1292,13 @@ lineKinds =
         (Read (ViewOpened (NodeViewFailed 1.5 failure)))
         ["duration_ms", "error_class", "outcome", "phase", "ts"]
     , line
-        (Backend (BackendViewOpened (SessionViewOpened "koios-1" "Unbound")))
+        (Backend (BackendViewOpened (SessionViewOpened "chain-1" "Unbound")))
         ["binding", "phase", "session", "ts"]
     , line
         (Read (ViewReleased (NodeViewHeld 1.5)))
         ["held_ms", "phase", "ts"]
     , line
-        (Backend (BackendViewReleased (SessionViewClosed "koios-1")))
+        (Backend (BackendViewReleased (SessionViewClosed "chain-1")))
         ["phase", "session", "ts"]
     , line
         (Read (Evaluated (Evaluation 1.5 2 0 10 20)))
@@ -1365,7 +1364,7 @@ lineKinds =
         (confirming <> ["error_class"])
     , line (Staged "fold" tx) ["phase", "step", "ts", "tx"]
     , (how' (Tx (TxObserved "fold" tx 1.5)), Nothing)
-    , (how' (Fetched (Fetch ["state"] "Koios" 1.5 Done)), Nothing)
+    , (how' (Fetched (Fetch ["state"] "Chain" 1.5 Done)), Nothing)
     ]
   where
     how' = Trace [] . How

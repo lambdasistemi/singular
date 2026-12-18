@@ -10,7 +10,7 @@ License     : Apache-2.0
 A run that stages its whole chain before anything is signed or sent must
 build each later transaction against a chain that already holds the
 earlier ones. The chained view supplies that: one snapshot of the staged
-list per acquisition, every output query, the asset history and the mint
+list per acquisition, every output query, the token's path and the mint
 record answered as if the staged transactions had landed, and every other
 read the chain's own.
 
@@ -25,13 +25,15 @@ list — that the same assertion function rejects by its return status.
 -}
 module Singular.Registry.ChainedViewSpec (spec) where
 
+import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr, serialiseAddr)
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
 import Cardano.Ledger.Api.PParams (ppMaxTxSizeL)
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
-    ( inputsTxBodyL
+    ( feeTxBodyL
+    , inputsTxBodyL
     , mintTxBodyL
     , mkBasicTxBody
     , outputsTxBodyL
@@ -57,11 +59,16 @@ import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
 import Cardano.Ledger.Core (eraProtVerHigh)
-import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
+import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.Mary.Value
+    ( MaryValue (..)
+    , MultiAsset (..)
+    , PolicyID (..)
+    )
 import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
-import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Monad (forM_)
+import Control.Monad (forM_, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
@@ -69,14 +76,15 @@ import Data.ByteString.Short qualified as SBS
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromJust)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Lens.Micro ((&), (.~), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
 import MPF.Backend.Pure (emptyMPFInMemoryDB)
 import Test.Hspec
 
@@ -92,7 +100,6 @@ import Singular.Registry.Evidence
 import Singular.Registry.Ledger
     ( AssetName (..)
     , Root (..)
-    , SlotNo (..)
     , TokenId (..)
     )
 import Singular.Registry.LedgerProvider
@@ -112,7 +119,6 @@ import Singular.Registry.SessionIO (outputsAt, parameters, withLatest)
 import Singular.Registry.StubSession
     ( stubSession
     , withAddressOutputs
-    , withTip
     )
 import Singular.Registry.SyntheticLedger
     ( unitProgram
@@ -369,36 +375,6 @@ fixtureMints chain assets =
     withLatest (rawChainProvider chain) $ \session ->
         traverse (fmap valueOf . mintRecord session) assets
 
-drainStream :: HistoryStream IO -> IO [HistoryBlock]
-drainStream stream =
-    nextBlock stream >>= \case
-        Left failure ->
-            error ("ChainedViewSpec: a history stream refused: " <> show failure)
-        Right Nothing -> pure []
-        Right (Just (block, rest)) -> (block :) <$> drainStream rest
-
-fixtureHistory :: RawChain -> Asset -> IO [HistoryBlock]
-fixtureHistory chain asset =
-    withLatest (rawChainProvider chain) $ \session -> do
-        supplied <- history session asset (HistoryRange Nothing Nothing)
-        stream <- case supplied of
-            Left failure -> error ("ChainedViewSpec: no history: " <> show failure)
-            Right ok -> pure ok
-        drainStream stream
-
-chainedHistoryOf
-    :: Session NoWitness IO
-    -> [StagedTransaction]
-    -> Asset
-    -> IO [HistoryBlock]
-chainedHistoryOf base staged asset = do
-    view <- chainedSession (pure staged) base
-    supplied <- history view asset (HistoryRange Nothing Nothing)
-    stream <- case supplied of
-        Left failure -> error ("ChainedViewSpec: no chained history: " <> show failure)
-        Right ok -> pure ok
-    drainStream stream
-
 -- ---------------------------------------------------------
 -- The assertion functions, each rejecting by its return status
 -- ---------------------------------------------------------
@@ -441,44 +417,6 @@ mintsAsLanded actual expected
                 <> T.pack (show expected)
             )
 
-{- | The complete replay material of two histories is the same: every
-transaction of every block, its identity, its bytes, its own body, every
-spent, reference and created output in full, and its validity — empty
-bytes or a wrong value behind a right reference is a failure. The
-heights need only ascend past each stream's own last block, which is all
-the trie replay requires of them, because applying a whole run to the
-chain records blocks the asset's own history never lists.
--}
-blocksAsLanded :: [HistoryBlock] -> [HistoryBlock] -> Either Text ()
-blocksAsLanded actual expected
-    | length actual == length expected
-    , and (zipWith sameMaterial actual expected)
-    , ascending (map blockHeight actual)
-    , ascending (map blockHeight expected) =
-        Right ()
-    | otherwise =
-        Left
-            ( "the chained history is not the landed chain's: "
-                <> T.pack (show (map identityOf actual))
-                <> " against "
-                <> T.pack (show (map identityOf expected))
-            )
-  where
-    sameMaterial whole other =
-        map record (NE.toList (blockTransactions whole))
-            == map record (NE.toList (blockTransactions other))
-    record HistoricalTransaction{..} =
-        ( historicalId
-        , historicalCbor
-        , historicalTx
-        , spentOutputs
-        , referenceOutputs
-        , createdOutputs
-        , scriptValid
-        )
-    identityOf block = map historicalId (NE.toList (blockTransactions block))
-    ascending heights = and (zipWith (<) heights (drop 1 heights))
-
 {- | One lovelace more on the first output of every answer: the right
 references paired with a wrong value, the corruption the landed-answer
 comparison must reject.
@@ -491,19 +429,6 @@ offByOneLovelace = fmap (fmap bump)
         (reference, out & coinTxOutL .~ Coin (coinOf out + 1)) : rest
     bump [] = []
     coinOf out = case out ^. coinTxOutL of Coin c -> c
-
-{- | The first block's transaction bytes emptied: identity and references
-stay, the replay material does not.
--}
-emptyFirstCbor :: [HistoryBlock] -> [HistoryBlock]
-emptyFirstCbor = \case
-    [] -> []
-    (first : rest) ->
-        first
-            { blockTransactions = case blockTransactions first of
-                record :| others -> record{historicalCbor = BS.empty} :| others
-            }
-            : rest
 
 {- | Two addresses whose answers name the same reference with outputs one
 lovelace apart: exactly the disagreement the provider's compound merge
@@ -540,48 +465,6 @@ conflictingLeaves =
                 ]
         )
         stubSession
-
-{- | One chain block at height 100, served while the read's from-height is
-at or below it and withheld above it: a bounded upstream, so the staged
-tail must honour the range itself.
--}
-boundedHistory :: ConwayTx -> Session NoWitness IO
-boundedHistory chainBody =
-    withTip
-        (TipObservation (SlotNo 100) (BS.replicate 32 0) 100 0)
-        stubSession
-            { history = \_ range -> pure (Right (upstreamOf range))
-            }
-  where
-    upstreamOf (HistoryRange (Just from) _)
-        | from > 100 = HistoryStream (pure (Right Nothing))
-    upstreamOf _ =
-        HistoryStream
-            (pure (Right (Just (chainBlock, HistoryStream (pure (Right Nothing))))))
-    chainBlock =
-        HistoryBlock
-            100
-            ( HistoricalTransaction
-                { historicalId = txIdTx chainBody
-                , historicalCbor =
-                    BL.toStrict (serialize (eraProtVerHigh @ConwayEra) chainBody)
-                , historicalTx = chainBody
-                , spentOutputs = []
-                , referenceOutputs = []
-                , createdOutputs = []
-                , scriptValid = True
-                }
-                :| []
-            )
-
-historyThrough
-    :: Session NoWitness IO -> HistoryRange -> IO [HistoryBlock]
-historyThrough view range = do
-    supplied <- history view stateAsset range
-    stream <- case supplied of
-        Left failure -> error ("ChainedViewSpec: no history: " <> show failure)
-        Right ok -> pure ok
-    drainStream stream
 
 -- ---------------------------------------------------------
 -- The run's staged list: a preparation, then the boot publication
@@ -813,6 +696,83 @@ selectionsAgree actual expected
 spec :: Spec
 spec =
     describe "ChainedView answers as if the staged run had landed" $ do
+        it "overlays the staged outputs on a policy the chain already holds" $ do
+            let held =
+                    [ (TxIn (txIdTx producer) (TxIx index), output)
+                    | (index, output) <- zip [0 ..] outputs'
+                    ]
+                outputs' =
+                    [ holding [("", 1)] 2
+                    , holding [("a", 2)] 0
+                    , holding [("a", 1), ("b", 1)] 0
+                    ]
+                -- the policy's assets, and others of another policy beside
+                holding assets other =
+                    mkBasicTxOut
+                        payer
+                        ( MaryValue
+                            (Coin 5_000_000)
+                            ( MultiAsset
+                                ( Map.fromList $
+                                    ( fst stateAsset
+                                    , Map.fromList
+                                        [ (AssetName name, quantity)
+                                        | (name, quantity) <- assets
+                                        ]
+                                    )
+                                        : [ ( foreignPolicy
+                                            , Map.singleton (AssetName "x") other
+                                            )
+                                          | other > 0
+                                          ]
+                                )
+                            )
+                        )
+                foreignPolicy =
+                    PolicyID (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 12))))
+                -- an output holding only the same name under another policy:
+                -- the staged transaction creates it, and the policy's
+                -- holdings do not include it
+                foreignOnly =
+                    mkBasicTxOut
+                        payer
+                        ( MaryValue
+                            (Coin 5_000_000)
+                            ( MultiAsset
+                                ( Map.singleton
+                                    foreignPolicy
+                                    (Map.singleton (AssetName "a") 1)
+                                )
+                            )
+                        )
+                producer :: ConwayTx
+                producer =
+                    mkBasicTx
+                        ( mkBasicTxBody
+                            & outputsTxBodyL .~ StrictSeq.fromList outputs'
+                        )
+            (spent, kept) <- case held of
+                first' : rest -> pure (first', rest)
+                [] -> fail "the chain holds nothing of the policy"
+            let transaction :: ConwayTx
+                transaction =
+                    mkBasicTx
+                        ( mkBasicTxBody
+                            & inputsTxBodyL .~ Set.singleton (fst spent)
+                            & outputsTxBodyL .~ StrictSeq.fromList (outputs' <> [foreignOnly])
+                            & feeTxBodyL .~ Coin 1
+                        )
+                created =
+                    [ (TxIn (txIdTx transaction) (TxIx index), output)
+                    | (index, output) <- zip [0 ..] outputs'
+                    ]
+            actual <-
+                chainedAnswer
+                    [StagedTransaction transaction [spent] []]
+                    (HoldingPolicy (fst stateAsset))
+                    (const (pure (Right held)))
+            actual `shouldBe` Right (sortOn fst (kept <> created))
+
         it "answers every output query form as the chain does after landing" $ do
             (prepStaged, bootStaged) <- stagedRunWithPublication
             let staged = [prepStaged, bootStaged]
@@ -821,6 +781,7 @@ spec =
                     [ ("the payer's address", AtAddress payer)
                     , ("the state address", AtAddress stateAddress)
                     , ("the state token", HoldingAsset stateAsset)
+                    , ("the state policy", HoldingPolicy (fst stateAsset))
                     , ("a spent exact reference", AtTxIn fundA)
                     , ("the spent seed", AtTxIn seedIn)
                     ,
@@ -890,22 +851,98 @@ spec =
             mintsAsLanded (zip names defective) (zip names expected)
                 `shouldSatisfy` isLeft
 
-        it "serves the asset history with the staged blocks after the chain's" $ do
-            (prepStaged, bootStaged) <- stagedRunWithPublication
-            let staged = [prepStaged, bootStaged]
-            oracle <- landedRun
-            expected <- fixtureHistory oracle stateAsset
-            chain <- newChain
-            actual <-
-                withLatest (rawChainProvider chain) $ \base ->
-                    chainedHistoryOf base staged stateAsset
-            blocksAsLanded actual expected `shouldBe` Right ()
-            defective <-
-                withLatest (rawChainProvider chain) $ \base ->
-                    chainedHistoryOf base [prepStaged] stateAsset
-            blocksAsLanded defective expected `shouldSatisfy` isLeft
-            blocksAsLanded (emptyFirstCbor actual) expected
-                `shouldSatisfy` isLeft
+        it
+            "continues the token path with the staged transactions that move it"
+            $ do
+                (prepStaged, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                landed <- tokenPathOf oracle []
+                let (held, moved) = movingOn landed
+                chain <- landedRun
+                actual <- chainedPathOf chain [moved] []
+                pathMaterial <$> actual
+                    `shouldBe` Right
+                        ( MintReached
+                        , snd (pathMaterial landed)
+                            <> [stepMaterial (recordOf moved)]
+                        )
+                cut <- chainedPathOf chain [moved] [held]
+                pathMaterial <$> cut
+                    `shouldBe` Right
+                        ( CheckpointMet held
+                        , [stepMaterial (recordOf moved)]
+                        )
+                fresh <- newChain
+                built <-
+                    chainedPathOf fresh [prepStaged, bootStaged] []
+                pathMaterial <$> built
+                    `shouldBe` Right (pathMaterial landed)
+        it
+            "does not ask the chain for a token a staged transaction mints"
+            $ do
+                (prepStaged, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                landed <- tokenPathOf oracle []
+                view <-
+                    chainedSession
+                        (pure [prepStaged, bootStaged])
+                        unaskedPath
+                actual <- tokenPath view stateAsset []
+                pathMaterial <$> actual
+                    `shouldBe` Right (pathMaterial landed)
+        it
+            "stops at a checkpoint a staged transaction created, unasked"
+            $ do
+                (_, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                landed <- tokenPathOf oracle []
+                let (held, moved) = movingOn landed
+                view <-
+                    chainedSession
+                        (pure [bootStaged, moved])
+                        unaskedPath
+                actual <- tokenPath view stateAsset [held]
+                pathMaterial <$> actual
+                    `shouldBe` Right
+                        ( CheckpointMet held
+                        , [stepMaterial (recordOf moved)]
+                        )
+
+        it
+            "refuses a staged spend of an output the chain has since spent otherwise"
+            $ do
+                oracle <- landedRun
+                (_, moved) <- movingOn <$> tokenPathOf oracle []
+                chain <- landedRun
+                let competitor = competingWith moved
+                applyToChain chain competitor
+                unchecked <- chainedPathOf chain [moved] []
+                void unchecked `shouldSatisfy` refusedByTheWalk
+                checked <-
+                    chainedPathOf
+                        chain
+                        [moved]
+                        [TxIn (txIdTx competitor) (TxIx 0)]
+                void checked `shouldSatisfy` refusedByTheWalk
+        it
+            "refuses two staged spends of one output after a staged mint"
+            $ do
+                (_, bootStaged) <- stagedRunWithPublication
+                oracle <- landedRun
+                (held, moved) <- movingOn <$> tokenPathOf oracle []
+                view <-
+                    chainedSession
+                        ( pure
+                            [ bootStaged
+                            , moved
+                            , moved{stagedBody = competingWith moved}
+                            ]
+                        )
+                        unaskedPath
+                unchecked <- tokenPath view stateAsset []
+                void unchecked `shouldSatisfy` refusedByTheWalk
+                checked <- tokenPath view stateAsset [held]
+                void checked `shouldSatisfy` refusedByTheWalk
 
         it
             "refuses a reference two sub-answers disagree about, as the provider does"
@@ -925,58 +962,6 @@ spec =
                     stagedAnswer <- outputs withStaged query
                     fmap value stagedAnswer
                         `shouldBe` Left (ConflictingOutput sharedReference)
-
-        it "honours the read's range over the staged blocks too" $ do
-            (_, bootStaged) <- stagedRunWithPublication
-            view <-
-                chainedSession
-                    (pure [bootStaged])
-                    (boundedHistory (stagedBody bootStaged))
-            full <- historyThrough view (HistoryRange Nothing Nothing)
-            map blockHeight full `shouldBe` [100, 101]
-            throughHundred <-
-                historyThrough view (HistoryRange Nothing (Just 100))
-            map blockHeight throughHundred `shouldBe` [100]
-            fromHundredAndOne <-
-                historyThrough view (HistoryRange (Just 101) Nothing)
-            map blockHeight fromHundredAndOne `shouldBe` [101]
-            fromFifty <- historyThrough view (HistoryRange (Just 50) Nothing)
-            map blockHeight fromFifty `shouldBe` [100, 101]
-
-        it
-            "numbers the staged blocks after the view's tip, not the visible answer"
-            $ do
-                (_, bootStaged) <- stagedRunWithPublication
-                view <-
-                    chainedSession
-                        (pure [bootStaged])
-                        (boundedHistory (stagedBody bootStaged))
-                hiddenTail <- historyThrough view (HistoryRange (Just 101) Nothing)
-                map blockHeight hiddenTail `shouldBe` [101]
-                visibleTail <- historyThrough view (HistoryRange (Just 50) Nothing)
-                map blockHeight visibleTail `shouldBe` [100, 101]
-
-        it "returns no staged block past the read's upper bound" $ do
-            (_, bootStaged) <- stagedRunWithPublication
-            view <-
-                chainedSession
-                    (pure [bootStaged])
-                    (boundedHistory (stagedBody bootStaged))
-            bounded <- historyThrough view (HistoryRange Nothing (Just 100))
-            map blockHeight bounded `shouldBe` [100]
-            admitted <- historyThrough view (HistoryRange Nothing (Just 101))
-            map blockHeight admitted `shouldBe` [100, 101]
-
-        it "returns no staged block below the read's lower bound" $ do
-            (_, bootStaged) <- stagedRunWithPublication
-            view <-
-                chainedSession
-                    (pure [bootStaged])
-                    (boundedHistory (stagedBody bootStaged))
-            aboveAll <- historyThrough view (HistoryRange (Just 102) Nothing)
-            map blockHeight aboveAll `shouldBe` []
-            lastAdmitted <- historyThrough view (HistoryRange (Just 101) Nothing)
-            map blockHeight lastAdmitted `shouldBe` [101]
 
         it "keeps one view consistent while the staged list grows" $ do
             (prepStaged, bootStaged) <- stagedRunWithPublication
@@ -1152,3 +1137,121 @@ fixtureFold view boot = do
                     )
   where
     stateIn = stateRefOf boot
+
+-- the path of the state token as a chain answers it
+tokenPathOf :: RawChain -> [TxIn] -> IO TokenPath
+tokenPathOf chain checkpoints =
+    withLatest (rawChainProvider chain) $ \session ->
+        tokenPath session stateAsset checkpoints
+            >>= either (error . show) pure
+
+chainedPathOf
+    :: RawChain
+    -> [StagedTransaction]
+    -> [TxIn]
+    -> IO (Either HistoryFailure TokenPath)
+chainedPathOf chain staged checkpoints =
+    withLatest (rawChainProvider chain) $ \base -> do
+        view <- chainedSession (pure staged) base
+        tokenPath view stateAsset checkpoints
+
+-- a session whose chain must not be asked for the path
+unaskedPath :: Session NoWitness IO
+unaskedPath =
+    stubSession
+        { tokenPath = \_ _ ->
+            error "ChainedViewSpec: the chain was asked for the path"
+        }
+
+{- | A staged transaction that spends the output holding the token after the
+path and pays it on, with that output's reference.
+-}
+movingOn :: TokenPath -> (TxIn, StagedTransaction)
+movingOn path =
+    case [ (reference, output)
+         | step <- reverse (pathSteps path)
+         , (reference, output) <- createdOutputs step
+         , holdsState output
+         ] of
+        (reference, output) : _ ->
+            ( reference
+            , StagedTransaction
+                { stagedBody =
+                    mkBasicTx $
+                        mkBasicTxBody
+                            & inputsTxBodyL .~ Set.singleton reference
+                            & outputsTxBodyL
+                                .~ StrictSeq.singleton output
+                , stagedSpentOutputs = [(reference, output)]
+                , stagedReferenceOutputs = []
+                }
+            )
+        [] -> error "ChainedViewSpec: no output holds the token"
+  where
+    holdsState output =
+        let (policy, name) = stateAsset
+            MaryValue _ (MultiAsset assets) = output ^. valueTxOutL
+        in  maybe
+                False
+                (Map.member name)
+                (Map.lookup policy assets)
+
+-- the step a staged transaction adds to a path
+recordOf :: StagedTransaction -> HistoricalTransaction
+recordOf staged =
+    HistoricalTransaction
+        { historicalId = txIdTx body
+        , historicalCbor =
+            BL.toStrict (serialize (eraProtVerHigh @ConwayEra) body)
+        , historicalTx = body
+        , spentOutputs = stagedSpentOutputs staged
+        , referenceOutputs = stagedReferenceOutputs staged
+        , createdOutputs =
+            zipWith
+                (\ix out -> (TxIn (txIdTx body) (TxIx ix), out))
+                [0 ..]
+                (toList (body ^. bodyTxL . outputsTxBodyL))
+        , scriptValid = True
+        }
+  where
+    body = stagedBody staged
+
+pathMaterial
+    :: TokenPath
+    -> ( PathEnd
+       , [ ( TxId
+           , ByteString
+           , ConwayTx
+           , Outputs
+           , Outputs
+           , Outputs
+           , Bool
+           )
+         ]
+       )
+pathMaterial path = (pathEnd path, map stepMaterial (pathSteps path))
+
+stepMaterial
+    :: HistoricalTransaction
+    -> (TxId, ByteString, ConwayTx, Outputs, Outputs, Outputs, Bool)
+stepMaterial HistoricalTransaction{..} =
+    ( historicalId
+    , historicalCbor
+    , historicalTx
+    , spentOutputs
+    , referenceOutputs
+    , createdOutputs
+    , scriptValid
+    )
+
+-- the same move paying one lovelace more, so another transaction
+competingWith :: StagedTransaction -> ConwayTx
+competingWith staged =
+    stagedBody staged
+        & bodyTxL . outputsTxBodyL
+            %~ fmap (\out -> out & coinTxOutL %~ (<> Coin 1))
+
+refusedByTheWalk :: Either HistoryFailure () -> Bool
+refusedByTheWalk = \case
+    Left (HistoryWalkRefused _) -> True
+    _ -> False

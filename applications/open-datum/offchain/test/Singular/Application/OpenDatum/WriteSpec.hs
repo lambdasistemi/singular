@@ -47,7 +47,6 @@ import Data.IORef
     , writeIORef
     )
 import Data.List (isInfixOf, nub, sort)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, isJust, mapMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
@@ -399,7 +398,7 @@ claimed or added by the wrapper.
 -}
 data ReplaySource = ReplaySource
     { replayCell
-        :: IORef (Either Cage.HistoryFailure (Cage.HistoryStream IO))
+        :: IORef (Either Cage.HistoryFailure Cage.TokenPath)
     , replayRestore :: IO ()
     }
 
@@ -418,18 +417,8 @@ refuseReplay source =
 restoreReplay :: ReplaySource -> IO ()
 restoreReplay = replayRestore
 
-healthyStream :: Cage.HistoricalTransaction -> Cage.HistoryStream IO
-healthyStream record =
-    Cage.HistoryStream
-        ( pure
-            ( Right
-                ( Just
-                    ( Cage.HistoryBlock 1 (record :| [])
-                    , Cage.HistoryStream (pure (Right Nothing))
-                    )
-                )
-            )
-        )
+healthyPath :: Cage.HistoricalTransaction -> Cage.TokenPath
+healthyPath record = Cage.TokenPath Cage.MintReached [record]
 
 {- | Two independent views of the same saved registry plus a way to build a
 view whose state datum names another root: each view's session reads its
@@ -513,12 +502,12 @@ withReplayViews use = withFixture $ \fx -> do
                     , Cage.scriptValid = True
                     }
             viewOver output = do
-                cell <- newIORef (Right (healthyStream record))
+                cell <- newIORef (Right (healthyPath record))
                 let session =
                         actualSession
-                            { Cage.history = \_ _ -> readIORef cell
+                            { Cage.tokenPath = \_ _ -> readIORef cell
                             }
-                    restore = writeIORef cell (Right (healthyStream record))
+                    restore = writeIORef cell (Right (healthyPath record))
                 pure
                     ( ReplaySource cell restore
                     , Live

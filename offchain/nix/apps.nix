@@ -3,7 +3,7 @@ let
   runnable = {
     inherit (checks.apps)
       cage-tests
-      koios-tests
+      lockness-provider-tests
       ;
     inherit (checks)
       cage-tests-e2e

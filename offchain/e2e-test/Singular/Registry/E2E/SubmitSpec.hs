@@ -115,10 +115,9 @@ import Test.Hspec
 import Control.Tracer (nullTracer)
 
 import Singular.CLI.Command (parseCommand, renderCLIError)
-import Singular.CLI.Session (Env (..), koiosEnv)
+import Singular.CLI.Session (Env (..), serviceEnv)
 import Singular.CLI.WalletMount (runWalletTree)
 import Singular.CLI.WriteSubmit (signBundle)
-import Singular.Provider.Koios.Wire (txIdHex)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.E2E.Fixture (Posted (..), withDevnetObserved)
 import Singular.Registry.Evidence (NoWitness)
@@ -133,6 +132,7 @@ import Singular.Registry.Private.Archive
     , ArchivedTransaction (..)
     , archiveBlocks
     )
+import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
@@ -323,7 +323,7 @@ spec =
                         blueprintPath = directory </> "plutus.json"
                         receiptPath = directory </> "refused.receipt.json"
                         settings = facadeSettings (contextFacade devnet)
-                        real = koiosEnv nullTracer
+                        real = serviceEnv nullTracer
                         -- the transaction the command signed, sent with a
                         -- stranger's witness in place of its own: the node's
                         -- verdict is the node's own

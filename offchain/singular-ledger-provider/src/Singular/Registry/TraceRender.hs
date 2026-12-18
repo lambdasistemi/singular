@@ -153,7 +153,6 @@ queryFields q =
             ( \work ->
                 [ "calls" .= workCalls work
                 , "rows" .= workRows work
-                , "bytes" .= workBytes work
                 ]
             )
             (queryWork q)

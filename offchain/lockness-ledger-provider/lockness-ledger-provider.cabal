@@ -1,0 +1,149 @@
+cabal-version: 3.4
+name:          lockness-ledger-provider
+version:       0.1.0.0
+synopsis:      Singular's ledger provider over haskell-lockness
+description:
+  The adapter from a haskell-lockness chain provider and submitter to
+  Singular's ledger-provider interface: sessions at the tip or at a named
+  point, the refusal and submission mappings and the walk of a unique
+  token's path. It names no backend: it depends on haskell-lockness's main
+  library and on Singular's interface package only.
+
+license:       Apache-2.0
+license-file:  ../LICENSE
+author:        Paolo Veronelli
+maintainer:    paolo.veronelli@gmail.com
+category:      Cardano
+build-type:    Simple
+extra-source-files:
+  test/fixtures/PROVENANCE.md
+  test/fixtures/exchanges/preprod/*.json
+  test/fixtures/exchanges/preprod/expected/*.json
+
+common warnings
+  ghc-options:
+    -Wall -Werror -Wunused-imports -Wunused-packages
+    -Wmissing-export-lists -Wname-shadowing
+    -Wdeferred-out-of-scope-variables -Wpartial-type-signatures
+    -Wredundant-constraints
+
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    ImportQualifiedPost
+    LambdaCase
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+
+library
+  import:           warnings
+  default-language: GHC2021
+  hs-source-dirs:   src
+  exposed-modules:
+    Singular.Provider.Lockness
+    Singular.Provider.Lockness.Operations
+  other-modules:
+    Singular.Provider.Lockness.Convert
+    Singular.Provider.Lockness.Parameters
+    Singular.Provider.Lockness.Refusal
+    Singular.Provider.Lockness.Stand
+    Singular.Provider.Lockness.Walk
+
+  build-depends:
+    , base                      >=4.18 && <5
+    , base16-bytestring
+    , bytestring
+    , cardano-crypto-class
+    , cardano-ledger-alonzo
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
+    , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-slotting
+    , cardano-tx-tools:tx-build
+    , containers
+    , contra-tracer
+    , haskell-lockness
+    , microlens
+    , mtl
+    , singular-ledger-provider
+    , text
+    , time
+
+-- The loopback service and the recorded exchanges that the registry's and
+-- the applications' own tests serve to haskell-lockness's backend.
+library test-support
+  import:           warnings
+  default-language: GHC2021
+  visibility:       public
+  hs-source-dirs:   test-support
+  exposed-modules:
+    Singular.Testing.FakeService
+    Singular.Testing.Recorded
+
+  build-depends:
+    , aeson
+    , base              >=4.18 && <5
+    , base16-bytestring
+    , bytestring
+    , case-insensitive
+    , crypton
+    , directory
+    , filepath
+    , http-types
+    , memory
+    , text
+    , time
+    , wai
+    , warp
+
+
+test-suite lockness-provider-tests
+  import:           warnings
+  type:             exitcode-stdio-1.0
+  default-language: GHC2021
+  hs-source-dirs:   test ../test-tags
+  main-is:          Main.hs
+  other-modules:
+    Singular.Provider.Lockness.Fixtures
+    Singular.Provider.Lockness.Providers
+    Singular.Provider.Lockness.Recorded
+    Singular.Provider.Lockness.SubmitSpec
+    Singular.Provider.Lockness.WalkSpec
+    Singular.Provider.LocknessSpec
+    Test.Tags
+
+  build-depends:
+    , aeson
+    , base                      >=4.18 && <5
+    , base16-bytestring
+    , bech32
+    , bytestring
+    , cardano-ledger-alonzo
+    , cardano-crypto-class
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-conway
+    , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-slotting
+    , cardano-tx-tools:tx-build
+    , case-insensitive
+    , containers
+    , directory
+    , filepath
+    , haskell-lockness
+    , haskell-lockness:koios
+    , hspec
+    , http-types
+    , lockness-ledger-provider
+    , microlens
+    , singular-ledger-provider
+    , text
+    , vector
+    , wai
+    , warp
+
+  ghc-options:      -threaded

@@ -1,0 +1,29 @@
+# command (from the repository root, read-only, no token):
+# nix develop --quiet -c python3 specs/880-lockness-provider/evidence/record_tx_cbor.py https://preprod.koios.rest/api/v1 v1.4.2 <24 ids, one per line> offchain/test/fixtures/exchanges/preprod
+# started 2026-12-17T20:45:13Z
+ 1/24 12e51705b562bea26eb50a211b75724ca9ccd0b0e648683637812b341da7dd41 status=200 bytes=32322 body-hash-equals-id=True
+ 2/24 16b4299b36a78db242818e982030a44843b570bd304781174882a09c811d7c4a status=200 bytes=3278 body-hash-equals-id=True
+ 3/24 2899010d469696bf57372169b2fcdc5bae1abb491728d3d27fcba35817091cca status=200 bytes=22994 body-hash-equals-id=True
+ 4/24 2c3b135678dca8c940f50fe809abfdf8623f99022df1801e1f530ec3eb9029f9 status=200 bytes=4308 body-hash-equals-id=True
+ 5/24 36792de8025a071e755e68c2818a360e1521d3e88ff7676057acfff23097e7df status=200 bytes=4308 body-hash-equals-id=True
+ 6/24 4aee44e701fd6a4a46f2b3583cb8a8349ff0d4c1696109d90a461047fc5abc1c status=200 bytes=8300 body-hash-equals-id=True
+ 7/24 5085e17613f77373b2bd24be85f0dd36be423b0cf6b4be07352f9689cbb51591 status=200 bytes=8998 body-hash-equals-id=True
+ 8/24 61120ec95e10bc6c228f5d5b2707da069a2d27d0e4f9c2c3bb3b34900336db68 status=200 bytes=2964 body-hash-equals-id=True
+ 9/24 8309124955acc56a92c52b8b71ed365207dd3b122751ef74acbc1ce396bbf701 status=200 bytes=2684 body-hash-equals-id=True
+10/24 869b1b46eadd1a99a71b11c96b617915bf574b904456385bb33d0833f560aa67 status=200 bytes=2832 body-hash-equals-id=True
+11/24 8a530d83f3854de67405cf40ad411a4397b69d201d42561cc6c3ed11f52a81fa status=200 bytes=8168 body-hash-equals-id=True
+12/24 90cb99d7cbe1838105b6a00e8859e5e02a22430a872e5765f688314f42942fd0 status=200 bytes=3130 body-hash-equals-id=True
+13/24 90cce728ce4bc968c431a38e2aea7a04cbca9f7ec93101af4b27057782c55efb status=200 bytes=8998 body-hash-equals-id=True
+14/24 962126518fdb4bd016569f8d530588fb4e69e98ee0495d86c9982cef2f04afd3 status=200 bytes=4308 body-hash-equals-id=True
+15/24 979bae00b3c0ae3e7003b335f2239b867a2fd35a07b203a860e9e4aae08ca0ad status=200 bytes=2460 body-hash-equals-id=True
+16/24 af60f780fca341aac1db4e8b1cb595bb575eee501bc03f34c4aeab5ceb757f70 status=200 bytes=4308 body-hash-equals-id=True
+17/24 b4f5d49f12ec77c9503c845302e1c16e5c4630f4dd0a9e80d10e20720b00eca5 status=200 bytes=2464 body-hash-equals-id=True
+18/24 bf751a3cc2af7e7c6d0f8209f97d8c992e37e9b6eeeed8d519892981da2fbb9c status=200 bytes=4308 body-hash-equals-id=True
+19/24 c00a2f0840a074c3b56eebddb291953b547ff9c6fb279c20f17897b32b791eef status=200 bytes=4308 body-hash-equals-id=True
+20/24 cb372e48dc691164918703b548ba277a26ffc09b0357be17d990f967e811bae9 status=200 bytes=4308 body-hash-equals-id=True
+21/24 da34c7d7c5f5a1ae4cd65390f9db058a34bb0d5c319b3f7b0575d7cb30e691f6 status=200 bytes=3410 body-hash-equals-id=True
+22/24 efc1eb6a6bb02fcb2e2df9f7d988262bf38680bd5bac8026a97361bfab3f91e6 status=200 bytes=22994 body-hash-equals-id=True
+23/24 f5d76a9bdf9edad6277909657a20c2897c8df5d15bd0025d9f30146298f7f854 status=200 bytes=4308 body-hash-equals-id=True
+24/24 fe3ebb564bf6357b90bc678229608d4652e4a7625e45077f1054282872b98a43 status=200 bytes=4308 body-hash-equals-id=True
+# exit 0
+# finished 2026-12-17T20:45:45Z

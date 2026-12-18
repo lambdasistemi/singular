@@ -63,7 +63,7 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
-import Control.Monad (forM, forM_, void, when)
+import Control.Monad (forM_, void, when)
 import Control.Tracer (Tracer (..))
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
@@ -83,7 +83,6 @@ import Data.ByteString qualified as BS
     ( ByteString
     , concat
     , isInfixOf
-    , length
     , readFile
     , replicate
     , writeFile
@@ -94,13 +93,12 @@ import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map (keys, singleton)
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
     ( isInfixOf
     , isPrefixOf
     , pack
-    , takeWhile
     , unpack
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
@@ -133,19 +131,10 @@ import Singular.CLI.CommandRunSpec
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Registry (registryFields)
-import Singular.CLI.Session (Env (..), koiosEnv, txIdHex)
+import Singular.CLI.Session (Env (..), serviceEnv, txIdHex)
 import Singular.CLI.State (neutralHost)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
-import Singular.Provider.Koios.FakeServer
-    ( Scene
-    , Seen (..)
-    , replayFixtures
-    , respond
-    , withFakeKoios
-    )
-import Singular.Provider.Koios.Recorded (loadFixtureSet)
-import Singular.Provider.Koios.Runtime (koiosSource)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
@@ -168,6 +157,7 @@ import Singular.Registry.RawChainFixture
     ( jumpChainTo
     , rawChainProvider
     )
+import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionEvidence
     ( FactRecord (..)
     , observeProvider
@@ -198,6 +188,14 @@ import Singular.State.Script
     , stateScriptFromBlueprint
     )
 import Singular.State.StateWorld (hourPastTip, validityOf)
+import Singular.Testing.FakeService
+    ( Scene
+    , Seen (..)
+    , replayFixtures
+    , respond
+    , withFakeService
+    )
+import Singular.Testing.Recorded (loadFixtureSet)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -1319,44 +1317,31 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
         "after a refusal at the startup read of the ordinary write environment"
         $ do
             it
-                "the command ends as node-unavailable and its receipt names the exchange the service saw"
+                "the command ends as node-unavailable and its receipt names the read the provider refused"
                 $ withStateRig
-                $ \rig -> forM_ startupAnswers $ \answer@(status, body) -> do
-                    startup <- refusedAtStartup rig answer
-                    startupExit startup `shouldBe` ExitFailure 12
-                    outcomeOf (startupReceipt startup)
-                        `shouldBe` Just "node-unavailable"
-                    session <- startupSession startup
-                    let asked =
-                            length
-                                [ ()
-                                | seen <- startupRequests startup
-                                , seenPath seen == "/cli_protocol_params"
-                                ]
-                    case [ source
-                         | source <- fromMaybe [] (elementsAt "rawSources" session)
-                         , textAt "call" source == Just "cli_protocol_params"
-                         ] of
-                        [source] -> do
-                            valueAt "attempts" source
-                                `shouldBe` Just (Aeson.toJSON asked)
-                            (valueAt "result" source >>= valueAt "status")
-                                `shouldBe` Just (Aeson.toJSON status)
-                            -- the client refused this answer, whatever its status:
-                            -- its bytes stay out of the public evidence
-                            (valueAt "result" source >>= textAt "bodyHex")
-                                `shouldBe` Nothing
-                            (valueAt "result" source >>= valueAt "headers")
-                                `shouldBe` Nothing
-                            (valueAt "result" source >>= valueAt "bodyOmitted")
-                                `shouldBe` Just (Aeson.Bool True)
-                            (valueAt "result" source >>= valueAt "bodyBytes")
-                                `shouldBe` Just (Aeson.toJSON (BS.length body))
-                        other ->
-                            fail
-                                ( "not one exchange of the startup read: "
-                                    <> show (length other)
-                                )
+                $ \rig -> forM_
+                    (startupAnswers <> [answer | (answer, _, _) <- refusedTwoXx])
+                    $ \answer -> do
+                        startup <- refusedAtStartup rig answer
+                        startupExit startup `shouldBe` ExitFailure 12
+                        outcomeOf (startupReceipt startup)
+                            `shouldBe` Just "node-unavailable"
+                        session <- startupSession startup
+                        case [ source
+                             | source <- fromMaybe [] (elementsAt "rawSources" session)
+                             , textAt "call" source == Just "protocol-parameters"
+                             ] of
+                            [source] -> do
+                                textAt "outcome" source `shouldBe` Just "refused"
+                                textAt "reason" source `shouldBe` Just "unavailable"
+                                -- the bytes of the answer are not observable
+                                forM_ ["result", "bodyHex", "headers", "bytes"] $
+                                    \field -> valueAt field source `shouldBe` Nothing
+                            other ->
+                                fail
+                                    ( "not one record of the startup read: "
+                                        <> show (length other)
+                                    )
             it
                 "the evidence is of the session the provider opened: its identity, binding and network"
                 $ withStateRig
@@ -1383,140 +1368,62 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                     forM_ (fromMaybe [] (elementsAt "rawSources" session)) $ \source ->
                         textAt "session" source `shouldBe` Just opened
             it
-                "the evidence's facts are the reads the session made, and the refusal is the detail the provider traced for that read, whatever the service answered"
+                "the evidence's facts are the reads the session made, and a refusal is stated by its kind alone, whatever the service answered"
                 $ withStateRig
-                $ \rig -> do
-                    refusals <- forM startupAnswers $ \answer -> do
-                        startup <- refusedAtStartup rig answer
-                        (opened, _) <- case openedSessions startup of
-                            [one] -> pure one
-                            other ->
-                                fail
-                                    ( "the provider opened "
-                                        <> show (length other)
-                                        <> " sessions, not one"
-                                    )
-                        session <- startupSession startup
-                        -- the provider's own account of the session's reads, as the
-                        -- narrated trace wrote them while the command ran
-                        read' <- case failedReads opened startup of
-                            [one] -> pure one
-                            other ->
-                                fail
-                                    ( "not one failed provider read in the session: "
-                                        <> show (length other)
-                                    )
-                        let call = fromMaybe "" (textAt "name" read')
-                            tag = fromMaybe "" (textAt "errorClass" read')
-                        detail <- case textAt "refusal" read' of
-                            Just text -> pure text
-                            Nothing ->
-                                fail
-                                    "the provider's trace of the failed read carries no refusal detail"
-                        label <- case lookup call factLabels of
-                            Just one -> pure one
-                            Nothing -> fail ("a read the receipt has no label for: " <> show call)
-                        case fromMaybe [] (elementsAt "facts" session) of
-                            [fact] -> do
-                                textAt "query" fact `shouldBe` Just label
-                                textAt "verdict" fact `shouldBe` Just "Refused"
-                                valueAt "value" fact
-                                    `shouldBe` Just (Aeson.object ["refusal" Aeson..= detail])
-                            other ->
-                                fail
-                                    ( "not one fact of the session: "
-                                        <> show (length other)
-                                    )
-                        -- the constructor the trace names is the one the detail begins with
-                        T.takeWhile (/= ' ') detail `shouldBe` tag
-                        pure detail
-                    case refusals of
-                        [first, second] -> first `shouldNotBe` second
+                $ \rig -> forM_ startupAnswers $ \answer -> do
+                    startup <- refusedAtStartup rig answer
+                    (opened, _) <- case openedSessions startup of
+                        [one] -> pure one
                         other ->
                             fail
-                                ( "two answers were served, not "
+                                ( "the provider opened "
+                                    <> show (length other)
+                                    <> " sessions, not one"
+                                )
+                    session <- startupSession startup
+                    -- the provider's own account of the session's reads, as the
+                    -- narrated trace wrote them while the command ran
+                    read' <- case failedReads opened startup of
+                        [one] -> pure one
+                        other ->
+                            fail
+                                ( "not one failed provider read in the session: "
+                                    <> show (length other)
+                                )
+                    textAt "name" read' `shouldBe` Just "protocolParameters"
+                    textAt "errorClass" read' `shouldBe` Just "ProviderUnavailable"
+                    textAt "refusal" read' `shouldBe` Just withheldRefusal
+                    case fromMaybe [] (elementsAt "facts" session) of
+                        [fact] -> do
+                            textAt "query" fact
+                                `shouldBe` lookup "protocolParameters" factLabels
+                            textAt "verdict" fact `shouldBe` Just "Refused"
+                            valueAt "value" fact
+                                `shouldBe` Just
+                                    (Aeson.object ["refusal" Aeson..= withheldRefusal])
+                        other ->
+                            fail
+                                ( "not one fact of the session: "
                                     <> show (length other)
                                 )
             it
-                "the public trace and receipt carry the safe fields of a refusal and none of the text the service sent, whether the status refuses the answer or the client does"
+                "the public trace and receipt carry the kind of a refusal and none of the text the service sent, whether the status refuses the answer or the client does"
                 $ withStateRig
                 $ \rig ->
                     forM_
-                        ( [ (startupAnswers !! 1, "RefusedByServer 403", marker403)
-                          , (serverFailing, "ServerFailing 500", marker500)
+                        ( [ (startupAnswers !! 1, marker403)
+                          , (serverFailing, marker500)
                           ]
-                            <> refusedTwoXx
+                            <> [(answer, marker) | (answer, _, marker) <- refusedTwoXx]
                         )
-                        $ \(answer, safe, marker) -> do
+                        $ \(answer, marker) -> do
                             startup <- refusedAtStartup rig answer
                             startupExit startup `shouldBe` ExitFailure 12
                             -- everything public the command wrote: the receipt as printed,
                             -- and every line of the narrated trace
-                            forM_
-                                [ ("receipt", startupOut startup)
-                                , ("trace", startupTraceBytes startup)
-                                ]
-                                $ \(surface, bytes) ->
-                                    forM_ [marker, B16.encode marker] $ \needle ->
-                                        (surface, needle `BS.isInfixOf` bytes)
-                                            `shouldBe` (surface :: String, False)
-                            -- the safe fields of the refusal are there, in the trace and in
-                            -- the receipt
-                            (opened, _) <- case openedSessions startup of
-                                [one] -> pure one
-                                other ->
-                                    fail
-                                        ( "the provider opened "
-                                            <> show (length other)
-                                            <> " sessions, not one"
-                                        )
-                            detail <- case failedReads opened startup of
-                                [line] | Just text <- textAt "refusal" line -> pure text
-                                other ->
-                                    fail
-                                        ( "not one failed provider read with a refusal: "
-                                            <> show (length other)
-                                        )
-                            let asked =
-                                    length
-                                        [ ()
-                                        | seen <- startupRequests startup
-                                        , seenPath seen == "/cli_protocol_params"
-                                        ]
-                            forM_
-                                [ "ClientFailure"
-                                , "call=CallCliProtocolParams"
-                                , "attempts=" <> T.pack (show asked)
-                                , safe
-                                ]
-                                $ \field -> detail `shouldSatisfy` T.isInfixOf field
+                            absentFromPublic startup marker
                             maybe "" T.unpack (textAt "reason" (startupReceipt startup))
-                                `shouldContain` T.unpack detail
-            it
-                "a 2xx answer the client refused is recorded in the raw sources by its status and size alone"
-                $ withStateRig
-                $ \rig -> forM_ refusedTwoXx $ \(answer@(status, body), _, _) -> do
-                    startup <- refusedAtStartup rig answer
-                    session <- startupSession startup
-                    case [ source
-                         | source <- fromMaybe [] (elementsAt "rawSources" session)
-                         , textAt "call" source == Just "cli_protocol_params"
-                         ] of
-                        [source] -> do
-                            let result = valueAt "result" source
-                            (result >>= valueAt "status")
-                                `shouldBe` Just (Aeson.toJSON status)
-                            forM_ ["bodyHex", "headers"] $ \field ->
-                                (result >>= valueAt field) `shouldBe` Nothing
-                            (result >>= valueAt "bodyOmitted")
-                                `shouldBe` Just (Aeson.Bool True)
-                            (result >>= valueAt "bodyBytes")
-                                `shouldBe` Just (Aeson.toJSON (BS.length body))
-                        other ->
-                            fail
-                                ( "not one exchange of the startup read: "
-                                    <> show (length other)
-                                )
+                                `shouldContain` T.unpack withheldRefusal
             it
                 "an unreadable token file ends the command as node-unavailable, naming the failure and none of the file's path or the exception's text"
                 $ withStateRig
@@ -1535,7 +1442,7 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                         `shouldBe` Just "node-unavailable"
                     absentFromPublic startup markerTokenPath
                     maybe "" T.unpack (textAt "reason" (startupReceipt startup))
-                        `shouldContain` "TokenFileUnreadable"
+                        `shouldContain` "the token file (not shown) cannot be read"
             it
                 "a time source that cannot be read leaves the public evidence the class of its failure and none of the path or the exception's text"
                 $ withStateRig
@@ -1594,17 +1501,14 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                     forM_ rejected $ \bytes -> do
                         absentFromPublic startup bytes
                         absentFromPublic startup (base64 bytes)
-                    -- the read of the protocol parameters did succeed, and its
-                    -- answer is still evidence
+                    -- the read of the protocol parameters did succeed, and it is
+                    -- still on record
                     sources <- allRawSources startup
-                    [ source
+                    [ textAt "outcome" source
                       | source <- sources
-                      , textAt "call" source == Just "cli_protocol_params"
+                      , textAt "call" source == Just "protocol-parameters"
                       ]
-                        `shouldSatisfy` all
-                            (\source -> isJust (valueAt "result" source >>= textAt "bodyHex"))
-                    sources
-                        `shouldSatisfy` any ((== Just "cli_protocol_params") . textAt "call")
+                        `shouldBe` [Just "answered"]
                     -- the refusal is the class, and the source is not published
                     [textAt "kind" source | source <- sources]
                         `shouldNotSatisfy` elem (Just "raw-time")
@@ -1622,6 +1526,10 @@ evidenceRows = describe "the receipt of a staged create carries the session evid
                         textAt "eraHistoryCbor" source
                             `shouldBe` Just (TE.decodeUtf8 (B16.encode eras))
                     [] -> expectationFailure "a source that validates published no raw time"
+
+-- | What a command publishes of a read the provider refused as unavailable.
+withheldRefusal :: Text
+withheldRefusal = "ProviderUnavailable <not published>"
 
 {- | How the service answers the startup read of the protocol parameters: a
 well-formed answer of another shape, and an error body. They leave different
@@ -1696,7 +1604,7 @@ call the provider traces for it.
 factLabels :: [(Text, Text)]
 factLabels = [("protocolParameters", "Protocol parameters")]
 
-{- | The ordinary staged create over the shipping Koios environment and a
+{- | The ordinary staged create over the shipping provider environment and a
 loopback server that answers the startup read with a status and a body, with
 what the command's own trace recorded meanwhile. The trace is an observer of
 the session independent of the receipt: it names the session the provider
@@ -1738,14 +1646,14 @@ refusedAtStartupWith rig extra (status, body) = startedOver rig scene servedMagi
         "/cli_protocol_params" -> respond status [] body
         _ -> respond 404 [] "none"
 
-{- | The ordinary staged create over the shipping Koios environment and a
+{- | The ordinary staged create over the shipping provider environment and a
 loopback service with this script, on this network, with more flags.
 -}
 startedOver :: Rig -> Scene -> Int -> [String] -> IO Startup
 startedOver rig scene magic extra = do
     traced <- newIORef []
-    let env = koiosEnv (Tracer (\event -> modifyIORef' traced (event :)))
-    withFakeKoios scene $ \url served -> do
+    let env = serviceEnv (Tracer (\event -> modifyIORef' traced (event :)))
+    withFakeService scene $ \url served -> do
         command <-
             either (fail . show) pure . parseCommand $
                 ["registry", "create"]
@@ -1858,7 +1766,7 @@ service, on preprod: its startup read of the protocol parameters succeeds.
 startedOverRecording :: Rig -> [String] -> IO Startup
 startedOverRecording rig extra = do
     set <-
-        loadFixtureSet "test/fixtures/koios/preprod"
+        loadFixtureSet "test/fixtures/exchanges/preprod"
             >>= either (fail . show) pure
     startedOver rig (replayFixtures set) 1 extra
 
@@ -1901,7 +1809,7 @@ failedReads session startup =
     [ line
     | line <- startupTrace startup
     , textAt "event" line == Just "query"
-    , textAt "source" line == Just koiosSource
+    , textAt "source" line == Just serviceSource
     , textAt "session" line == Just session
     , textAt "outcome" line == Just "failed"
     ]

@@ -4,7 +4,7 @@
   testHarness ? false,
   # The interface package alone: a source tree that holds only its directory
   # and the licence, and a project file naming only it, so the build proves the
-  # package needs neither the Koios backend nor the registry library.
+  # package needs neither a chain backend nor the registry library.
   standalone ? false,
   ...
 }:
@@ -50,7 +50,9 @@ let
 
   standaloneProject =
     pkgs.lib.replaceStrings
-      [ "packages:\n  .\n  singular-ledger-provider\n  koios-ledger-provider\n" ]
+      [
+        "packages:\n  .\n  singular-ledger-provider\n  lockness-ledger-provider\n"
+      ]
       [ "packages:\n  singular-ledger-provider\n" ]
       (builtins.readFile ../cabal.project);
 

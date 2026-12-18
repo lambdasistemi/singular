@@ -385,8 +385,8 @@ jobs:
       - name: Run the off-chain suite
         working-directory: offchain
         run: nix run --quiet .#cage-tests
-  koios-ledger-provider-tests:
-    name: Koios ledger provider tests
+  lockness-provider-tests:
+    name: Ledger provider adapter tests
     runs-on: nixos
     timeout-minutes: 20
     steps:
@@ -402,9 +402,9 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Run the Koios backend suite
+      - name: Run the ledger provider adapter suite
         working-directory: offchain
-        run: nix run --quiet .#koios-tests
+        run: nix run --quiet .#lockness-provider-tests
   cli-recovery-partitions:
     name: CLI recovery — discover the hosted partitions
     needs: blueprint

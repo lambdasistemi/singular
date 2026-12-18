@@ -84,7 +84,7 @@ jobs:
       - run: nix build --quiet .#component-build
         working-directory: offchain
       # The ledger-provider interface package builds alone, from a tree that
-      # holds only it; the primary registry library builds without the Koios
+      # holds only it; the primary registry library builds without the chain
       # backend, and a planted backend import breaks that build; the shipped
       # network data is found through the built package, not the source tree.
       - run: nix build --quiet --no-link .#singular-ledger-provider-standalone

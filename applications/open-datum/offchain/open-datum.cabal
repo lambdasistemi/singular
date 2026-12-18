@@ -237,8 +237,10 @@ test-suite open-datum-tests
     , QuickCheck
     , serialise
     , singular-registry
-    , koios-ledger-provider
-    , koios-ledger-provider:test-support
+    , haskell-lockness
+    , haskell-lockness:koios
+    , lockness-ledger-provider
+    , lockness-ledger-provider:test-support
     , singular-ledger-provider
     , singular-registry:registry-cli
     , singular-registry:koios-http

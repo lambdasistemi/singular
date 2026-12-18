@@ -237,6 +237,22 @@ def measurement(work):
         "the other holdings are not at the same application address",
     )
 
+    # The active token the key is read by: the holding's asset under the
+    # registry's policy that is not the state token.
+    [active] = [
+        a["name"]
+        for a in own[0]["assets"]
+        if a["policy"] == own_policy and a["name"] != own_name
+    ]
+
+    def operations(value):
+        return [
+            source
+            for session in value["sessionEvidence"]
+            for source in session["rawSources"]
+            if source["kind"] == "operation"
+        ]
+
     def judge(value):
         require(
             value["answer"] == "active" and value["registry"] == creation["registry"],
@@ -247,34 +263,55 @@ def measurement(work):
             value["keyHex"] == own[0]["datum"]["fields"][0]["fields"][2]["bytes"],
             "wrong measured key",
         )
+        # The session records one entry per operation the provider was asked,
+        # with what was asked for and the entries of its answer. The bytes on
+        # the wire are the backend's own and are not recorded.
+        require(len(value["sessionEvidence"]) == 1, "more than one session")
+        records = operations(value)
+        require(
+            sorted(r["call"] for r in records)
+            == ["outputs", "profile", "served-network"],
+            "the live lookup asked for something else",
+        )
+        require(
+            all(r["outcome"] == "answered" for r in records),
+            "an operation was not answered",
+        )
+        [asked] = [r for r in records if r["call"] == "outputs"]
+        require(
+            asked["request"] == f"asset {own_policy}.{active}",
+            "the output read was not the active asset's",
+        )
+        require(asked["entries"] == 1, "the asset has other than one output")
         reads = value["queryWork"]["reads"]
         require(
-            set(reads) == {"genesis", "asset_utxos"},
-            "the live lookup performed additional reads",
-        )
-        require(
-            reads["asset_utxos"]["calls"] == 1 and reads["asset_utxos"]["rows"] == 1,
-            "the lookup was not one asset query returning one row",
-        )
-        require(
-            all(
-                r["bytes"] > 0 and r["rows"] > 0 and r["calls"] > 0
-                for r in reads.values()
-            ),
-            "unmeasured read",
+            reads
+            == {r["call"]: {"calls": 1, "rows": r["entries"] or 0} for r in records},
+            "the summary is not the records'",
         )
         require(
             value["queryWork"]["total"]
-            == {
-                k: sum(r[k] for r in reads.values()) for k in ("calls", "rows", "bytes")
-            },
+            == {k: sum(r[k] for r in reads.values()) for k in ("calls", "rows")},
             "inaccurate totals",
         )
 
     judge(document)
-    bad = copy.deepcopy(document["queryWork"])
-    bad["reads"]["asset_utxos"]["calls"] += 1
-    altered_rejected(judge, document, "queryWork", bad)
+
+    def altered_records(change):
+        evidence = copy.deepcopy(document["sessionEvidence"])
+        change(evidence[0]["rawSources"])
+        altered_rejected(judge, document, "sessionEvidence", evidence)
+
+    def asked_by_input(sources):
+        [asked] = [s for s in sources if s.get("call") == "outputs"]
+        asked["request"] = "input " + own[0]["ref"]
+
+    def asked_again(sources):
+        [asked] = [s for s in sources if s.get("call") == "outputs"]
+        sources.append(dict(asked, request="input " + own[0]["ref"]))
+
+    altered_records(asked_by_input)
+    altered_records(asked_again)
     altered_rejected(judge, document, "outputRef", others[0]["ref"])
     return {
         "registry": document["registry"],
@@ -282,6 +319,10 @@ def measurement(work):
         "otherRegistry": later["registry"],
         "otherHoldingsAtSameAddress": len(others),
         "queryWork": document["queryWork"],
+        "notMeasured": {
+            "fields": ["bytes", "attempts", "answer bodies"],
+            "reason": "the backend's transport is not observable from Singular",
+        },
         "controlsRejected": True,
     }
 
@@ -313,8 +354,19 @@ def refusals(work):
                     is not None,
                     "missing network identities",
                 )
+            if name == "provider-failure":
+                # only the refusal's kind is published, none of the
+                # service's text
+                require(
+                    value["reason"] == "ProviderUnavailable <not published>",
+                    "a failed provider read published more than its kind",
+                )
 
         judge(attempt)
+        if name == "provider-failure":
+            altered_rejected(
+                judge, attempt, "reason", "ProviderUnavailable: 404 not found"
+            )
         require(
             control["answer"] == "never-registered",
             f"{name}: restored control did not answer",

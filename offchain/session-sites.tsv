@@ -7,12 +7,12 @@
 # several-reference read. The decisions are described in
 # Singular.Registry.SessionSites.
 #
-# The ledger-provider interface (singular-ledger-provider) and the Koios
-# backend (koios-ledger-provider) are classified here: neither has a suite of
-# its own that runs the census, and the registry suite reads their sources and
-# this table in the same run.
+# The ledger-provider interface (singular-ledger-provider) and the backends
+# (lockness-ledger-provider) are classified here: none
+# has a suite of its own that runs the census, and the registry suite reads
+# their sources and this table in the same run.
 
-koios-ledger-provider/src/Singular/Provider/Koios/Provider.hs	koiosProvider	construction	1	builds
+lockness-ledger-provider/src/Singular/Provider/Lockness.hs	locknessLedgerProviderObserved	construction	1	builds
 lib/Singular/Registry/Lifecycle.hs	fundingView	update	1	answers-alike	only the answers of address queries are filtered
 singular-ledger-provider/src/Singular/Registry/ChainedView.hs	chainedSession	update	1	carries
 singular-ledger-provider/src/Singular/Registry/ProviderTrace.hs	tracedLedgerProvider	update	1	carries
@@ -20,13 +20,16 @@ singular-ledger-provider/src/Singular/Registry/SessionEvidence.hs	observeSession
 test/Singular/CLI/BundleCheckSpec.hs	capabilitiesOf	update	1	double	counts the exact queries a bundle check makes
 test/Singular/CLI/InspectSpec.hs	inspectPolicy	update	1	world	its exact read answers no output reference
 test/Singular/CLI/InspectSpec.hs	withReaderHolding	update	1	world	its exact read answers no output reference
+test/Singular/Registry/ConfirmationRefusalSpec.hs	confirming	update	1	double	makes the first exact read of the awaited output fail
+test/Singular/Registry/ConfirmationWaitSpec.hs	playWith	update	1	double	shows the awaited output only from a moment of the played clock
+test/Singular/Registry/ConfirmationWaitSpec.hs	spec	update	1	double	holds its exact read until the example releases it
 test/Singular/CLI/StateCommandSpec.hs	lyingAbout	update	1	answers-alike	only the answer to a script-carrier query is falsified
-test/Singular/Provider/Koios/ProviderSpec.hs	spec	update	1	double	makes every exact read refuse
 test/Singular/Registry/DeploymentSpec.hs	providerServing	update	1	answers-alike	only script-carrier queries are answered differently
 test/Singular/Registry/RawChainFixture.hs	rawChainProvider	update	1	carries
 test/Singular/Registry/ReaderSpec.hs	spec	update	2	world	its exact read answers no output reference
 test/Singular/Registry/ReferencedOutputsSpec.hs	failureSpec	update	1	carries
 test/Singular/Registry/SessionServicesSpec.hs	rawSession	construction	1	builds
+test/Singular/Registry/StateIdentitySpec.hs	spec	update	1	double	answers or fails the state token read
 test/Singular/Registry/StubSession.hs	servingSessionWithId	update	1	carries
 test/Singular/Registry/StubSession.hs	stubSession	construction	1	builds
 test/Singular/Registry/StubSession.hs	withAddressOutputs	update	1	carries

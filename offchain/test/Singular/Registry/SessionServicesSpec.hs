@@ -49,7 +49,7 @@ import Test.Hspec
 
 -- Recorded raw evaluation material, without a provider or an injected
 -- evaluator/conversion answer. This fixture tests the local-service boundary;
--- constructor coverage belongs to Provider.Koios.ProviderSpec.
+-- constructor coverage belongs to the adapter suite.
 rawSession
     :: EvaluationContext -> Outputs -> Session NoWitness (State [Text])
 rawSession context resolved =
@@ -92,12 +92,10 @@ rawSession context resolved =
                     "mint-record"
                     (Left (BackendReadFailure "unused fixture mint record"))
                 )
-        , history = \_ _ ->
+        , tokenPath = \_ _ ->
             observed
-                "history"
-                ( Left
-                    (HistoryReadFailure (BackendReadFailure "unused fixture history"))
-                )
+                "token-path"
+                (Left (HistoryWalkRefused "unused fixture token path"))
         , inclusion = \_ ->
             observed
                 "inclusion"

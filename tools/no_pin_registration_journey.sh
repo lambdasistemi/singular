@@ -343,7 +343,7 @@ read_command read-app-live "$open_datum" inspect --registry "$registry" --key jo
 
 # A different registry has a live holding at the same application address
 # while the first key is read. Count that coexistence from the chain, and the
-# lookup's calls, rows and bytes from the provider's measured answer.
+# lookup's operations and their entries from the provider's records.
 leg="measured reading beside another registry"
 as carol create-later "$open_datum" create --blueprint plutus.json \
   --process-time 60000 --reclaim-time 180000 --booking-width 60000
@@ -355,7 +355,7 @@ as bob fold-other-registry "$open_datum" fold --blueprint plutus.json \
   --state-token "$later_token" --pending "$(field book-other-registry .pending)"
 view_unspent reading-with-other-holdings
 read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
-check "a known live key uses one measured asset query beside another registry's holdings; altered counts and foreign holdings fail" \
+check "a known live key is read with one output operation beside another registry's holdings; further operations, repeated reads and foreign holdings fail" \
   reading_evidence measurement
 
 # The live holding continues through the controller's two commands. The

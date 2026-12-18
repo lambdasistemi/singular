@@ -18,8 +18,8 @@ test:
   session;
 * the chained view's answer is compared with the staged transactions the
   model applies itself;
-* the Koios provider is exercised against an in-memory fake that serves
-  one consistent chain and counts every request it receives.
+* the adapter is exercised over the chain as a haskell-lockness provider,
+  which keeps every outputs query it is asked.
 
 Each wrapper that rewrites a session's exact read is exercised through the
 same assertions, so a wrapper that leaves the batch read pointing at the
@@ -27,7 +27,8 @@ unwrapped session fails the agreement assertion.
 -}
 module Singular.Registry.ReferencedOutputsSpec (spec) where
 
-import Cardano.Crypto.Hash.Class (hashFromBytes, hashToTextAsHex)
+import Cardano.Crypto.Hash.Class (hashFromBytes, hashToBytes)
+import Cardano.Ledger.Address (serialiseAddr)
 import Cardano.Ledger.Api.PParams (emptyPParams)
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
@@ -46,27 +47,28 @@ import Cardano.Ledger.Api.Tx.Out
     )
 import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.BaseTypes qualified as Base
+import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Coin (Coin (..))
-import Cardano.Ledger.Hashes (extractHash, unsafeMakeSafeHash)
+import Cardano.Ledger.Core (eraProtVerHigh)
+import Cardano.Ledger.Hashes
+    ( ScriptHash (..)
+    , extractHash
+    , unsafeMakeSafeHash
+    )
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
     , MaryValue (..)
     , MultiAsset (..)
     , PolicyID (..)
     )
-import Cardano.Ledger.TxIn (TxId, TxIn (..))
+import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Monad (forM, forM_)
-import Control.Tracer (Tracer (..), nullTracer)
-import Data.Aeson (Value (..), encode, object, (.=))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KM
-import Data.Aeson.Types (Pair)
+import Control.Tracer (Tracer (..))
+import Data.Aeson (Value (..))
 import Data.ByteString qualified as BS
-import Data.ByteString.Lazy qualified as BL
-import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (sort, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
@@ -95,18 +97,10 @@ import Test.QuickCheck
     )
 import Test.QuickCheck qualified as QC
 
-import Singular.Provider.Koios.Client qualified as Client
-import Singular.Provider.Koios.Provider (koiosProvider)
-import Singular.Provider.Koios.Runtime (newIORuntime)
-import Singular.Provider.Koios.Scripted
-    ( okJson
-    , pageAnswer
-    , queryParam
-    , scriptHashOfByte
-    , scriptedTransport
-    , txIdOfByte
-    )
-import Singular.Provider.Koios.Wire qualified as Wire
+import Lockness.Seam.Objects qualified as O
+import Lockness.Seam.Provider qualified as P
+import Lockness.Submit (Submitter (..))
+import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Registry.ChainedView
     ( StagedTransaction (..)
     , chainedSession
@@ -149,6 +143,7 @@ import Singular.Registry.Trace
     , ReadEvent (..)
     )
 import Singular.Registry.TxBuilder.Internal (addrFromKeyHashBytes)
+import Singular.Testing.Transactions (txIdOfByte)
 
 spec :: Spec
 spec = describe "reading several output references at once" $ do
@@ -178,6 +173,10 @@ data Chain = Chain
 addrOne, addrTwo :: Addr
 addrOne = addrFromKeyHashBytes Base.Testnet (BS.replicate 28 0x11)
 addrTwo = addrFromKeyHashBytes Base.Testnet (BS.replicate 28 0x22)
+scriptHashOfByte :: Word8 -> ScriptHash
+scriptHashOfByte byte =
+    ScriptHash . fromMaybe (error "scriptHashOfByte") $
+        hashFromBytes (BS.replicate 28 byte)
 
 tickets :: Integer -> MultiAsset
 tickets 0 = MultiAsset Map.empty
@@ -278,10 +277,6 @@ unknownRefs =
 beyondRefs = [reference txA 9, reference txB 7]
 pool = liveRefs <> spentRefs <> unknownRefs <> beyondRefs
 
--- | References whose producing transaction the service knows.
-knownProducerRefs :: [TxIn]
-knownProducerRefs = liveRefs <> spentRefs <> beyondRefs
-
 -- | What the chain model answers for these references.
 modelAnswer :: Chain -> [TxIn] -> ReferencedOutputs
 modelAnswer world asked =
@@ -371,229 +366,142 @@ runProperty property' = do
         _ -> expectationFailure (QC.output result)
 
 -- ---------------------------------------------------------------------
--- The fake Koios service: one consistent chain, every request counted
+-- The chain as a haskell-lockness provider, every outputs query kept
 -- ---------------------------------------------------------------------
 
--- | How a service misbehaves at one endpoint.
+-- | How a provider misbehaves when it is asked for outputs.
 data Damage
-    = -- | no answer at all
+    = -- | it refuses the query
       Down
-    | -- | an answer that has no rows
+    | -- | it answers no output
       Omits
-    | -- | rows that disagree with what the other endpoints say
+    | -- | it answers every output one lovelace richer
       Alters
     deriving stock (Eq, Show, Enum, Bounded)
 
 data Fault
     = Healthy
-    | Damaged Wire.Call Damage
-    | -- | tx_info names an output index twice with different outputs
-      TxInfoRepeatsIndex TxId
+    | Damaged Damage
+    | -- | the transaction's first output is answered twice, differing
+      Repeats TxId
+    deriving stock (Show)
 
-instance Show Fault where
-    show = \case
-        Healthy -> "Healthy"
-        Damaged call damage -> show damage <> " at " <> T.unpack (Wire.callName call)
-        TxInfoRepeatsIndex _ -> "TxInfoRepeatsIndex"
-
--- | The rows an endpoint answers, and whether it pages them.
-data Reply = Unpaged [Value] | Paged [Value]
-
-fakeKoios
-    :: Fault -> Chain -> Client.RawRequest -> Int -> IO Client.Exchange
-fakeKoios fault world request _ = pure $ case healthyReply of
-    Nothing ->
-        Client.singleExchange
-            ( Left
-                ( Client.NoRecording
-                    ("unexpected call " <> Wire.callName (Client.rawCall request))
-                )
-            )
-    Just reply -> case fault of
-        Damaged call damage
-            | call == Client.rawCall request -> case damage of
-                Down ->
-                    Client.singleExchange
-                        (Left (Client.NoConnection "the service is down"))
-                Omits -> sent (rowsOf (const []) reply)
-                Alters -> sent (rowsOf (map alter) reply)
-        _ -> sent reply
+{- | The chain as a provider of outputs. It answers its profile and outputs
+queries; a test that needs anything else fails.
+-}
+chainProvider
+    :: Fault -> Chain -> IORef [O.OutputQuery] -> P.Provider
+chainProvider fault world asked =
+    P.Provider
+        { P.providerOutputs = \(O.OutputsRequest network at query) -> do
+            modifyIORef' asked (<> [query])
+            pure $ case fault of
+                Damaged Down ->
+                    Left
+                        ( O.RefuseUnavailable
+                            (O.UnavailableRefusal "the service is down")
+                        )
+                _ ->
+                    Right
+                        ( O.OperationAnswer
+                            network
+                            at
+                            (answered query)
+                            Nothing
+                        )
+        , P.providerProfile = \(O.ProfileRequest network) ->
+            pure . Right $
+                O.OperationAnswer
+                    network
+                    O.AtTip
+                    (O.CapabilityProfile False [] False)
+                    ()
+        , P.providerProtocolParameters = unasked
+        , P.providerNetworkTime = unasked
+        , P.providerScriptRegistered = unasked
+        , P.providerMintRecord = unasked
+        , P.providerHistory = unasked
+        , P.providerInclusion = unasked
+        , P.providerTransactions = unasked
+        , P.providerLineage = unasked
+        , P.providerTip = unasked
+        , P.providerServedNetwork = unasked
+        , P.providerPoints = unasked
+        }
   where
-    healthyReply = case Client.rawCall request of
-        Wire.CallTxInfo ->
-            Just . Unpaged $
-                [ txInfoRow tx
-                | tx <- chainTxs world
-                , Wire.txIdHex (txIdTx tx) `elem` asked "_tx_hashes"
-                ]
-        Wire.CallUtxoInfo ->
-            Just . Unpaged $
-                [ utxoInfoRow (r, out)
-                | tx <- chainTxs world
-                , (r, out) <- outputsOf tx
-                , referenceText r `elem` asked "_utxo_refs"
-                ]
-        Wire.CallAddressUtxos ->
-            Just . Paged $
-                [ addressRow (r, out)
-                | tx <- chainTxs world
-                , (r, out) <- outputsOf tx
-                , not (Set.member r (chainSpent world))
-                , Wire.renderAddress (out ^. addrTxOutL) `elem` asked "_addresses"
-                ]
-        _ -> Nothing
-    rowsOf change = \case
-        Unpaged rows -> Unpaged (change rows)
-        Paged rows -> Paged (change rows)
-    sent = \case
-        Unpaged rows -> okJson [] (rowsBody rows)
-        Paged rows -> pageAnswer rows (number "offset") (number "limit")
-    asked key = askedIn key request
-    number key = fromMaybe 0 (queryParam key request >>= readInt)
-    readInt t = case reads (T.unpack t) of
-        [(n, "")] -> Just n
-        _ -> Nothing
-    txInfoRow tx =
-        object
-            [ "tx_hash" .= Wire.txIdHex (txIdTx tx)
-            , "block_height" .= (20 :: Int)
-            , "inputs" .= ([] :: [Value])
-            , "reference_inputs" .= ([] :: [Value])
-            , "outputs"
-                .= ( map txInfoOutput (outputsOf tx)
-                        <> [ txInfoOutput
-                                ( reference tx 0
-                                , mkOutput addrOne 1_234_567 0 Nothing
-                                )
-                           | TxInfoRepeatsIndex key <- [fault]
-                           , key == txIdTx tx
-                           ]
-                   )
-            , "valid_contract" .= True
+    unasked :: request -> IO answer
+    unasked _ = fail "a read of outputs asked for something else"
+    live =
+        [ pair
+        | tx <- chainTxs world
+        , pair@(r, _) <- outputsOf tx
+        , not (Set.member r (chainSpent world))
+        ]
+    answered query = case fault of
+        Damaged Omits -> []
+        Damaged Alters -> map (entry . fmap richer) (selected query)
+        Repeats key ->
+            map entry (selected query)
+                <> [ entry
+                        (r, mkOutput addrOne 1_234_567 0 Nothing)
+                   | (r@(TxIn k (TxIx 0)), _) <- selected query
+                   , k == key
+                   ]
+        _ -> map entry (selected query)
+    selected = \case
+        O.QueryInput wanted ->
+            [pair | pair@(r, _) <- live, inputOf r == wanted]
+        O.QueryAddress (O.Address bytes) ->
+            [ pair
+            | pair@(_, out) <- live
+            , serialiseAddr (out ^. addrTxOutL) == bytes
             ]
-    txInfoOutput (r, out) =
-        object
-            ( ( "payment_addr"
-                    .= object ["bech32" .= Wire.renderAddress (out ^. addrTxOutL)]
-              )
-                : outputFields (r, out)
-            )
-    addressRow (r, out) =
-        object
-            ( ("address" .= Wire.renderAddress (out ^. addrTxOutL))
-                : outputFields (r, out)
-            )
-    utxoInfoRow (r, out) =
-        object
-            ( ("address" .= Wire.renderAddress (out ^. addrTxOutL))
-                : ("is_spent" .= Set.member r (chainSpent world))
-                : outputFields (r, out)
-            )
+        O.QueryAnyOf queries -> concatMap selected (NE.toList queries)
+        other -> error ("no such query in these tests: " <> show other)
+    richer out = case out ^. valueTxOutL of
+        MaryValue (Coin lovelace) assets ->
+            out & valueTxOutL .~ MaryValue (Coin (lovelace + 1)) assets
+    entry (r, out) =
+        O.OutputEntry
+            (inputOf r)
+            (O.Output (serialize' (eraProtVerHigh @ConwayEra) out))
 
-{- | Every lovelace amount in a row, at any depth, one more than it was: the
-same output, said differently by this endpoint than by the others.
+-- | A reference as the provider's queries and answers name it.
+inputOf :: TxIn -> O.TxInput
+inputOf (TxIn (TxId key) (TxIx index)) =
+    O.TxInput
+        (O.TxId (hashToBytes (extractHash key)))
+        (fromIntegral index)
+
+{- | A session of the adapter over the chain, handed to the action, with the
+outputs queries the provider was asked by the time the action returned.
 -}
-alter :: Value -> Value
-alter = \case
-    Object fields -> Object (KM.mapWithKey change fields)
-    Array items -> Array (fmap alter items)
-    other -> other
-  where
-    change key = \case
-        String t
-            | key == Key.fromText "value"
-            , Just n <- readInteger t ->
-                String (T.pack (show (n + 1)))
-        other -> alter other
-    readInteger t = case reads (T.unpack t) of
-        [(n, "")] -> Just (n :: Integer)
-        _ -> Nothing
-
-outputFields :: (TxIn, TxOut ConwayEra) -> [Pair]
-outputFields (TxIn key (TxIx index), out) =
-    [ "tx_hash" .= Wire.txIdHex key
-    , "tx_index" .= index
-    , "value" .= show lovelace
-    , "asset_list"
-        .= [ object
-                [ "policy_id" .= Wire.policyHex policy
-                , "asset_name" .= Wire.assetNameHex name
-                , "quantity" .= show quantity
-                ]
-           | (policy, names) <- Map.toList assets
-           , (name, quantity) <- Map.toList names
-           ]
-    ]
-        <> case out ^. datumTxOutL of
-            DatumHash hash -> ["datum_hash" .= hashToTextAsHex (extractHash hash)]
-            _ -> []
-  where
-    MaryValue (Coin lovelace) (MultiAsset assets) = out ^. valueTxOutL
-
-{- | Every text the JSON value holds, at any depth: what a record says,
-without the escaping its rendering adds.
--}
-stringsOf :: Value -> [Text]
-stringsOf = \case
-    String t -> [t]
-    Array items -> concatMap stringsOf items
-    Object fields -> concatMap stringsOf fields
-    _ -> []
-
--- | The texts a request's JSON body lists under a key.
-askedIn :: Text -> Client.RawRequest -> [Text]
-askedIn key request = case Client.rawBody request of
-    Wire.JsonBody (Object body) -> case KM.lookup (Key.fromText key) body of
-        Just (Array items) -> [t | String t <- toList items]
-        _ -> []
-    _ -> []
-
-rowsBody :: [Value] -> BS.ByteString
-rowsBody = BL.toStrict . encode
-
-referenceText :: TxIn -> Text
-referenceText (TxIn key (TxIx index)) =
-    Wire.txIdHex key <> "#" <> T.pack (show index)
-
-{- | A Koios provider session over the fake, handed to the action, with the
-requests the fake counted by the time the action returned.
--}
-withKoios
+withChain
     :: Fault
-    -> Int
     -> (Session NoWitness IO -> IO a)
-    -> IO (a, [Client.RawRequest])
-withKoios fault size = withKoiosConfig fault (Client.ClientConfig size 200)
-
--- | The same, over any paging configuration.
-withKoiosConfig
-    :: Fault
-    -> Client.ClientConfig
-    -> (Session NoWitness IO -> IO a)
-    -> IO (a, [Client.RawRequest])
-withKoiosConfig fault config use = do
-    (manifest, genesis, historyBytes, _) <- loadNetworkFixture "preprod"
-    runtime <- newIORuntime nullTracer (const (pure ()))
-    (transport, requests) <- scriptedTransport (fakeKoios fault chain)
-    let provider =
-            koiosProvider
-                runtime
-                (Network 1)
-                (pure (Right (TimeSource manifest genesis historyBytes)))
-                (Client.Koios config transport)
+    -> IO (a, [O.OutputQuery])
+withChain fault use = do
+    asked <- newIORef []
+    provider <- overChain fault asked
     result <-
         acquire provider (Latest (Network 1)) use
             >>= either (fail . show) pure
-    seen <- requests
-    pure (result, seen)
+    (,) result <$> readIORef asked
 
--- | The same, when the requests are not what is looked at.
-inKoios :: Fault -> Int -> (Session NoWitness IO -> IO a) -> IO a
-inKoios fault size use = fst <$> withKoios fault size use
+-- | The same, when the queries are not what is looked at.
+inChain :: Fault -> (Session NoWitness IO -> IO a) -> IO a
+inChain fault use = fst <$> withChain fault use
 
-inKoiosConfig
-    :: Fault -> Client.ClientConfig -> (Session NoWitness IO -> IO a) -> IO a
-inKoiosConfig fault config use = fst <$> withKoiosConfig fault config use
+overChain
+    :: Fault -> IORef [O.OutputQuery] -> IO (LedgerProvider NoWitness IO)
+overChain fault asked = do
+    (manifest, genesis, historyBytes, _) <- loadNetworkFixture "preprod"
+    pure $
+        locknessLedgerProvider
+            (Network 1)
+            (pure (Right (TimeSource manifest genesis historyBytes)))
+            (chainProvider fault chain asked)
+            (Submitter (\_ -> fail "these tests submit nothing"))
 
 -- ---------------------------------------------------------------------
 -- Staged transactions over the chain
@@ -665,17 +573,17 @@ stagedPool =
 shapeSpec :: Spec
 shapeSpec = describe "one answer for every asked reference" $ do
     it
-        "answers the live outputs and the missing references of the Koios provider"
+        "answers the live outputs and the missing references of the adapter"
         $ do
             let ask = NE.fromList (reverse pool <> liveRefs)
-            answer <- inKoios Healthy 5 $ \session ->
+            answer <- inChain Healthy $ \session ->
                 fmap (fmap value) (referencedOutputs session ask)
             answer `shouldBe` Right (modelAnswer chain (NE.toList ask))
             fmap (length . liveOutputs) answer `shouldBe` Right (length liveRefs)
             fmap (length . missingReferences) answer
                 `shouldBe` Right (length (spentRefs <> unknownRefs <> beyondRefs))
     it "answers every distinct asked reference once, whatever the ask" $
-        inKoios Healthy 5 $ \session ->
+        inChain Healthy $ \session ->
             runProperty . forAll (genAsk pool) $ \ask ->
                 ioProperty $ do
                     answer <- referencedOutputs session ask
@@ -686,17 +594,17 @@ shapeSpec = describe "one answer for every asked reference" $ do
 
 agreementSpec :: Spec
 agreementSpec = describe "agrees with the exact read" $ do
-    it "for every ask, in the Koios provider's own session" $
-        inKoios Healthy 5 $ \session ->
+    it "for every ask, in the adapter's own session" $
+        inChain Healthy $ \session ->
             runProperty . forAll (genAsk pool) $
                 ioProperty . agreesWithExactRead session
-    it "for every ask, through the chained view over the Koios provider" $
-        inKoios Healthy 5 $ \session -> do
+    it "for every ask, through the chained view over the adapter" $
+        inChain Healthy $ \session -> do
             chained <- chainedSession (pure [stagedOne, stagedTwo]) session
             runProperty . forAll (genAsk stagedPool) $
                 ioProperty . agreesWithExactRead chained
     it "says live exactly when the exact read answers the one output" $ do
-        result <- inKoios Healthy 5 $ \session ->
+        result <- inChain Healthy $ \session ->
             forM pool $ \r -> do
                 batch <- referencedOutputs session (r NE.:| [])
                 exact <- outputs session (AtTxIn r)
@@ -755,7 +663,7 @@ failureSpec = describe "a missing reference is not a failure" $ do
         "answers an ask of only spent and unknown references, not a refusal"
         $ do
             let ask = NE.fromList (spentRefs <> unknownRefs <> beyondRefs)
-            answer <- inKoios Healthy 5 $ \session ->
+            answer <- inChain Healthy $ \session ->
                 fmap (fmap value) (referencedOutputs session ask)
             answer
                 `shouldBe` Right
@@ -763,21 +671,21 @@ failureSpec = describe "a missing reference is not a failure" $ do
                         { liveOutputs = []
                         , missingReferences = sort (NE.toList ask)
                         }
-    it "refuses a failing endpoint by its own name, and never as missing" $
-        forM_ [Wire.CallTxInfo, Wire.CallAddressUtxos] $ \call -> do
+    it "refuses a failing provider by its own name, and never as missing" $
+        do
             let ask = NE.fromList liveRefs
-            healthy <- inKoios Healthy 5 $ \session ->
+            healthy <- inChain Healthy $ \session ->
                 fmap (fmap value) (referencedOutputs session ask)
             healthy `shouldBe` Right (modelAnswer chain liveRefs)
-            answer <- inKoios (Damaged call Down) 5 $ \session ->
+            answer <- inChain (Damaged Down) $ \session ->
                 fmap (fmap value) (referencedOutputs session ask)
             case answer of
-                Left (BackendReadFailure _) -> pure ()
-                other -> expectationFailure (show call <> ": " <> show other)
+                Left (ProviderUnavailable _) -> pure ()
+                other -> expectationFailure (show other)
     it "refuses a conflicting output with the name the exact read gives" $ do
         let conflicted = reference txA 0
         (exact, batch) <-
-            inKoios (TxInfoRepeatsIndex (txIdTx txA)) 5 $ \session -> do
+            inChain (Repeats (txIdTx txA)) $ \session -> do
                 exactRead <- outputs session (AtTxIn conflicted)
                 batchRead <-
                     referencedOutputs session (conflicted NE.:| [reference txB 2])
@@ -785,16 +693,16 @@ failureSpec = describe "a missing reference is not a failure" $ do
         exact `shouldBe` Left (ConflictingOutput conflicted)
         batch `shouldBe` Left (ConflictingOutput conflicted)
     it "leaves a transaction the fault does not touch answerable" $ do
-        answer <- inKoios (TxInfoRepeatsIndex (txIdTx txA)) 5 $ \session ->
+        answer <- inChain (Repeats (txIdTx txA)) $ \session ->
             fmap
                 (fmap value)
                 (referencedOutputs session (reference txB 2 NE.:| []))
         answer `shouldBe` Right (modelAnswer chain [reference txB 2])
     it
-        "answers a producer the service omits as the exact read does: missing"
+        "answers an output the provider omits as the exact read does: missing"
         $ do
             let asked = reference txB 2
-            (batch, exact) <- inKoios (Damaged Wire.CallTxInfo Omits) 5 $ \session -> do
+            (batch, exact) <- inChain (Damaged Omits) $ \session -> do
                 batchRead <- referencedOutputs session (asked NE.:| [])
                 exactRead <- outputs session (AtTxIn asked)
                 pure (fmap value batchRead, fmap value exactRead)
@@ -803,17 +711,6 @@ failureSpec = describe "a missing reference is not a failure" $ do
                 `shouldBe` Right
                     ReferencedOutputs{liveOutputs = [], missingReferences = [asked]}
 
-{- | The endpoints the reads call, discovered by making them over a healthy
-service: the exact read of every reference of the pool and the batch read
-of all of it. No endpoint is named here.
--}
-calledEndpoints :: IO (Set Wire.Call)
-calledEndpoints = do
-    (_, seen) <- withKoios Healthy 5 $ \session -> do
-        forM_ pool $ \r -> outputs session (AtTxIn r)
-        referencedOutputs session (NE.fromList pool)
-    pure (Set.fromList (map Client.rawCall seen))
-
 -- | The exact and the batch answers over the whole pool, under a fault.
 answersUnder
     :: Fault
@@ -821,32 +718,26 @@ answersUnder
         ( Either ReadFailure ReferencedOutputs
         , Either ReadFailure ReferencedOutputs
         )
-answersUnder fault = inKoios fault 5 $ \session -> do
+answersUnder fault = inChain fault $ \session -> do
     exact <- referencedFromExactReads (outputs session) (NE.fromList pool)
     batch <- referencedOutputs session (NE.fromList pool)
     pure (fmap value exact, fmap value batch)
 
 endpointSpec :: Spec
 endpointSpec = describe
-    "agrees with the exact read when the service misbehaves at an endpoint"
+    "agrees with the exact read however the provider misbehaves"
     $ do
-        it "discovers the endpoints the reads call" $ do
-            calls <- calledEndpoints
-            Set.fromList [Wire.CallTxInfo, Wire.CallAddressUtxos]
-                `shouldSatisfy` (`Set.isSubsetOf` calls)
-        it "for every endpoint a read calls and every way it misbehaves" $ do
-            calls <- calledEndpoints
+        it "for every way it misbehaves" $ do
             healthy <- answersUnder Healthy
             forM_
-                [ Damaged call damage
-                | call <- Set.toList calls
-                , damage <- [minBound .. maxBound]
-                ]
+                ( map Damaged [minBound .. maxBound]
+                    <> [Repeats (txIdTx txA)]
+                )
                 $ \fault -> do
                     -- the fault must change an answer, or it tests nothing
                     damaged <- answersUnder fault
                     (show fault, damaged /= healthy) `shouldBe` (show fault, True)
-                    inKoios fault 5 $ \session ->
+                    inChain fault $ \session ->
                         runProperty . forAll (genAsk pool) $
                             ioProperty . agreesWithExactRead session
 
@@ -871,7 +762,7 @@ chainedSpec = describe
                                    ]
                                 <> unknownRefs
                             )
-                answer <- inKoios Healthy 5 $ \session -> do
+                answer <- inChain Healthy $ \session -> do
                     chained <- chainedSession (pure [stagedOne, stagedTwo]) session
                     fmap (fmap value) (referencedOutputs chained ask)
                 answer
@@ -893,7 +784,7 @@ chainedSpec = describe
                                     )
                             }
         it "answers as the chain does when nothing is staged" $
-            inKoios Healthy 5 $ \session -> do
+            inChain Healthy $ \session -> do
                 chained <- chainedSession (pure []) session
                 runProperty . forAll (genAsk pool) $ \ask -> ioProperty $ do
                     viaChained <- referencedOutputs chained ask
@@ -925,7 +816,7 @@ chainedSpec = describe
             fmap value unsettled
                 `shouldBe` Left (BackendReadFailure "the chain is down")
         it "carries no witness on what it decorates" $ do
-            answer <- inKoios Healthy 5 $ \session -> do
+            answer <- inChain Healthy $ \session -> do
                 chained <- chainedSession (pure [stagedOne]) session
                 referencedOutputs chained (reference txA 2 NE.:| [])
             fmap (isNothing . witness) answer `shouldBe` Right True
@@ -1070,122 +961,35 @@ wrapperSpec = describe "every session wrapper carries the read" $ do
         map factVerdict recorded `shouldBe` ["Refused"]
 
 batchingSpec :: Spec
-batchingSpec = describe "Koios reads in batches" $ do
-    it
-        "answers what the exact reads say when the page limit would refuse a grouped listing"
-        $ do
-            -- two addresses, each with three live rows, at two rows a page
-            -- and two pages: each exact read fits, one listing of both would not
-            let ask = reference txA 0 NE.:| [reference txA 3]
-            (batch, exact) <-
-                inKoiosConfig Healthy (Client.ClientConfig 2 2) $ \session -> do
-                    batchRead <- referencedOutputs session ask
-                    exactReads <- referencedFromExactReads (outputs session) ask
-                    pure (fmap value batchRead, fmap value exactReads)
-            exact `shouldBe` Right (modelAnswer chain (NE.toList ask))
-            batch `shouldBe` exact
-    it "reads each address as the exact read reads it, once per address" $ do
-        let ask = NE.fromList [reference txA 0, reference txA 3, reference txB 2]
-        (_, seen) <- withKoios Healthy 20 $ \session ->
-            referencedOutputs session ask
-        let addressReads =
-                [r | r <- seen, Client.rawCall r == Wire.CallAddressUtxos]
-        -- three references at two addresses: two reads, one address in each
-        map (length . askedIn "_addresses") addressReads `shouldBe` [1, 1]
-        length [() | r <- seen, Client.rawCall r == Wire.CallTxInfo]
-            `shouldBe` 1
-    it
-        "makes the same requests for references that share their producers and addresses"
-        $ do
-            -- A0, A2 and B2 sit at one address and come from two transactions
-            counts <-
-                forM
-                    [ [reference txA 0]
-                    , [reference txA 0, reference txA 2]
-                    , [reference txA 0, reference txA 2, reference txB 2]
-                    ]
-                    $ \asked -> do
-                        (answer, seen) <- withKoios Healthy 20 $ \session ->
-                            fmap (fmap value) (referencedOutputs session (NE.fromList asked))
-                        answer `shouldBe` Right (modelAnswer chain asked)
-                        pure (length seen)
-            case counts of
-                first : rest -> do
-                    first `shouldSatisfy` (>= 1)
-                    rest `shouldSatisfy` all (== first)
-                [] -> expectationFailure "no asks were made"
-    it "makes more requests for more distinct addresses" $ do
-        counts <-
-            forM [[reference txA 0], [reference txA 0, reference txA 3]] $ \asked -> do
-                (_, seen) <- withKoios Healthy 20 $ \session ->
-                    referencedOutputs session (NE.fromList asked)
-                pure (length seen)
-        counts `shouldSatisfy` (\xs -> and (zipWith (<) xs (drop 1 xs)))
-    it
-        "makes requests by the distinct producers and addresses of the whole ask, at any width"
-        $ runProperty
-            . forAll ((,) <$> genAsk knownProducerRefs <*> elements [1, 2, 3, 5])
-        $ \(ask, width) -> ioProperty $ do
-            let refs = NE.toList ask
-                producers = nubOrd [key | TxIn key _ <- refs]
-                addresses =
-                    nubOrd
-                        [ out ^. addrTxOutL
-                        | r <- refs
-                        , Just out <- [lookup r (concatMap outputsOf (chainTxs chain))]
-                        ]
-            (answer, seen) <-
-                withKoiosConfig Healthy (Client.ClientConfig width 200) $ \session ->
-                    fmap (fmap value) (referencedOutputs session ask)
-            let called call = [r | r <- seen, Client.rawCall r == call]
-                transactionReads = called Wire.CallTxInfo
-                -- a listing starts at offset 0; later pages continue it
-                addressReads =
-                    [ r
-                    | r <- called Wire.CallAddressUtxos
-                    , queryParam "offset" r == Just "0"
-                    ]
+batchingSpec = describe "one query for a whole batch" $ do
+    it "asks the provider once, naming every distinct reference" $
+        runProperty . forAll (genAsk pool) $ \ask -> ioProperty $ do
+            (answer, asked) <- withChain Healthy $ \session ->
+                fmap (fmap value) (referencedOutputs session ask)
+            let distinct = Set.toAscList (Set.fromList (NE.toList ask))
             pure $
-                counterexample
-                    (show (width, length producers, length addresses, length seen))
-                    ( (answer === Right (modelAnswer chain refs))
-                        .&&. (length transactionReads === (length producers + width - 1) `div` width)
-                        .&&. (length addressReads === length addresses)
-                        .&&. (all ((== 1) . length . askedIn "_addresses") addressReads === True)
-                    )
-    it
-        "adds no request for a reference that shares a producer and an address, at width one"
-        $ do
-            counts <-
-                forM [[reference txA 0], [reference txA 0, reference txA 2]] $ \asked -> do
-                    (_, seen) <-
-                        withKoiosConfig Healthy (Client.ClientConfig 1 200) $ \session ->
-                            referencedOutputs session (NE.fromList asked)
-                    pure (length seen)
-            case counts of
-                [alone, shared] -> shared `shouldBe` alone
-                _ -> expectationFailure "two asks were made"
-    it "sees growth when each reference is read exactly" $ do
+                (answer === Right (modelAnswer chain (NE.toList ask)))
+                    .&&. ( asked
+                            === [ O.QueryAnyOf
+                                    ( NE.fromList
+                                        (map (O.QueryInput . inputOf) distinct)
+                                    )
+                                ]
+                         )
+    it "sees a query for each reference read exactly" $ do
         -- the instrument can observe growth: the same references read one
-        -- exact read at a time cost more requests as the ask grows
+        -- exact read at a time ask once each
         counts <- forM [1, 3, 5] $ \n -> do
-            (_, seen) <- withKoios Healthy 5 $ \session ->
+            (_, asked) <- withChain Healthy $ \session ->
                 forM_ (take n liveRefs) $ \r -> outputs session (AtTxIn r)
-            pure (length seen)
-        counts `shouldSatisfy` (\xs -> and (zipWith (<) xs (drop 1 xs)))
+            pure (length asked)
+        counts `shouldBe` [1, 3, 5]
 
 releaseSpec :: Spec
 releaseSpec = describe "a released session refuses" $ do
-    it "refuses a Koios session after its scope" $ do
-        (manifest, genesis, historyBytes, _) <- loadNetworkFixture "preprod"
-        runtime <- newIORuntime nullTracer (const (pure ()))
-        (transport, _) <- scriptedTransport (fakeKoios Healthy chain)
-        let provider =
-                koiosProvider
-                    runtime
-                    (Network 1)
-                    (pure (Right (TimeSource manifest genesis historyBytes)))
-                    (Client.Koios (Client.ClientConfig 5 200) transport)
+    it "refuses a session of the adapter after its scope" $ do
+        asked <- newIORef []
+        provider <- overChain Healthy asked
         leaked <-
             acquire provider (Latest (Network 1)) pure
                 >>= either (fail . show) pure
@@ -1271,3 +1075,13 @@ worldSpec = describe
             advanceChain world id
             Services.withLatest (rawChainProvider world) $ \session ->
                 agreesOnHeldAndAbsent session (reference txA 0) (reference txA 9)
+
+{- | Every text the JSON value holds, at any depth: what a record says,
+without the escaping its rendering adds.
+-}
+stringsOf :: Value -> [Text]
+stringsOf = \case
+    String t -> [t]
+    Array items -> concatMap stringsOf items
+    Object fields -> concatMap stringsOf fields
+    _ -> []

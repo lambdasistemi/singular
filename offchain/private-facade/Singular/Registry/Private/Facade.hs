@@ -3,7 +3,7 @@
 {- | CI/test-only Koios facade over a generated ledger. Every read is from
 LSQ or the full-block source archive. The server imports no terminal receipt,
 registry interpretation or acceptance oracle. Only this private composition
-receives a node socket; its clients use the normal shared HTTP/client/Wire.
+receives a node socket; its clients use the normal shared HTTP client.
 -}
 module Singular.Registry.Private.Facade
     ( Facade (..)
@@ -171,7 +171,6 @@ import Ouroboros.Consensus.HardFork.Combinator.AcrossEras
 import Ouroboros.Network.Block qualified as Chain
 import Ouroboros.Network.Magic (NetworkMagic (..))
 import Ouroboros.Network.Point qualified as Point
-import Singular.Provider.Koios.Wire qualified as Wire
 import Singular.Registry.NetworkTime
     ( NetworkTime
     , generatedNetworkTime
@@ -179,6 +178,7 @@ import Singular.Registry.NetworkTime
     , slotStartMs
     )
 import Singular.Registry.Private.Archive
+import Singular.Registry.Private.Codec qualified as Codec
 import Singular.Registry.Private.EpochParameters (epochParameters)
 import Singular.Registry.Private.Source
 import Singular.Registry.Private.TimePublication (publishTime)
@@ -458,7 +458,7 @@ withFacadeSession start funding socket observer previous action = do
                 )
                 $ \follower -> do
                     link follower
-                    withinStartup (awaitArchive server initial)
+                    withinStartup (awaitArchive server (sourcePoint initial))
                     when (funding == FundGenesis) (bootstrapGenesis server)
                     -- the genesis allocation was observed and validated above, before any transaction of the transition; the blocks of the
                     -- transition are replayed by the follower before the first external reader is told the chain is ready
@@ -468,7 +468,7 @@ withFacadeSession start funding socket observer previous action = do
                         -- the time source names the protocol version it was taken at, and a read of parameters of another version is refused:
                         -- the source of the enacted chain replaces the one of the chain before the transition
                         void (publishTime timeRoot (seedGenesis seed) (timeFactsOf enacted))
-                        withinStartup (awaitArchive server enacted)
+                        withinStartup (awaitArchive server (sourcePoint enacted))
                     result <- testWithApplication (pure (application server)) $ \port ->
                         action
                             Facade
@@ -540,7 +540,7 @@ bootstrapGenesis server = withinStartup $ do
         server
         ( object
             [ "kind" .= ("independent-private-funding-actor" :: Text)
-            , "transactionId" .= Wire.txIdHex identity
+            , "transactionId" .= Codec.txIdHex identity
             , "transactionCBOR"
                 .= hex (serialize' (eraProtVerHigh @ConwayEra) transaction)
             ]
@@ -565,15 +565,20 @@ withinStartup action =
     timeout 300_000_000 action
         >>= maybe (fail "private facade startup bound expired") pure
 
-awaitArchive :: Server -> LedgerSource -> IO ()
-awaitArchive server initial = do
+{- | Wait until the archive holds a block at this ledger point or a later one.
+A listing is read from the ledger and the bytes of the transactions from the
+archive, which follows it: a client reads an output's creating transaction
+right after seeing it listed.
+-}
+awaitArchive :: Server -> Chain.Point Block -> IO ()
+awaitArchive server point = do
     blocks <- archiveBlocks <$> readIORef (serverArchive server)
-    let wanted = case Chain.pointSlot (sourcePoint initial) of
+    let wanted = case Chain.pointSlot point of
             Point.Origin -> SlotNo 0
             Point.At slot -> slot
     if any ((>= wanted) . archivedSlot) blocks
         then pure ()
-        else threadDelay 20_000 >> awaitArchive server initial
+        else threadDelay 20_000 >> awaitArchive server point
 
 intersector :: Server -> Intersector HeaderPoint SlotNo Fetched
 intersector server = scope
@@ -752,7 +757,7 @@ answer server request body
         result <-
             Node.submitTx (mkN2CSubmitter (serverSubmit server)) transaction
         let (status, value) = case result of
-                Node.Submitted identity -> (status200, toJSON (Wire.txIdHex identity))
+                Node.Submitted identity -> (status200, toJSON (Codec.txIdHex identity))
                 Node.Rejected reason ->
                     ( status400
                     , -- the submission API's own answer to a node's validation verdict, as
@@ -772,7 +777,7 @@ answer server request body
             , encode value
             , object
                 [ "kind" .= ("actual-node-submission" :: Text)
-                , "transactionId" .= Wire.txIdHex (txIdTx transaction)
+                , "transactionId" .= Codec.txIdHex (txIdTx transaction)
                 , "transactionCBOR" .= hex body
                 , "result" .= value
                 ]
@@ -873,14 +878,14 @@ answer server request body
                             epoch <- epochFor context (archivedSlot block)
                             pure
                                 ( object
-                                    [ "tx_hash" .= Wire.txIdHex (archivedId tx)
+                                    [ "tx_hash" .= Codec.txIdHex (archivedId tx)
                                     , "block_height" .= archivedHeight block
                                     , "epoch_no" .= epoch
                                     ]
                                 )
                         )
                         ( sortOn
-                            (\(block, tx) -> (archivedHeight block, Wire.txIdHex (archivedId tx)))
+                            (\(block, tx) -> (archivedHeight block, Codec.txIdHex (archivedId tx)))
                             [ (block, tx)
                             | (block, tx) <- material
                             , any
@@ -893,7 +898,7 @@ answer server request body
                 asked <- jsonField "_stake_addresses" body
                 accounts <-
                     traverse
-                        (either (fail . Text.unpack) pure . Wire.parseRewardAccount)
+                        (either (fail . Text.unpack) pure . Codec.parseRewardAccount)
                         (asked :: [Text])
                 (registrationPoint, registrations) <-
                     readRegistrations
@@ -904,7 +909,7 @@ answer server request body
                 let value =
                         toJSON
                             [ object
-                                [ "stake_address" .= Wire.renderRewardAccount account
+                                [ "stake_address" .= Codec.renderRewardAccount account
                                 , "status"
                                     .= ( if Map.member credential registrations
                                             then "registered"
@@ -939,7 +944,7 @@ answer server request body
 
 genesisReference :: TxIn -> Text
 genesisReference (TxIn identity (TxIx index)) =
-    Wire.txIdHex identity <> "#" <> Text.pack (show index)
+    Codec.txIdHex identity <> "#" <> Text.pack (show index)
 
 {- | Reference-script carriers and output liveness from the whole current
 UTxO at one acquired point. A carrier's hash is computed from the script it
@@ -953,6 +958,7 @@ answerCarriers
     -> IO (Status, [(HeaderName, ByteString)], LBS.ByteString, Value)
 answerCarriers server request body = do
     source <- readOutputSourceFacts (serverLSQ server)
+    awaitArchive server (outputSourcePoint source)
     archive <- readIORef (serverArchive server)
     let current = outputSourceOutputs source
         origin extent =
@@ -966,13 +972,13 @@ answerCarriers server request body = do
             let rows =
                     [ object
                         [ "script_hash"
-                            .= Wire.policyHex (PolicyID (hashScript @ConwayEra script))
-                        , "tx_hash" .= Wire.txIdHex identity
+                            .= Codec.policyHex (PolicyID (hashScript @ConwayEra script))
+                        , "tx_hash" .= Codec.txIdHex identity
                         , "tx_index" .= index
                         ]
                     | (TxIn identity (TxIx index), output) <- Map.toAscList current
                     , SJust script <- [output ^. referenceScriptTxOutL]
-                    , Wire.policyHex (PolicyID (hashScript @ConwayEra script))
+                    , Codec.policyHex (PolicyID (hashScript @ConwayEra script))
                         `elem` (asked :: [Text])
                     ]
             (headers, value) <- paged request rows
@@ -1039,7 +1045,7 @@ answerAssetInfo server body = do
                 [ object
                     [ "policy_id" .= policy
                     , "asset_name" .= name
-                    , "minting_tx_hash" .= Wire.txIdHex (snd (maximum minted))
+                    , "minting_tx_hash" .= Codec.txIdHex (snd (maximum minted))
                     , "total_supply" .= show (sum [q | (_, _, q) <- changes])
                     , "mint_cnt" .= length minted
                     , "burn_cnt" .= length [() | (_, _, q) <- changes, q < 0]
@@ -1063,9 +1069,9 @@ answerAssetInfo server body = do
                 in  sum
                         [ quantity
                         | (actualPolicy, names) <- Map.toList assets
-                        , Wire.policyHex actualPolicy == policy
+                        , Codec.policyHex actualPolicy == policy
                         , (actualName, quantity) <- Map.toList names
-                        , Wire.assetNameHex actualName == name
+                        , Codec.assetNameHex actualName == name
                         ]
             Left _ -> 0
         _ -> 0
@@ -1104,10 +1110,10 @@ answerPolicyAssets server request = do
         names =
             Set.toAscList $
                 Set.fromList
-                    [ Wire.assetNameHex name
+                    [ Codec.assetNameHex name
                     | assets <- historical <> held
                     , (actualPolicy, entries) <- Map.toList assets
-                    , Wire.policyHex actualPolicy == policy
+                    , Codec.policyHex actualPolicy == policy
                     , (name, quantity) <- Map.toList entries
                     , quantity /= 0
                     ]
@@ -1141,7 +1147,7 @@ answerOutputs server request body = do
             names <- jsonField "_addresses" body
             addresses <-
                 traverse
-                    (either (fail . Text.unpack) pure . Wire.parseAddress)
+                    (either (fail . Text.unpack) pure . Codec.parseAddress)
                     (names :: [Text])
             source <-
                 readAddressOutputSourceFacts
@@ -1155,6 +1161,7 @@ answerOutputs server request body = do
             source <- readOutputSourceFacts (serverLSQ server)
             pure (source, object ["query" .= ("GetUTxOWhole" :: Text)])
         _ -> fail "private facade output endpoint is not mapped"
+    awaitArchive server (outputSourcePoint source)
     let outputs = Map.toAscList (outputSourceOutputs source)
     selected <- case rawPathInfo request of
         "/api/v1/address_utxos" -> do
@@ -1162,7 +1169,8 @@ answerOutputs server request body = do
             pure
                 [ (reference, output)
                 | (reference, output) <- outputs
-                , Wire.renderAddress (output ^. addrTxOutL) `elem` (addresses :: [Text])
+                , Codec.renderAddress (output ^. addrTxOutL)
+                    `elem` (addresses :: [Text])
                 ]
         "/api/v1/asset_utxos" -> do
             assets <- jsonField "_asset_list" body
@@ -1277,7 +1285,7 @@ archiveAnswer locator archive request body = do
             [ (block, tx)
             | block <- archiveBlocks archive
             , tx <- archivedTransactions block
-            , Wire.txIdHex (archivedId tx) `elem` (asked :: [Text])
+            , Codec.txIdHex (archivedId tx) `elem` (asked :: [Text])
             ]
         blocks = case rawPathInfo request of
             "/api/v1/tx_status" -> archiveBlocks archive
@@ -1307,7 +1315,7 @@ archiveAnswer locator archive request body = do
             placed <- placedBlocks locator material
             rows
                 [ object
-                    [ "tx_hash" .= Wire.txIdHex (archivedId tx)
+                    [ "tx_hash" .= Codec.txIdHex (archivedId tx)
                     , "cbor" .= hex (archivedCBOR tx)
                     , "valid_contract" .= archivedValid tx
                     , "block_hash" .= blockHashText
@@ -1328,7 +1336,7 @@ archiveAnswer locator archive request body = do
                         [ "tx_hash" .= identity
                         , "num_confirmations" .= case [ latest - archivedHeight block + 1
                                                       | (block, tx) <- material
-                                                      , Wire.txIdHex (archivedId tx) == identity
+                                                      , Codec.txIdHex (archivedId tx) == identity
                                                       ] of
                             count : _ -> Just count
                             [] -> Nothing
@@ -1405,8 +1413,8 @@ matchesAsset :: TxOut ConwayEra -> [Text] -> Bool
 matchesAsset output [policy, name] = case output ^. valueTxOutL of
     MaryValue _ (MultiAsset assets) ->
         or
-            [ Wire.policyHex actualPolicy == policy
-                && Wire.assetNameHex actualName == name
+            [ Codec.policyHex actualPolicy == policy
+                && Codec.assetNameHex actualName == name
                 && quantity /= 0
             | (actualPolicy, names) <- Map.toList assets
             , (actualName, quantity) <- Map.toList names
@@ -1416,13 +1424,13 @@ matchesAsset _ _ = False
 outputValue :: Bool -> TxIn -> TxOut ConwayEra -> Value
 outputValue historical (TxIn identity (TxIx index)) output =
     object
-        ( [ "tx_hash" .= Wire.txIdHex identity
+        ( [ "tx_hash" .= Codec.txIdHex identity
           , "tx_index" .= index
           , "value" .= amount
           , "asset_list"
                 .= [ object
-                        [ "policy_id" .= Wire.policyHex policy
-                        , "asset_name" .= Wire.assetNameHex name
+                        [ "policy_id" .= Codec.policyHex policy
+                        , "asset_name" .= Codec.assetNameHex name
                         , "quantity" .= quantity
                         ]
                    | (policy, names) <- Map.toAscList assets
@@ -1457,9 +1465,9 @@ outputValue historical (TxIn identity (TxIx index)) output =
             <> if historical
                 then
                     [ "payment_addr"
-                        .= object ["bech32" .= Wire.renderAddress (output ^. addrTxOutL)]
+                        .= object ["bech32" .= Codec.renderAddress (output ^. addrTxOutL)]
                     ]
-                else ["address" .= Wire.renderAddress (output ^. addrTxOutL)]
+                else ["address" .= Codec.renderAddress (output ^. addrTxOutL)]
         )
   where
     MaryValue (Coin amount) (MultiAsset assets) = output ^. valueTxOutL
@@ -1500,7 +1508,7 @@ transactionValueWith
 transactionValueWith extra blockHashText block tx =
     object $
         extra
-            <> [ "tx_hash" .= Wire.txIdHex (archivedId tx)
+            <> [ "tx_hash" .= Codec.txIdHex (archivedId tx)
                , "block_height" .= archivedHeight block
                , "block_hash" .= blockHashText
                , "absolute_slot" .= archivedSlot block

@@ -17,6 +17,7 @@ module Singular.Registry.LedgerProvider
     , Acquisition (..)
     , AcquireFailure (..)
     , ReadFailure (..)
+    , WithheldText (..)
     , SubmitResult (..)
     , OutputQuery (..)
     , MintRecord (..)
@@ -24,28 +25,42 @@ module Singular.Registry.LedgerProvider
     , ReferencedOutputs (..)
     , Asset
     , TipObservation (..)
-    , HistoryRange (..)
     , HistoryFailure (..)
     , HistoricalTransaction (..)
-    , HistoryBlock (..)
-    , HistoryStream (..)
+    , spentInputsOf
+    , createdOutputsOf
+    , PathEnd (..)
+    , TokenPath (..)
     , InclusionStatus (..)
     ) where
 
+import Cardano.Ledger.Alonzo.Tx (IsValid (..))
+import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
+import Cardano.Ledger.Api.Tx.Body
+    ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
+    , inputsTxBodyL
+    , outputsTxBodyL
+    )
 import Cardano.Ledger.Api.Tx.Out (TxOut)
+import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
 import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Core (PParams)
 import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.Mary.Value (AssetName, PolicyID)
-import Cardano.Ledger.TxIn (TxId, TxIn)
+import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Slotting.Slot (SlotNo)
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Exception (Exception)
 import Control.Tracer (Tracer)
 import Data.ByteString (ByteString)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
+import GHC.Generics (Generic)
+import Lens.Micro ((^.))
 import Singular.Registry.Evidence
     ( Evidenced
     , SessionBinding
@@ -76,14 +91,28 @@ data AcquireFailure
 
 instance Exception AcquireFailure
 
+{- | Words that may hold text the chain service sent or a local path. A caller
+reads them; 'show' never writes them, so no receipt or trace made from a
+failure can carry them.
+-}
+newtype WithheldText = WithheldText
+    { withheldText :: Text
+    }
+    deriving stock (Eq)
+
+instance Show WithheldText where
+    show _ = "<not published>"
+
 -- | Read refusals retain the missing/conflicting identity or backend reason.
 data ReadFailure
     = ReleasedSession SessionId
     | MissingOutput TxIn
     | ConflictingOutput TxIn
     | BackendReadFailure Text
+    | -- | the provider refused this read as unavailable, in its own words
+      ProviderUnavailable WithheldText
     | NetworkTimeRefusal NetworkTimeFailure
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Show, Generic)
 
 instance Exception ReadFailure
 
@@ -159,21 +188,16 @@ data TipObservation = TipObservation
     }
     deriving stock (Eq, Show)
 
--- | Inclusive block-height bounds; absent bounds leave that side open.
-data HistoryRange = HistoryRange
-    { fromHeight :: Maybe Word64
-    , throughHeight :: Maybe Word64
-    }
-    deriving stock (Eq, Show)
-
--- | History refuses incomplete or inconsistent reconstruction material.
+-- | A walk refuses incomplete or inconsistent reconstruction material.
 data HistoryFailure
     = HistoryReadFailure ReadFailure
-    | HistoryDependencyCycle (NonEmpty TxId)
-    | MissingInBlockParent TxId TxId
-    | DuplicateSpend TxIn
     | HistoryMaterialMismatch TxId Text
-    | HistoryOrderMismatch Word64 Word64
+    | {- | A transaction on the token's path, or one that created an output a
+      step spends or references, that the provider does not supply.
+      -}
+      HistoryTransactionUnavailable TxId
+    | -- | The walk of the token has no answer, with the reason in words.
+      HistoryWalkRefused Text
     deriving stock (Eq, Show)
 
 instance Exception HistoryFailure
@@ -191,16 +215,47 @@ data HistoricalTransaction = HistoricalTransaction
     , scriptValid :: Bool
     }
 
--- | One complete block, in creator-before-spender order within its height.
-data HistoryBlock = HistoryBlock
-    { blockHeight :: Word64
-    , blockTransactions :: NonEmpty HistoricalTransaction
-    }
+{- | The inputs a transaction spent, in ledger order: its inputs, or its
+collateral when its scripts failed.
+-}
+spentInputsOf :: ConwayTx -> [TxIn]
+spentInputsOf tx
+    | tx ^. isValidTxL == IsValid True =
+        Set.toAscList (tx ^. bodyTxL . inputsTxBodyL)
+    | otherwise =
+        Set.toAscList (tx ^. bodyTxL . collateralInputsTxBodyL)
 
--- | Deferred complete-block consumption; never joins the entire history first.
-newtype HistoryStream m = HistoryStream
-    { nextBlock
-        :: m (Either HistoryFailure (Maybe (HistoryBlock, HistoryStream m)))
+{- | The outputs a transaction created: its outputs, or, when its scripts
+failed, its collateral return at the index after them.
+-}
+createdOutputsOf :: ConwayTx -> [(TxIn, TxOut ConwayEra)]
+createdOutputsOf tx
+    | tx ^. isValidTxL == IsValid True = zipWith at [0 ..] regular
+    | otherwise = case tx ^. bodyTxL . collateralReturnTxBodyL of
+        SNothing -> []
+        SJust output ->
+            [at (fromIntegral (length regular)) output]
+  where
+    regular = toList (tx ^. bodyTxL . outputsTxBodyL)
+    at index output = (TxIn (txIdTx tx) (TxIx index), output)
+
+-- | Where the walk of a token's path ended.
+data PathEnd
+    = {- | The newest of the caller's checkpoints that is on the path: the
+      first step spends it, and there is no step when it holds the token now.
+      -}
+      CheckpointMet TxIn
+    | -- | No checkpoint was on the path: the first step mints the token.
+      MintReached
+    deriving stock (Eq, Show)
+
+{- | The path of a token that exists once: the transactions after the end,
+oldest first. Each step after the first spends the output holding the token
+that the step before it created, and every output a step names is the chain's.
+-}
+data TokenPath = TokenPath
+    { pathEnd :: PathEnd
+    , pathSteps :: [HistoricalTransaction]
     }
 
 {- | Where a transaction sits on the provider's chain: found, with the
@@ -237,11 +292,17 @@ data Session w m = Session
     , networkTime :: m (Either ReadFailure (Evidenced w NetworkTime))
     , scriptRegistered
         :: ScriptHash -> m (Either ReadFailure (Evidenced w Bool))
+    {- ^ Whether the stake credential of the script is registered. A stake
+    address the service has never seen is answered @False@, the answer of
+    haskell-lockness's provider; it is not a failure.
+    -}
     , mintRecord
         :: Asset -> m (Either ReadFailure (Evidenced w (Maybe MintRecord)))
     -- ^ No record for an asset the provider does not know
-    , history
-        :: Asset -> HistoryRange -> m (Either HistoryFailure (HistoryStream m))
+    , tokenPath :: Asset -> [TxIn] -> m (Either HistoryFailure TokenPath)
+    {- ^ The path of a token that exists once, from the newest of the
+    given references on it, or from its mint, to the output holding it
+    -}
     , inclusion
         :: [TxId] -> m (Either ReadFailure (Evidenced w [InclusionStatus]))
     {- ^ Where each named transaction sits on this provider's chain, in

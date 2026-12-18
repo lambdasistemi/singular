@@ -72,9 +72,9 @@ import Test.Hspec
 import Singular.CLI.Finish (finish, finishNaming)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..))
-import Singular.Provider.Koios.Scripted (signedTransaction)
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
+import Singular.Testing.Transactions (signedTransaction)
 
 spec :: Spec
 spec = describe "the receipt of a finished command" $ do

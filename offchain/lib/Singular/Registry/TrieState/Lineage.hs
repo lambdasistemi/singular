@@ -11,28 +11,20 @@ module Singular.Registry.TrieState.Lineage
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
-import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
-import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
-import Cardano.Ledger.Api.Tx.Out (TxOut, valueTxOutL)
-import Cardano.Ledger.BaseTypes (TxIx (..))
+import Cardano.Ledger.Api.Tx (isValidTxL, txIdTx)
+import Cardano.Ledger.Api.Tx.Out (TxOut)
 import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
 import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Hashes (ScriptHash (..))
-import Cardano.Ledger.Mary.Value
-    ( MaryValue (..)
-    , MultiAsset (..)
-    , PolicyID (..)
-    )
+import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Monad (foldM, forM_, unless)
+import Control.Monad (foldM, unless)
 import Control.Monad.State.Strict (runState)
 import Data.ByteString.Lazy qualified as BSL
-import Data.Foldable (toList)
-import Data.List.NonEmpty qualified as NE
+import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Data.Text qualified as T
 import Lens.Micro ((^.))
 import MPF.Backend.Pure (emptyMPFInMemoryDB)
@@ -98,9 +90,10 @@ lineageTrieStateObserved session emit = TrieState select accept
         emit (FoldAccepted from to)
         pure (Right ())
 
-{- | The public history of a registry's state token, read from a session: the
-outputs it resolves and the transactions in chain order, checked against what
-the provider claims of them. The replay of either line starts from it.
+{- | The public history of a registry's state token, read from a session as
+the token's path back to its mint: the outputs it resolves and the
+transactions oldest first, checked against what the provider claims of them.
+The replay of either line starts from it.
 -}
 publicHistory
     :: (Monad m)
@@ -109,76 +102,31 @@ publicHistory
     -> m (Either TrieFailure (Map TxIn (TxOut ConwayEra), [ConwayTx]))
 publicHistory session who = case assetOf who of
     Nothing -> pure (Left (WrongRegistry who Nothing UnknownRegistry))
-    Just asset -> do
-        supplied <- LP.history session asset (LP.HistoryRange Nothing Nothing)
-        material <- case supplied of
+    Just asset ->
+        LP.tokenPath session asset [] >>= \case
             Left failure -> pure (Left (providerRefusal who failure))
-            Right stream -> drain who stream
-        pure (material >>= checkBlocks who asset)
+            Right path -> pure (checkSteps who (LP.pathSteps path))
 
 assetOf :: RegistryIdentity -> Maybe LP.Asset
 assetOf (RegistryIdentity (StatePolicyId policy) name) =
     (,name) . PolicyID . ScriptHash <$> hashFromBytes policy
 
-drain
-    :: (Monad m)
-    => RegistryIdentity
-    -> LP.HistoryStream m
-    -> m (Either TrieFailure [LP.HistoryBlock])
-drain who = go Nothing []
-  where
-    go previous reversed stream =
-        LP.nextBlock stream >>= \case
-            Left failure -> pure (Left (providerRefusal who failure))
-            Right Nothing -> pure (Right (reverse reversed))
-            Right (Just (block, rest)) -> case previous of
-                Just height
-                    | LP.blockHeight block <= height ->
-                        pure
-                            ( Left
-                                ( providerRefusal
-                                    who
-                                    (LP.HistoryOrderMismatch height (LP.blockHeight block))
-                                )
-                            )
-                _ -> go (Just (LP.blockHeight block)) (block : reversed) rest
-
-checkBlocks
+checkSteps
     :: RegistryIdentity
-    -> LP.Asset
-    -> [LP.HistoryBlock]
+    -> [LP.HistoricalTransaction]
     -> Either TrieFailure (Map TxIn (TxOut ConwayEra), [ConwayTx])
-checkBlocks who asset blocks = do
-    (resolved, reversed) <- foldM block (Map.empty, []) blocks
+checkSteps who steps = do
+    (resolved, reversed) <- foldM transaction (Map.empty, []) steps
     pure (resolved, reverse reversed)
   where
-    block (resolved, transactions) whole = do
-        let records = NE.toList (LP.blockTransactions whole)
-            creators = Set.fromList (map LP.historicalId records)
-        (_, after, reversed) <-
-            foldM
-                (transaction creators)
-                (Set.empty, resolved, transactions)
-                records
-        pure (after, reversed)
-    transaction creators (seen, resolved, transactions) record = do
+    transaction (resolved, transactions) record = do
         tx <- decode record
-        forM_ (LP.spentOutputs record) $ \(TxIn creator _, output) ->
-            unless
-                ( not (holds asset output)
-                    || not (Set.member creator creators)
-                    || Set.member creator seen
-                )
-                $ Left
-                    ( providerRefusal
-                        who
-                        (LP.MissingInBlockParent (LP.historicalId record) creator)
-                    )
-        let produced =
-                zipWith
-                    (\index output -> (TxIn (txIdTx tx) (TxIx index), output))
-                    [0 ..]
-                    (toList (tx ^. bodyTxL . outputsTxBodyL))
+        let produced = LP.createdOutputsOf tx
+        unless
+            ( sort (map fst (LP.spentOutputs record))
+                == LP.spentInputsOf tx
+            )
+            $ mismatch record "spent outputs disagree with transaction CBOR"
         unless (produced == LP.createdOutputs record) $
             mismatch record "created outputs disagree with transaction CBOR"
         after <-
@@ -186,7 +134,7 @@ checkBlocks who asset blocks = do
                 merge
                 resolved
                 (LP.spentOutputs record <> LP.referenceOutputs record <> produced)
-        pure (Set.insert (txIdTx tx) seen, after, tx : transactions)
+        pure (after, tx : transactions)
     decode record = do
         tx <-
             either
@@ -225,15 +173,6 @@ checkBlocks who asset blocks = do
                     )
         _ -> Right (Map.insert input output resolved)
 
-holds :: LP.Asset -> TxOut ConwayEra -> Bool
-holds (policy, name) output =
-    let MaryValue _ (MultiAsset assets) = output ^. valueTxOutL
-    in  Map.findWithDefault
-            0
-            name
-            (Map.findWithDefault Map.empty policy assets)
-            /= 0
-
 inputId :: TxIn -> TxId
 inputId (TxIn tx _) = tx
 
@@ -244,8 +183,6 @@ providerRefusal who failure = HistoryIncomplete who transaction (ProviderHistory
     transaction = case failure of
         LP.HistoryReadFailure (LP.MissingOutput input) -> Just (inputId input)
         LP.HistoryReadFailure (LP.ConflictingOutput input) -> Just (inputId input)
-        LP.HistoryDependencyCycle (tx NE.:| _) -> Just tx
-        LP.MissingInBlockParent tx _ -> Just tx
-        LP.DuplicateSpend input -> Just (inputId input)
         LP.HistoryMaterialMismatch tx _ -> Just tx
+        LP.HistoryTransactionUnavailable tx -> Just tx
         _ -> Nothing

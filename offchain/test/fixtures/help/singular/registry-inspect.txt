@@ -79,7 +79,7 @@ Available settings:
   Print the answer as JSON instead of human text.
   switch: --json
 
-  Report provider calls, rows and bytes per read and in total.
+  Report provider calls and answered rows per read and in total.
   switch: --query-work
 
   How much to narrate: off, what (protocol steps) or how (also their

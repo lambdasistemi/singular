@@ -23,15 +23,12 @@ import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
 import Singular.CLI.WalletMountSpec qualified (spec)
 import Singular.CLI.WriteSubmitSpec qualified (spec)
-import Singular.Provider.Koios.ProviderSpec qualified (spec)
-import Singular.Provider.Koios.PublicEvidenceSpec qualified (spec)
-import Singular.Provider.Koios.ReferenceScriptsSpec qualified
-    ( spec
-    )
 import Singular.Registry.AddressSpec qualified (spec)
 import Singular.Registry.BlueprintParametersSpec qualified (spec)
 import Singular.Registry.BundleInspectionSpec qualified (spec)
 import Singular.Registry.ChainedViewSpec qualified (spec)
+import Singular.Registry.ConfirmationRefusalSpec qualified (spec)
+import Singular.Registry.ConfirmationWaitSpec qualified (spec)
 import Singular.Registry.ContractTableSpec qualified (spec)
 import Singular.Registry.DeploymentSpec qualified (spec)
 import Singular.Registry.FailureMatchSpec qualified (spec)
@@ -40,6 +37,7 @@ import Singular.Registry.LifecycleSpec qualified (spec)
 import Singular.Registry.LineageSpec qualified (spec)
 import Singular.Registry.LocalEvaluationSpec qualified (spec)
 import Singular.Registry.LocalServicesCallerSpec qualified (spec)
+import Singular.Registry.LocknessKoiosSpec qualified (spec)
 import Singular.Registry.NetworkTimeSpec qualified (spec)
 import Singular.Registry.OneViewSpec qualified (spec)
 import Singular.Registry.PhaseLogSpec qualified (spec)
@@ -52,6 +50,8 @@ import Singular.Registry.ReaderSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SessionSitesSpec qualified (spec)
+import Singular.Registry.StateIdentitySpec qualified (spec)
+import Singular.Registry.TimeSourceSpec qualified (spec)
 import Singular.Registry.TrieStateContractSpec qualified (spec)
 import Singular.Registry.TrieStateSpec qualified (spec)
 import Singular.Registry.TxBuilder.PrepareSpec qualified (spec)
@@ -72,6 +72,7 @@ import Singular.State.StateMeasurementSpec qualified (spec)
 import Singular.State.StatePublicationSpec qualified (spec)
 import Singular.State.StateRecordsSpec qualified (spec)
 import Singular.State.StateWindowSpec qualified (spec)
+import Singular.Testing.RecordedSpec qualified (spec)
 import Test.Hspec (describe, hspec)
 import Test.Tags (Area (..), tagged)
 
@@ -119,6 +120,24 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.SessionServices" [Provider])
         Singular.Registry.SessionServicesSpec.spec
+    describe
+        (tagged "Singular.Registry.ConfirmationRefusal" [Time, Provider])
+        Singular.Registry.ConfirmationRefusalSpec.spec
+    describe
+        (tagged "Singular.Registry.ConfirmationWait" [Time, Provider])
+        Singular.Registry.ConfirmationWaitSpec.spec
+    describe
+        (tagged "Singular.Registry.TimeSource" [Time, Provider])
+        Singular.Registry.TimeSourceSpec.spec
+    describe
+        (tagged "Singular.Testing.Recorded" [Provider])
+        Singular.Testing.RecordedSpec.spec
+    describe
+        (tagged "Singular.Registry.StateIdentity" [Provider])
+        Singular.Registry.StateIdentitySpec.spec
+    describe
+        (tagged "Singular.Registry.LocknessKoios" [Provider])
+        Singular.Registry.LocknessKoiosSpec.spec
     describe
         (tagged "Singular.Registry.Wait" [Time, Provider])
         Singular.Registry.WaitSpec.spec
@@ -245,15 +264,6 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.WalletMount" [Cli, Wallet])
         Singular.CLI.WalletMountSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.Provider" [Provider])
-        Singular.Provider.Koios.ProviderSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.PublicEvidence" [Provider])
-        Singular.Provider.Koios.PublicEvidenceSpec.spec
-    describe
-        (tagged "Singular.Provider.Koios.ReferenceScripts" [Provider])
-        Singular.Provider.Koios.ReferenceScriptsSpec.spec
     describe
         (tagged "Singular.State.Preimage" [Builders])
         Singular.State.PreimageSpec.spec

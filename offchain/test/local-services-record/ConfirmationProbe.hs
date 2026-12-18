@@ -134,7 +134,7 @@ probeConfirmation output magic snapshot (SystemStart start) history horizon pp =
                                     , outputs = const unused
                                     , scriptRegistered = const unused
                                     , mintRecord = const unused
-                                    , history = \_ _ -> unused
+                                    , tokenPath = \_ _ -> unused
                                     , inclusion = const unused
                                     , referencedOutputs = const unused
                                     }

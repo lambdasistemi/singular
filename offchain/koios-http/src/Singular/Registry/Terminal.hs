@@ -1,9 +1,8 @@
 {-# LANGUAGE LambdaCase #-}
 
-{- | The sole live terminal composition: shared HTTP/client/Wire, the generic
-Koios constructor, pinned time input, and explicit receipt sinks. The signed
-raw Koios submitter is the allowlisted composition because the transport
-submits sealed bytes without leaking an unsigned node capability.
+{- | The sole live terminal composition: the chain service's provider as
+'Singular.Registry.LocknessKoios' builds it, the fact and session receipts it
+records, and submission of signed bytes alone.
 -}
 module Singular.Registry.Terminal
     ( Capabilities (..)
@@ -20,34 +19,29 @@ module Singular.Registry.Terminal
 import Cardano.Tx.Ledger (ConwayTx)
 import Control.Exception (ErrorCall (..), throwIO)
 import Control.Monad qualified
-import Control.Tracer (Tracer)
+import Control.Tracer (Tracer, traceWith)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Text qualified as Text
-import Singular.Provider.Koios.Client qualified as Client
-import Singular.Provider.Koios.Evidence (publicEvidence)
-import Singular.Provider.Koios.Http
-    ( HttpConfig (..)
-    , defaultHttpConfig
-    , newHttpTransport
-    )
-import Singular.Provider.Koios.Provider (koiosProvider)
-import Singular.Provider.Koios.Runtime (koiosSource, newIORuntime)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Confirmation (awaitTransaction)
 import Singular.Registry.Evidence (NoWitness, unverifiedVerifier)
 import Singular.Registry.LedgerProvider
-    ( LedgerProvider
+    ( LedgerProvider (submitTx)
     , Network (..)
     , SubmitResult (..)
     )
-import Singular.Registry.LibrarySubmit (librarySubmission)
+import Singular.Registry.LocknessKoios (withLocknessKoiosObserved)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.ProviderTrace (tracedLedgerProvider)
+import Singular.Registry.ServiceEvidence
+    ( serviceBackendEvent
+    , serviceEvidence
+    , serviceSource
+    )
 import Singular.Registry.SessionEvidence (observeProvider)
 import Singular.Registry.SessionIO (withLatest)
 import Singular.Registry.SessionIO qualified as SessionIO
 import Singular.Registry.Signing (signTx, signedTx)
-import Singular.Registry.TimeSource (loadPinnedSource)
 import Singular.Registry.Trace (BackendEvent, ReadEvent)
 import Singular.Registry.Wait (boundedSignedSubmission)
 import Singular.Registry.Wallet (Wallet (..))
@@ -57,8 +51,8 @@ import Singular.Registry.Wallet (Wallet (..))
 The two buffers below belong to the single 'Capabilities' value this
 function returns. Lifetime: one acquisition via 'withReadsObserved' or 'withReaderReads'
 owns one pair; separate capabilities never share a buffer. The
-product is single-threaded: callbacks run on the calling thread via
-'newIORuntime' and 'observeProvider'; 'atomicModifyIORef'' makes one
+product is single-threaded: the reporting callbacks run on the calling
+thread; 'atomicModifyIORef'' makes one
 callback append atomic, it does not share state across threads and no
 thread outlives the command. Buffers store newest-first and reverse on
 read, so repeated append is O(1) while 'capFacts' and 'capTrace'
@@ -71,21 +65,14 @@ newCapabilities
 newCapabilities backend settings = do
     rawRev <- newIORef []
     factsRev <- newIORef []
-    runtime <-
-        newIORuntime
-            backend
-            ( \event ->
-                atomicModifyIORef'
-                    rawRev
-                    (\previous -> (event : previous, ()))
-            )
-    transport <-
-        newHttpTransport
-            (defaultHttpConfig (Text.pack (providerUrl settings)))
-                { httpTokenFile = providerTokenFile settings
-                }
-            >>= either (throwIO . ErrorCall . Text.unpack . Client.publicReason) pure
-    submission <- librarySubmission settings
+    let report event = do
+            atomicModifyIORef'
+                rawRev
+                (\previous -> (serviceEvidence event : previous, ()))
+            mapM_ (traceWith backend) (serviceBackendEvent event)
+    service <-
+        withLocknessKoiosObserved report settings pure
+            >>= either (throwIO . ErrorCall . Text.unpack) pure
     let network = Network (providerMagic settings)
         provider =
             observeProvider
@@ -93,21 +80,15 @@ newCapabilities backend settings = do
                 ( \fact ->
                     atomicModifyIORef' factsRev (\previous -> (fact : previous, ()))
                 )
-                $ koiosProvider
-                    runtime
-                    network
-                    ( loadPinnedSource
-                        (providerMagic settings)
-                        (providerTimeDirectory settings)
-                    )
-                    (Client.Koios Client.defaultClientConfig transport)
+                service
     pure
         Capabilities
             { capReads = (network, provider)
-            , capSubmit = boundedSignedSubmission 300 submission
+            , capSubmit =
+                boundedSignedSubmission 300 (submitTx provider network)
             , capConfirm = awaitTransaction provider network
             , capFacts = reverse <$> readIORef factsRev
-            , capTrace = publicEvidence . reverse <$> readIORef rawRev
+            , capTrace = reverse <$> readIORef rawRev
             }
 
 {- | The capabilities for the named provider, its own mechanics traced into the
@@ -134,7 +115,7 @@ withReadsObserved
 withReadsObserved backend reading observe settings action = do
     capabilities <- newCapabilities backend settings
     observe capabilities
-    withLatest (tracedReads koiosSource reading capabilities) $ \session ->
+    withLatest (tracedReads serviceSource reading capabilities) $ \session ->
         Control.Monad.void (SessionIO.parameters session)
     action capabilities
 

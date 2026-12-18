@@ -65,18 +65,16 @@
           cp -r ${appSrc}/app $out/open-datum/app
           cp -r ${appSrc}/refusals $out/open-datum/refusals
           if [ -d ${appSrc}/test ]; then cp -r ${appSrc}/test $out/open-datum/test; fi
-          # The Koios fixtures live once, in the Koios backend package of the registry tree; stage them
+          # The recorded preprod exchanges live once, in the registry tree; stage them
           # beside the application's own fixtures (its command-line corpus
           # and its help snapshots), where the application tests expect them.
           mkdir -p $out/open-datum/test/fixtures
           chmod -R u+w $out/open-datum/test
           cp -R ${registrySrc}/test/fixtures/. $out/open-datum/test/fixtures/
-          cp -R ${registrySrc}/koios-ledger-provider/test/fixtures/. $out/open-datum/test/fixtures/
-          chmod -R u+w $out/open-datum/test/fixtures
           if [ -d ${appSrc}/test-tags ]; then cp -r ${appSrc}/test-tags $out/open-datum/test-tags; fi
           cp ${appSrc}/open-datum.cabal $out/open-datum/open-datum.cabal
           cp ${appSrc}/LICENSE $out/open-datum/LICENSE
-          sed -e 's|^  \.$|  registry\n  open-datum|' -e 's#^  \(singular-ledger-provider\|koios-ledger-provider\)$#  registry/\1#' ${registrySrc}/cabal.project > $out/cabal.project
+          sed -e 's|^  \.$|  registry\n  open-datum|' -e 's#^  \(singular-ledger-provider\|lockness-ledger-provider\)$#  registry/\1#' ${registrySrc}/cabal.project > $out/cabal.project
         '';
 
         project = import ./nix/project.nix {
@@ -163,10 +161,10 @@
             inherit nixpkgs flake-utils;
           }).packages.${system}.registry-blueprint;
 
-        # The Koios fixtures live once, in the registry tree; the test
-        # runner stages them where the tests expect them, beside the
+        # The recorded preprod exchanges live once, in the registry tree; the
+        # test runner stages them where the tests expect them, beside the
         # application's own fixtures, since the repository holds no second
-        # copy of the Koios ones under the application tree.
+        # copy of them under the application tree.
         openDatumTestsWithFixtures = pkgs.writeShellApplication {
           name = "open-datum-tests";
           runtimeInputs = [ pkgs.coreutils ];
@@ -175,8 +173,6 @@
             trap 'rm -rf "$fixture_dir"' EXIT
             mkdir -p "$fixture_dir/test"
             cp -R ${registrySrc}/test/fixtures "$fixture_dir/test/fixtures"
-            chmod -R u+w "$fixture_dir/test/fixtures"
-            cp -R ${registrySrc}/koios-ledger-provider/test/fixtures/. "$fixture_dir/test/fixtures/"
             chmod -R u+w "$fixture_dir/test/fixtures"
             cp -R ${appSrc}/test/fixtures/. "$fixture_dir/test/fixtures/"
             chmod -R u+w "$fixture_dir/test/fixtures"

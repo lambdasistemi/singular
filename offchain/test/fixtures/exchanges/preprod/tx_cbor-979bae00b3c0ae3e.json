@@ -1,0 +1,68 @@
+{
+    "answer": {
+        "body": "[{\"tx_hash\":\"979bae00b3c0ae3e7003b335f2239b867a2fd35a07b203a860e9e4aae08ca0ad\",\"block_hash\":\"ab5e71bc2594fc5dfac6b4eb020431b46befb9573faa906e5213d53bd441270c\",\"block_height\":5256995,\"epoch_no\":317,\"absolute_slot\":135528117,\"tx_timestamp\":1791211317,\"cbor\":\"84aa00d90102838258202517dc5f4347a8e8e9b915aae19373f2359c69133903cd63bd62ad34cb1f1483008258202517dc5f4347a8e8e9b915aae19373f2359c69133903cd63bd62ad34cb1f148301825820f6176eace63a9ce49e3e71630dd64b7400cc391888539f970b56ffd3b6930551000dd90102818258202517dc5f4347a8e8e9b915aae19373f2359c69133903cd63bd62ad34cb1f14830112d90102868258202899010d469696bf57372169b2fcdc5bae1abb491728d3d27fcba35817091cca0082582036792de8025a071e755e68c2818a360e1521d3e88ff7676057acfff23097e7df00825820962126518fdb4bd016569f8d530588fb4e69e98ee0495d86c9982cef2f04afd3008258209c823210f66bafdacb067e974324d582d1f95fadf7ce72bd53ef9365ee28763500825820c00a2f0840a074c3b56eebddb291953b547ff9c6fb279c20f17897b32b791eef00825820e8f6921d3f3ed0d8b1f4a1f1b171fb181b5373665eae2af9412f041e97f7a2ff000183a300581d707c58a200ab88798562d98e3223dff44d27e2be29b18387c1b1bd450c01821a001e8480a1581c7c58a200ab88798562d98e3223dff44d27e2be29b18387c1b1bd450ca158201ffd2d0deb7896e08eda018f071f4fe15e542d3c603a430e974730358a1de51601028201d81858afd87a9fd8799f582000000000000000000000000000000000000000000000000000000000000000001a000f42401a0001d4c0197530581cc38237787114bb06103366618c8490bf7754009c83fe6c2accf68d93581c57cac223f93999b614d078bac94b458dfe8f6b76d9dadb44d26acacf581c734ad048f0c4479a413f87894aa9ced882cdc2f16d8da10c825da885581c0e2633b045483cb7597a20a1d5da4ffff8c64c136a3d5590259e6127ffff82581d606313a3e0817302323a5b0d232f8c100a394a989f2d56af381b57fc291a001e848082581d606313a3e0817302323a5b0d232f8c100a394a989f2d56af381b57fc29821a04ec7900a1581cc38237787114bb06103366618c8490bf7754009c83fe6c2accf68d93a158202eac1deb0e76de0604a66ef1cb4765192d39ee64bfc264072c41459cd6a8f6d1011082581d606313a3e0817302323a5b0d232f8c100a394a989f2d56af381b57fc291a04d6b696111a0013807d021a000d0053031a0813ff1a081a0813fe340b5820f09cbabf6cb13958c44e3046c5a95609719c0b38aafa66f80da8ed778b4d3ea9a200d901028182582000621d3fb0038df55643b59d95f238ff1ff2db61e2613f95f395f14da4efeae25840fa9a3e7dea485eba4fc6ff085786c857172baa7c86915ac7da2ce48bac9cf9d4a3ccd5efdf6d73b8019fddc71cd45b6f8307cf195cb9703d4169c1372739190d05a282000082d87a9fd8799f5820f6176eace63a9ce49e3e71630dd64b7400cc391888539f970b56ffd3b693055100ffff821a0003d4161a05506c5d82000282d87b9f9fd87a80ffff821a000af7b91a0ee3b563f5f6\"}]",
+        "headers": [
+            [
+                "date",
+                "Thu, 17 Dec 2026 20:45:32 GMT"
+            ],
+            [
+                "content-range",
+                "0-0/*"
+            ],
+            [
+                "content-type",
+                "application/json; charset=utf-8"
+            ],
+            [
+                "transfer-encoding",
+                "chunked"
+            ],
+            [
+                "content-encoding",
+                "gzip"
+            ],
+            [
+                "vary",
+                "Origin"
+            ],
+            [
+                "access-control-allow-headers",
+                "Content-Type, Accept, Authorization"
+            ],
+            [
+                "access-control-allow-methods",
+                "GET, HEAD, OPTIONS, POST, PATCH"
+            ],
+            [
+                "access-control-max-age",
+                "600"
+            ],
+            [
+                "x-frame-options",
+                "DENY"
+            ],
+            [
+                "connection",
+                "close"
+            ]
+        ],
+        "status": 200
+    },
+    "recorded_at": "2026-12-17T20:45:32.397558Z",
+    "request": {
+        "body": {
+            "json": {
+                "_tx_hashes": [
+                    "979bae00b3c0ae3e7003b335f2239b867a2fd35a07b203a860e9e4aae08ca0ad"
+                ]
+            }
+        },
+        "call": "tx_cbor",
+        "method": "POST",
+        "path": "/tx_cbor",
+        "query": []
+    },
+    "schema_revision": "v1.4.2",
+    "sha256": "7e6314bca511ff3768661f285c7013f2b4a52b843511a26b6fc9788b2950f1af"
+}

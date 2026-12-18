@@ -42,10 +42,10 @@ against these modules. `Singular.Registry.Ledger`,
 re-exports: their implementations are owned by the public `singular-ledger-provider`
 component (`offchain/singular-ledger-provider/`) and the main library exposes their
 stable import paths. The generic provider interface and evidence types let a
-caller supply capabilities without selecting a node runtime; the Koios
-constructor supplies unbound, unverified HTTP facts through that interface.
+caller supply capabilities without selecting a node runtime; the provider the
+construction builds supplies unbound, unverified facts through that interface.
 The runtime service modules outside this extent — the terminal composition
-and its transport in `koios-http`, and the remaining service modules of
+and the construction of its provider in `koios-http`, and the remaining service modules of
 `singular-ledger-provider` — are documented with source links in
 [Runtime service ownership](offchain-node-ownership.md). The extent below is
 the complete documented module surface — exposed, re-exported and
@@ -198,7 +198,7 @@ submit it again or start a background confirmation worker.
 ```mermaid
 flowchart TD
     Cmd["Command<br/>calling thread"] -->|Deadline| Cap["capConfirm<br/>signed transaction"]
-    Cap -->|Read| Http["Koios HTTP<br/>client"]
+    Cap -->|Read| Http["Provider<br/>HTTP client"]
     Http -->|Query| Provider["Configured<br/>provider"]
 ```
 

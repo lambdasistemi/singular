@@ -17,8 +17,8 @@ The classifications are the tables that sit in the packages whose sites they
 describe, found by their file name and read at run time like the sources; a
 package that has sites and no table has unclassified sites. A package nested
 in another and without a suite that runs the census is classified by the
-enclosing package's table, as the ledger-provider interface and the Koios
-backend are by the registry's. The scan reads source text, so it only
+enclosing package's table, as the ledger-provider interface and the adapter
+are by the registry's. The scan reads source text, so it only
 proposes the extent. Each classified
 site is exercised by behavioural tests in
 "Singular.Registry.ReferencedOutputsSpec" or is a fixture that supplies no
@@ -254,7 +254,7 @@ spec = describe "every place that sets a session's exact read" $ do
               | required <-
                     [ "offchain"
                     , "offchain/singular-ledger-provider"
-                    , "offchain/koios-ledger-provider"
+                    , "offchain/lockness-ledger-provider"
                     , "conformance"
                     ]
               , required `notElem` packages

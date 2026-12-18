@@ -2,7 +2,7 @@
 {-# LANGUAGE RankNTypes #-}
 
 {- | Observe the facts a consumer actually reads, including refusals and
-history continuations. The verifier and sink run in the caller's monad;
+token paths. The verifier and sink run in the caller's monad;
 pure State uses the same instrumentation as a terminal receipt.
 -}
 module Singular.Registry.SessionEvidence
@@ -91,21 +91,22 @@ referencedJson answer =
         , "missing" .= map show (missingReferences answer)
         ]
 
-blockJson :: HistoryBlock -> Value
-blockJson block =
+pathJson :: TokenPath -> Value
+pathJson path =
     object
-        [ "height" .= blockHeight block
-        , "transactions"
-            .= [ object
-                    [ "id" .= show (historicalId transaction)
-                    , "cbor" .= hex (historicalCbor transaction)
-                    , "spentOutputs" .= outputsJson (spentOutputs transaction)
-                    , "referenceOutputs" .= outputsJson (referenceOutputs transaction)
-                    , "createdOutputs" .= outputsJson (createdOutputs transaction)
-                    , "scriptValid" .= scriptValid transaction
-                    ]
-               | transaction <- NE.toList (blockTransactions block)
-               ]
+        [ "end" .= show (pathEnd path)
+        , "transactions" .= map transactionJson (pathSteps path)
+        ]
+
+transactionJson :: HistoricalTransaction -> Value
+transactionJson transaction =
+    object
+        [ "id" .= show (historicalId transaction)
+        , "cbor" .= hex (historicalCbor transaction)
+        , "spentOutputs" .= outputsJson (spentOutputs transaction)
+        , "referenceOutputs" .= outputsJson (referenceOutputs transaction)
+        , "createdOutputs" .= outputsJson (createdOutputs transaction)
+        , "scriptValid" .= scriptValid transaction
         ]
 
 -- | Instrument acquisition's actual session without changing submission.
@@ -161,11 +162,14 @@ observeSession verifier sink session =
                 ("Referenced outputs: " <> Text.pack (show (NE.toList references)))
                 referencedJson
                 (referencedOutputs session references)
-        , history = \asset range -> do
-            result <- history session asset range
-            case result of
-                Left failure -> refused (historyQuery asset range) failure >> pure result
-                Right stream -> pure (Right (observedStream (historyQuery asset range) stream))
+        , tokenPath = \asset checkpoints ->
+            fmap value
+                <$> observed
+                    ("Token path: " <> Text.pack (show (asset, checkpoints)))
+                    pathJson
+                    ( fmap (`Evidenced` Nothing)
+                        <$> tokenPath session asset checkpoints
+                    )
         }
   where
     base =
@@ -192,26 +196,6 @@ observeSession verifier sink session =
                     present = case witness fact of Nothing -> False; Just _ -> True
                 sink (base query (encodeFact (value fact)) label reason present)
                 pure (Right fact)
-    observedStream query stream =
-        HistoryStream $
-            nextBlock stream >>= \case
-                Left failure -> refused query failure >> pure (Left failure)
-                Right Nothing -> do
-                    observedEnd <-
-                        observed
-                            query
-                            (const (object ["endOfHistory" .= True]))
-                            (pure (Right (Evidenced () Nothing)))
-                    pure (Nothing <$ observedEnd)
-                Right (Just (block, rest)) -> do
-                    -- History carries reconstruction material rather than an optional
-                    -- ledger witness. Its verdict is obtained through the same policy.
-                    voidRecord <-
-                        observed query blockJson (pure (Right (Evidenced block Nothing)))
-                    case voidRecord of
-                        Left failure -> pure (Left failure)
-                        Right _ -> pure (Right (Just (block, observedStream query rest)))
-    historyQuery asset range = "Asset history: " <> Text.pack (show (asset, range))
     mintJson = \case
         Nothing -> object ["mintRecord" .= Null]
         Just record ->

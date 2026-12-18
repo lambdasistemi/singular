@@ -75,7 +75,7 @@ CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
         (
             "offchain/lib/",
             "offchain/singular-ledger-provider/src/",
-            "offchain/koios-ledger-provider/src/",
+            "offchain/lockness-ledger-provider/src/",
             "offchain/koios-http/src/",
             "offchain/cli/src/",
             "applications/open-datum/offchain/src/",
@@ -87,7 +87,6 @@ CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
         (
             "offchain/devnet/",
             "offchain/devnet-arguments/",
-            "offchain/koios-ledger-provider/app/",
             "offchain/app/",
             "offchain/cli/Main.hs",
             "applications/open-datum/offchain/app/",
@@ -111,8 +110,8 @@ CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
         "suites, fixtures and harness libraries owned by the test run",
         (
             "offchain/test/",
-            "offchain/koios-ledger-provider/test/",
-            "offchain/koios-ledger-provider/test-support/",
+            "offchain/lockness-ledger-provider/test-support/",
+            "offchain/lockness-ledger-provider/test/",
             "offchain/singular-ledger-provider/test/",
             "offchain/test-tags/",
             "offchain/contract-test/",

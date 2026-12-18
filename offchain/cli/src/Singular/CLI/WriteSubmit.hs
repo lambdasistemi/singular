@@ -9,7 +9,7 @@ License     : Apache-2.0
 A registry write that signs from a vault stages its run as one bundle, signs
 every member with the wallet library's bundle signing and sends them with the
 wallet library's submitter. This module is the seam: the settings of the write
-become the library's provider settings, the library's receipt becomes the
+give the backend the library submits through, the library's receipt becomes the
 fields of the write's receipt, and the library's exit status becomes the
 write's outcome class. Nothing here signs or sends by itself.
 -}
@@ -52,7 +52,7 @@ import System.Exit (ExitCode (..))
 
 import Singular.CLI.Failure (failWith, failWithFields)
 import Singular.CLI.Receipt (OutcomeClass (..))
-import Singular.Registry.LibrarySubmit (libraryProvider)
+import Singular.Registry.LocknessKoios (locknessKoios)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Wallet (Wallet (..))
 
@@ -84,7 +84,11 @@ submitSigned
     -> [DetachedWitness]
     -> IO [(Text, Value)]
 submitSigned settings _bundle bytes witnesses = do
-    backend <- Lib.koiosChainBackend (libraryProvider settings)
+    -- a configuration that cannot be built is the library's unavailable
+    -- backend, as the library's own construction answers it
+    backend <-
+        either Lib.unavailableChainBackend (uncurry Lib.ChainBackend)
+            <$> locknessKoios settings
     submitBundle backend terms bytes witnesses >>= \case
         Left why ->
             failWithFields

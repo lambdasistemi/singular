@@ -313,7 +313,7 @@ withGuidance said inspection =
         , inspectionLines = inspectionLines inspection <> said
         }
 
--- The provider owns these measurements; the command only groups records of
+-- The provider records these operations; the command only groups those of
 -- this exact acquisition. Startup and other sessions never enter the total.
 summaryOf :: SessionId -> [Value] -> Either Text QuerySummary
 summaryOf (SessionId identity) sources = do
@@ -322,12 +322,12 @@ summaryOf (SessionId identity) sources = do
             measured
             [ fields
             | Object fields <- sources
-            , KM.lookup "kind" fields == Just (String "raw-exchange")
+            , KM.lookup "kind" fields == Just (String "operation")
             , KM.lookup "session" fields == Just (String identity)
             ]
     if null records
         then
-            Left "the provider supplied no measured transport trace for this read"
+            Left "the provider recorded no operation for this read"
         else
             let measuredReads = Map.fromListWith (<>) records
             in  Right (QuerySummary measuredReads (fold measuredReads))
@@ -358,8 +358,6 @@ workLines = \case
             <> number (workCalls work)
             <> " rows="
             <> number (workRows work)
-            <> " bytes="
-            <> number (workBytes work)
     number = T.pack . show
 
 -- | Present every neutral answer, retaining its exact refusal or unavailable reason.

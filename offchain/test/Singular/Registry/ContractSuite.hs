@@ -70,7 +70,6 @@ import Singular.Registry.LedgerProvider
     , Acquisition (..)
     , ChainPoint (..)
     , HistoryFailure (..)
-    , HistoryRange (..)
     , LedgerProvider (..)
     , Network (..)
     , OutputQuery (..)
@@ -357,9 +356,7 @@ run c ch = case c of
         refused (tipObservation escaped)
         refused (networkTime escaped)
         refused (scriptRegistered escaped (chUnregistered ch))
-        fmap
-            void
-            (history escaped asset (HistoryRange Nothing Nothing))
+        fmap void (tokenPath escaped asset [])
             `shouldReturn` Left (HistoryReadFailure failure)
         try @ReadFailure (Services.floorSlot escaped 5_000)
             `shouldReturn` Left failure
