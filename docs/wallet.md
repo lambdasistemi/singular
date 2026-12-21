@@ -18,14 +18,15 @@ Available settings:
   env: CWT_CONFIG_FILE FILE_PATH
 
 Available commands:
-  seal      Encrypt a signing key into an age scrypt vault
-  sign-tx   Attach a vkey witness to a transaction: CBOR hex on stdin, signed hex on stdout
-  bundle    Inspect bundles of unsigned transactions
-  create    Make a new signing key in a new age vault and print its address
-  address   Print the enterprise address of a signing key on a network
-  sign      Sign the transactions of a bundle offline into detached witness files
-  submit    Send a signed bundle and print its receipt; running it again sends only the rest
-  send      Pay ada and tokens from the wallet, or write the bundle for a key held elsewhere
+  seal            Encrypt a signing key into an age scrypt vault
+  sign-tx         Attach a vkey witness to a transaction: CBOR hex on stdin, signed hex on stdout
+  bundle          Inspect bundles of unsigned transactions
+  create          Make a new signing key in a new age vault and print its address
+  address         Print the enterprise address of a signing key on a network
+  local-overlay   Write the overlay of a signing key for sign --local-overlay: its payer and address
+  sign            Sign the transactions of a bundle offline into detached witness files
+  submit          Send a signed bundle and print its receipt; running it again sends only the rest
+  send            Pay ada and tokens from the wallet, or write the bundle for a key held elsewhere
 
 ```
 
@@ -125,26 +126,40 @@ Available settings:
   switch: -h|--help
 
 Available commands:
-  check   Run the offline checks of a bundle v1 file: no network, no key
+  check   Run the offline checks and the rules of a bundle file: no network, no key
 
 ```
 
 ## `singular wallet bundle check`
 
 ```text
-Usage: singular wallet bundle check FILE
+Usage: singular wallet bundle check FILE [--rules DIR] [--rules-identity IDENTITY]
 
-Run the offline checks of a bundle v1 file: no network, no key
+Run the offline checks and the rules of a bundle file: no network, no key
 
 Available settings:
   Show this help text
   switch: -h|--help
 
-  Path to a bundle v1 JSON file
+  Path to a bundle JSON file, version 1 or 2
   argument: FILE
   env: CWT_BUNDLE FILE
   config:
     bundle: # or null
+      <string>
+
+  Rule set package every transaction of the bundle must satisfy (a directory)
+  option: --rules DIR
+  env: CWT_RULES DIR
+  config:
+    rules: # or null
+      <string>
+
+  Identity the rule set package must have (sha256: and 64 lowercase hex digits); a package that differs is refused
+  option: --rules-identity IDENTITY
+  env: CWT_RULES_IDENTITY IDENTITY
+  config:
+    rules-identity: # or null
       <string>
 
 ```
@@ -153,7 +168,10 @@ Example:
 
 ```sh
 singular wallet bundle check bundle.json
+singular wallet bundle check bundle.json --rules operator-rules
 ```
+
+The rule set is a package directory, read as the [rule set package](https://lambdasistemi.github.io/cardano-ledger-rdf/rule-set-package/) specifies. `--rules-identity` pins its identity: a package with another identity is refused, and so is a pin with no package. Standard error names the package that was read, as `rule set: <name> <version> <identity>, vocabulary <iri> <version>`. `cwt` does not run the examples of a package.
 
 ## `singular wallet create`
 
@@ -252,10 +270,57 @@ Example:
 singular wallet address --signing-key-vault alice.age --network-magic 42
 ```
 
+## `singular wallet local-overlay`
+
+```text
+Usage: singular wallet local-overlay [--signing-key-vault FILE [--passphrase-fd N] [--vault-identity LABEL] | --signing-key FILE] --network-magic N
+
+Write the overlay of a signing key for sign --local-overlay: its payer and address
+
+Available settings:
+  Show this help text
+  switch: -h|--help
+
+  Age vault holding the signing key
+  option: --signing-key-vault FILE
+  env: CWT_SIGNING_KEY_VAULT FILE
+  config:
+    signing-key-vault: # or null
+      <string>
+
+  Read the passphrase from the inherited descriptor N (default: ask on /dev/tty)
+  option: --passphrase-fd N
+
+  Vault passphrase for a development network only; refused on mainnet, preprod and preview and when empty; --passphrase-fd wins
+  env: CWT_PASSPHRASE PASSPHRASE
+
+  Identity to sign with, in a vault holding several
+  option: --vault-identity LABEL
+  env: CWT_VAULT_IDENTITY LABEL
+  config:
+    vault-identity: # or null
+      <string>
+
+  Plaintext cardano-cli signing key (a key not kept in a vault)
+  option: --signing-key FILE
+  env: CWT_SIGNING_KEY FILE
+  config:
+    signing-key: # or null
+      <string>
+
+  Network magic of the network (764824073 mainnet, 1 preprod, 2 preview, 42 a development network)
+  option: --network-magic N
+  env: CWT_NETWORK_MAGIC N
+  config:
+    network-magic: # or null
+      <integer>
+
+```
+
 ## `singular wallet sign`
 
 ```text
-Usage: singular wallet sign FILE [--out DIR] [--signing-key-vault FILE [--passphrase-fd N] [--vault-identity LABEL] | --signing-key FILE] [--network-magic N]
+Usage: singular wallet sign FILE [--out DIR] [--signing-key-vault FILE [--passphrase-fd N] [--vault-identity LABEL] | --signing-key FILE] [--network-magic N] [--rules DIR] [--rules-identity IDENTITY] [--local-overlay FILE]
 
 Sign the transactions of a bundle offline into detached witness files
 
@@ -263,7 +328,7 @@ Available settings:
   Show this help text
   switch: -h|--help
 
-  Path to a bundle v1 JSON file
+  Path to a bundle JSON file, version 1 or 2
   argument: FILE
   env: CWT_BUNDLE FILE
   config:
@@ -308,15 +373,39 @@ Available settings:
     network-magic: # or null
       <integer>
 
+  Rule set package every transaction of the bundle must satisfy (a directory)
+  option: --rules DIR
+  env: CWT_RULES DIR
+  config:
+    rules: # or null
+      <string>
+
+  Identity the rule set package must have (sha256: and 64 lowercase hex digits); a package that differs is refused
+  option: --rules-identity IDENTITY
+  env: CWT_RULES_IDENTITY IDENTITY
+  config:
+    rules-identity: # or null
+      <string>
+
+  The signer's own overlay (Turtle) joined to the rule set package's; it only adds names, and every payment key it declares must be the key that signs
+  option: --local-overlay FILE
+  env: CWT_LOCAL_OVERLAY FILE
+  config:
+    local-overlay: # or null
+      <string>
+
 ```
 
 Example:
 
 ```sh
 singular wallet sign bundle.json --signing-key-vault alice.age --out witnesses
+singular wallet sign bundle.json --rules operator-rules --rules-identity sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --signing-key-vault alice.age
 ```
 
 If another program replaces a witness file while `sign` is rolling back after a failure, the replacement may be removed: the file is checked to be the one this command wrote just before it is removed, and not at the instant of removal.
+
+The rule set package of `--rules` is read as the [rule set package](https://lambdasistemi.github.io/cardano-ledger-rdf/rule-set-package/) specifies, and `--rules-identity` pins its identity before the bundle, the key or the passphrase is read. The lines `sign` shows before it asks for the passphrase begin with `rule set: <name> <version> <identity>`.
 
 ## `singular wallet submit`
 
@@ -329,7 +418,7 @@ Available settings:
   Show this help text
   switch: -h|--help
 
-  Path to a bundle v1 JSON file
+  Path to a bundle JSON file, version 1 or 2
   argument: FILE
   env: CWT_BUNDLE FILE
   config:
@@ -408,7 +497,7 @@ Available settings:
   switch: --yes
   default: False
 
-  Write a bundle v1 for sign and submit to FILE, which must not exist, and open no vault; it needs --from
+  Write a bundle for sign and submit to FILE, which must not exist, and open no vault: version 2 carrying the transactions that produced the inputs, or version 1 when they cannot be read; it needs --from
   option: --bundle FILE
 
   The address of the wallet that pays, whose key hash is the signer of the bundle
@@ -494,9 +583,10 @@ singular wallet send --to 'addr_test1... 5 ada' --signing-key-vault payment.age 
 | 1 | the command line could not be read: opt-env-conf's own message on standard error, nothing done |
 | 20 | seal refused: no vault was created |
 | 21 | sign-tx refused: no signed transaction was written |
-| 22 | bundle check refused: the file could not be read, or a check failed; one line per failure on standard error |
+| 22 | bundle check refused: the file could not be read, the rule set package was refused or has another identity than the one pinned, or a check or a rule failed; one line per failure on standard error |
 | 23 | create refused: no vault was made |
 | 24 | address refused: no address was printed |
+| 28 | local-overlay refused: no overlay was written |
 | 25 | sign refused: no witness file was written, or the witness files that standard error names were written and could not be removed |
 | 27 | send refused: nothing was signed, sent or written; standard error says why |
 | 10 | submit refused before anything was sent: the bundle, a witness, the network or the plan is at fault |
