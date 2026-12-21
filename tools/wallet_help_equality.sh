@@ -32,7 +32,7 @@ trap 'rm -rf "$scratch"' EXIT
 # the words naming the commands a page lists, one per line
 commands_of() {
   awk '
-    /^[A-Za-z].*[Cc]ommands?:?[[:space:]]*$/ { inside = 1; next }
+    /^([A-Za-z].* )?[Cc]ommands?:?[[:space:]]*$/ { inside = 1; next }
     inside && /^[^[:space:]]/ { inside = 0 }
     inside && /^  [a-z][a-z0-9-]*([[:space:]]|$)/ { print $1 }
   '
@@ -42,9 +42,9 @@ strip() { sed -e 's/[[:space:]]*$//'; }
 
 # The row of the program's own --version is not part of the tree: a mounted
 # tree is a command of a program, which states its own version, and the
-# reference is not stamped. Its paragraph is left out of both pages.
+# reference is not stamped. Its row is left out of both pages.
 without_version_row() {
-  awk -v RS="" -v ORS="\n\n" '$0 !~ /switch: --version/'
+  grep -v '^  --version  ' || true
 }
 
 compared=0

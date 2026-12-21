@@ -28,19 +28,19 @@ commands_of() { # the command paths a program lists under "All commands:", one p
   help_of "$bin" | sed -n '/^All commands:/,/^$/p' | sed 1d | sed -E "s/^ *$name //; s/  .*//" | sed -E 's/ +$//' | grep -v '^$'
 }
 # The mounted wallet tree is the library's: its commands are discovered from the
-# tree's own help, one level of "Available commands:" at a time, so a command of
+# tree's own help, one level of "Commands:" at a time, so a command of
 # the tree is a path word of the program like any other.
-expand_group() { # expand_group BIN PATH-WORDS...: the command paths of the group's own "Available commands", recursively
+expand_group() { # expand_group BIN PATH-WORDS...: the command paths of the group's own "Commands", recursively
   local bin=$1 sub rest
   shift
   while read -r sub; do
     [[ -n $sub ]] || continue
-    if help_of "$bin" "$@" "$sub" | grep -q '^Available commands:'; then
+    if help_of "$bin" "$@" "$sub" | grep -q '^Commands:'; then
       expand_group "$bin" "$@" "$sub"
     else
       echo "$* $sub"
     fi
-  done < <(help_of "$bin" "$@" | sed -n '/^Available commands:/,/^$/p' | sed 1d | awk 'NF { print $1 }')
+  done < <(help_of "$bin" "$@" | sed -n '/^Commands:/,/^$/p' | sed 1d | awk 'NF { print $1 }')
 }
 singular_cmds=$(commands_of "$singular" singular)
 singular_cmds=$({
