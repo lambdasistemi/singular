@@ -111,6 +111,7 @@ import Data.IORef
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
     ( delete
+    , empty
     , fromList
     , singleton
     , union
@@ -141,7 +142,6 @@ import Singular.Registry.Application
     , neutralApplication
     )
 import Singular.Registry.Capabilities (Capabilities (..))
-import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -170,6 +170,7 @@ import Singular.Registry.RawChainFixture
         )
     , RawChain
     , advanceChain
+    , fundOutputs
     , newRawChain
     , rawChainProvider
     , recordTransaction
@@ -308,31 +309,24 @@ withRigIn dir blueprintJson compose use = do
                 { csNetwork = fromIntegral magic
                 , csTip = Nothing
                 , csPParams = withSyntheticCosts preprodParams
-                , csUTxO =
-                    Map.fromList
-                        [ ( fundOutput n
-                          , mkBasicTxOut
-                                (walletAddr wallet)
-                                (MaryValue (Coin 2_000_000_000) mempty)
-                          )
-                        | n <- [1 .. 6]
-                        ]
+                , csUTxO = Map.empty
                 , csRegistered = Set.empty
                 , csNetworkTime = syntheticTime
                 }
-    advanceChain chain id
+    _ <- fundOutputs chain 0 (fundingOutputs (walletAddr wallet))
     events <- newIORef []
     answer <- newIORef Nothing
     tracer <- compose (Tracer (\t -> modifyIORef' events (<> [t])))
     use (Rig dir chain wallet keyPath blueprint events answer tracer)
 
--- | A wallet output at the start of the chain.
-fundOutput :: Int -> TxIn
-fundOutput n =
-    either
-        (error . ("fundOutput: " <>))
-        id
-        (parseOutRef (T.pack (replicate 64 'f' <> "#" <> show n)))
+{- | The outputs the chain starts with: six at the address, each of two
+thousand ada.
+-}
+fundingOutputs :: Addr -> [TxOut ConwayEra]
+fundingOutputs address =
+    [ mkBasicTxOut address (MaryValue (Coin 2_000_000_000) mempty)
+    | _ <- [1 .. 6 :: Int]
+    ]
 
 {- | The registry's validators as accept-all programs, each taking the
 parameters the builders apply and then the script context.

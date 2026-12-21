@@ -15,6 +15,8 @@ module Singular.Registry.RawChainFixture
     , jumpChainTo
     , loseConnection
     , recordTransaction
+    , originTransaction
+    , fundOutputs
     , recordedTransaction
     ) where
 
@@ -23,6 +25,7 @@ import Cardano.Ledger.Api.Tx (bodyTxL, isValidTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( inputsTxBodyL
     , mintTxBodyL
+    , outputsTxBodyL
     , referenceInputsTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
@@ -31,9 +34,14 @@ import Cardano.Ledger.Api.Tx.Out
     , referenceScriptTxOutL
     , valueTxOutL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..))
+import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
 import Cardano.Ledger.Binary (serialize)
-import Cardano.Ledger.Core (eraProtVerHigh, hashScript)
+import Cardano.Ledger.Core
+    ( eraProtVerHigh
+    , hashScript
+    , mkBasicTx
+    , mkBasicTxBody
+    )
 import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.TxIn (TxId, TxIn (..))
@@ -47,11 +55,13 @@ import Data.List (find)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
-import Lens.Micro ((^.))
+import Lens.Micro ((&), (.~), (^.))
+import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -149,6 +159,44 @@ recordTransaction chain tx = do
         (known <> [record], ())
     atomicModifyIORef' (chainPlacements chain) $ \placed ->
         (Map.insert txid (height, point) placed, ())
+
+{- | The transaction that makes outputs out of nothing: the @k@-th of its kind
+in a chain, spending an input no output of the chain made. A transaction the
+chain can serve by its id, so that what the facts start with has a producer.
+-}
+originTransaction :: Int -> [TxOut ConwayEra] -> ConwayTx
+originTransaction k made =
+    mkBasicTx
+        ( mkBasicTxBody
+            & inputsTxBodyL .~ Set.singleton origin
+            & outputsTxBodyL .~ StrictSeq.fromList made
+        )
+  where
+    origin =
+        either
+            (error . ("originTransaction: " <>))
+            id
+            ( parseOutRef
+                (T.pack (replicate 64 'a') <> "#" <> T.pack (show k))
+            )
+
+{- | Make these outputs live as the product of the @k@-th origin transaction,
+which the chain holds as public history in a block of its own; the references
+of the outputs in order. Each origin transaction of one chain has its own @k@.
+-}
+fundOutputs :: RawChain -> Int -> [TxOut ConwayEra] -> IO [TxIn]
+fundOutputs chain k made = do
+    let tx = originTransaction k made
+        refs =
+            [ TxIn (txIdTx tx) (TxIx index)
+            | index <- [0 .. fromIntegral (length made) - 1]
+            ]
+    recordTransaction chain tx
+    advanceChain chain $ \facts ->
+        facts
+            { csUTxO = Map.union (csUTxO facts) (Map.fromList (zip refs made))
+            }
+    pure refs
 
 rawChainProvider :: RawChain -> (Network, LedgerProvider NoWitness IO)
 rawChainProvider chain =
