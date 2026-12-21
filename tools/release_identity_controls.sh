@@ -41,7 +41,7 @@ accepts "singular of a release published before the line" singular 1.2.0 "$(own 
 accepts "singular built from this tree at the last published version" singular 1.2.0 "$(own singular 1.2.0)"$'\n'"$wallet"
 
 refuses "a new release without the wallet line" singular "$new" "$(own singular $new)"
-refuses "a wallet line without a commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.10.0"
+refuses "a wallet line without a commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.12.1"
 refuses "a wallet line of an unstamped build" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.12.1-commit-unknown"
 refuses "a wallet line with a short commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.12.1-commit-${pinned:0:7}"
 refuses "a release number of dots only" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0..-commit-$pinned"
