@@ -13,7 +13,7 @@ rules=${1:?usage: release_identity_controls.sh RELEASE_BUNDLES_RULES}
 # shellcheck source=/dev/null
 . "$rules"
 
-pinned=cb9ba31c544b65df35a6ab11031094c67c57c230
+pinned=19a1fe4b2c05039578baa0c8a03369e12e68c2a1
 commit=0123456789abcdef0123456789abcdef01234567
 failures=0
 
@@ -31,7 +31,7 @@ refuses() { # refuses LABEL PROGRAM RELEASE PRINTED
 }
 
 own() { printf '%s %s (commit %s)' "$1" "$2" "$commit"; }
-wallet="cardano-wallet-tools 0.2.0-commit-$pinned"
+wallet="cardano-wallet-tools 0.8.0-commit-$pinned"
 
 new=1.3.0
 accepts "singular, a release naming the wallet library" singular "$new" "$(own singular $new)"$'\n'"$wallet"
@@ -41,9 +41,9 @@ accepts "singular of a release published before the line" singular 1.2.0 "$(own 
 accepts "singular built from this tree at the last published version" singular 1.2.0 "$(own singular 1.2.0)"$'\n'"$wallet"
 
 refuses "a new release without the wallet line" singular "$new" "$(own singular $new)"
-refuses "a wallet line without a commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.2.0"
-refuses "a wallet line of an unstamped build" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.2.0-commit-unknown"
-refuses "a wallet line with a short commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.2.0-commit-${pinned:0:7}"
+refuses "a wallet line without a commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.8.0"
+refuses "a wallet line of an unstamped build" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.8.0-commit-unknown"
+refuses "a wallet line with a short commit" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.8.0-commit-${pinned:0:7}"
 refuses "a release number of dots only" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0..-commit-$pinned"
 refuses "an empty release number" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools -commit-$pinned"
 refuses "a release number of two parts" singular "$new" "$(own singular $new)"$'\n'"cardano-wallet-tools 0.1-commit-$pinned"
@@ -51,12 +51,12 @@ refuses "another library named" singular "$new" "$(own singular $new)"$'\n'"card
 refuses "a third line" singular "$new" "$(own singular $new)"$'\n'"$wallet"$'\n'"extra"
 refuses "another commit on the first line" singular "$new" "singular $new (commit unknown)"$'\n'"$wallet"
 refuses "another release on the first line" singular "$new" "$(own singular 9.9.9)"$'\n'"$wallet"
-refuses "an old release with an unstamped wallet line" singular 1.2.0 "$(own singular 1.2.0)"$'\n'"cardano-wallet-tools 0.2.0-commit-unknown"
+refuses "an old release with an unstamped wallet line" singular 1.2.0 "$(own singular 1.2.0)"$'\n'"cardano-wallet-tools 0.8.0-commit-unknown"
 refuses "devnet naming a wallet library" devnet "$new" "$(own devnet $new)"$'\n'"$wallet"
 
 # the output of the built programs, as printed by `singular --version` of an
 # unstamped build, then the same output as a stamped build prints it
-printed_unstamped=$'singular 1.2.0 (commit unknown)\ncardano-wallet-tools 0.2.0-commit-unknown'
+printed_unstamped=$'singular 1.2.0 (commit unknown)\ncardano-wallet-tools 0.8.0-commit-unknown'
 version_identity_ok singular 1.2.0 unknown "$printed_unstamped" && {
   echo "FAIL: the printed form of an unstamped build is accepted" >&2
   failures=$((failures + 1))
