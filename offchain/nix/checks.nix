@@ -6,6 +6,7 @@
   shell,
   cardanoNode,
   ghc,
+  cwt,
   stateBlueprint,
   stateScriptIdentity,
 }:
@@ -88,6 +89,38 @@ let
       ''
         ${pkgs.lib.getExe app} > "$out" 2>&1 || { cat "$out"; exit 1; }
       '';
+  # #892: a bundle written by the staged-run code, checked offline by the
+  # pinned wallet tools with the rule set package of the fixtures. The
+  # command runs inside the Nix sandbox, which has no network. The control
+  # is the same bundle with its producers removed: the same command refuses it.
+  bundleOfflineApp = pkgs.writeShellApplication {
+    name = "bundle-offline-check";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.jq
+      cwt
+    ];
+    text = ''
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      rules=${../test/fixtures/bundle-rules/input-ceiling-conforming}
+      SINGULAR_BUNDLE_OFFLINE_DIR="$work" ${pkgs.lib.getExe cageTestsWrapped} \
+        --fail-on=empty \
+        --match "writes a version 2 bundle carrying exactly"
+      bundle="$work/state-create.bundle"
+      test -s "$bundle"
+      echo "offline check: $bundle against the rule set package"
+      cwt bundle check "$bundle" --rules "$rules"
+      jq '.producers = []' "$bundle" > "$work/stripped.bundle"
+      if cwt bundle check "$work/stripped.bundle" --rules "$rules" > "$work/control.out" 2>&1; then
+        echo "control: the bundle without its producers was accepted" >&2
+        exit 1
+      fi
+      grep -q "missing-producer" "$work/control.out"
+      echo "control: the bundle without its producers is refused: $(grep -m1 missing-producer "$work/control.out")"
+    '';
+  };
   # #326 R4: a SignedTx is constructible only by signing. The project's
   # GHC type-checks the fixtures under signed-tx-control against the
   # defining Signing module, with the interface package's
@@ -220,6 +253,7 @@ in
     lockness-provider-tests = locknessTestsWrapped;
   };
   cage-tests = unitCheck "cage-tests" cageTestsWrapped;
+  bundle-offline-check = unitCheck "bundle-offline-check" bundleOfflineApp;
   lockness-provider-tests = unitCheck "lockness-provider-tests" locknessTestsWrapped;
   cage-tests-e2e = e2eTestsWrapped;
   lint = pkgs.writeShellApplication {

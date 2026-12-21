@@ -618,6 +618,7 @@ bundleOf bodies =
                  ] of
                 t : ts -> t :| ts
                 [] -> error "a bundle needs a transaction"
+        , bundleProducers = Nothing
         }
 
 writeBundle :: Rig -> FilePath -> Bundle -> IO FilePath

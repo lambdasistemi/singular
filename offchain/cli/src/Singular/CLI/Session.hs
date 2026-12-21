@@ -1679,6 +1679,7 @@ bundleOfRun command magic token signer entries =
         , bundleStateToken = token
         , bundleSigners = signer :| []
         , bundleTransactions = entryOf <$> ne
+        , bundleProducers = Nothing
         }
   where
     ne = case entries of

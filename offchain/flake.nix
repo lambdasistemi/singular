@@ -144,6 +144,7 @@
             locknessComponents
             ;
           inherit (project.project) shell;
+          cwt = project.project.hsPkgs.cardano-wallet-tools.components.exes.cwt;
           inherit cardanoNode;
           ghc = project.project.pkg-set.config.ghc.package;
           # The Singular state validator the builder rows judge their
