@@ -91,21 +91,21 @@ source-repository-package
 
 -- The wallet command tree the program mounts under `wallet`, and the chain
 -- provider and submitter it submits through (the Koios backend of
--- haskell-lockness): release v0.8.0 of cardano-wallet-tools.
+-- haskell-lockness): release v0.9.0 of cardano-wallet-tools.
 source-repository-package
   type: git
   location: https://github.com/lambdasistemi/cardano-wallet-tools
-  tag: 19a1fe4b2c05039578baa0c8a03369e12e68c2a1
-  --sha256: 12cajaa47a7rmvpcxh9zczm0dcll4gzh6qajx3rdspqib1gz66m8
+  tag: 3d46e8b49875b3f6b4213f9e2dd5d9ad9c3a619f
+  --sha256: 0cz89902vzh526g8ay95daykcslzaa8brv8yqknka0gq81qx3ci9
 
 -- The transaction graph and the rule checker the wallet's `sign` and
--- `bundle check` apply to a bundle: release v0.6.2.0 of cardano-ledger-rdf.
+-- `bundle check` apply to a bundle: release v0.6.3.0 of cardano-ledger-rdf.
 -- Only these two subdirectories, as cardano-wallet-tools pins them.
 source-repository-package
   type: git
   location: https://github.com/lambdasistemi/cardano-ledger-rdf
-  tag: cdd5808da2af25b20fb96d69fdf3a06cc5246955
-  --sha256: 0xj406yvp91mm69hhwqmx6xzhpnmixsdj9pd94kqqj57s3llxld1
+  tag: ef05ab1f0f034c658bf5ef206c2e38d0f9e2e463
+  --sha256: 069wh16ly0qpbwcsl14ya4ibbwmdr88ni08vpva25k57pbghgbv3
   subdir: tx-rdf-core tx-rdf-rules
 
 source-repository-package
