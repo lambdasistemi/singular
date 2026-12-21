@@ -1726,7 +1726,7 @@ producersOfRun env caps run = case producerIdsOf run of
     refuse why =
         failWith (classOf why) (renderProducerRefusal why)
     classOf = \case
-        ProducerReadFailed _ -> NodeUnavailable
+        ProducerReadFailed _ _ -> NodeUnavailable
         ProducerNotHeld _ -> ClientRefusal
         ProducerUnusable _ _ -> ClientRefusal
 

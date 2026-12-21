@@ -21,15 +21,16 @@ module Singular.CLI.BundleProducersSpec (spec) where
 
 import Cardano.Crypto.Hash (hashToBytes)
 import Cardano.Ledger.Address (Addr)
-import Cardano.Ledger.Api.Tx (txIdTx)
+import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
     , inputsTxBodyL
     , outputsTxBodyL
     , referenceInputsTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut)
-import Cardano.Ledger.BaseTypes (TxIx (..))
+import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
 import Cardano.Ledger.Binary (serialize)
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Core
@@ -47,6 +48,7 @@ import Cardano.Wallet.Tools.Ledger.Envelope
     , decodeTransactionEnvelope
     , hexText
     )
+import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
@@ -166,8 +168,8 @@ selection = describe "which transactions" $ do
             `shouldBe` map txIdTx [a, b, c, d]
 
     it
-        "names the same producers whatever the order a transaction's inputs were given in" $
-        producerIdsOf
+        "names the same producers whatever the order a transaction's inputs were given in"
+        $ producerIdsOf
             [ using [at a 1, at a 0] [at b 0] [at c 0]
             , using [at d 0] [] []
             ]
@@ -178,8 +180,8 @@ selection = describe "which transactions" $ do
             `shouldNotSatisfy` (txIdTx first' `elem`)
 
     it
-        "names exactly the producers that the run's inputs name, nothing else" $
-        producerIdsOf [using [at a 0] [] []] `shouldBe` [txIdTx a]
+        "names exactly the producers that the run's inputs name, nothing else"
+        $ producerIdsOf [using [at a 0] [] []] `shouldBe` [txIdTx a]
 
 -- ---------------------------------------------------------
 -- The read
@@ -217,20 +219,21 @@ reading = describe "the read" $ do
         ids = map txIdTx [a, b, c]
 
     it
-        "reads the producers by id in one read, in order, each recorded under its body's hash with the transaction as served" $ do
-        (session, asked) <- serving everything
-        result <- readProducers session ids
-        asked `shouldReturn` [ids]
-        case result of
-            Left refusal -> expectationFailure (renderProducerRefusal refusal)
-            Right producers -> do
-                map producerIdentity producers `shouldBe` map identityOf [a, b, c]
-                map
-                    (fmap txIdTx . decodeTransactionEnvelope . producerEnvelope)
-                    producers
-                    `shouldBe` map (Right . txIdTx) [a, b, c]
-                map (envelopeType . producerEnvelope) producers
-                    `shouldBe` replicate 3 "Tx ConwayEra"
+        "reads the producers by id in one read, in order, each recorded under its body's hash with the transaction as served"
+        $ do
+            (session, asked) <- serving everything
+            result <- readProducers session ids
+            asked `shouldReturn` [ids]
+            case result of
+                Left refusal -> expectationFailure (renderProducerRefusal refusal)
+                Right producers -> do
+                    map producerIdentity producers `shouldBe` map identityOf [a, b, c]
+                    map
+                        (fmap txIdTx . decodeTransactionEnvelope . producerEnvelope)
+                        producers
+                        `shouldBe` map (Right . txIdTx) [a, b, c]
+                    map (envelopeType . producerEnvelope) producers
+                        `shouldBe` replicate 3 "Tx ConwayEra"
 
     it "reads nothing for a run that needs no producer" $ do
         (session, asked) <- serving everything
@@ -238,46 +241,66 @@ reading = describe "the read" $ do
         asked `shouldReturn` []
 
     it
-        "names the transaction the archive does not hold, and no bundle is made without it" $ do
-        (session, _) <- serving (Map.delete (txIdTx b) everything)
-        result <- readProducers session ids
-        result `shouldBe` Left (ProducerNotHeld (txIdTx b))
-        either renderProducerRefusal (const "") result
-            `shouldSatisfy` (hexText (identityOf b) `isInfixOf`)
+        "names the transaction the archive does not hold, and no bundle is made without it"
+        $ do
+            (session, _) <- serving (Map.delete (txIdTx b) everything)
+            result <- readProducers session ids
+            result `shouldBe` Left (ProducerNotHeld (txIdTx b))
+            either renderProducerRefusal (const "") result
+                `shouldSatisfy` (hexText (identityOf b) `isInfixOf`)
 
-    it "names a failed read" $ do
+    it "names a failed read and every transaction it was asked for" $ do
         let failure = HistoryReadFailure (BackendReadFailure "the provider is gone")
             session = stubSession{transactions = \_ -> pure (Left failure)}
-        readProducers session ids
-            `shouldReturn` Left (ProducerReadFailed failure)
+        result <- readProducers session ids
+        result `shouldBe` Left (ProducerReadFailed ids failure)
+        let said = either renderProducerRefusal (const "") result
+        forM_ [a, b, c] $ \tx ->
+            said `shouldSatisfy` (hexText (identityOf tx) `isInfixOf`)
 
     it "refuses a transaction the chain lists as invalid, naming it" $ do
-        let invalid =
-                (archived (txIdTx b) b){archivedScriptValid = False}
-            session =
-                stubSession
-                    { transactions = \asked ->
-                        pure . Right $
-                            NE.map
-                                ( \identity ->
-                                    if identity == txIdTx b
-                                        then HeldByArchive invalid
-                                        else NotHeldByArchive identity
-                                )
-                                asked
-                    }
-        readProducers session [txIdTx b] >>= \case
-            Left (ProducerUnusable named _) -> named `shouldBe` txIdTx b
-            other -> expectationFailure ("not refused as unusable: " <> show other)
+        said <- refusedAsInvalid b
+        said `shouldSatisfy` (hexText (identityOf b) `isInfixOf`)
+        said `shouldSatisfy` ("made no output" `isInfixOf`)
 
     it
-        "refuses a transaction whose body is not the asked id's, naming the asked id" $ do
-        let wrong = (archived (txIdTx a) b)
-            session =
-                stubSession
-                    { transactions = \asked ->
-                        pure (Right (NE.map (const (HeldByArchive wrong)) asked))
-                    }
-        readProducers session [txIdTx a] >>= \case
-            Left (ProducerUnusable named _) -> named `shouldBe` txIdTx a
-            other -> expectationFailure ("not refused as unusable: " <> show other)
+        "says an invalid transaction with a collateral return made only that return" $ do
+        let withReturn =
+                b
+                    & bodyTxL . collateralReturnTxBodyL
+                        .~ SJust (mkBasicTxOut walletAddress (MaryValue (Coin 7) mempty))
+        said <- refusedAsInvalid withReturn
+        said `shouldSatisfy` (hexText (identityOf withReturn) `isInfixOf`)
+        said `shouldSatisfy` ("only its collateral return" `isInfixOf`)
+        said `shouldNotSatisfy` ("made no output" `isInfixOf`)
+
+    it
+        "refuses a transaction whose body is not the asked id's, naming the asked id"
+        $ do
+            let wrong = (archived (txIdTx a) b)
+                session =
+                    stubSession
+                        { transactions = \asked ->
+                            pure (Right (NE.map (const (HeldByArchive wrong)) asked))
+                        }
+            readProducers session [txIdTx a] >>= \case
+                Left (ProducerUnusable named _) -> named `shouldBe` txIdTx a
+                other -> expectationFailure ("not refused as unusable: " <> show other)
+
+-- | The words of the refusal when the chain lists this transaction as invalid.
+refusedAsInvalid :: ConwayTx -> IO String
+refusedAsInvalid tx = do
+    let identity = txIdTx tx
+        invalid = (archived identity tx){archivedScriptValid = False}
+        session =
+            stubSession
+                { transactions = \asked ->
+                    pure . Right $ NE.map (const (HeldByArchive invalid)) asked
+                }
+    readProducers session [identity] >>= \case
+        Left refusal@(ProducerUnusable named _) -> do
+            named `shouldBe` identity
+            pure (renderProducerRefusal refusal)
+        other -> do
+            expectationFailure ("not refused as unusable: " <> show other)
+            pure ""

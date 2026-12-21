@@ -33,9 +33,11 @@ import Cardano.Crypto.Hash (hashToBytes)
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
     , inputsTxBodyL
     , referenceInputsTxBodyL
     )
+import Cardano.Ledger.BaseTypes (StrictMaybe (..))
 import Cardano.Ledger.Core (extractHash)
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
@@ -49,6 +51,7 @@ import Cardano.Wallet.Tools.Ledger.Envelope
     )
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
+import Data.List (intercalate)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -86,8 +89,8 @@ producerIdsOf run =
 data ProducerRefusal
     = -- | the session's archive does not hold the transaction
       ProducerNotHeld TxId
-    | -- | the transaction read failed
-      ProducerReadFailed HistoryFailure
+    | -- | the transaction read of these ids failed
+      ProducerReadFailed [TxId] HistoryFailure
     | -- | the archive served a transaction that cannot stand as a producer
       ProducerUnusable TxId Text
     deriving stock (Eq, Show)
@@ -100,8 +103,10 @@ renderProducerRefusal = \case
             <> idText produced
             <> ", which made an output the bundle's transactions use: "
             <> "no bundle is written without it"
-    ProducerReadFailed failure ->
-        "the transactions that made the outputs the bundle's transactions use cannot be read: "
+    ProducerReadFailed asked failure ->
+        "the transactions "
+            <> intercalate ", " (idText <$> asked)
+            <> ", which made outputs the bundle's transactions use, cannot be read: "
             <> show failure
     ProducerUnusable produced why ->
         "the transaction "
@@ -122,7 +127,8 @@ readProducers session ids = case nonEmpty ids of
     Nothing -> pure (Right [])
     Just asked ->
         transactions session asked <&> \case
-            Left failure -> Left (ProducerReadFailed failure)
+            Left failure ->
+                Left (ProducerReadFailed (toList asked) failure)
             Right found -> traverse entry (toList found)
   where
     entry = \case
@@ -141,7 +147,7 @@ producerOfArchived archived
         Left
             ( ProducerUnusable
                 (archivedId archived)
-                "the chain lists it as invalid, so it made no output"
+                invalidReason
             )
     | identity /= asked =
         Left
@@ -162,6 +168,12 @@ producerOfArchived archived
                         }
                 }
   where
+    invalidReason = case archivedTx archived ^. bodyTxL . collateralReturnTxBodyL of
+        SJust _ ->
+            "the chain lists it as invalid: its outputs were never made, "
+                <> "only its collateral return was, and a bundle cannot use that"
+        SNothing ->
+            "the chain lists it as invalid, so it made no output"
     identity = bodyIdentity (archivedTx archived)
     TxId h = archivedId archived
     asked = hashToBytes (extractHash h)
