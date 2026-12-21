@@ -36,7 +36,7 @@ cat >"$scratch/extraversion" <<EXTRAVERSION
 #!/usr/bin/env bash
 "$singular" "\$@"
 case "\$*" in
-  "wallet send --help") printf '\n  --version  Output version information: 0\n' ;;
+  "wallet send --help") printf '  --version  Output version information: 0\n' ;;
 esac
 EXTRAVERSION
 # a reference whose bundle page cannot be read
