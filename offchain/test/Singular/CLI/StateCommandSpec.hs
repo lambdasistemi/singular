@@ -63,7 +63,9 @@ import Cardano.Wallet.Tools.Ledger.Bundle
     , Producer (..)
     , decodeBundle
     )
-import Cardano.Wallet.Tools.Ledger.Envelope (decodeTransactionEnvelope)
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
 import Control.Concurrent
     ( newEmptyMVar
     , putMVar
@@ -101,7 +103,7 @@ import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sort)
-import Data.Map.Strict qualified as Map (keys, singleton)
+import Data.Map.Strict qualified as Map (insert, keys, singleton)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -164,7 +166,9 @@ import Singular.Registry.LedgerProvider qualified as Cage
     , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
     )
 import Singular.Registry.RawChainFixture
-    ( jumpChainTo
+    ( ChainFacts (csUTxO)
+    , advanceChain
+    , jumpChainTo
     , rawChainProvider
     )
 import Singular.Registry.ServiceEvidence (serviceSource)
@@ -944,7 +948,8 @@ creationRows = describe "creating a registry" $ do
                 own = map identityOf' bodies
                 expected =
                     Set.toList
-                        ( Set.fromList [hashToBytes (extractHash h) | tx <- bodies, TxId h <- used tx]
+                        ( Set.fromList
+                            [hashToBytes (extractHash h) | tx <- bodies, TxId h <- used tx]
                             `Set.difference` Set.fromList own
                         )
             -- the offline check of the pinned wallet tools reads this file
@@ -953,6 +958,47 @@ creationRows = describe "creating a registry" $ do
                 BS.writeFile (dir </> "state-create.bundle") bytes
             fmap (sort . map producerIdentity) (bundleProducers bundle)
                 `shouldBe` Just expected
+
+    it
+        "ends a run whose producing transaction the provider does not hold, naming it, and writes no bundle"
+        $ withStateRig
+        $ \rig -> do
+            -- an output the chain has live whose transaction no block holds
+            let unheld =
+                    either
+                        error
+                        id
+                        ( parseOutRef
+                            (T.pack (replicate 64 'e') <> "#0")
+                        )
+            advanceChain (rigChain rig) $ \facts ->
+                facts
+                    { csUTxO =
+                        Map.insert
+                            unheld
+                            ( mkBasicTxOut
+                                (walletAddr (rigWallet rig))
+                                (MaryValue (Coin 2_000_000_000) mempty)
+                            )
+                            (csUTxO facts)
+                    }
+            (env, sent) <- recordingEnv rig
+            let bundlePath = rigDir rig </> "unheld.bundle"
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "external signer"
+                    ( ["--seed", T.unpack (renderOutRef unheld)]
+                        <> externalArgs rig bundlePath
+                    )
+            runExit r `shouldBe` ExitFailure 10
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` T.isInfixOf (T.pack (replicate 64 'e'))
+            doesFileExist bundlePath `shouldReturn` False
+            sent `shouldReturn` []
 
 -- ---------------------------------------------------------
 -- Interrupted commands

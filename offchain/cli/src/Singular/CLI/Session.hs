@@ -204,11 +204,18 @@ import Singular.Registry.Ledger (Coin (..), ConwayEra)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
     , BundleTransaction (..)
+    , Producer
     , bodyDeadline
     , bodyIdentity
     , encodeBundle
     )
 import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
+import Singular.CLI.BundleProducers
+    ( ProducerRefusal (..)
+    , producerIdsOf
+    , readProducers
+    , renderProducerRefusal
+    )
 import Singular.CLI.Command
     ( ProviderSettings (..)
     , WriteSettings (..)
@@ -1663,7 +1670,8 @@ readOnce env settings items body =
 
 {- | The bundle of a staged run: its transactions in build order, each with
 its identity, envelope, deadline and the effect lines the command's
-readbacks produced for it. The signer is the address as given. Pure.
+readbacks produced for it, and the producers of what they use (a version 2
+bundle). The signer is the address as given. Pure.
 -}
 bundleOfRun
     :: Text
@@ -1671,15 +1679,16 @@ bundleOfRun
     -> Maybe Text
     -> Text
     -> [(Text, StagedTransaction, [Text])]
+    -> [Producer]
     -> Bundle
-bundleOfRun command magic token signer entries =
+bundleOfRun command magic token signer entries producers =
     Bundle
         { bundleCommand = command
         , bundleNetworkMagic = magic
         , bundleStateToken = token
         , bundleSigners = signer :| []
         , bundleTransactions = entryOf <$> ne
-        , bundleProducers = Nothing
+        , bundleProducers = Just producers
         }
   where
     ne = case entries of
@@ -1693,6 +1702,33 @@ bundleOfRun command magic token signer entries =
                 , bundleTxDeadline = bodyDeadline body
                 , bundleTxEffects = effects
                 }
+
+{- | The producers of what a run's transactions use, each read by id through
+one view of the provider. A transaction the provider cannot supply ends the
+run, naming it: there is no bundle without it and no bundle without producers.
+-}
+producersOfRun
+    :: Env
+    -> Capabilities Cage.NoWitness IO
+    -> [ConwayTx]
+    -> IO [Producer]
+producersOfRun env caps run = case producerIdsOf run of
+    [] -> pure []
+    ids ->
+        readStep
+            (envTracer env)
+            (envSource env)
+            ["bundle producers"]
+            caps
+            (\view -> readProducers view ids)
+            >>= either refuse pure
+  where
+    refuse why =
+        failWith (classOf why) (renderProducerRefusal why)
+    classOf = \case
+        ProducerReadFailed _ -> NodeUnavailable
+        ProducerNotHeld _ -> ClientRefusal
+        ProducerUnusable _ _ -> ClientRefusal
 
 {- | End a staged run: assemble the bundle from what the run collected in
 build order, save its bytes and every body beside the journal with one
@@ -1718,6 +1754,8 @@ endStagedRun env settings caps magic fields staged = do
     case collected of
         [] -> failWith ClientRefusal "the staged run built no transaction"
         (_ : _) -> pure ()
+    producers <-
+        producersOfRun env caps (stagedBody . snd <$> collected)
     let command = case KeyMap.lookup "command" fields of
             Just (String c) -> c
             _ -> ""
@@ -1725,7 +1763,7 @@ endStagedRun env settings caps magic fields staged = do
         effectOf stagedTx =
             fromMaybe [] (lookup (txIdHex (stagedBody stagedTx)) effects)
         entries = [(step, stagedTx, effectOf stagedTx) | (step, stagedTx) <- inOrder]
-        bundle = bundleOfRun command magic token (srSigner staged) entries
+        bundle = bundleOfRun command magic token (srSigner staged) entries producers
         bytes = encodeBundle bundle
         bundleHash = hexT (hashToBytes (hashWith @Blake2b_256 id bytes))
     journalWaitingForSignatures
