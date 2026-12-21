@@ -1,6 +1,7 @@
 module Main (main) where
 
 import Singular.CLI.BundleCheckSpec qualified (spec)
+import Singular.CLI.BundleProducersSpec qualified (spec)
 import Singular.CLI.CommandRunSpec qualified (spec)
 import Singular.CLI.CreateFundingSpec qualified (spec)
 import Singular.CLI.FailureSentenceSpec qualified (spec)
@@ -259,6 +260,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.BundleCheck" [Cli, Submit])
         Singular.CLI.BundleCheckSpec.spec
+    describe
+        (tagged "Singular.CLI.BundleProducers" [Cli, Submit])
+        Singular.CLI.BundleProducersSpec.spec
     describe
         (tagged "Singular.CLI.WriteSubmit" [Cli, Submit])
         Singular.CLI.WriteSubmitSpec.spec
