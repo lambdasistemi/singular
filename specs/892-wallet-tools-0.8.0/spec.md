@@ -1,0 +1,61 @@
+# Singular on cardano-wallet-tools v0.8.0, with version 2 bundles
+
+Issue: https://github.com/lambdasistemi/singular/issues/892
+
+This page is for the reviewers of the pull request and for the maintainers of programs that build on Singular.
+
+## Story
+
+As a signer who receives a bundle written by `singular` (a staged registry command ended with a bundle file), I
+check it with `cwt bundle check --rules <package>` on a machine with no network, exactly as I check a bundle written
+by `cwt send`. Today Singular writes version 1 bundles: they carry no producing transactions, so the rule checker
+cannot see the outputs the transactions spend or reference, and a rule set refuses them. After this change every
+bundle Singular writes is a version 2 bundle carrying the transactions that produced every output its transactions
+spend, put up as collateral or read as reference inputs, other than outputs produced inside the same bundle.
+
+As the maintainer of a program that builds on Singular (cardano-keri), I move to cardano-wallet-tools v0.8.0 and
+cardano-ledger-rdf v0.6.2.0 and still build Singular, because Singular pins the same releases.
+
+As an operator, `singular wallet` gives me the commands and help of `cwt` v0.8.0, unchanged, including the signer
+view and the signer's own rule overlay.
+
+```mermaid
+flowchart LR
+    R[staged registry run] -->|transactions in build order| B[bundle]
+    S[session read: transactions by id] -->|producing transactions| B
+    B -->|version 2 file| C[cwt bundle check --rules, offline]
+    B -->|vault signer| V[sign and submit]
+```
+
+## Requirements
+
+- **pinned-releases**: both cabal projects (`offchain/cabal.project`, `applications/open-datum/offchain/cabal.project`)
+  pin cardano-wallet-tools at the commit of tag v0.8.0 (19a1fe4b2c05039578baa0c8a03369e12e68c2a1) and
+  cardano-ledger-rdf (subdirectories `tx-rdf-core` and `tx-rdf-rules`) at the commit of tag v0.6.2.0
+  (cdd5808da2af25b20fb96d69fdf3a06cc5246955), each with its nix32 hash, and the comment names the release.
+- **version-2-bundles**: every bundle Singular builds, written to a file or signed from the vault, records version 2
+  and carries producers.
+- **producers-complete-and-exact**: the producers are exactly the distinct transactions, other than the bundle's own,
+  whose outputs the bundle's transactions spend, put up as collateral or read as reference inputs; each is read by its
+  id through the session's existing transaction read, and its recorded identity is its body hash. cwt's resolution of
+  the written bundle refuses nothing: no unresolved reference, no unused, repeated or mis-identified producer.
+- **unreachable-producer-refused**: when the session cannot supply a producing transaction (not held by the provider's
+  archive, or the read fails), the staged run ends with a named failure naming the transaction id; no bundle file is
+  written and no partial version 1 bundle is produced.
+- **offline-check-passes**: a bundle written by Singular's own staged-run code passes the pinned `cwt bundle check`,
+  with a rule set package, with no network; the same bundle with its producers removed is refused by the same command.
+- **wallet-tree-equal**: `singular wallet` commands and help equal those of the pinned `cwt` (the existing
+  wallet help equality and wallet page checks keep passing against v0.8.0).
+- **no-other-change**: no other behaviour changes; devnet journeys that sign through bundles pass.
+- **docs-name-the-version**: every page that names the wallet release names v0.8.0.
+
+## Rejection behaviour
+
+| situation | outcome |
+|---|---|
+| a producing transaction the provider does not hold | named failure with the transaction id; no bundle written |
+| the transaction read fails | the read failure, named; no bundle written |
+
+## Success
+
+`cwt bundle check --rules` run offline on a Singular bundle exits 0; hosted CI is green on the pull request head.
