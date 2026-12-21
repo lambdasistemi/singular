@@ -1720,7 +1720,7 @@ producersOfRun env caps run = case producerIdsOf run of
             (envSource env)
             ["bundle producers"]
             caps
-            (\view -> readProducers view ids)
+            (`readProducers` ids)
             >>= either refuse pure
   where
     refuse why =

@@ -276,11 +276,11 @@ reading = describe "the read" $ do
     it
         "refuses a transaction whose body is not the asked id's, naming the asked id"
         $ do
-            let wrong = (archived (txIdTx a) b)
+            let wrong = archived (txIdTx a) b
                 session =
                     stubSession
-                        { transactions = \asked ->
-                            pure (Right (NE.map (const (HeldByArchive wrong)) asked))
+                        { transactions =
+                            pure . Right . NE.map (const (HeldByArchive wrong))
                         }
             readProducers session [txIdTx a] >>= \case
                 Left (ProducerUnusable named _) -> named `shouldBe` txIdTx a
@@ -293,8 +293,8 @@ refusedAsInvalid tx = do
         invalid = (archived identity tx){archivedScriptValid = False}
         session =
             stubSession
-                { transactions = \asked ->
-                    pure . Right $ NE.map (const (HeldByArchive invalid)) asked
+                { transactions =
+                    pure . Right . NE.map (const (HeldByArchive invalid))
                 }
     readProducers session [identity] >>= \case
         Left refusal@(ProducerUnusable named _) -> do
