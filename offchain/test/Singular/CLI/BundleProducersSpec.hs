@@ -263,8 +263,7 @@ reading = describe "the read" $ do
         said `shouldSatisfy` (hexText (identityOf b) `isInfixOf`)
         said `shouldSatisfy` ("made no output" `isInfixOf`)
 
-    it
-        "says an invalid transaction with a collateral return made only that return" $ do
+    it "says an invalid transaction made only its collateral return" $ do
         let withReturn =
                 b
                     & bodyTxL . collateralReturnTxBodyL
