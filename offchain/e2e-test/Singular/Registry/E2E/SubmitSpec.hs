@@ -624,6 +624,7 @@ bundleOf devnet bodies =
                  ] of
                 t : ts -> t :| ts
                 [] -> error "a bundle needs a transaction"
+        , bundleProducers = Nothing
         }
 
 writeBundle :: Context -> FilePath -> Bundle -> IO FilePath

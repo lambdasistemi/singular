@@ -55,7 +55,7 @@ import System.FilePath ((</>))
 import Test.Hspec hiding (after, before, pending)
 
 import Cardano.Ledger.Address (Addr)
-import Cardano.Ledger.Api.Tx (bodyTxL)
+import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( feeTxBodyL
     , inputsTxBodyL
@@ -67,7 +67,7 @@ import Cardano.Ledger.Api.Tx.Out
     , mkBasicTxOut
     , valueTxOutL
     )
-import Cardano.Ledger.BaseTypes (Network (Testnet))
+import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (TxIx))
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
 import Cardano.Ledger.Mary.Value
@@ -76,7 +76,7 @@ import Cardano.Ledger.Mary.Value
     , MultiAsset (..)
     , PolicyID (..)
     )
-import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
 
@@ -151,9 +151,9 @@ import Singular.Registry.LedgerProvider (OutputQuery (..), Session)
 import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.PlainJson (PayloadSchema (..))
 import Singular.Registry.RawChainFixture
-    ( ChainFacts (..)
-    , advanceChain
+    ( fundOutputs
     , jumpChainTo
+    , originTransaction
     , rawChainProvider
     )
 import Singular.Registry.SessionEvidence
@@ -598,15 +598,20 @@ secondWallet rig = do
     let keyPath = rigDir rig </> "bob.skey"
     BS.writeFile keyPath (B16.encode (BC.replicate 32 'b'))
     wallet <- loadWallet (fromIntegral magic) keyPath
-    advanceChain (rigChain rig) $ \facts ->
-        facts
-            { csUTxO =
-                Map.insert
-                    (fundOutput 90)
-                    (mkBasicTxOut (walletAddr wallet) (MaryValue (Coin 500_000_000) mempty))
-                    (csUTxO facts)
-            }
+    _ <- fundOutputs (rigChain rig) 90 [bobOutput wallet]
     pure (keyPath, wallet)
+
+{- | The one output the second wallet starts with, made by a second origin
+transaction of the chain.
+-}
+bobOutput :: Wallet -> TxOut ConwayEra
+bobOutput wallet =
+    mkBasicTxOut (walletAddr wallet) (MaryValue (Coin 500_000_000) mempty)
+
+-- | Where that output is.
+bobFunding :: Wallet -> TxIn
+bobFunding wallet =
+    TxIn (txIdTx (originTransaction 90 [bobOutput wallet])) (TxIx 0)
 
 registryOf :: String -> IO (PolicyID, AssetName)
 registryOf token =
@@ -803,7 +808,8 @@ lifecycleRows = describe "from a registry to a cleanup" $ do
                 _ ->
                     expectationFailure "the registry's state is not exactly one output"
             bobOutputs <- liveAt rig (walletAddr bob)
-            map fst bobOutputs `shouldNotContain` [fundOutput 90]
+            map fst bobOutputs
+                `shouldNotContain` [bobFunding bob]
 
     it
         "returns everything to the refund address when the booker reclaims inside the window"

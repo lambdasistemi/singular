@@ -26,9 +26,11 @@ journey.
 -}
 module Singular.CLI.StateCommandSpec (spec) where
 
-import Cardano.Ledger.Api.Tx (bodyTxL, witsTxL)
+import Cardano.Crypto.Hash (hashToBytes)
+import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
-    ( inputsTxBodyL
+    ( collateralInputsTxBodyL
+    , inputsTxBodyL
     , referenceInputsTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
@@ -44,7 +46,7 @@ import Cardano.Ledger.BaseTypes
     , StrictMaybe (..)
     )
 import Cardano.Ledger.Coin (Coin (..))
-import Cardano.Ledger.Core (hashScript)
+import Cardano.Ledger.Core (extractHash, hashScript)
 import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
@@ -52,10 +54,18 @@ import Cardano.Ledger.Mary.Value
     , MultiAsset (..)
     , PolicyID (..)
     )
-import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Cardano.Wallet.Tools.Ledger.Bundle (Bundle (..), decodeBundle)
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , Producer (..)
+    , decodeBundle
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
 import Control.Concurrent
     ( newEmptyMVar
     , putMVar
@@ -92,8 +102,10 @@ import Data.ByteString.Lazy qualified as LBS (toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.Map.Strict qualified as Map (keys, singleton)
+import Data.List (sort)
+import Data.Map.Strict qualified as Map (insert, keys, singleton)
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
     ( isInfixOf
@@ -154,7 +166,9 @@ import Singular.Registry.LedgerProvider qualified as Cage
     , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
     )
 import Singular.Registry.RawChainFixture
-    ( jumpChainTo
+    ( ChainFacts (csUTxO)
+    , advanceChain
+    , jumpChainTo
     , rawChainProvider
     )
 import Singular.Registry.ServiceEvidence (serviceSource)
@@ -197,6 +211,7 @@ import Singular.Testing.FakeService
     )
 import Singular.Testing.Recorded (loadFixtureSet)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec
@@ -893,6 +908,97 @@ creationRows = describe "creating a registry" $ do
             -- nothing of the registry is on the chain
             states <- outputsFor rig (HoldingAsset (tokenOfSeed script seed))
             states `shouldSatisfy` null
+
+    it
+        "writes a version 2 bundle carrying exactly the transactions that made what its own transactions use"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, _) <- recordingEnv rig
+            let bundlePath = rigDir rig </> "offline.bundle"
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "external signer"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig bundlePath
+                    )
+            runExit r `shouldBe` ExitFailure 19
+            bytes <- BS.readFile bundlePath
+            bundle <- either (fail . show) pure (decodeBundle bytes)
+            bodies <-
+                either
+                    fail
+                    pure
+                    ( traverse
+                        (decodeTransactionEnvelope . bundleTxEnvelope)
+                        (toList (bundleTransactions bundle))
+                    )
+            let identityOf' tx =
+                    let TxId h = txIdTx tx in hashToBytes (extractHash h)
+                used tx =
+                    [ i
+                    | TxIn i _ <-
+                        toList (tx ^. bodyTxL . inputsTxBodyL)
+                            <> toList (tx ^. bodyTxL . collateralInputsTxBodyL)
+                            <> toList (tx ^. bodyTxL . referenceInputsTxBodyL)
+                    ]
+                own = map identityOf' bodies
+                expected =
+                    Set.toList
+                        ( Set.fromList
+                            [hashToBytes (extractHash h) | tx <- bodies, TxId h <- used tx]
+                            `Set.difference` Set.fromList own
+                        )
+            -- the offline check of the pinned wallet tools reads this file
+            offline <- lookupEnv "SINGULAR_BUNDLE_OFFLINE_DIR"
+            forM_ offline $ \dir ->
+                BS.writeFile (dir </> "state-create.bundle") bytes
+            fmap (sort . map producerIdentity) (bundleProducers bundle)
+                `shouldBe` Just expected
+
+    it
+        "ends a run whose producing transaction the provider does not hold, naming it, and writes no bundle"
+        $ withStateRig
+        $ \rig -> do
+            -- an output the chain has live whose transaction no block holds
+            let unheld =
+                    either
+                        error
+                        id
+                        ( parseOutRef
+                            (T.pack (replicate 64 'e') <> "#0")
+                        )
+            advanceChain (rigChain rig) $ \facts ->
+                facts
+                    { csUTxO =
+                        Map.insert
+                            unheld
+                            ( mkBasicTxOut
+                                (walletAddr (rigWallet rig))
+                                (MaryValue (Coin 2_000_000_000) mempty)
+                            )
+                            (csUTxO facts)
+                    }
+            (env, sent) <- recordingEnv rig
+            let bundlePath = rigDir rig </> "unheld.bundle"
+            r <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "external signer"
+                    ( ["--seed", T.unpack (renderOutRef unheld)]
+                        <> externalArgs rig bundlePath
+                    )
+            runExit r `shouldBe` ExitFailure 10
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            fromMaybe "" (textAt "reason" (runReceipt r))
+                `shouldSatisfy` T.isInfixOf (T.pack (replicate 64 'e'))
+            doesFileExist bundlePath `shouldReturn` False
+            sent `shouldReturn` []
 
 -- ---------------------------------------------------------
 -- Interrupted commands

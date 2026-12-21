@@ -246,7 +246,7 @@ MDLINK = re.compile(r"(?<!\!)\[[^\]]+\]\(([^)\s]+)[^)]*\)")
 RAWANCHOR = re.compile(r'<a\s+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
 # Project sites of the same account that share this site's host. Each is served by
 # its own repository, so a link to one is an external link and is fetched like one.
-SIBLING_SITES = ("/singular-demo/",)
+SIBLING_SITES = ("/singular-demo/", "/cardano-ledger-rdf/")
 SELF_GITHUB = re.compile(
     r"^/lambdasistemi/singular/(?P<kind>blob|tree)/(?P<ref>[^/]+)/(?P<rest>.+)$"
 )

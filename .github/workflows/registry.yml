@@ -385,6 +385,12 @@ jobs:
       - name: Run the off-chain suite
         working-directory: offchain
         run: nix run --quiet .#cage-tests
+      # #892: a bundle the staged run writes passes the pinned wallet tools'
+      # rule check with no network, and the same bundle without its
+      # producers is refused by the same command.
+      - name: Check a staged run's bundle offline
+        working-directory: offchain
+        run: nix build --quiet .#checks.x86_64-linux.bundle-offline-check
   lockness-provider-tests:
     name: Ledger provider adapter tests
     runs-on: nixos

@@ -38,6 +38,7 @@ import Cardano.Wallet.Tools.Wallet
     , walletVersion
     , withWalletSettings
     )
+import Cardano.Wallet.Tools.Wallet.Help (runWalletParser)
 import Cardano.Wallet.Tools.Wallet.Passphrase
     ( PassphraseChoice (..)
     , passphraseVariable
@@ -58,7 +59,6 @@ import OptEnvConf
     ( allOrNothing
     , command
     , commands
-    , runParser
     )
 import OptEnvConf.Args (parseArgs)
 import OptEnvConf.Capability (allCapabilities)
@@ -104,7 +104,7 @@ runWalletTree program environment args =
         . withArgs args
         $ do
             wallet <-
-                runParser
+                runWalletParser
                     walletVersion
                     walletSummary
                     ( commands

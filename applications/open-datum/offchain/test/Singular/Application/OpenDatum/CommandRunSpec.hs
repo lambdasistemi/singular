@@ -53,6 +53,7 @@ module Singular.Application.OpenDatum.CommandRunSpec
     , withRigOf
     ) where
 
+import Cardano.Ledger.Address (Addr)
 import Cardano.Ledger.Api.Tx (EraTx (bodyTxL), txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( EraTxBody (inputsTxBodyL, outputsTxBodyL)
@@ -110,6 +111,7 @@ import Data.List (nub, partition, sort)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
     ( delete
+    , empty
     , fromList
     , insert
     , keys
@@ -212,7 +214,7 @@ import Singular.Registry.Evidence
     , SessionId (..)
     , unverifiedVerifier
     )
-import Singular.Registry.Ledger (Coin (Coin))
+import Singular.Registry.Ledger (Coin (Coin), ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider qualified as Cage
     ( Network (Network)
     , OutputQuery (AtTxIn, HoldingPolicy)
@@ -222,8 +224,10 @@ import Singular.Registry.RawChainFixture
     ( ChainFacts (..)
     , RawChain
     , advanceChain
+    , fundOutputs
     , jumpChainTo
     , newRawChain
+    , originTransaction
     , rawChainProvider
     , recordTransaction
     )
@@ -248,7 +252,12 @@ import Singular.Registry.TxBuilder.Internal
     ( computeScriptHash
     , scriptHashBytes
     )
-import Singular.Registry.Wallet (Wallet (walletAddr), loadWallet)
+import Singular.Registry.Wallet
+    ( Wallet (walletAddr)
+    , loadWallet
+    , parseSignKey
+    , walletFromSignKey
+    )
 import Singular.State.Assemble (readOutputs)
 import Singular.State.Fold qualified as StateFold
     ( foldedRequests
@@ -1167,19 +1176,11 @@ withRigIn dir blueprintJson compose use = do
                 { csNetwork = fromIntegral magic
                 , csTip = Nothing
                 , csPParams = withSyntheticCosts preprodParams
-                , csUTxO =
-                    Map.fromList
-                        [ ( fundOutput n
-                          , mkBasicTxOut
-                                (walletAddr wallet)
-                                (MaryValue (Coin 2_000_000_000) mempty)
-                          )
-                        | n <- [1 .. 6]
-                        ]
+                , csUTxO = Map.empty
                 , csRegistered = Set.empty
                 , csNetworkTime = syntheticTime
                 }
-    advanceChain chain id
+    _ <- fundOutputs chain 0 (fundingOutputs (walletAddr wallet))
     events <- newIORef []
     answer <- newIORef Nothing
     submitted <- newIORef []
@@ -1187,13 +1188,29 @@ withRigIn dir blueprintJson compose use = do
     use
         (Rig dir chain wallet keyPath blueprint events answer submitted tracer)
 
--- | A wallet output at the start of the chain.
+-- | The outputs the chain starts with: six at the address, each of two thousand ada.
+fundingOutputs :: Addr -> [TxOut ConwayEra]
+fundingOutputs address =
+    [ mkBasicTxOut address (MaryValue (Coin 2_000_000_000) mempty)
+    | _ <- [1 .. 6 :: Int]
+    ]
+
+{- | A wallet output at the start of the chain: the one the origin transaction
+made at this place, counted from one.
+-}
 fundOutput :: Int -> TxIn
 fundOutput n =
+    TxIn
+        (txIdTx (originTransaction 0 (fundingOutputs rigAddress)))
+        (TxIx (fromIntegral n - 1))
+
+-- | The address of the rig's payment key, without reading the key file.
+rigAddress :: Addr
+rigAddress =
     either
-        (error . ("fundOutput: " <>))
-        id
-        (parseOutRef (T.pack (replicate 64 'f' <> "#" <> show n)))
+        (error . ("rigAddress: " <>))
+        (walletAddr . walletFromSignKey (fromIntegral magic))
+        (parseSignKey (B16.encode (BC.replicate 32 'w')))
 
 {- | The registry's validators as accept-all programs, each taking the
 parameters the builders apply and then the script context.
