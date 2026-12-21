@@ -1,4 +1,4 @@
-# Singular on cardano-wallet-tools v0.8.0, with version 2 bundles
+# Singular on cardano-wallet-tools v0.9.0, with version 2 bundles
 
 Issue: https://github.com/lambdasistemi/singular/issues/892
 
@@ -13,10 +13,10 @@ cannot see the outputs the transactions spend or reference, and a rule set refus
 bundle Singular writes is a version 2 bundle carrying the transactions that produced every output its transactions
 spend, put up as collateral or read as reference inputs, other than outputs produced inside the same bundle.
 
-As the maintainer of a program that builds on Singular (cardano-keri), I move to cardano-wallet-tools v0.8.0 and
-cardano-ledger-rdf v0.6.2.0 and still build Singular, because Singular pins the same releases.
+As the maintainer of a program that builds on Singular (cardano-keri), I move to cardano-wallet-tools v0.9.0 and
+cardano-ledger-rdf v0.6.3.0 and still build Singular, because Singular pins the same releases.
 
-As an operator, `singular wallet` gives me the commands and help of `cwt` v0.8.0, unchanged, including the signer
+As an operator, `singular wallet` gives me the commands and help of `cwt` v0.9.0, unchanged, including the signer
 view and the signer's own rule overlay.
 
 ```mermaid
@@ -30,9 +30,11 @@ flowchart LR
 ## Requirements
 
 - **pinned-releases**: both cabal projects (`offchain/cabal.project`, `applications/open-datum/offchain/cabal.project`)
-  pin cardano-wallet-tools at the commit of tag v0.8.0 (19a1fe4b2c05039578baa0c8a03369e12e68c2a1) and
-  cardano-ledger-rdf (subdirectories `tx-rdf-core` and `tx-rdf-rules`) at the commit of tag v0.6.2.0
-  (cdd5808da2af25b20fb96d69fdf3a06cc5246955), each with its nix32 hash, and the comment names the release.
+  pin cardano-wallet-tools at the commit of tag v0.9.0 (3d46e8b49875b3f6b4213f9e2dd5d9ad9c3a619f) and
+  cardano-ledger-rdf (subdirectories `tx-rdf-core` and `tx-rdf-rules`) at the commit of tag v0.6.3.0
+  (ef05ab1f0f034c658bf5ef206c2e38d0f9e2e463), each with its nix32 hash, and the comment names the release. The
+  issue asked for v0.8.0; v0.9.0 was released during the work and changes only the signer view and the
+  cardano-ledger-rdf pin, so the pull request targets it.
 - **version-2-bundles**: every bundle Singular builds, written to a file or signed from the vault, records version 2
   and carries producers.
 - **producers-complete-and-exact**: the producers are exactly the distinct transactions, other than the bundle's own,
@@ -45,9 +47,9 @@ flowchart LR
 - **offline-check-passes**: a bundle written by Singular's own staged-run code passes the pinned `cwt bundle check`,
   with a rule set package, with no network; the same bundle with its producers removed is refused by the same command.
 - **wallet-tree-equal**: `singular wallet` commands and help equal those of the pinned `cwt` (the existing
-  wallet help equality and wallet page checks keep passing against v0.8.0).
+  wallet help equality and wallet page checks keep passing against v0.9.0).
 - **no-other-change**: no other behaviour changes; devnet journeys that sign through bundles pass.
-- **docs-name-the-version**: every page that names the wallet release names v0.8.0.
+- **docs-name-the-version**: every page that names the wallet release names v0.9.0.
 
 ## Rejection behaviour
 

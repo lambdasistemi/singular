@@ -4,7 +4,7 @@ Issue: https://github.com/lambdasistemi/singular/issues/892
 
 ## Strategy
 
-1. Move both pins (cardano-wallet-tools v0.8.0; add cardano-ledger-rdf v0.6.2.0 `tx-rdf-core tx-rdf-rules`), with
+1. Move both pins (cardano-wallet-tools v0.9.0; add cardano-ledger-rdf v0.6.3.0 `tx-rdf-core tx-rdf-rules`), with
    whatever index-state or constraint the solver needs, and repair every compile break the new release causes.
 2. Fill `bundleProducers` where Singular builds a bundle: at the end of a staged run, read the producing
    transactions through the session's `transactions` read (added by #852) and build each producer from the
@@ -25,4 +25,4 @@ Issue: https://github.com/lambdasistemi/singular/issues/892
 ## Slices
 
 One slice, bisect-safe commits chosen by the commit owner: the pin move and compile repair must land together with
-the producers fill, because v0.8.0 does not compile without the new field.
+the producers fill, because v0.8.0 and later do not compile without the new field.
