@@ -563,6 +563,13 @@ NONCODE_CLASSES: list[dict] = [
         "the hosted no-pin-batch-measurement app",
     },
     {
+        "id": "bundle-rule-fixtures",
+        "pattern": "offchain/test/fixtures/bundle-rules/**/*.{hex,ttl}",
+        "note": "the rule set package and example transactions of the pinned "
+        "wallet tools, copied unchanged; the hosted bundle-offline-check "
+        "applies the package to a bundle Singular wrote",
+    },
+    {
         "id": "local-services-cbor-recordings",
         "pattern": "offchain/singular-ledger-provider/data/network/**/*.cbor",
         "note": "immutable network, transaction and input recordings; "
