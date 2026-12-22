@@ -392,7 +392,10 @@ with the fold into it: `Singular.CLI`, `Singular.CLI.Command`,
 `Singular.CLI.Root`, `Singular.CLI.Session`, `Singular.CLI.State`,
 `Singular.CLI.Steps`, `Singular.CLI.Trace`,
 `Singular.CLI.TrieTrace`; their sources live
-under `offchain/cli/src/Singular/CLI/`.
+under `offchain/cli/src/Singular/CLI/`. A caller that catches a `WaitFailure`
+itself says what `singular` says with `Singular.CLI.Finish.waitEnding`, which
+gives the outcome, sentence and fields as a
+`Singular.CLI.Failure.CommandFailure`.
 
 The application request commands check their admission before signing. Their
 request builders and refusals are listed under the application modules above.

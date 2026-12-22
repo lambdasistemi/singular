@@ -104,7 +104,7 @@ import Control.Exception
     , try
     , tryJust
     )
-import Control.Monad (forM_, unless, when, (>=>))
+import Control.Monad (forM_, unless, void, when, (>=>))
 import Control.Tracer (Tracer (..), traceWith)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
@@ -519,8 +519,8 @@ withSession env dir command ws body = do
                         Nothing -> caps
                         Just staged -> stagedCapabilities staged caps
                 ran <-
-                    keepingEvidence caps stagedOpt $
-                        tryJust failureOf $
+                    tryJust failureOf $
+                        classifyingStaged stagedOpt $
                             body
                                 WriteContext
                                     { wcDir = dir
@@ -533,9 +533,18 @@ withSession env dir command ws body = do
                                     , wcSource = envSource env
                                     , wcStaged = stagedOpt
                                     }
-                named <- submissionsOf dir before
+                -- a staged run has sent nothing and uses no submissions: one
+                -- that failed does not reread the journal, so a fault reading
+                -- it cannot replace its refusal
+                named <-
+                    maybe (submissionsOf dir before) (const (pure Null)) stagedOpt
                 case (ran, stagedOpt) of
                     (Right (Object o), Just staged) -> do
+                        -- Read before anything is signed, sent or written as a
+                        -- bundle: a journal that cannot be read refuses here,
+                        -- since the bundle's waiting lines could not be read
+                        -- back.
+                        void (readJournal dir)
                         finished <-
                             tryJust failureOf (endStagedRun env settings caps magic o staged)
                         evidence <- sessionReceipts caps
@@ -591,30 +600,22 @@ withSession env dir command ws body = do
 
 {- | A staged command whose body stops on a failure no command classified, a
 provider's refusal among them, ends as the client refusal its receipt already
-names for such a failure, with the reason it already gives, and now also carries
-the session evidence its capabilities recorded up to the failure. A failure the
-body classified itself is the caller's own, and a wait that gave up and an
-asynchronous exception pass unchanged. A command that signs for itself keeps its
-receipt as it was.
+names for such a failure, with the reason it already gives: it then takes the
+path of every refusal of a staged run. A failure the body classified itself is
+the caller's own, and a wait that gave up and an asynchronous exception pass
+unchanged. A command that signs for itself keeps its receipt as it was.
 -}
-keepingEvidence
-    :: Capabilities Cage.NoWitness IO
-    -> Maybe StagedRun
-    -> IO a
-    -> IO a
-keepingEvidence _ Nothing act = act
-keepingEvidence caps (Just _) act = catchJust unclassified act $ \(reported, inner) -> do
-    evidence <- sessionReceipts caps
+classifyingStaged :: Maybe StagedRun -> IO a -> IO a
+classifyingStaged Nothing act = act
+classifyingStaged (Just _) act = catchJust unclassified act $ \(reported, inner) ->
     throwIO . markedLike reported . toException $
-        CommandFailure
-            ClientRefusal
-            (show inner)
-            [("sessionEvidence", evidence)]
+        CommandFailure ClientRefusal (show inner) []
   where
     unclassified e
         | isJust (fromException inner :: Maybe WaitFailure) = Nothing
         | isJust (fromException e :: Maybe SomeAsyncException) = Nothing
         | isJust (fromException inner :: Maybe SomeAsyncException) = Nothing
+        | isJust (fromException inner :: Maybe CommandFailure) = Nothing
         | otherwise = Just (reported, inner)
       where
         (reported, inner) = reportedOf e
@@ -897,14 +898,13 @@ stagedCapabilities staged caps =
                     (ErrorCall "the submission capability is never called in a staged run")
             }
 
-{- | A staged run's failure as its receipt states it. Nothing a staged run
-builds is signed, sent or confirmed, but the command's own account of a
-stop is written for the key-file path, where every built body has landed by
-then ("the preparation … stands confirmed", "the reject confirmed but …").
-So once a body is staged that account is replaced by one that claims nothing
-landed, the staged bodies are listed as staged, and the account's structured
-fields (amounts, allowances) are kept. Before anything is staged the account
-stands as written. Never a submissions field: nothing was submitted.
+{- | A staged run's failure as its receipt states it. Once a body is staged
+the receipt says that nothing built was signed, sent or confirmed, then the
+command's own reason, lists the staged bodies and keeps the failure's
+structured fields (amounts, allowances). An account that speaks of a step
+having landed words itself differently in a staged run ('wcStaged'), where
+it is written: no reason is rewritten here. Before anything is staged the
+failure stands as written. Never a submissions field: nothing was submitted.
 -}
 stagedFailure
     :: Text
@@ -922,7 +922,8 @@ stagedFailure command stagedSoFar c why fields = case stagedSoFar of
                 <> " stopped after staging "
                 <> show (length stagedSoFar)
                 <> " unsigned transaction(s), before its bundle was written: none was"
-                <> " signed, sent or confirmed, and no bundle file was written"
+                <> " signed, sent or confirmed, and no bundle file was written: "
+                <> why
             )
             (kept <> [("staged", toJSON (map stagedEntry stagedSoFar))])
   where

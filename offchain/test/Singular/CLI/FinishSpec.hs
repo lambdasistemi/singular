@@ -69,9 +69,10 @@ import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (FileMode)
 import Test.Hspec
 
-import Singular.CLI.Finish (finish, finishNaming)
+import Singular.CLI.Failure (CommandFailure (..))
+import Singular.CLI.Finish (finish, finishNaming, waitEnding)
 import Singular.CLI.Live (receipt)
-import Singular.CLI.Receipt (OutcomeClass (..))
+import Singular.CLI.Receipt (OutcomeClass (..), exitCodeOf)
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
 import Singular.Testing.Transactions (signedTransaction)
@@ -378,6 +379,35 @@ spec = describe "the receipt of a finished command" $ do
                     $ \dir -> do
                         observed <- awayFromATerminalFor naming dir (throwIO failure)
                         waitVerdict said observed `shouldBe` Right ()
+        forM_ (zip waits waitSentences) $
+            \((label, failure, _), (stage, sentence)) ->
+                it ("is what waitEnding says of " <> label) $
+                    withSystemTempDirectory "wait" $
+                        \dir -> do
+                            (code, out, _, _) <-
+                                awayFromATerminalFor True dir (throwIO failure)
+                            let CommandFailure outcome why fields = waitEnding failure
+                            why `shouldBe` sentence
+                            outcome `shouldBe` Timeout
+                            code `shouldBe` ExitFailure 13
+                            code `shouldBe` exitCodeOf outcome
+                            map fst fields
+                                `shouldBe` [ "transaction"
+                                           , "stage"
+                                           , "waited-seconds"
+                                           , "bound-seconds"
+                                           ]
+                            lookup "stage" fields `shouldBe` Just (toJSON stage)
+                            out
+                                `shouldBe` BL.toStrict
+                                    ( encodePretty
+                                        ( receipt
+                                            "registry register"
+                                            outcome
+                                            (("reason", toJSON (T.pack why)) : fields)
+                                        )
+                                        <> "\n"
+                                    )
         it
             "at a terminal: the summary names the outcome and the reason, and no backtrace"
             $ withSystemTempDirectory "finish"
@@ -494,6 +524,38 @@ waits =
             30
             Nothing
         , "did not reach the indexer"
+        )
+    ]
+
+{- | The stage and the whole sentence of each wait of 'waits', in its order,
+written here: a change made alike to the receipt and to what is exported is
+seen.
+-}
+waitSentences :: [(String, String)]
+waitSentences =
+    [
+        ( "session-confirmation"
+        , "transaction "
+            <> thatTransaction
+            <> " was accepted by the node, and no block took it before its validity window closed; it is not on the chain and nothing was spent by it: run the command again; a transaction of the same command that landed earlier stays landed"
+        )
+    ,
+        ( "session-confirmation"
+        , "transaction "
+            <> thatTransaction
+            <> " was accepted by the node; after 122 s the chain showed neither it nor the end of its validity window, so it may still land: look for it on the chain before running the command again"
+        )
+    ,
+        ( "submission"
+        , "the node gave no answer for transaction "
+            <> thatTransaction
+            <> " within 300 s; it may or may not have been accepted: look for it on the chain before running the command again"
+        )
+    ,
+        ( "indexed-confirmation"
+        , "the node accepted transaction "
+            <> thatTransaction
+            <> ", but its first output did not reach the indexer within 30 s: look for it on the chain before running the command again"
         )
     ]
 
