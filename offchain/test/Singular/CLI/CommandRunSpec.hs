@@ -37,6 +37,7 @@ module Singular.CLI.CommandRunSpec
     , standInScript
     , tokenArgs
     , externalArgs
+    , commandLine
     , outcomeOf
     , textAt
     , valueAt

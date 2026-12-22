@@ -27,10 +27,14 @@ journey.
 module Singular.CLI.StateCommandSpec (spec) where
 
 import Cardano.Crypto.Hash (hashToBytes)
-import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx, witsTxL)
+import Cardano.Ledger.Api.PParams (ppMaxTxExUnitsL, ppMaxTxSizeL)
+import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
+    , feeTxBodyL
     , inputsTxBodyL
+    , mkBasicTxBody
+    , outputsTxBodyL
     , referenceInputsTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
@@ -54,7 +58,9 @@ import Cardano.Ledger.Mary.Value
     , MultiAsset (..)
     , PolicyID (..)
     )
+import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
+import Cardano.Ledger.Val ((<->))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
@@ -73,6 +79,7 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
+import Control.Exception (IOException, bracket, try)
 import Control.Monad (forM_, void, when)
 import Control.Tracer (Tracer (..))
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
@@ -92,7 +99,9 @@ import Data.ByteArray.Encoding qualified as Encoding
 import Data.ByteString qualified as BS
     ( ByteString
     , concat
+    , hGetSome
     , isInfixOf
+    , null
     , readFile
     , replicate
     , writeFile
@@ -105,23 +114,30 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map (insert, keys, singleton)
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
     ( isInfixOf
     , isPrefixOf
     , pack
+    , splitOn
     , unpack
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
 import Singular.CLI (runHosted)
-import Singular.CLI.Command (CLIError (..), parseCommand)
+import Singular.CLI.Command
+    ( CLIError (..)
+    , WriteSettings (..)
+    , parseCommand
+    )
 import Singular.CLI.CommandRunSpec
     ( Rig (..)
     , Run (..)
     , capabilities
     , captured
+    , commandLine
     , elementsAt
     , envOf
     , evidenceOf
@@ -140,11 +156,19 @@ import Singular.CLI.CommandRunSpec
     , valueAt
     , withRigOf
     )
+import Singular.CLI.Failure (CommandFailure (..))
+import Singular.CLI.FlagGroup (Signer (..))
 import Singular.CLI.ManagedState (managedDir, walletPartition)
-import Singular.CLI.Receipt (JournalEntry (..), readJournal)
+import Singular.CLI.Promise (Promise (..))
+import Singular.CLI.Receipt
+    ( JournalEntry (..)
+    , OutcomeClass (Partial)
+    , readJournal
+    )
 import Singular.CLI.Registry (registryFields)
-import Singular.CLI.Session (Env (..), serviceEnv, txIdHex)
+import Singular.CLI.Session (Env (..), serviceEnv, txIdHex, withWrite)
 import Singular.CLI.State (neutralHost)
+import Singular.CLI.Steps (observeOutput, sendStep)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
 import Singular.Registry.Blueprint (loadBlueprint)
@@ -158,15 +182,18 @@ import Singular.Registry.Evidence
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider
     ( OutputQuery (..)
+    , ReadFailure (..)
     , Session
+    , WithheldText (..)
     )
 import Singular.Registry.LedgerProvider qualified as Cage
     ( LedgerProvider (acquire)
-    , Session (outputs)
+    , Session (outputs, protocolParameters)
     , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
     )
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
-    ( ChainFacts (csUTxO)
+    ( ChainFacts (csPParams, csUTxO)
     , advanceChain
     , jumpChainTo
     , rawChainProvider
@@ -214,6 +241,9 @@ import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
+import System.IO (hClose, hFlush, stdout)
+import System.Posix.IO (closeFd, dup, dupTo, fdToHandle, stdOutput)
+import System.Posix.Terminal (openPseudoTerminal)
 import Test.Hspec
     ( Spec
     , describe
@@ -234,6 +264,7 @@ spec = describe "singular registry create" $ do
     creationRows
     interruptionRows
     evidenceRows
+    stagedRefusalRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -999,6 +1030,338 @@ creationRows = describe "creating a registry" $ do
                 `shouldSatisfy` T.isInfixOf (T.pack (replicate 64 'e'))
             doesFileExist bundlePath `shouldReturn` False
             sent `shouldReturn` []
+
+-- ---------------------------------------------------------
+-- A staged run that refuses after staging
+-- ---------------------------------------------------------
+
+{- | What a staged run adds to a refusal: nothing it built was signed, sent
+or confirmed.
+-}
+nothingLanded :: Text
+nothingLanded = "none was signed, sent or confirmed"
+
+{- | A rig whose protocol allows a script almost no execution units: the
+publications, which run no script, build, and the creation that follows
+them does not.
+-}
+withTightUnits :: (Rig -> IO a) -> IO a
+withTightUnits use = withStateRig $ \rig -> do
+    advanceChain (rigChain rig) $ \facts ->
+        facts
+            { csPParams =
+                csPParams facts & ppMaxTxExUnitsL .~ ExUnits 1 1
+            }
+    use rig
+
+-- | The reason the command itself gives, without what a key-file run sent.
+ownReason :: Aeson.Value -> Text
+ownReason printed = case T.splitOn "nothing is resubmitted: " why of
+    [_, own] -> own
+    _ -> why
+  where
+    why = fromMaybe "" (textAt "reason" printed)
+
+-- | A state create of its first spare seed, signing with the rig's key file.
+keyFileCreate :: Rig -> IO Run
+keyFileCreate rig = do
+    seed : _ <- spareSeeds rig
+    (env, _) <- recordingEnv rig
+    runState
+        rig
+        env
+        "alice"
+        "key file"
+        ["--seed", T.unpack (renderOutRef seed)]
+
+-- | The same create for a signer elsewhere, writing this bundle.
+stagedCreate :: Rig -> FilePath -> IO Run
+stagedCreate rig bundlePath = do
+    seed : _ <- spareSeeds rig
+    (env, _) <- recordingEnv rig
+    runState
+        rig
+        env
+        "bob"
+        "staged"
+        ( ["--seed", T.unpack (renderOutRef seed)]
+            <> externalArgs rig bundlePath
+        )
+
+-- | How many bodies a staged receipt lists as staged.
+stagedCount :: Aeson.Value -> Maybe Int
+stagedCount = fmap length . elementsAt "staged"
+
+{- | What the command prints when its standard output is a terminal: the
+summary lines, never the receipt.
+-}
+atTerminal :: IO a -> IO (a, BS.ByteString)
+atTerminal act = do
+    (master, slave) <- openPseudoTerminal
+    result <-
+        bracket
+            (hFlush stdout >> dup stdOutput)
+            ( \saved -> do
+                hFlush stdout
+                _ <- dupTo saved stdOutput
+                closeFd saved
+                closeFd slave
+            )
+            (\_ -> dupTo slave stdOutput >> act)
+    handle <- fdToHandle master
+    let drain seen =
+            try @IOException (BS.hGetSome handle 4096) >>= \case
+                Right chunk
+                    | not (BS.null chunk) -> drain (seen <> chunk)
+                _ -> pure seen
+    printed <- drain mempty
+    hClose handle
+    pure (result, printed)
+
+-- | Text only the provider wrote, in a refusal it answers after a body is staged.
+stagedMarker :: BS.ByteString
+stagedMarker = "SYNTHETIC-BODY-MARKER-STAGED-5e1f20"
+
+{- | An environment whose provider refuses the protocol parameters, in words
+of its own, once the run has staged a body.
+-}
+refusingParametersOnceStaged :: Rig -> IO (Env, IO [ConwayTx])
+refusingParametersOnceStaged rig = do
+    armed <- newIORef False
+    (env, sent) <- recordingEnv rig
+    let noting = Tracer $ \case
+            Trace.Trace _ (Trace.How (Trace.Staged _ _)) ->
+                modifyIORef' armed (const True)
+            _ -> pure ()
+        refusing session =
+            session
+                { Cage.protocolParameters = do
+                    refused <- readIORef armed
+                    if refused
+                        then
+                            pure . Left . ProviderUnavailable . WithheldText $
+                                TE.decodeUtf8 stagedMarker
+                        else Cage.protocolParameters session
+                }
+        wrapped caps =
+            let (network, provider) = capReads caps
+            in  caps
+                    { capReads =
+                        ( network
+                        , provider
+                            { Cage.acquire = \requested action ->
+                                Cage.acquire provider requested (action . refusing)
+                            }
+                        )
+                    }
+    pure
+        ( env
+            { envTracer = envTracer env <> noting
+            , envWrites = \settings k ->
+                envWrites env settings (k . wrapped)
+            }
+        , sent
+        )
+
+{- | A rig whose wallet holds two small ADA-only outputs: enough to build
+the publication, not the creation after it. The first is the seed.
+-}
+withLowFunds :: (Rig -> TxIn -> IO a) -> IO a
+withLowFunds use = withStateRig $ \rig -> do
+    let owner = walletAddr (rigWallet rig)
+        holding coin = mkBasicTxOut owner (MaryValue (Coin coin) mempty)
+        reference index =
+            either error id $
+                parseOutRef (T.pack (replicate 64 'e') <> "#" <> index)
+    advanceChain (rigChain rig) $ \facts ->
+        facts
+            { csUTxO =
+                Map.insert
+                    (reference "1")
+                    (holding 3_000_000)
+                    (Map.singleton (reference "0") (holding 2_000_000))
+            }
+    use rig (reference "0")
+
+-- | A state create spending this seed, with these signer settings.
+createSpending :: Rig -> TxIn -> [String] -> IO Run
+createSpending rig seed signer = do
+    (env, _) <- recordingEnv rig
+    runState
+        rig
+        env
+        "bob"
+        "low funds"
+        (["--seed", T.unpack (renderOutRef seed)] <> signer)
+
+-- | The trace's refusal lines.
+refusalLines :: Run -> [BS.ByteString]
+refusalLines r =
+    [ line
+    | line <- map renderJsonLine (runEvents r)
+    , "\"refused\"" `BS.isInfixOf` line
+    ]
+
+stagedRefusalRows :: Spec
+stagedRefusalRows = describe "a staged run that refuses after staging" $ do
+    it
+        "gives the command's reason in the receipt, with the key-file run's class, and claims nothing landed"
+        $ withTightUnits
+        $ \rig -> withTightUnits $ \other -> do
+            signed <- keyFileCreate other
+            let bundlePath = rigDir rig </> "tight.bundle"
+            staged <- stagedCreate rig bundlePath
+            let why = fromMaybe "" (textAt "reason" (runReceipt staged))
+            stagedCount (runReceipt staged) `shouldBe` Just 1
+            why `shouldSatisfy` T.isInfixOf (ownReason (runReceipt signed))
+            why `shouldSatisfy` T.isInfixOf nothingLanded
+            outcomeOf (runReceipt staged) `shouldBe` Just "client-refusal"
+            runExit staged `shouldBe` ExitFailure 10
+            valueAt "submissions" (runReceipt staged) `shouldBe` Nothing
+            valueAt "submitted" (runReceipt staged) `shouldBe` Nothing
+            doesFileExist bundlePath `shouldReturn` False
+    it "says the command's reason on a terminal" $
+        withTightUnits $
+            \rig -> withTightUnits $ \other -> do
+                signed <- keyFileCreate other
+                seed : _ <- spareSeeds rig
+                (env, _) <- recordingEnv rig
+                command <-
+                    either (fail . show) pure $
+                        parseCommand
+                            ( commandLine
+                                rig
+                                "bob"
+                                ( ["registry", "create"]
+                                    <> policyArgs
+                                    <> ["--seed", T.unpack (renderOutRef seed)]
+                                    <> externalArgs rig (rigDir rig </> "tty.bundle")
+                                    <> ["--receipt", rigDir rig </> "tty.json"]
+                                )
+                            )
+                (code, printed) <-
+                    atTerminal (runHosted standInHost "singular" env command)
+                code `shouldBe` ExitFailure 10
+                let shown = TE.decodeUtf8 printed
+                shown `shouldSatisfy` T.isInfixOf "reason: "
+                shown `shouldSatisfy` T.isInfixOf (ownReason (runReceipt signed))
+                shown `shouldSatisfy` T.isInfixOf nothingLanded
+    it
+        "keeps the reason when the payer cannot fund the step after the staged publication"
+        $ withLowFunds
+        $ \rig spend -> withLowFunds $ \other spendOther -> do
+            signed <- createSpending other spendOther []
+            staged <-
+                createSpending
+                    rig
+                    spend
+                    (externalArgs rig (rigDir rig </> "low.bundle"))
+            let why = fromMaybe "" (textAt "reason" (runReceipt staged))
+            stagedCount (runReceipt staged) `shouldBe` Just 1
+            why `shouldSatisfy` T.isInfixOf (ownReason (runReceipt signed))
+            why `shouldSatisfy` T.isInfixOf nothingLanded
+            outcomeOf (runReceipt staged) `shouldBe` Just "client-refusal"
+    -- The account of this failure is written for the key-file path, where
+    -- the step it names has been confirmed by the time it is read back.
+    it
+        "keeps the reason of a read-back failure and not its claim that the step confirmed"
+        $ withStateRig
+        $ \rig -> do
+            (env, sent) <- recordingEnv rig
+            (input, held) : _ <- readWallet rig
+            let owner = walletAddr (rigWallet rig)
+                fee = Coin 1_000_000
+                body =
+                    mkBasicTxBody
+                        & inputsTxBodyL .~ Set.singleton input
+                        & outputsTxBodyL
+                            .~ StrictSeq.singleton
+                                (mkBasicTxOut owner ((held ^. valueTxOutL) <-> inject fee))
+                        & feeTxBodyL .~ fee
+                settings =
+                    WriteSettings
+                        { writeProvider =
+                            ProviderSettings "http://fixture.invalid" 42 Nothing Nothing
+                        , writeSigner =
+                            SignerExternal
+                                (T.pack (bech32Address owner))
+                                (rigDir rig </> "probe.bundle")
+                        , writeConfirmTimeout = Nothing
+                        }
+                absent = HoldsToken applicationPolicy (AssetName "absent")
+            stopped <-
+                try $
+                    withWrite env (rigDir rig </> "probe") "probe" settings $ \wc -> do
+                        (confirmed, ()) <-
+                            sendStep wc "probe" ["wallet"] (const absent) $ \_ ->
+                                pure (mkBasicTx body, ())
+                        _ <- observeOutput wc "probe" confirmed 0 absent
+                        pure Aeson.Null
+            case stopped of
+                Right printed -> expectationFailure ("not refused: " <> show printed)
+                Left (CommandFailure c why fields) -> do
+                    c `shouldBe` Partial
+                    why `shouldContain` "output 0"
+                    why `shouldContain` "live as built"
+                    why `shouldNotContain` "confirmed but"
+                    why `shouldContain` T.unpack nothingLanded
+                    map fst fields `shouldContain` ["staged"]
+            sent `shouldReturn` []
+    it
+        "says what the provider refused and carries none of the text it wrote, on every surface"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, sent) <- refusingParametersOnceStaged rig
+            staged <-
+                runState
+                    rig
+                    env
+                    "bob"
+                    "withheld"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "withheld.bundle")
+                    )
+            let printed = LBS.toStrict (Aeson.encode (runReceipt staged))
+                reason = fromMaybe "" (textAt "reason" (runReceipt staged))
+            printed `shouldNotSatisfy` BS.isInfixOf stagedMarker
+            forM_ (runEvents staged) $ \event ->
+                renderJsonLine event
+                    `shouldNotSatisfy` BS.isInfixOf stagedMarker
+            reason `shouldSatisfy` T.isInfixOf withheldRefusal
+            stagedCount (runReceipt staged) `shouldBe` Just 1
+            reason `shouldSatisfy` T.isInfixOf nothingLanded
+            sent `shouldReturn` []
+    -- A standing assertion, not one seen red: the trace carries a refusal's
+    -- kind and never its reason text.
+    it
+        "writes the key-file run's refusal line in the trace, and no line says a staged body landed"
+        $ withTightUnits
+        $ \rig -> withTightUnits $ \other -> do
+            signed <- keyFileCreate other
+            staged <- stagedCreate rig (rigDir rig </> "trace.bundle")
+            refusalLines staged `shouldSatisfy` ((== 1) . length)
+            refusalLines staged `shouldBe` refusalLines signed
+            forM_ (runEvents staged) $ \event ->
+                forM_ ["tx-signed", "tx-submitted", "tx-confirmed"] $ \name ->
+                    renderJsonLine event
+                        `shouldNotSatisfy` BS.isInfixOf name
+    -- A standing assertion: before anything is staged the reason is untouched.
+    it "leaves a refusal before anything is staged as the key-file run's" $
+        withStateRig $
+            \rig -> withStateRig $ \other -> do
+                forM_ [rig, other] $ \each ->
+                    advanceChain (rigChain each) $ \facts ->
+                        facts
+                            { csPParams = csPParams facts & ppMaxTxSizeL .~ 100
+                            }
+                signed <- keyFileCreate other
+                staged <- stagedCreate rig (rigDir rig </> "first.bundle")
+                textAt "reason" (runReceipt staged)
+                    `shouldBe` textAt "reason" (runReceipt signed)
+                textAt "reason" (runReceipt staged) `shouldSatisfy` (/= Nothing)
+                valueAt "staged" (runReceipt staged) `shouldBe` Nothing
+                runExit staged `shouldBe` runExit signed
 
 -- ---------------------------------------------------------
 -- Interrupted commands
