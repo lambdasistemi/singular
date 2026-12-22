@@ -235,16 +235,22 @@ c9target="$work/c9-substitution-across-functions/offchain/cli/src/Singular/CLI/S
 plant_target c9-substitution-across-functions offchain/cli/src/Singular/CLI/Session.hs
 cp "$c9target" "$c9target.plant" && rm "$c9target" && mv "$c9target.plant" "$c9target"
 sed -i 's/connected <- newIORef False/connected <- pure False/' "$c9target"
-# Insert the new site inside submitBuiltIn's body (line 607 is its header).
-sed -i '607a\    _orphanExtra <- newIORef ()' "$c9target"
+# Insert the new site as the first line of submitBuiltIn's body, found by its
+# equation: a line number drifts into another function as the file changes.
+sed -i '/^submitBuiltIn .* = do$/a\    _orphanExtra <- newIORef ()' "$c9target"
+if ! grep -q 'connected <- pure False' "$c9target" \
+  || ! grep -A1 '^submitBuiltIn .* = do$' "$c9target" | grep -q '_orphanExtra <- newIORef ()'; then
+  echo "controls: SETUP FAILURE — c9 did not move the site between the two functions" >&2
+  exit 1
+fi
 if ! grep -q '^import Data.IORef' "$c9target"; then
   echo "controls: SETUP FAILURE — c9 broke the planted file's imports" >&2
   exit 1
 fi
 expect_reject c9-substitution-across-functions \
   "io-ownership-sites" \
-  "Session.hs" \
-  "newIORef"
+  "Session.hs withSession newIORef" \
+  "Session.hs submitBuiltIn newIORef"
 
 if ((failures > 0)); then
   echo "controls: FAILED — $failures control(s) did not produce their intended outcome" >&2
