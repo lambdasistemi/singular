@@ -395,11 +395,10 @@ the chain for up to 600 seconds, and tries again when a read fails.
   chain, and the command could not then find them all landed, or could not record
   the outcome in its journal.
 
-A later write that uses the same wallet's journal settles the bundle first: it
-stops with status 19 when it finds it still pending, and with status 12 when it
-cannot check. Signing a bundle refuses a mainnet signer address in a test
-network's bundle, or the reverse, and submitting one refuses the same witness
-given twice.
+A later write that uses the same wallet's journal settles the bundle first, and
+stops with status 19 when it finds it still pending. Signing a bundle refuses a
+mainnet signer address in a test network's bundle, or the reverse, and
+submitting one refuses the same witness given twice.
 
 ### A refusal after something was staged
 
