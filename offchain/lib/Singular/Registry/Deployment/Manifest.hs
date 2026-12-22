@@ -67,6 +67,7 @@ import Cardano.Ledger.Address (Addr, serialiseAddr)
 import Cardano.Ledger.Api.Tx.In (TxId (..), TxIn (..))
 import Cardano.Ledger.BaseTypes (TxIx (..))
 import Cardano.Ledger.Hashes (extractHash, unsafeMakeSafeHash)
+import Singular.Registry.ProviderAddress (shownWord)
 
 -- ---------------------------------------------------------
 -- The manifest
@@ -206,7 +207,7 @@ parseOutRef t = case T.splitOn "#" t of
     [idT, ixT] -> do
         raw <- case B16.decode (BC.pack (T.unpack idT)) of
             Right b -> Right b
-            Left _ -> Left ("transaction id is not hex: " <> T.unpack idT)
+            Left _ -> Left ("transaction id is not hex: " <> repeated idT)
         h <- case hashFromBytes raw of
             Just h -> Right h
             Nothing ->
@@ -216,9 +217,11 @@ parseOutRef t = case T.splitOn "#" t of
                     )
         ix <- case readMaybe (T.unpack ixT) :: Maybe Word16 of
             Just n -> Right n
-            Nothing -> Left ("output index is not a number: " <> T.unpack ixT)
+            Nothing -> Left ("output index is not a number: " <> repeated ixT)
         Right (TxIn (TxId (unsafeMakeSafeHash h)) (TxIx ix))
-    _ -> Left ("not a txid#index output reference: " <> T.unpack t)
+    _ -> Left ("not a txid#index output reference: " <> repeated t)
+  where
+    repeated = shownWord . T.unpack
 
 -- ---------------------------------------------------------
 -- Small helpers

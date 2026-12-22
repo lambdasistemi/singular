@@ -29,19 +29,25 @@ import Network.URI
     )
 import Text.Read (readMaybe)
 
--- | A provider's address. 'show' gives 'shownAddress', never the text given.
-data ProviderAddress = ProviderAddress
-    { addressAsGiven :: String
-    {- ^ the address exactly as given, secrets included: only what hands the
-    address to the wallet library or to the provider's library reads it
-    -}
-    , shownAddress :: String
-    -- ^ the address as given without user, password, query and fragment
-    }
+{- | A provider's address: the text as given, then the text to show. 'show'
+gives 'shownAddress', never the text given. Neither is a record field, so no
+module that imports the type can change one of them.
+-}
+data ProviderAddress = ProviderAddress String String
     deriving stock (Eq)
 
 instance Show ProviderAddress where
     showsPrec d = showsPrec d . shownAddress
+
+{- | The address exactly as given, secrets included: only what hands the
+address to the wallet library or to the provider's library reads it.
+-}
+addressAsGiven :: ProviderAddress -> String
+addressAsGiven (ProviderAddress given _) = given
+
+-- | The address as given without user, password, query and fragment.
+shownAddress :: ProviderAddress -> String
+shownAddress (ProviderAddress _ shown) = shown
 
 {- | Read an http or https address. 'Nothing' for a text the provider's HTTP
 client would not take, and for one with an @\@@ left after its host: a
@@ -70,12 +76,12 @@ providerAddress given = do
     if '@' `elem` rest
         then Nothing
         else
-            Just
-                ProviderAddress
-                    { addressAsGiven = given
-                    , shownAddress =
-                        scheme <> "://" <> host <> takeWhile (`notElem` queryStarts) rest
-                    }
+            Just $
+                ProviderAddress given $
+                    scheme
+                        <> "://"
+                        <> host
+                        <> takeWhile (`notElem` queryStarts) rest
 
 {- | A word of a command line as a refusal may repeat it. A word that reads
 as an address is repeated without its secret parts, or not at all when they

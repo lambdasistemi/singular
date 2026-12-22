@@ -24,6 +24,7 @@ import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.ProviderAddress
     ( notAnAddress
     , providerAddress
+    , shownWord
     )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Terminal (withWrites)
@@ -55,10 +56,13 @@ runnerSettings args environment = do
         Just _ -> Left "obsolete provider setting: SINGULAR_NODE_SOCKET"
         Nothing -> pure ()
     url <- required "--koios-url" "SINGULAR_KOIOS_URL"
+    urlSetting <-
+        maybe "SINGULAR_KOIOS_URL" (const "--koios-url")
+            <$> named "--koios-url" args
     magicText <- required "--network-magic" "SINGULAR_NETWORK_MAGIC"
     magic <-
         maybe
-            (Left ("network magic is not a number: " <> magicText))
+            (Left ("network magic is not a number: " <> shownWord magicText))
             Right
             (readMaybe magicText :: Maybe Word32)
     Control.Monad.when (magic == 764824073) $
@@ -68,7 +72,7 @@ runnerSettings args environment = do
     time <- selected "--network-time" "SINGULAR_NETWORK_TIME"
     address <-
         maybe
-            (Left ("--koios-url " <> notAnAddress))
+            (Left (urlSetting <> " " <> notAnAddress))
             Right
             (providerAddress url)
     pure (RunnerSettings (ProviderSettings address magic token time) key)

@@ -173,7 +173,16 @@ typed.
 -}
 keptAsTyped :: [String]
 keptAsTyped =
-    []
+    [ "--blueprint"
+    , "--bundle"
+    , "--koios-token-file"
+    , "--network-time"
+    , "--payload"
+    , "--receipt"
+    , "--signing-key"
+    , "--state-dir"
+    , "--trace-to"
+    ]
 
 {- | The accepted lines, one for each arrangement of command words and flags:
 the values they were recorded with do not matter to where a word is placed.

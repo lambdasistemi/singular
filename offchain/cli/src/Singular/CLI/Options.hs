@@ -334,14 +334,33 @@ data Raw = Raw
     { rawWords :: [String]
     , rawFlags :: [(String, Maybe String)]
     }
-    deriving stock (Eq, Show)
+    deriving stock (Eq)
 
--- | A token the program cannot take, named for the refusal that reports it.
+{- | Each word, flag and value as a refusal would repeat it, so showing a line
+that held a provider address gives no secret part of it.
+-}
+instance Show Raw where
+    showsPrec d (Raw ws fs) =
+        showParen (d > 10) $
+            showString "Raw {rawWords = "
+                . shows (map shownWord ws)
+                . showString ", rawFlags = "
+                . shows
+                    [(shownWord name, shownWord <$> value) | (name, value) <- fs]
+                . showChar '}'
+
+{- | A token the program cannot take, named for the refusal that reports it.
+An unknown one is kept as 'shownWord' repeats it.
+-}
 data Refusal
     = Removed String
     | NeedsValue String
     | UnknownFlag String
     deriving stock (Eq, Show)
+
+-- | The refusal of a token no flag is read from, as it may be repeated.
+unknown :: String -> Refusal
+unknown = UnknownFlag . shownWord
 
 -- | Say a refusal in a binary's own refusal type.
 refusalAs
@@ -356,7 +375,7 @@ refusalAs
 refusalAs removed bad program = \case
     Removed name -> removed name
     NeedsValue name -> bad name "needs a value"
-    UnknownFlag name -> bad (shownWord name) ("is not a flag " <> program <> " reads")
+    UnknownFlag name -> bad name ("is not a flag " <> program <> " reads")
 
 {- | Read a command line over the flags a program accepts. A word is any
 token that is not a flag it accepts, so a word that looks like a flag is
@@ -378,7 +397,7 @@ readLine accepted args = unsafePerformIO $ do
     pure $ case result of
         Right (ws, fs) -> classify accepted ws (map unmark' fs)
         Left errors -> case leftovers (NE.toList errors) of
-            (w : _) -> Left (UnknownFlag (takeWhile (/= '=') w))
+            (w : _) -> Left (unknown (takeWhile (/= '=') w))
             [] -> Left (UnknownFlag "")
   where
     known = acceptedValued accepted
@@ -473,7 +492,7 @@ classify accepted ws fs = go ws []
             && name /= "--json" =
             Right [(name, Nothing)]
         | name `elem` acceptedValued accepted = Left (NeedsValue name)
-        | otherwise = Left (UnknownFlag name)
+        | otherwise = Left (unknown name)
       where
         name = takeWhile (/= '=') token
 

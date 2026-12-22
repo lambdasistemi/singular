@@ -393,6 +393,10 @@ harness=(--koios-url "$unparsed" --network-time times --network-magic 42
   --output-directory out)
 run refusals.spares "$R" spares "${harness[@]}"
 hides "--koios-url $refused"
+run refusals.magic "$R" spares --koios-url http://host.invalid --network-time times \
+  --network-magic "$unparsed" --signing-key payment.skey --blueprint "$BP" \
+  --state-token "$token"
+hides "--network-magic is not a number"
 run refusals.evaluate-batch "$R" evaluate-batch "${harness[@]}"
 hides "--koios-url $refused"
 
@@ -549,21 +553,22 @@ as_sent token 'GET /PATHMARK/api/v1/genesis authorization=Bearer BEARERTOKEN'
 # --- the address as given has two readers in the code that ships: the adapter
 # that configures the provider's library, and the mounted wallet's variables
 raw_readers() {
-  (cd "$1" && grep -rlw addressAsGiven --include='*.hs' \
+  (cd "$1" && grep -row addressAsGiven --include='*.hs' \
     --exclude-dir=test --exclude-dir=e2e-test --exclude-dir=contract-test \
     --exclude-dir=devnet --exclude-dir=private-facade --exclude-dir=refusals \
     --exclude-dir=provider-address-control \
-    --exclude-dir='dist*' offchain applications/*/offchain | LC_ALL=C sort) || true
+    --exclude-dir='dist*' offchain applications/*/offchain \
+    | cut -d: -f1 | LC_ALL=C sort | uniq -c | awk '{ print $2, $1 }') || true
 }
-expected='offchain/cli/src/Singular/CLI/WalletMount.hs
-offchain/koios-http/src/Singular/Registry/LocknessKoios.hs
-offchain/singular-ledger-provider/src/Singular/Registry/ProviderAddress.hs'
+expected='offchain/cli/src/Singular/CLI/WalletMount.hs 2
+offchain/koios-http/src/Singular/Registry/LocknessKoios.hs 3
+offchain/singular-ledger-provider/src/Singular/Registry/ProviderAddress.hs 4'
 readers=$(raw_readers "$source_root")
 [ "$readers" = "$expected" ] \
-  || fail "the address as given is read by: $(tr '\n' ' ' <<<"$readers")"
+  || fail "the address as given is used by (file and count): $(tr '\n' ' ' <<<"$readers")"
 mkdir -p "$work/planted/offchain/cli/src" "$work/planted/applications/planted/offchain"
 echo 'url = addressAsGiven address' >"$work/planted/offchain/cli/src/Planted.hs"
-[ "$(raw_readers "$work/planted")" = offchain/cli/src/Planted.hs ] \
+[ "$(raw_readers "$work/planted")" = 'offchain/cli/src/Planted.hs 1' ] \
   || fail "the check of readers does not see a planted one"
 
 # a further use in a file that already reads it has to be seen too

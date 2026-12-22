@@ -200,7 +200,8 @@ data HoldingArgs = HoldingArgs
 
 -- | Why an open-datum command line was refused before anything ran.
 data CLIError
-    = UnknownCommand [String]
+    = -- | the words, each as 'shownWord' repeats it
+      UnknownCommand [String]
     | RemovedSetting String
     | MissingFlag String
     | BadValue String String
@@ -339,7 +340,7 @@ commandFrom environment (Raw ws allFlags) = do
                             >> ( OpenRegistrationCleanup
                                     <$> (registryFlags flags >>= pendingArgs environment)
                                )
-                    _ -> Left (UnknownCommand ws)
+                    _ -> Left (UnknownCommand (map shownWord ws))
   where
     -- The registry named by its address gives the flags its state token and its
     -- network, so the rest of the reading is the one it always was.
@@ -740,7 +741,7 @@ renderCLIError = \case
         name
             <> " was removed: singular uses Koios through --koios-url and optional --koios-token-file"
     UnknownCommand ws ->
-        "not a command singular supports: " <> unwords (map shownWord ws)
+        "not a command singular supports: " <> unwords ws
     MissingFlag name -> "missing " <> name
     BadValue name why -> name <> " " <> why
     KeyRefused KeyEmpty ->

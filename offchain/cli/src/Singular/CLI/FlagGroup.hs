@@ -146,7 +146,7 @@ anyAddress given = do
         maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
     first (const notBech32) (decodeAddrEither bytes)
   where
-    notBech32 = Text.unpack given <> " is not a bech32 address"
+    notBech32 = shownWord (Text.unpack given) <> " is not a bech32 address"
 
 signerAddress :: Text -> Either String Addr
 signerAddress given = do
@@ -160,7 +160,7 @@ signerAddress given = do
         AddrBootstrap _ -> Left bootstrap
   where
     notBech32 =
-        Text.unpack given
+        shownWord (Text.unpack given)
             <> " is not a bech32 address: name the signer's own address"
     paysScript =
         Text.unpack given
@@ -514,7 +514,7 @@ parseFlagGroup missing bad unsafe mkWrite environment flags = do
             Left
                 ( unsafe
                     ( "network magic is not a number: "
-                        <> fromMaybe "" (flagValue "--network-magic" flags)
+                        <> shownWord (fromMaybe "" (flagValue "--network-magic" flags))
                     )
                 )
         Left refusal -> Left (named refusal)

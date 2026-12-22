@@ -250,7 +250,8 @@ data Command
 
 -- | Why a command line was refused before anything ran.
 data CLIError
-    = UnknownCommand [String]
+    = -- | the words, each as 'shownWord' repeats it
+      UnknownCommand [String]
     | RemovedSetting String
     | MissingFlag String
     | BadValue String String
@@ -352,7 +353,7 @@ commandOver program environment (Raw ws allFlags) = do
                             ["registry", "create"] ->
                                 refuseOutside "registry create" stateCreateAllowed flags
                                     >> (StateCreate <$> stateCreateArgs flags)
-                            _ -> Left (UnknownCommand ws)
+                            _ -> Left (UnknownCommand (map shownWord ws))
   where
     refuseReadSwitches words' flags =
         unless (words' == ["registry", "inspect"]) $
@@ -601,7 +602,7 @@ renderCLIErrorFor program = \case
         "not a command "
             <> program
             <> " supports: "
-            <> unwords (map shownWord ws)
+            <> unwords ws
     MissingFlag name -> "missing " <> name
     BadValue name why -> name <> " " <> why
     KeyRefused KeyEmpty ->
@@ -707,7 +708,7 @@ readLineFor binary line =
   where
     program = binaryProgram binary
     refused refusal = case (refusal, unknownCommand) of
-        (UnknownFlag _, Just word) -> UnknownCommand [word]
+        (UnknownFlag _, Just word) -> UnknownCommand [shownWord word]
         _ -> refusalAs RemovedSetting BadValue (programName program) refusal
     -- a flag the program does not read, on a line whose first word is no
     -- command of it, is a line for a command it does not have: it is
