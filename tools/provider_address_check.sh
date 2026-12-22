@@ -567,7 +567,9 @@ readers=$(raw_readers "$source_root")
 [ "$readers" = "$expected" ] \
   || fail "the address as given is used by (file and count): $(tr '\n' ' ' <<<"$readers")"
 mkdir -p "$work/planted/offchain/cli/src" "$work/planted/applications/planted/offchain"
-echo 'url = addressAsGiven address' >"$work/planted/offchain/cli/src/Planted.hs"
+printf '%s\n' 'import Singular.Registry.ProviderAddress (addressAsGiven)' \
+  'import Singular.Registry.ProviderAddress' '    ( addressAsGiven' '    )' '' \
+  'url = addressAsGiven address' >"$work/planted/offchain/cli/src/Planted.hs"
 [ "$(raw_readers "$work/planted")" = 'offchain/cli/src/Planted.hs 1' ] \
   || fail "the check of readers does not see a planted one"
 

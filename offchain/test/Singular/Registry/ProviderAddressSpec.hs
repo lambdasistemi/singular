@@ -67,6 +67,12 @@ spec = do
             `shouldBe` Left ("SINGULAR_KOIOS_URL " <> notAnAddress)
         runnerSettings ("--koios-url" : unread : rest) []
             `shouldBe` Left ("--koios-url " <> notAnAddress)
+    it "names the setting that gave a runner an empty address" $ do
+        let rest = ["--network-magic", "42", "--signing-key", "payment.skey"]
+        runnerSettings rest [("SINGULAR_KOIOS_URL", "")]
+            `shouldBe` Left "SINGULAR_KOIOS_URL needs a nonempty value"
+        runnerSettings ("--koios-url" : "" : rest) []
+            `shouldBe` Left "--koios-url needs a nonempty value"
     it "repeats no address given where a runner's network magic goes" $
         runnerSettings
             [ "--koios-url"
@@ -79,11 +85,17 @@ spec = do
             []
             `shouldBe` Left "network magic is not a number: http://host"
     it "repeats a word that is no address as it is" $
-        forM_ ["inspect", "--network-magic", "a.json"] $ \word ->
+        forM_ ["inspect", "--network-magic", "a.json", "https", "httpd=1"] $ \word ->
             shownWord word `shouldBe` word
     it
         "does not repeat a word that reads as an address and cannot be read"
-        $ forM_ ["htp://user:secret@host", "user:secret@host"]
+        $ forM_
+            [ "htp://user:secret@host"
+            , "user:secret@host"
+            , "https:/host.invalid?token=secret"
+            , "HTTP:host?token=secret"
+            , "inspect=https:/host.invalid?token=secret"
+            ]
         $ \word ->
             shownWord word `shouldBe` "(an address, not shown)"
 

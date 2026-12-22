@@ -2,7 +2,7 @@
 module ByUpdateOfGiven (forge) where
 
 import Singular.Registry.ProviderAddress
-    ( ProviderAddress
+    ( ProviderAddress (..)
     , addressAsGiven
     )
 

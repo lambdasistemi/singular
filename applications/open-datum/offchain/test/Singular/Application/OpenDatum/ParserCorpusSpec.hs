@@ -204,13 +204,14 @@ acceptedShapes entries =
         word : rest -> word : dropValues rest
         [] -> []
 
-{- | A provider address with a mark in each secret part: one that reads as an
-address, and one that does not.
+{- | Provider addresses with a mark in their secret parts: one that reads as
+an address, and two that do not, one of them with a single slash.
 -}
 markedAddresses :: [String]
 markedAddresses =
     [ "http://USERMARK:PASSMARK@host.invalid/api?t=TOKENMARK#FRAGMARK"
     , "htp//USERMARK:PASSMARK@host?t=TOKENMARK#FRAGMARK"
+    , "HTTPS:/host.invalid?token=TOKENMARK#FRAGMARK"
     ]
 
 marks :: [String]
