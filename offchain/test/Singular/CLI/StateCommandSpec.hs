@@ -80,7 +80,7 @@ import Control.Concurrent
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
 import Control.Exception (IOException, bracket, try)
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..))
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
@@ -113,7 +113,7 @@ import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map (insert, keys, singleton)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -162,6 +162,7 @@ import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
     ( JournalEntry (..)
     , OutcomeClass (Partial)
+    , journalPath
     , readJournal
     )
 import Singular.CLI.Registry (registryFields)
@@ -176,6 +177,8 @@ import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
+    , SessionBinding (Unbound)
+    , SessionId (SessionId)
     , unverifiedVerifier
     )
 import Singular.Registry.Ledger (ConwayEra, TxOut)
@@ -189,6 +192,9 @@ import Singular.Registry.LedgerProvider qualified as Cage
     ( LedgerProvider (acquire)
     , Session (outputs, protocolParameters)
     , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
+    )
+import Singular.Registry.LedgerProvider qualified as LP
+    ( Network (Network)
     )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
@@ -236,7 +242,12 @@ import Singular.Testing.FakeService
     , withFakeService
     )
 import Singular.Testing.Recorded (loadFixtureSet)
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Directory
+    ( createDirectoryIfMissing
+    , doesDirectoryExist
+    , doesFileExist
+    , listDirectory
+    )
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -256,6 +267,7 @@ import System.Posix.IO
 import System.Posix.Terminal (openPseudoTerminal)
 import Test.Hspec
     ( Spec
+    , anyErrorCall
     , describe
     , expectationFailure
     , it
@@ -266,6 +278,7 @@ import Test.Hspec
     , shouldNotSatisfy
     , shouldReturn
     , shouldSatisfy
+    , shouldThrow
     )
 
 spec :: Spec
@@ -1138,11 +1151,30 @@ atTerminal act = do
 stagedMarker :: BS.ByteString
 stagedMarker = "SYNTHETIC-BODY-MARKER-STAGED-5e1f20"
 
-{- | An environment whose provider refuses the protocol parameters, in words
-of its own, once the run has staged a body.
+-- | The session the fixture's one recorded fact names.
+recordedSession :: BS.ByteString
+recordedSession = "recorded-session-of-the-staged-run"
+
+{- | The folders under this one that a run has taken as its own: those that
+hold its lock.
 -}
-refusingParametersOnceStaged :: Rig -> IO (Env, IO [ConwayTx])
-refusingParametersOnceStaged rig = do
+sessionDirectories :: FilePath -> IO [FilePath]
+sessionDirectories dir = do
+    there <- doesDirectoryExist dir
+    if not there
+        then pure []
+        else do
+            names <- listDirectory dir
+            below <- forM names $ \name -> sessionDirectories (dir </> name)
+            pure ([dir | ".lock" `elem` names] <> concat below)
+
+{- | An environment whose provider refuses the protocol parameters, in words
+of its own, once the run has staged a body; it runs the given action just
+before it refuses.
+-}
+refusingParametersOnceStaged
+    :: Rig -> IO () -> IO (Env, IO [ConwayTx])
+refusingParametersOnceStaged rig atRefusal = do
     armed <- newIORef False
     (env, sent) <- recordingEnv rig
     let noting = Tracer $ \case
@@ -1154,7 +1186,8 @@ refusingParametersOnceStaged rig = do
                 { Cage.protocolParameters = do
                     refused <- readIORef armed
                     if refused
-                        then
+                        then do
+                            atRefusal
                             pure . Left . ProviderUnavailable . WithheldText $
                                 TE.decodeUtf8 stagedMarker
                         else Cage.protocolParameters session
@@ -1162,7 +1195,19 @@ refusingParametersOnceStaged rig = do
         wrapped caps =
             let (network, provider) = capReads caps
             in  caps
-                    { capReads =
+                    { capFacts =
+                        pure
+                            [ FactRecord
+                                (SessionId (TE.decodeUtf8 recordedSession))
+                                (LP.Network 42)
+                                Unbound
+                                "protocolParameters"
+                                Aeson.Null
+                                "accepted"
+                                Nothing
+                                False
+                            ]
+                    , capReads =
                         ( network
                         , provider
                             { Cage.acquire = \requested action ->
@@ -1370,7 +1415,7 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
         $ withStateRig
         $ \rig -> do
             seed : _ <- spareSeeds rig
-            (env, sent) <- refusingParametersOnceStaged rig
+            (env, sent) <- refusingParametersOnceStaged rig (pure ())
             (code, shown, errors, written) <- createAtTerminal rig env seed
             events <- map renderJsonLine <$> readIORef (rigEvents rig)
             forM_ ([TE.encodeUtf8 shown, errors, written] <> events) $ \said ->
@@ -1383,6 +1428,37 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
                 Just receipt -> do
                     textAt "reason" receipt `shouldBe` Just expected
                     stagedCount receipt `shouldBe` Just 1
+            code `shouldBe` ExitFailure 10
+            sent `shouldReturn` []
+    it
+        "keeps the refusal, the staged list and the evidence when the journal cannot be read after it"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            let state = rigDir rig </> "bob"
+                spoil dirs =
+                    forM_ dirs $ \dir ->
+                        BS.writeFile (journalPath dir) "no journal line\n"
+            (env, sent) <-
+                refusingParametersOnceStaged rig $
+                    sessionDirectories state >>= spoil
+            (code, _, _, written) <- createAtTerminal rig env seed
+            spoiled <- sessionDirectories state
+            spoiled `shouldSatisfy` (not . null)
+            forM_ spoiled $ \dir ->
+                readJournal dir `shouldThrow` anyErrorCall
+            case Aeson.decodeStrict written of
+                Nothing -> expectationFailure "the receipt file is no document"
+                Just receipt -> do
+                    textAt "reason" receipt
+                        `shouldBe` Just
+                            (stagedReason "registry create" withheldRefusal)
+                    stagedCount receipt `shouldBe` Just 1
+                    valueAt "sessionEvidence" receipt
+                        `shouldSatisfy` maybe
+                            False
+                            (BS.isInfixOf recordedSession . LBS.toStrict . Aeson.encode)
+                    valueAt "journalUnread" receipt `shouldSatisfy` isJust
             code `shouldBe` ExitFailure 10
             sent `shouldReturn` []
     -- A standing assertion, not one seen red: the trace carries a refusal's

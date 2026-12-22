@@ -533,7 +533,11 @@ withSession env dir command ws body = do
                                     , wcSource = envSource env
                                     , wcStaged = stagedOpt
                                     }
-                named <- submissionsOf dir before
+                -- a staged run has sent nothing and uses no submissions: it does
+                -- not reread the journal here, so a fault reading it cannot
+                -- replace its refusal
+                named <-
+                    maybe (submissionsOf dir before) (const (pure Null)) stagedOpt
                 case (ran, stagedOpt) of
                     (Right (Object o), Just staged) -> do
                         finished <-
