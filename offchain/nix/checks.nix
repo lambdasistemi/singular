@@ -121,6 +121,34 @@ let
       echo "control: the bundle without its producers is refused: $(grep -m1 missing-producer "$work/control.out")"
     '';
   };
+  # GHC flags that expose exactly the interface package's own dependencies, as
+  # Cabal does when it compiles one of its modules, with the default extensions
+  # of its Cabal file.
+  interfaceFlags = ''
+    # Every library the interface package was built against: its propagated
+    # build inputs, followed transitively.
+    dbs=()
+    declare -A seen=()
+    queue=(${ledgerComponents.library})
+    while [ ''${#queue[@]} -gt 0 ]; do
+      p=''${queue[0]}
+      queue=("''${queue[@]:1}")
+      [ -n "''${seen[$p]:-}" ] && continue
+      seen[$p]=1
+      [ -d "$p/package.conf.d" ] && dbs+=(-package-db "$p/package.conf.d")
+      if [ -f "$p/nix-support/propagated-build-inputs" ]; then
+        read -r -a next < "$p/nix-support/propagated-build-inputs" || true
+        queue+=("''${next[@]}")
+      fi
+    done
+    for id in $(sed -n '/^depends:/,/^[a-z-]*:/p' \
+        ${ledgerComponents.library}/package.conf.d/singular-ledger-provider-*.conf \
+        | grep -v '^[a-z-]*:' ); do
+      dbs+=(-package-id "$id")
+    done
+    dbs=(-hide-all-packages "''${dbs[@]}" -XDerivingStrategies
+      -XDuplicateRecordFields -XOverloadedStrings -XRecordWildCards -XStrictData)
+  '';
   # #326 R4: a SignedTx is constructible only by signing. The project's
   # GHC type-checks the fixtures under signed-tx-control against the
   # defining Signing module, with the interface package's
@@ -141,34 +169,27 @@ let
         };
       }
       ''
-        # Every library the interface package was built against: its propagated
-        # build inputs, followed transitively.
-        dbs=()
-        declare -A seen=()
-        queue=(${ledgerComponents.library})
-        while [ ''${#queue[@]} -gt 0 ]; do
-          p=''${queue[0]}
-          queue=("''${queue[@]:1}")
-          [ -n "''${seen[$p]:-}" ] && continue
-          seen[$p]=1
-          [ -d "$p/package.conf.d" ] && dbs+=(-package-db "$p/package.conf.d")
-          if [ -f "$p/nix-support/propagated-build-inputs" ]; then
-            read -r -a next < "$p/nix-support/propagated-build-inputs" || true
-            queue+=("''${next[@]}")
-          fi
-        done
-        # Expose exactly the interface package's own dependencies, as Cabal does
-        # when it compiles Signing.hs.
-        for id in $(sed -n '/^depends:/,/^[a-z-]*:/p' \
-            ${ledgerComponents.library}/package.conf.d/singular-ledger-provider-*.conf \
-            | grep -v '^[a-z-]*:' ); do
-          dbs+=(-package-id "$id")
-        done
-        # The default extensions of the package's Cabal file, which the
-        # wallet module relies on.
-        bash $src/tools/signed_tx_control.sh "$src" -- -hide-all-packages "''${dbs[@]}" \
-          -XDerivingStrategies -XDuplicateRecordFields -XOverloadedStrings \
-          -XRecordWildCards -XStrictData | tee $out
+        ${interfaceFlags}
+        bash $src/tools/signed_tx_control.sh "$src" -- "''${dbs[@]}" | tee $out
+      '';
+  # Another package cannot change what a provider address shows: the module is
+  # compiled with outside modules that try.
+  providerAddressSealed =
+    pkgs.runCommand "provider-address-sealed"
+      {
+        nativeBuildInputs = [ ghc ];
+        src = pkgs.lib.fileset.toSource {
+          root = ../..;
+          fileset = pkgs.lib.fileset.unions [
+            ../../tools/provider_address_sealed.sh
+            ../provider-address-control
+            ../singular-ledger-provider/src/Singular/Registry/ProviderAddress.hs
+          ];
+        };
+      }
+      ''
+        ${interfaceFlags}
+        bash $src/tools/provider_address_sealed.sh "$src" -- "''${dbs[@]}" | tee $out
       '';
   # The shipped network data is found through the built package: the test runs
   # from an empty directory with an empty environment, so the only way to the
@@ -246,6 +267,7 @@ in
 {
   inherit (components) library;
   signed-tx-control = signedTxControl;
+  provider-address-sealed = providerAddressSealed;
   network-data-packaged-lookup = packagedLookup;
   registry-core-without-backend = registryCoreWithoutBackend;
   apps = {

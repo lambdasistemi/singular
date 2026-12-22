@@ -35,7 +35,8 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy.Char8 qualified as LBC
 import Data.Foldable (toList)
-import Data.List (nub, sort)
+import Data.Function (on)
+import Data.List (isInfixOf, nub, nubBy, sort)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text qualified as T
 import System.Environment (lookupEnv)
@@ -55,6 +56,7 @@ import Cardano.Ledger.Hashes (ScriptHash (..))
 import Singular.CLI.Command
     ( CLIError
     , Command (..)
+    , parseCommand
     , parseInvocation
     , renderCLIError
     )
@@ -126,12 +128,109 @@ spec = describe "the command lines in use" $ do
         length entries `shouldBe` 178
         length [() | e <- entries, "refused" `isPrefix` expectedResult e]
             `shouldBe` 143
+    it "show no part of a provider address placed anywhere in them" $ do
+        entries <- readCorpus corpusFile
+        let leaks =
+                [ (accepted, name, unwords line)
+                | entry <- acceptedShapes entries
+                , address <- markedAddresses
+                , (name, line) <- placed address (entryArgs entry)
+                , (accepted, shown) <- shownResults entry line
+                , any (`isInfixOf` shown) marks
+                ]
+        -- no refusal repeats a part of it, wherever it stood
+        take 8 [line | (False, _, line) <- leaks] `shouldBe` []
+        -- an accepted command keeps what was typed as the value of another
+        -- setting, as that setting, and nothing else
+        sort (nub [name | (True, name, _) <- leaks])
+            `shouldBe` sort keptAsTyped
   where
     isPrefix p s = take (length p) s == p
     acceptedKind entry = case parseEntry entry of
         Right (Help{}, _) -> Just "Help"
         Right (command, _) -> Just (takeWhile (/= ' ') (show command))
         Left _ -> Nothing
+    shownResults entry line =
+        [ readResult (parseInvocation (entryEnv entry) line)
+        , readResult (parseCommand line)
+        ]
+    readResult result =
+        ( either (const False) (const True) result
+        , show result <> either renderCLIError (const "") result
+        )
+
+{- | The paths and the file operand an accepted command holds as they were
+typed.
+-}
+keptAsTyped :: [String]
+keptAsTyped =
+    [ "--blueprint"
+    , "--bundle"
+    , "--network-time"
+    , "--receipt"
+    , "--signing-key"
+    , "--state-dir"
+    , "operand"
+    ]
+
+{- | The accepted lines, one for each arrangement of command words and flags:
+the values they were recorded with do not matter to where a word is placed.
+-}
+acceptedShapes :: [Entry] -> [Entry]
+acceptedShapes entries =
+    nubBy
+        ((==) `on` shape)
+        [e | e <- entries, take 8 (expectedResult e) == "accepted"]
+  where
+    shape e = (map fst (entryEnv e), dropValues (entryArgs e))
+    dropValues = \case
+        flag@('-' : '-' : _) : rest
+            | '=' `elem` flag ->
+                takeWhile (/= '=') flag : dropValues rest
+            | value : others <- rest
+            , take 2 value /= "--" ->
+                flag : dropValues others
+        word : rest -> word : dropValues rest
+        [] -> []
+
+{- | A provider address with a mark in each secret part: one that reads as an
+address, and one that does not.
+-}
+markedAddresses :: [String]
+markedAddresses =
+    [ "http://USERMARK:PASSMARK@host.invalid/api?t=TOKENMARK#FRAGMARK"
+    , "htp//USERMARK:PASSMARK@host?t=TOKENMARK#FRAGMARK"
+    ]
+
+marks :: [String]
+marks = ["USERMARK", "PASSMARK", "TOKENMARK", "FRAGMARK"]
+
+{- | Every way of placing @word@ in a command line: before each word and at
+the end, in place of each word, written as a flag, and joined to the word it
+replaces. Each is named by the setting it was given as: the flag in front of
+it, or the flag it is written with, or none.
+-}
+placed :: String -> [String] -> [(String, [String])]
+placed word line =
+    [ (setting front put, front <> (put : rest))
+    | i <- [0 .. length line]
+    , let (front, back) = splitAt i line
+    , (put, rest) <-
+        [(word, back), ("--" <> word, back)]
+            <> [ choice
+               | old : others <- [back]
+               , choice <- [(word, others), (old <> "=" <> word, others)]
+               ]
+    ]
+  where
+    setting front put
+        | flag@('-' : '-' : _) : _ <- reverse front
+        , '=' `notElem` flag =
+            flag
+        | take 2 put == "--"
+        , (flag, '=' : _) <- break (== '=') put =
+            flag
+        | otherwise = "operand"
 
 -- | One recorded command line.
 data Entry = Entry

@@ -348,6 +348,11 @@ jobs:
       - name: SignedTx is constructible only by signing
         working-directory: offchain
         run: nix build --quiet --no-link .#signed-tx-control
+      # Another package cannot change what a provider address shows; the
+      # refused modules also compile against exported fields, so it can fail.
+      - name: A provider address cannot be changed from outside its package
+        working-directory: offchain
+        run: nix build --quiet --no-link .#provider-address-sealed
       # #326 R5: a devnet started as a separate process; the suite reaches it
       # only by socket path, network magic and a funded key file.
       - name: Run the contract suite against an externally started DevNet

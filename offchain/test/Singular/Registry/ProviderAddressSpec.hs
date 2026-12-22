@@ -10,11 +10,13 @@ import Data.List (isInfixOf)
 import Data.Maybe (catMaybes, fromJust, fromMaybe, isNothing)
 import Singular.Registry.ProviderAddress
     ( addressAsGiven
+    , notAnAddress
     , providerAddress
     , shownAddress
     , shownWord
     )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.Runner (runnerSettings)
 import Test.Hspec
 import Test.QuickCheck
 
@@ -58,6 +60,24 @@ spec = do
             ]
         $ \given ->
             providerAddress given `shouldSatisfy` isNothing
+    it "names the setting that gave a runner an address it cannot read" $ do
+        let rest = ["--network-magic", "42", "--signing-key", "payment.skey"]
+            unread = "htp://user:secret@host"
+        runnerSettings rest [("SINGULAR_KOIOS_URL", unread)]
+            `shouldBe` Left ("SINGULAR_KOIOS_URL " <> notAnAddress)
+        runnerSettings ("--koios-url" : unread : rest) []
+            `shouldBe` Left ("--koios-url " <> notAnAddress)
+    it "repeats no address given where a runner's network magic goes" $
+        runnerSettings
+            [ "--koios-url"
+            , "http://host"
+            , "--network-magic"
+            , "http://user:secret@host"
+            , "--signing-key"
+            , "payment.skey"
+            ]
+            []
+            `shouldBe` Left "network magic is not a number: http://host"
     it "repeats a word that is no address as it is" $
         forM_ ["inspect", "--network-magic", "a.json"] $ \word ->
             shownWord word `shouldBe` word

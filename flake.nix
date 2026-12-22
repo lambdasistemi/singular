@@ -719,6 +719,7 @@
                   bash ${./tools/provider_address_check.sh} \
                     ${pkgs.lib.getExe (stampedSingular system)} \
                     ${pkgs.lib.getExe (stampedOpenDatum system)} \
+                    ${open-datum.packages.${system}.no-pin-refusals}/bin/no-pin-refusals \
                     ${open-datum-onchain.packages.${system}.open-datum-blueprint} \
                     ${./offchain/test/fixtures/bundle/unsigned-bundle.json} \
                     "$PWD"

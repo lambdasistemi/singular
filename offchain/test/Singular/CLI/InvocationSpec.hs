@@ -13,8 +13,9 @@ here is compared with Singular's own 'parseInvocationFrom' run on the same line 
 -}
 module Singular.CLI.InvocationSpec (spec) where
 
-import Control.Monad (void)
+import Control.Monad (forM_, void)
 import Data.Either (isRight)
+import Data.List (isInfixOf)
 import Data.Version (makeVersion)
 import Singular.CLI.Command
     ( CLIError (..)
@@ -29,11 +30,13 @@ import Singular.CLI.FlagGroup
     , traceFlags
     )
 import Singular.CLI.Options
-    ( Leaf (..)
+    ( Accepted (..)
+    , Leaf (..)
     , Node (..)
     , Program (..)
     , Raw (..)
     , Shape (..)
+    , readLine
     , standing
     , valued
     )
@@ -102,6 +105,18 @@ spec :: Spec
 spec = describe
     "a second registry binary reads its line through the shared invocation reader"
     $ do
+        it "shows no part of a provider address it read a line into" $ do
+            let address = "http://user:secret@host/api?t=token"
+                reading accepted = show . readLine accepted
+                shown =
+                    [ reading
+                        (Accepted ["--koios-url"] [] [])
+                        [address, "--koios-url", address]
+                    , reading (Accepted [] [] []) ["--user:secret@host?t=token"]
+                    ]
+            unwords shown `shouldSatisfy` ("http://host/api" `isInfixOf`)
+            forM_ ["user", "secret", "token"] $ \part ->
+                unwords shown `shouldSatisfy` (not . (part `isInfixOf`))
         describe "its own flags" $ do
             it
                 "reads a line over the common group and its own flag: every flag with its value, in the order the reader declares them (the common group, then its own flag), whatever order the line gives"

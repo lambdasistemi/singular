@@ -16,16 +16,17 @@
 # The local server also records the requests each kind of address produces:
 # what is sent to the provider does not depend on what is shown.
 #
-# Last, the sources under SOURCE are read for who takes the address as given.
+# Last, the sources under SOURCE are read for every use of the address as given.
 #
-# Usage: tools/provider_address_check.sh SINGULAR OPEN_DATUM BLUEPRINT BUNDLE SOURCE
+# Usage: tools/provider_address_check.sh SINGULAR OPEN_DATUM REFUSALS BLUEPRINT BUNDLE SOURCE
 set -euo pipefail
 
 S=$1
 O=$2
-BP=$3
-bundle=$(realpath "$4")
-source_root=$(realpath "$5")
+R=$3
+BP=$4
+bundle=$(realpath "$5")
+source_root=$(realpath "$6")
 
 work=$(mktemp -d)
 server=
@@ -386,6 +387,15 @@ hides "--koios-url $refused"
 run bundle-check.variable-unparsed CWT_KOIOS_URL="$unparsed" "${check[@]}"
 hides "CWT_KOIOS_URL $refused"
 
+# --- the two programs of the application's refusals harness: each names the flag
+harness=(--koios-url "$unparsed" --network-time times --network-magic 42
+  --signing-key payment.skey --blueprint "$BP" --state-token "$token"
+  --output-directory out)
+run refusals.spares "$R" spares "${harness[@]}"
+hides "--koios-url $refused"
+run refusals.evaluate-batch "$R" evaluate-batch "${harness[@]}"
+hides "--koios-url $refused"
+
 # --- the writes. An address refused on the command line stops before there is
 # anything to receipt; every other write has to leave its receipt.
 write=(--blueprint "$BP" --state-dir state --wallet-address "$address" --bundle out.bundle
@@ -542,6 +552,7 @@ raw_readers() {
   (cd "$1" && grep -rlw addressAsGiven --include='*.hs' \
     --exclude-dir=test --exclude-dir=e2e-test --exclude-dir=contract-test \
     --exclude-dir=devnet --exclude-dir=private-facade --exclude-dir=refusals \
+    --exclude-dir=provider-address-control \
     --exclude-dir='dist*' offchain applications/*/offchain | LC_ALL=C sort) || true
 }
 expected='offchain/cli/src/Singular/CLI/WalletMount.hs
@@ -554,6 +565,18 @@ mkdir -p "$work/planted/offchain/cli/src" "$work/planted/applications/planted/of
 echo 'url = addressAsGiven address' >"$work/planted/offchain/cli/src/Planted.hs"
 [ "$(raw_readers "$work/planted")" = offchain/cli/src/Planted.hs ] \
   || fail "the check of readers does not see a planted one"
+
+# a further use in a file that already reads it has to be seen too
+mkdir -p "$work/again/applications/planted/offchain"
+while read -r reader _; do
+  mkdir -p "$work/again/${reader%/*}"
+  cp "$source_root/$reader" "$work/again/$reader"
+done <<<"$expected"
+[ "$(raw_readers "$work/again")" = "$expected" ] \
+  || fail "a copy of the readers does not read as the sources do"
+echo 'again = addressAsGiven address' >>"$work/again/offchain/cli/src/Singular/CLI/WalletMount.hs"
+[ "$(raw_readers "$work/again")" != "$expected" ] \
+  || fail "the check of readers does not see a further use in a listed file"
 
 printf '%s cases, %s failures\n' "$cases" "$failures"
 [ "$failures" -eq 0 ]
