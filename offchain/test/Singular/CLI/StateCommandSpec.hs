@@ -121,7 +121,6 @@ import Data.Text qualified as T
     ( isInfixOf
     , isPrefixOf
     , pack
-    , splitOn
     , unpack
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
@@ -241,8 +240,19 @@ import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO (hClose, hFlush, stdout)
-import System.Posix.IO (closeFd, dup, dupTo, fdToHandle, stdOutput)
+import System.IO (hClose, hFlush, stderr, stdout)
+import System.Posix.IO
+    ( OpenFileFlags (..)
+    , OpenMode (WriteOnly)
+    , closeFd
+    , defaultFileFlags
+    , dup
+    , dupTo
+    , fdToHandle
+    , openFd
+    , stdError
+    , stdOutput
+    )
 import System.Posix.Terminal (openPseudoTerminal)
 import Test.Hspec
     ( Spec
@@ -1035,11 +1045,25 @@ creationRows = describe "creating a registry" $ do
 -- A staged run that refuses after staging
 -- ---------------------------------------------------------
 
-{- | What a staged run adds to a refusal: nothing it built was signed, sent
-or confirmed.
+{- | The whole reason of a staged run that stopped with one body staged: what
+a staged run says of its bodies, then the command's own cause. Every row
+compares the whole of it, so no other claim about a body can ride along.
 -}
-nothingLanded :: Text
-nothingLanded = "none was signed, sent or confirmed"
+stagedReason :: Text -> Text -> Text
+stagedReason command cause =
+    command
+        <> " stopped after staging 1 unsigned transaction(s), before its bundle"
+        <> " was written: none was signed, sent or confirmed, and no bundle file"
+        <> " was written: "
+        <> cause
+
+{- | The commands' own causes, written here: execution units over the limit
+of 'withTightUnits', and a payer 'withLowFunds' cannot fund the creation
+with.
+-}
+unitsCause, fundsCause :: Text
+unitsCause = "the execution memory 100 exceeds the limit 1"
+fundsCause = "BalanceFailed (InsufficientFee (Coin 201617) (Coin 2000000))"
 
 {- | A rig whose protocol allows a script almost no execution units: the
 publications, which run no script, build, and the creation that follows
@@ -1053,14 +1077,6 @@ withTightUnits use = withStateRig $ \rig -> do
                 csPParams facts & ppMaxTxExUnitsL .~ ExUnits 1 1
             }
     use rig
-
--- | The reason the command itself gives, without what a key-file run sent.
-ownReason :: Aeson.Value -> Text
-ownReason printed = case T.splitOn "nothing is resubmitted: " why of
-    [_, own] -> own
-    _ -> why
-  where
-    why = fromMaybe "" (textAt "reason" printed)
 
 -- | A state create of its first spare seed, signing with the rig's key file.
 keyFileCreate :: Rig -> IO Run
@@ -1202,6 +1218,63 @@ refusalLines r =
     , "\"refused\"" `BS.isInfixOf` line
     ]
 
+{- | What the command writes on standard error while it runs, beside what
+the action returns.
+-}
+withErrorsCaptured :: FilePath -> IO a -> IO (a, BS.ByteString)
+withErrorsCaptured path act = do
+    result <-
+        bracket
+            ( do
+                hFlush stderr
+                saved <- dup stdError
+                file <-
+                    openFd
+                        path
+                        WriteOnly
+                        defaultFileFlags{creat = Just 0o600, trunc = True}
+                _ <- dupTo file stdError
+                closeFd file
+                pure saved
+            )
+            ( \saved -> do
+                hFlush stderr
+                _ <- dupTo saved stdError
+                closeFd saved
+            )
+            (const act)
+    (,) result <$> BS.readFile path
+
+{- | A state create of this seed for a signer elsewhere, run at a terminal:
+its exit, what it printed there, what it wrote on standard error and the
+receipt file it was asked for.
+-}
+createAtTerminal
+    :: Rig
+    -> Env
+    -> TxIn
+    -> IO (ExitCode, Text, BS.ByteString, BS.ByteString)
+createAtTerminal rig env seed = do
+    let receiptPath = rigDir rig </> "terminal-receipt.json"
+    command <-
+        either (fail . show) pure $
+            parseCommand
+                ( commandLine
+                    rig
+                    "bob"
+                    ( ["registry", "create"]
+                        <> policyArgs
+                        <> ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig (rigDir rig </> "terminal.bundle")
+                        <> ["--receipt", receiptPath]
+                    )
+                )
+    ((code, printed), errors) <-
+        withErrorsCaptured (rigDir rig </> "terminal.stderr") $
+            atTerminal (runHosted standInHost "singular" env command)
+    written <- BS.readFile receiptPath
+    pure (code, TE.decodeUtf8 printed, errors, written)
+
 stagedRefusalRows :: Spec
 stagedRefusalRows = describe "a staged run that refuses after staging" $ do
     it
@@ -1209,12 +1282,13 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
         $ withTightUnits
         $ \rig -> withTightUnits $ \other -> do
             signed <- keyFileCreate other
+            fromMaybe "" (textAt "reason" (runReceipt signed))
+                `shouldSatisfy` T.isInfixOf unitsCause
             let bundlePath = rigDir rig </> "tight.bundle"
             staged <- stagedCreate rig bundlePath
-            let why = fromMaybe "" (textAt "reason" (runReceipt staged))
+            textAt "reason" (runReceipt staged)
+                `shouldBe` Just (stagedReason "registry create" unitsCause)
             stagedCount (runReceipt staged) `shouldBe` Just 1
-            why `shouldSatisfy` T.isInfixOf (ownReason (runReceipt signed))
-            why `shouldSatisfy` T.isInfixOf nothingLanded
             outcomeOf (runReceipt staged) `shouldBe` Just "client-refusal"
             runExit staged `shouldBe` ExitFailure 10
             valueAt "submissions" (runReceipt staged) `shouldBe` Nothing
@@ -1222,49 +1296,35 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
             doesFileExist bundlePath `shouldReturn` False
     it "says the command's reason on a terminal" $
         withTightUnits $
-            \rig -> withTightUnits $ \other -> do
-                signed <- keyFileCreate other
+            \rig -> do
                 seed : _ <- spareSeeds rig
                 (env, _) <- recordingEnv rig
-                command <-
-                    either (fail . show) pure $
-                        parseCommand
-                            ( commandLine
-                                rig
-                                "bob"
-                                ( ["registry", "create"]
-                                    <> policyArgs
-                                    <> ["--seed", T.unpack (renderOutRef seed)]
-                                    <> externalArgs rig (rigDir rig </> "tty.bundle")
-                                    <> ["--receipt", rigDir rig </> "tty.json"]
-                                )
-                            )
-                (code, printed) <-
-                    atTerminal (runHosted standInHost "singular" env command)
+                (code, shown, _, _) <- createAtTerminal rig env seed
                 code `shouldBe` ExitFailure 10
-                let shown = TE.decodeUtf8 printed
-                shown `shouldSatisfy` T.isInfixOf "reason: "
-                shown `shouldSatisfy` T.isInfixOf (ownReason (runReceipt signed))
-                shown `shouldSatisfy` T.isInfixOf nothingLanded
+                shown
+                    `shouldSatisfy` T.isInfixOf
+                        ("reason: " <> stagedReason "registry create" unitsCause)
     it
         "keeps the reason when the payer cannot fund the step after the staged publication"
         $ withLowFunds
         $ \rig spend -> withLowFunds $ \other spendOther -> do
             signed <- createSpending other spendOther []
+            fromMaybe "" (textAt "reason" (runReceipt signed))
+                `shouldSatisfy` T.isInfixOf fundsCause
             staged <-
                 createSpending
                     rig
                     spend
                     (externalArgs rig (rigDir rig </> "low.bundle"))
-            let why = fromMaybe "" (textAt "reason" (runReceipt staged))
+            textAt "reason" (runReceipt staged)
+                `shouldBe` Just (stagedReason "registry create" fundsCause)
             stagedCount (runReceipt staged) `shouldBe` Just 1
-            why `shouldSatisfy` T.isInfixOf (ownReason (runReceipt signed))
-            why `shouldSatisfy` T.isInfixOf nothingLanded
             outcomeOf (runReceipt staged) `shouldBe` Just "client-refusal"
-    -- The account of this failure is written for the key-file path, where
-    -- the step it names has been confirmed by the time it is read back.
+    -- The account of this failure is written for the key-file path: there the
+    -- step it names was confirmed, is kept in the journal and is never sent
+    -- again. None of that is so of a staged body.
     it
-        "keeps the reason of a read-back failure and not its claim that the step confirmed"
+        "keeps the reason of a read-back failure and none of its claims that the step was confirmed, journalled or sent"
         $ withStateRig
         $ \rig -> do
             (env, sent) <- recordingEnv rig
@@ -1301,10 +1361,8 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
                 Right printed -> expectationFailure ("not refused: " <> show printed)
                 Left (CommandFailure c why fields) -> do
                     c `shouldBe` Partial
-                    why `shouldContain` "output 0"
-                    why `shouldContain` "live as built"
-                    why `shouldNotContain` "confirmed but"
-                    why `shouldContain` T.unpack nothingLanded
+                    T.pack why
+                        `shouldBe` stagedReason "probe" "probe output 0 is not live as built"
                     map fst fields `shouldContain` ["staged"]
             sent `shouldReturn` []
     it
@@ -1313,24 +1371,19 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
         $ \rig -> do
             seed : _ <- spareSeeds rig
             (env, sent) <- refusingParametersOnceStaged rig
-            staged <-
-                runState
-                    rig
-                    env
-                    "bob"
-                    "withheld"
-                    ( ["--seed", T.unpack (renderOutRef seed)]
-                        <> externalArgs rig (rigDir rig </> "withheld.bundle")
-                    )
-            let printed = LBS.toStrict (Aeson.encode (runReceipt staged))
-                reason = fromMaybe "" (textAt "reason" (runReceipt staged))
-            printed `shouldNotSatisfy` BS.isInfixOf stagedMarker
-            forM_ (runEvents staged) $ \event ->
-                renderJsonLine event
-                    `shouldNotSatisfy` BS.isInfixOf stagedMarker
-            reason `shouldSatisfy` T.isInfixOf withheldRefusal
-            stagedCount (runReceipt staged) `shouldBe` Just 1
-            reason `shouldSatisfy` T.isInfixOf nothingLanded
+            (code, shown, errors, written) <- createAtTerminal rig env seed
+            events <- map renderJsonLine <$> readIORef (rigEvents rig)
+            forM_ ([TE.encodeUtf8 shown, errors, written] <> events) $ \said ->
+                said `shouldNotSatisfy` BS.isInfixOf stagedMarker
+            events `shouldSatisfy` (not . null)
+            let expected = stagedReason "registry create" withheldRefusal
+            shown `shouldSatisfy` T.isInfixOf ("reason: " <> expected)
+            case Aeson.decodeStrict written of
+                Nothing -> expectationFailure "the receipt file is no document"
+                Just receipt -> do
+                    textAt "reason" receipt `shouldBe` Just expected
+                    stagedCount receipt `shouldBe` Just 1
+            code `shouldBe` ExitFailure 10
             sent `shouldReturn` []
     -- A standing assertion, not one seen red: the trace carries a refusal's
     -- kind and never its reason text.
