@@ -211,13 +211,18 @@ observeOutput wc step confirmed index promise = do
             journalObserved wc step confirmed (describePromise promise)
             pure (ref, out)
         _ ->
-            failWith
-                Partial
-                ( T.unpack step
-                    <> " confirmed but its output "
-                    <> show index
-                    <> " is not live as built; it is kept in the journal and never sent again"
-                )
+            failWith Partial $ case wcStaged wc of
+                Nothing ->
+                    T.unpack step
+                        <> " confirmed but its output "
+                        <> show index
+                        <> " is not live as built; it is kept in the journal and never sent again"
+                -- a staged body was neither confirmed, journalled nor sent
+                Just _ ->
+                    T.unpack step
+                        <> " output "
+                        <> show index
+                        <> " is not live as built"
 
 -- | Stop a command with a builder's refusal as a refusal of the client.
 refusing :: Either Refusal a -> IO a

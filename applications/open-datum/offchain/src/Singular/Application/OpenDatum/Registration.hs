@@ -253,9 +253,10 @@ runBook env a = do
             observeOutput wc "book" confirmed 0 (HoldsToken policy approval)
         registration <-
             maybe
-                ( failWith
-                    Partial
-                    "the booking confirmed but its pending registration cannot be read back"
+                ( failWith Partial $ case wcStaged wc of
+                    Nothing ->
+                        "the booking confirmed but its pending registration cannot be read back"
+                    Just _ -> "the booking's pending registration cannot be read back"
                 )
                 pure
                 (inlineDatumOf out >>= decodeRegistration Testnet)
