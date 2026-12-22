@@ -1,5 +1,53 @@
 # Changelog
 
+## [3.2.0](https://github.com/lambdasistemi/singular/compare/v3.1.0...v3.2.0) (2026-12-22)
+
+
+### Features
+
+* export how a command ends when a wait gives up ([d00cfc1](https://github.com/lambdasistemi/singular/commit/d00cfc1850cd36949756544211d970bb0398f521))
+* move to cardano-wallet-tools v0.13.1 with version 2 bundles ([6369607](https://github.com/lambdasistemi/singular/commit/63696077ac771692f7f0ba637e1446f8aada799c))
+* name the producers of a staged run's transactions ([c7c36e1](https://github.com/lambdasistemi/singular/commit/c7c36e1102df7eb11f5cbca30e86ccb064285d70))
+* print the mounted wallet tree's help through the wallet library's renderer ([71d9fad](https://github.com/lambdasistemi/singular/commit/71d9fadc0ecadd049e3f68efda7da170c07f1e8e))
+* write version 2 bundles that carry their producers ([1e115e1](https://github.com/lambdasistemi/singular/commit/1e115e1987b06950189114c311b165e198fdc12a))
+
+
+### Fixes
+
+* a staged refusal is not replaced by a failure to reread the journal ([72e2d64](https://github.com/lambdasistemi/singular/commit/72e2d6413676b049914586b9c9098e1eae3b98b9))
+* a staged refusal keeps the command's reason ([0ab904e](https://github.com/lambdasistemi/singular/commit/0ab904ecfa6c01799b8a50d80cbd824d2aa8b4ed))
+* a staged run reads its journal before it signs or writes a bundle ([d491b0b](https://github.com/lambdasistemi/singular/commit/d491b0bc1de1a4953a86e2d53ba372fcd77ecbe2))
+* a staged run that refuses keeps the command's own reason ([e47a863](https://github.com/lambdasistemi/singular/commit/e47a86359f865037c8535975e3a65ebdac285b77)), closes [#894](https://github.com/lambdasistemi/singular/issues/894)
+* name every asked producer when the read fails and say what an invalid one made ([57bbc60](https://github.com/lambdasistemi/singular/commit/57bbc60ee5f0674250b7388ca1b297f8d5223485))
+* **wallet:** `singular wallet send` never spends an output that carries a reference script or a datum (cardano-wallet-tools v0.13.1) ([160fadb](https://github.com/lambdasistemi/singular/commit/160fadbba576049715cae33d6e4a20398438ad68))
+* **wallet:** a vault-signed write, once its transaction is accepted, retries a failed read for up to 600 seconds and ends with status 13, no longer 15, if the transaction is never seen ([160fadb](https://github.com/lambdasistemi/singular/commit/160fadbba576049715cae33d6e4a20398438ad68))
+* **wallet:** signing a bundle refuses a signer address of another network than the bundle's ([160fadb](https://github.com/lambdasistemi/singular/commit/160fadbba576049715cae33d6e4a20398438ad68))
+* **wallet:** submitting a bundle refuses the same witness given twice ([160fadb](https://github.com/lambdasistemi/singular/commit/160fadbba576049715cae33d6e4a20398438ad68))
+
+
+### Documentation
+
+* drop the status named for a later write that cannot check a bundle ([8548a2b](https://github.com/lambdasistemi/singular/commit/8548a2b4f5f0211d255a418fbed73fcc1c9b3935))
+* name cardano-wallet-tools v0.13.0 in the identity controls and the fixture provenance ([6db2e8e](https://github.com/lambdasistemi/singular/commit/6db2e8e788de5e6af272ad2230cc1893988eff44))
+* name the wallet release in the identity controls and the fixture provenance ([5cf6786](https://github.com/lambdasistemi/singular/commit/5cf678641d31cbccc17dcc3ca30f34dfaa338707))
+* name the wallet release the identity controls use ([fd98df0](https://github.com/lambdasistemi/singular/commit/fd98df0ad631700576fa9ed19b03256645ab01bc))
+* name the wallet release v0.9.1 in the identity controls and the fixture provenance ([51a67c2](https://github.com/lambdasistemi/singular/commit/51a67c2f4693be444e99f8f6622df8ddc8c2a937))
+* point a caller who catches a wait failure to waitEnding ([bd0457d](https://github.com/lambdasistemi/singular/commit/bd0457d19dd658f421ba38e553e776b744bcf60c))
+* regenerate the wallet page for cardano-wallet-tools v0.12.1 ([56ff10f](https://github.com/lambdasistemi/singular/commit/56ff10f4931d3daba3cc96c5750456e88e724b11))
+* regenerate the wallet page for cardano-wallet-tools v0.13.0 ([eb53059](https://github.com/lambdasistemi/singular/commit/eb5305945f2cf33349ff1bcc0221b54a210ab974))
+* regenerate the wallet page for cardano-wallet-tools v0.8.0 ([a88e0a0](https://github.com/lambdasistemi/singular/commit/a88e0a0ec5e3c59ef9886970fb00d0679aa2af3c))
+* say how a vault-signed write ends when the chain is slow to show it ([160fadb](https://github.com/lambdasistemi/singular/commit/160fadbba576049715cae33d6e4a20398438ad68))
+* say only what holds about how a vault-signed write ends ([ae0f749](https://github.com/lambdasistemi/singular/commit/ae0f749459975ea1e16b20bec2508f4ce053a70e))
+* **specs:** plan the move to cardano-wallet-tools v0.8.0 ([a690a24](https://github.com/lambdasistemi/singular/commit/a690a24e2ff3455db131b7a2905e8caf3a47bf3f))
+* **specs:** record the move to cardano-wallet-tools v0.10.0 ([9623a24](https://github.com/lambdasistemi/singular/commit/9623a24539654652598d7d0b913fb69b35046732))
+* **specs:** stamp the wallet tools tasks and record the v0.9.0 retarget ([721f8d1](https://github.com/lambdasistemi/singular/commit/721f8d193cc78f9988580bc8ab1fccda1d1de2e7))
+* treat the rule set package site as a sibling project site ([82671c2](https://github.com/lambdasistemi/singular/commit/82671c26c66aab87aa4aa5144ec67ef246a114d9))
+
+
+### For programs that build on Singular
+
+* `Singular.CLI.Session.bundleOfRun` takes one more argument, the last: the producers of the outputs its transactions use (`Singular.CLI.BundleProducers.readProducers` reads them). A program that calls it has to pass them.
+
 ## [3.1.0](https://github.com/lambdasistemi/singular/compare/v3.0.0...v3.1.0) (2026-12-18)
 
 
