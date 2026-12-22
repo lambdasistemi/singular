@@ -317,7 +317,9 @@ commands name exactly one pending registration.
 ## When a command is interrupted
 
 As any of the three, you may lose the connection, stop the command, or run past
-`--confirm-timeout`. The command never sends a transaction twice.
+`--confirm-timeout`. The command never sends a transaction twice. A write signed from
+a vault has its own endings: see
+[how a vault-signed write ends](singular-node.md#how-a-vault-signed-write-ends).
 
 ```mermaid
 flowchart TB

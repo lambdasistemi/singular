@@ -382,6 +382,30 @@ for an external signer. The retained writers use the same signer options.
 See [offline signing](#keeping-your-signing-key-in-an-encrypted-vault-and-signing-offline) and
 [submission](#submitting-a-signed-bundle).
 
+### How a vault-signed write ends
+
+With a vault the command builds its transactions, signs them and sends them
+itself. Once the provider has accepted a transaction, the command looks for it on
+the chain for up to 600 seconds, and tries again when a read fails.
+
+- **Status 13:** a transaction was accepted and not seen on the chain in that
+  time. It may still land, so look on the chain before running the command again.
+- **Status 15:** the answer to a submission failed or could not be read, so its
+  outcome is not known; or every transaction was sent and the command could not
+  then find them all landed, or could not record the outcome in its journal.
+
+The registry's next write settles the bundle by the transactions' identities
+before it builds anything, and stops at status 19 while the bundle is still
+pending. Signing a bundle refuses a signer address of another network than the
+bundle's, and submitting one refuses the same witness given twice.
+
+### A refusal after something was staged
+
+With a vault or a signer elsewhere, the run is built before anything is signed. A
+run that refuses after staging a transaction says that none was signed, sent or
+confirmed and that no bundle file was written, then gives the command's own
+reason, and lists the staged transactions under `staged`.
+
 ### What each receipt says
 
 The [registry command guide](registry-commands.md) describes the receipt for each
