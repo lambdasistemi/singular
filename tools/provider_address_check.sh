@@ -2,15 +2,19 @@
 # The provider's address never shows a user, a password, a query or a fragment.
 #
 # Every command of `singular` and `open-datum`, and of the mounted wallet tree,
-# is run with an address that carries a marker in each of those parts. Every
-# file a run leaves (standard output, standard error, receipts, traces, state,
-# bundles, the home directory) is searched for the markers. Each case also
-# names the sentence of the place it has to reach, so a case that stops short
-# fails; and the commands are read from each program's own help, so a command
-# without a case fails.
+# is run with an address that carries a marker in each of those parts: against a
+# port nothing listens on, against a local server that answers every request
+# with an error, and once with a text no address can be read from. Every file a
+# run leaves (standard output, standard error, receipts, traces, state, bundles,
+# the home directory) is searched for the markers, however they are written:
+# percent-encoded, JSON-escaped, split over lines, coloured or in another case.
+# Each case also names the sentence of the place it has to reach, so a case that
+# stops short fails, and a write has to leave the receipt that says it. The
+# commands are read from each program's own help, so a command without a case
+# fails.
 #
-# A second part records, on a local server, the requests each kind of address
-# produces: what is sent to the provider does not depend on what is shown.
+# The local server also records the requests each kind of address produces:
+# what is sent to the provider does not depend on what is shown.
 #
 # Usage: tools/provider_address_check.sh SINGULAR OPEN_DATUM BLUEPRINT BUNDLE
 set -euo pipefail
@@ -30,18 +34,112 @@ trap cleanup EXIT
 mkdir -p "$work/cases" "$work/inputs"
 in=$work/inputs
 
-secrets='USERMARK|PASSMARK|TOKENMARK|FRAGMARK'
+# search DIRECTORY [SENTENCE PLACE ...] : the files under DIRECTORY that hold a
+# marker, leaving out SENTENCE where it stands in each PLACE
+cat >"$in/search.py" <<'PY'
+import os
+import re
+import sys
+
+MARKS = ("usermark", "passmark", "tokenmark", "fragmark")
+
+
+def plain(text):
+    """The text with each way of writing a character undone."""
+    for _ in range(4):
+        before = text
+        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+        text = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), text)
+        text = re.sub(r"\\[nrt]", "", text)
+        text = re.sub(r"%([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), text)
+        if text == before:
+            break
+    return re.sub(r"[\s\\]+", "", text).lower()
+
+
+def holds(text):
+    return any(mark in plain(text) for mark in MARKS)
+
+
+root, sentence, places = sys.argv[1], "".join(sys.argv[2:3]), sys.argv[3:]
+found = []
+for folder, folders, names in os.walk(root):
+    for name in folders + names:
+        path = os.path.join(folder, name)
+        here = os.path.relpath(path, root)
+        text = ""
+        if os.path.isfile(path):
+            with open(path, "rb") as content:
+                text = content.read().decode("latin-1")
+        if here in places:
+            text = text.replace(sentence, "")
+        if holds(here) or holds(text):
+            found.append(here)
+print(" ".join(sorted(found)))
+PY
+search() { python3 -I "$in/search.py" "$@"; }
+
+# a provider that answers, and answers every request with an error
+cat >"$in/server.py" <<'PY'
+import http.server
+import sys
+
+log, port = sys.argv[1], sys.argv[2]
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def answer(self):
+        self.rfile.read(int(self.headers.get("content-length") or 0))
+        line = (self.command, self.path, self.headers.get("authorization"))
+        with open(log, "a") as out:
+            out.write("%s %s authorization=%s\n" % line)
+        self.send_response(500)
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+    do_GET = do_POST = answer
+
+    def log_message(self, *_):
+        pass
+
+
+with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+    with open(port, "w") as out:
+        out.write(str(server.server_address[1]))
+    server.serve_forever()
+PY
+: >"$work/requests"
+python3 -I "$in/server.py" "$work/requests" "$work/port" &
+server=$!
+for _ in $(seq 100); do
+  [ -s "$work/port" ] && break
+  sleep 0.1
+done
+port=$(cat "$work/port")
+
 marked='http://USERMARK:PASSMARK@127.0.0.1:9/PATHMARK/api/v1?token=TOKENMARK#FRAGMARK'
 shown='http://127.0.0.1:9/PATHMARK/api/v1'
 unparsed='htp//USERMARK:PASSMARK@host?token=TOKENMARK#FRAGMARK'
 withheld='(an address, not shown)'
 refused='is not an http or https address'
 
+# the same addresses on the server, with each secret part alone and all of them
+base=127.0.0.1:$port/PATHMARK/api/v1
+answering=http://$base
+forms=(all userinfo query fragment)
+declare -A at_server=(
+  [all]="http://USERMARK:PASSMARK@$base?token=TOKENMARK#FRAGMARK"
+  [userinfo]="http://USERMARK:PASSMARK@$base"
+  [query]="http://$base?token=TOKENMARK"
+  [fragment]="http://$base#FRAGMARK"
+)
+
 address=addr_test1vz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzerspjrlsz
 token=f2eda709c815f04752ac946de58c53fe40801a34cfff99c6614b687a.$(printf 'ab%.0s' {1..32})
 outref="$(printf '00%.0s' {1..32})#0"
 
 printf '{"a":1}\n' >"$in/payload.json"
+printf 'BEARERTOKEN\n' >"$in/token"
 printf 'koios-url: "%s"\nnetwork-magic: 1\n' "$marked" >"$in/marked.yaml"
 printf 'koios-url: "%s"\nnetwork-magic: 1\n' "$unparsed" >"$in/unparsed.yaml"
 printf '{"koios-url":"http://USERMARK:ab"PASSMARK@127.0.0.1:9"}' >"$in/quote.json"
@@ -66,34 +164,65 @@ run() {
   current=$name
   cases=$((cases + 1))
   mkdir -p "$d/home"
+  : >"$work/requests"
   (cd "$d" && timeout 120 env -i "PATH=$PATH" "HOME=$d/home" \
     "XDG_CONFIG_HOME=$d/home/.config" "XDG_STATE_HOME=$d/home/.state" \
     "$@" >stdout 2>stderr </dev/null) || true
 }
 
-leaked() { grep -rEl -- "$secrets" "$work/cases/$1" 2>/dev/null | sed "s|^$work/cases/$1/||" | sort | tr '\n' ' ' || true; }
-
-# The current run reached the place that says TEXT and wrote no marker.
-hides() {
+# --- what can be wrong with a case: each says it, and says nothing otherwise
+said() {
+  grep -qF -- "$2" "$work/cases/$1/stdout" "$work/cases/$1/stderr" \
+    || echo "did not say: $2"
+}
+secret() {
   local files
-  grep -qF -- "$1" "$work/cases/$current/stdout" "$work/cases/$current/stderr" \
-    || fail "$current: did not say: $1"
-  files=$(leaked "$current")
-  [ -z "$files" ] || fail "$current: a secret part of the address is in: $files"
+  files=$(search "$work/cases/$1") || files="(the search failed)"
+  [ -z "$files" ] || echo "a secret part of the address is in: $files"
+}
+receipted() {
+  grep -qsF -- "$2" "$work/cases/$1/receipt.json" || echo "no receipt says: $2"
+}
+asked() {
+  [ -s "$work/requests" ] || echo "the provider received no request"
+}
+# beyond NAME SENTENCE PLACE ... : the wallet library's SENTENCE stands in each
+# PLACE, and no marker stands anywhere else
+beyond() {
+  local name=$1 sentence=$2 place files
+  shift 2
+  for place; do
+    grep -qsF -- "$sentence" "$work/cases/$name/$place" \
+      || echo "the wallet library's sentence is not in $place: if it no longer repeats the address, make this an ordinary case"
+  done
+  files=$(search "$work/cases/$name" "$sentence" "$@") || files="(the search failed)"
+  [ -z "$files" ] \
+    || echo "a secret part of the address is outside the library's sentence, in: $files"
 }
 
+judge() {
+  local line
+  while IFS= read -r line; do fail "$current: $line"; done < <("$@")
+}
+# The current run reached the place that says TEXT and wrote no marker.
+hides() {
+  judge said "$current" "$1"
+  judge secret "$current"
+}
+# The same for a write, which also leaves a receipt that says TEXT.
+writes() {
+  hides "$1"
+  judge receipted "$current" "$1"
+}
 # The wallet library's own output, which this repository cannot change. The
-# case holds while the library repeats the address, and fails when it stops,
+# case passes on the library's own sentence, at its places, and nothing else,
 # so that the pin that fixes it turns it into an ordinary case.
 library_repeats() {
-  local issue=$1 text=$2
-  grep -qF -- "$text" "$work/cases/$current/stdout" "$work/cases/$current/stderr" \
-    || fail "$current: did not say: $text"
-  if [ -n "$(leaked "$current")" ]; then
-    printf 'KNOWN %s: the wallet library repeats the address (%s)\n' "$current" "$issue"
-  else
-    fail "$current: the wallet library no longer repeats the address: make this an ordinary case"
-  fi
+  local issue=$1 before=$failures
+  shift
+  judge beyond "$current" "$@"
+  [ "$failures" -ne "$before" ] \
+    || printf 'KNOWN %s: the wallet library repeats the address (%s)\n' "$current" "$issue"
 }
 
 # The commands a help text lists under HEADING, without the program name.
@@ -137,14 +266,47 @@ uncased() {
   done
 }
 
-# --- the checker's own controls: it sees a marker, and it sees a missing case
-mkdir -p "$work/cases/control/home"
-echo PASSMARK >"$work/cases/control/home/planted"
-[ "$(leaked control)" = "home/planted " ] || {
-  echo "the search does not find a planted marker: nothing below would mean anything"
+# --- the check's own controls: each thing it looks for, planted
+broken() {
+  echo "the check's own control failed, so nothing below would mean anything: $1"
   exit 2
 }
-rm -rf "$work/cases/control"
+control=$work/cases/control
+planted() {
+  rm -rf "$control"
+  mkdir -p "$control/home"
+  : >"$control/stdout"
+  : >"$control/stderr"
+}
+for written in PASSMARK PassMark '%50%41%53%53%4d%41%52%4b' 'PASS%254DARK' \
+  'PASS\u004dARK' '"PASS\nMARK"' $'PASS\nMARK' $'http://u:PASS\n       MARK@host' \
+  $'PASS\e[31mMARK'; do
+  planted
+  printf '%s\n' "$written" >"$control/home/file"
+  [ "$(search "$control")" = home/file ] || broken "a marker is not found when written: $written"
+done
+planted
+printf '%s\n' "$shown" >"$control/home/file"
+[ -z "$(search "$control")" ] || broken "the shown address is taken for a secret"
+
+planted
+echo 'the sentence' >"$control/stderr"
+[ -n "$(receipted control 'the sentence')" ] || broken "a write without a receipt passes"
+echo 'the sentence' >"$control/receipt.json"
+[ -z "$(receipted control 'the sentence')" ] || broken "a receipt that says it is refused"
+
+planted
+echo "library: $marked" >"$control/stderr"
+[ -z "$(beyond control "library: $marked" stderr)" ] || broken "the library's sentence is refused"
+echo USERMARK >"$control/home/other"
+[ -n "$(beyond control "library: $marked" stderr)" ] || broken "a marker beside the library's sentence passes"
+rm "$control/home/other"
+echo 'library: fixed' >"$control/stderr"
+[ -n "$(beyond control "library: $marked" stderr)" ] || broken "a library that stopped repeating passes"
+
+: >"$work/requests"
+[ -n "$(asked)" ] || broken "a case that reached no provider passes"
+rm -rf "$control"
 
 # --- the two readers, by flag, by variable and by the wallet configuration file
 for program in "singular registry inspect" "open-datum inspect"; do
@@ -165,6 +327,17 @@ for program in "singular registry inspect" "open-datum inspect"; do
   hides "Provider: $shown"
   run "$p.file" "${read_key[@]}" --wallet-config "$in/marked.yaml"
   hides "Provider: $shown"
+
+  for form in "${forms[@]}"; do
+    run "$p.answers-badly-$form" "${read_key[@]}" --network-magic 1 \
+      --koios-url "${at_server[$form]}" "${traced[@]}"
+    hides "Provider: $answering"
+    judge asked
+  done
+  run "$p.answers-badly-json" "${read_key[@]}" --network-magic 1 \
+    --koios-url "${at_server[all]}" --json
+  hides "\"provider\":\"$answering\""
+  judge asked
 
   run "$p.flag-unparsed" "${read_key[@]}" --network-magic 1 --koios-url "$unparsed" "${traced[@]}"
   hides "--koios-url $refused"
@@ -196,16 +369,22 @@ done
 
 # --- the check of an unsigned bundle
 covered["singular bundle-check"]=1
-check=("$S" bundle-check "$bundle" --network-magic 1)
-run bundle-check.flag "${check[@]}" --koios-url "$marked" --receipt report.json \
-  --trace how --trace-to file:trace.log
+check=("$S" bundle-check "$bundle" --network-magic 1 --receipt report.json
+  --trace how --trace-to file:trace.log)
+run bundle-check.flag "${check[@]}" --koios-url "$marked"
 hides "the provider at $shown could not be read"
-run bundle-check.flag-unparsed "${check[@]}" --koios-url "$unparsed" --receipt report.json
+for form in "${forms[@]}"; do
+  run "bundle-check.answers-badly-$form" "${check[@]}" --koios-url "${at_server[$form]}"
+  hides "the provider at $answering could not be read"
+  judge asked
+done
+run bundle-check.flag-unparsed "${check[@]}" --koios-url "$unparsed"
 hides "--koios-url $refused"
 run bundle-check.variable-unparsed CWT_KOIOS_URL="$unparsed" "${check[@]}"
 hides "CWT_KOIOS_URL $refused"
 
-# --- the writes
+# --- the writes. An address refused on the command line stops before there is
+# anything to receipt; every other write has to leave its receipt.
 write=(--blueprint "$BP" --state-dir state --wallet-address "$address" --bundle out.bundle
   --receipt receipt.json --network-magic 1 --trace how --trace-to file:trace.log)
 declare -A arguments=(
@@ -221,7 +400,13 @@ for verb in "${!arguments[@]}"; do
   covered["open-datum $verb"]=1
   read -r -a args <<<"${arguments[$verb]}"
   run "open-datum-$verb.flag" "$O" "$verb" "${args[@]}" "${write[@]}" --koios-url "$marked"
-  hides "the provider at $shown could not be used"
+  writes "the provider at $shown could not be used"
+  for form in "${forms[@]}"; do
+    run "open-datum-$verb.answers-badly-$form" "$O" "$verb" "${args[@]}" "${write[@]}" \
+      --koios-url "${at_server[$form]}"
+    writes "the provider at $answering could not be used"
+    judge asked
+  done
   run "open-datum-$verb.flag-unparsed" "$O" "$verb" "${args[@]}" "${write[@]}" --koios-url "$unparsed"
   hides "--koios-url $refused"
   run "open-datum-$verb.variable-unparsed" CWT_KOIOS_URL="$unparsed" "$O" "$verb" "${args[@]}" "${write[@]}"
@@ -243,13 +428,22 @@ submit=("$S" wallet submit "$bundle" --network-magic 1 --receipt receipt.json --
   --confirm-timeout 5)
 send=("$S" wallet send --to "$address 2 ada" --from "$address" --bundle out.bundle --network-magic 1)
 run wallet-submit.flag "${submit[@]}" --koios-url "$marked"
-hides "the network of the provider is not known"
+writes "the network of the provider is not known"
+run wallet-submit.answers-badly "${submit[@]}" --koios-url "${at_server[all]}"
+writes "the network of the provider is not known"
+judge asked
 run wallet-send.flag "${send[@]}" --koios-url "$marked"
 hides "the provider cannot establish its network"
+run wallet-send.answers-badly "${send[@]}" --koios-url "${at_server[all]}"
+hides "the provider cannot establish its network"
+judge asked
+unreadable="not a base URL: $unparsed"
 run wallet-submit.flag-unparsed "${submit[@]}" --koios-url "$unparsed"
-library_repeats cardano-wallet-tools#126 "not a base URL"
+library_repeats cardano-wallet-tools#126 \
+  "the network of the provider is not known ($unreadable)" stderr stdout receipt.json
 run wallet-send.flag-unparsed "${send[@]}" --koios-url "$unparsed"
-library_repeats cardano-wallet-tools#126 "not a base URL"
+library_repeats cardano-wallet-tools#126 \
+  "the provider cannot establish its network ($unreadable)" stderr
 
 # --- the wallet commands that take no provider: given one by variable and by
 # file, they write no part of it
@@ -292,8 +486,9 @@ words singular.flag-shaped-word "$withheld is not a flag singular reads" \
   "$S" registry inspect --network-magic 1 "--$marked"
 words open-datum.flag-shaped-word "$withheld is not a flag singular reads" \
   "$O" inspect --network-magic 1 "--$marked"
+# `singular wallet <address>`: the wallet library's refusal of an unknown word
 run wallet.first-word "$S" wallet "$marked"
-library_repeats "outside cardano-wallet-tools#126" "Unrecognised command"
+library_repeats "not named in cardano-wallet-tools#126" "Unrecognised command: $marked" stderr
 
 listing=$(commands)
 [ "$(grep -c . <<<"$listing")" -ge 16 ] || fail "the help texts list too few commands: $listing"
@@ -303,48 +498,13 @@ while IFS= read -r line; do fail "$line"; done <"$work/uncased"
 singular planted-command")" ] || fail "the coverage check accepts a command with no case"
 
 # --- what is sent to the provider, for each kind of address
-cat >"$in/server.py" <<'PY'
-import http.server, sys
-
-log, port = sys.argv[1], sys.argv[2]
-
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def answer(self):
-        self.rfile.read(int(self.headers.get("content-length") or 0))
-        with open(log, "a") as out:
-            out.write("%s %s authorization=%s\n" % (self.command, self.path, self.headers.get("authorization")))
-        self.send_response(500)
-        self.send_header("content-length", "0")
-        self.end_headers()
-
-    do_GET = do_POST = answer
-
-    def log_message(self, *_):
-        pass
-
-
-with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-    with open(port, "w") as out:
-        out.write(str(server.server_address[1]))
-    server.serve_forever()
-PY
-python3 -I "$in/server.py" "$work/requests" "$work/port" &
-server=$!
-for _ in $(seq 100); do
-  [ -s "$work/port" ] && break
-  sleep 0.1
-done
-port=$(cat "$work/port")
-printf 'BEARERTOKEN\n' >"$in/token"
-
 # sent NAME ADDRESS [FLAG ...] : the request lines one read produced
 sent() {
   local name=$1 url=$2
   shift 2
-  : >"$work/requests"
   run "sent-$name" "$S" registry inspect --state-token "$token" --key k --network-magic 1 \
     --koios-url "$url" "$@"
+  hides "Provider: $answering"
   sort -u "$work/requests" >"$work/sent-$name"
 }
 # as_sent NAME EXPECTED
@@ -352,12 +512,11 @@ as_sent() {
   diff <(printf '%s\n' "$2") "$work/sent-$1" >"$work/diff" \
     || fail "sent-$1: the request changed: $(tr '\n' ' ' <"$work/diff")"
 }
-base=127.0.0.1:$port/PATHMARK/api/v1
-sent plain "http://$base"
-sent userinfo "http://USERMARK:PASSMARK@$base"
-sent query "http://$base?token=TOKENMARK"
-sent fragment "http://$base#FRAGMARK"
-sent token "http://$base" --koios-token-file "$in/token"
+sent plain "$answering"
+sent userinfo "${at_server[userinfo]}"
+sent query "${at_server[query]}"
+sent fragment "${at_server[fragment]}"
+sent token "$answering" --koios-token-file "$in/token"
 for name in plain userinfo query fragment token; do
   [ -s "$work/sent-$name" ] || fail "sent-$name: the server received nothing"
   printf 'SENT %s: %s\n' "$name" "$(tr '\n' ';' <"$work/sent-$name")"
