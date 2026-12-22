@@ -6,7 +6,7 @@
 ### Features
 
 * export how a command ends when a wait gives up ([d00cfc1](https://github.com/lambdasistemi/singular/commit/d00cfc1850cd36949756544211d970bb0398f521))
-* move to cardano-wallet-tools v0.10.0 with version 2 bundles ([6369607](https://github.com/lambdasistemi/singular/commit/63696077ac771692f7f0ba637e1446f8aada799c))
+* move to cardano-wallet-tools v0.13.1 with version 2 bundles ([6369607](https://github.com/lambdasistemi/singular/commit/63696077ac771692f7f0ba637e1446f8aada799c))
 * name the producers of a staged run's transactions ([c7c36e1](https://github.com/lambdasistemi/singular/commit/c7c36e1102df7eb11f5cbca30e86ccb064285d70))
 * print the mounted wallet tree's help through the wallet library's renderer ([71d9fad](https://github.com/lambdasistemi/singular/commit/71d9fadc0ecadd049e3f68efda7da170c07f1e8e))
 * write version 2 bundles that carry their producers ([1e115e1](https://github.com/lambdasistemi/singular/commit/1e115e1987b06950189114c311b165e198fdc12a))
@@ -42,6 +42,11 @@
 * **specs:** record the move to cardano-wallet-tools v0.10.0 ([9623a24](https://github.com/lambdasistemi/singular/commit/9623a24539654652598d7d0b913fb69b35046732))
 * **specs:** stamp the wallet tools tasks and record the v0.9.0 retarget ([721f8d1](https://github.com/lambdasistemi/singular/commit/721f8d193cc78f9988580bc8ab1fccda1d1de2e7))
 * treat the rule set package site as a sibling project site ([82671c2](https://github.com/lambdasistemi/singular/commit/82671c26c66aab87aa4aa5144ec67ef246a114d9))
+
+
+### For programs that build on Singular
+
+* `Singular.CLI.Session.bundleOfRun` takes one more argument, the last: the producers of the outputs its transactions use (`Singular.CLI.BundleProducers.readProducers` reads them). A program that calls it has to pass them.
 
 ## [3.1.0](https://github.com/lambdasistemi/singular/compare/v3.0.0...v3.1.0) (2026-12-18)
 
