@@ -288,6 +288,10 @@ words open-datum.stray-word "not a command singular supports: inspect $shown" \
   "$O" inspect --network-magic 1 --koios-url "$shown" "$marked"
 words open-datum.stray-word-unparsed "not a command singular supports: inspect $withheld" \
   "$O" inspect --network-magic 1 --koios-url "$shown" "$unparsed"
+words singular.flag-shaped-word "$withheld is not a flag singular reads" \
+  "$S" registry inspect --network-magic 1 "--$marked"
+words open-datum.flag-shaped-word "$withheld is not a flag singular reads" \
+  "$O" inspect --network-magic 1 "--$marked"
 run wallet.first-word "$S" wallet "$marked"
 library_repeats "outside cardano-wallet-tools#126" "Unrecognised command"
 
