@@ -326,7 +326,7 @@ Send a signed bundle and print its receipt; running it again sends only the rest
 Options:
   -h, --help                 Show this help text
   FILE                       Path to a bundle JSON file, version 1 or 2
-  --witnesses PATH           A witness file written by sign, or a directory of them (default: <transaction identity>.witness in the directory of the bundle, for each of its transactions) (example: witnesses)
+  --witnesses PATH           A witness file written by sign, or a directory of them, where a file that fits no transaction of the bundle, carries a key none needs, or is for a transaction already on the chain is named on standard error and set aside (default: <transaction identity>.witness in the directory of the bundle, for each of its transactions) (example: witnesses)
   --koios-url URL            Base URL of the Koios API used to read the chain and to submit (example: https://preprod.koios.rest/api/v1)
   --koios-token-file FILE    File holding a Koios bearer token
   --network-time DIR         Directory of pinned network time, for the reads that convert slots and times
@@ -342,7 +342,7 @@ Variables and configuration keys: https://lambdasistemi.github.io/cardano-wallet
 | option | environment variable | configuration key | description |
 |---|---|---|---|
 | `FILE` | `CWT_BUNDLE` | `bundle` | Path to a bundle JSON file, version 1 or 2 |
-| `--witnesses PATH` | - | - | A witness file written by sign, or a directory of them (default: <transaction identity>.witness in the directory of the bundle, for each of its transactions); give it once for each. Example: witnesses. |
+| `--witnesses PATH` | - | - | A witness file written by sign, or a directory of them, where a file that fits no transaction of the bundle, carries a key none needs, or is for a transaction already on the chain is named on standard error and set aside (default: <transaction identity>.witness in the directory of the bundle, for each of its transactions); a file given by name must fit; give it once for each. Example: witnesses. |
 | `--koios-url URL` | `CWT_KOIOS_URL` | `koios-url` | Base URL of the Koios API used to read the chain and to submit. Example: https://preprod.koios.rest/api/v1. |
 | `--koios-token-file FILE` | `CWT_KOIOS_TOKEN_FILE` | `koios-token-file` | File holding a Koios bearer token; its contents are never printed |
 | `--network-time DIR` | `CWT_NETWORK_TIME` | `network-time` | Directory of pinned network time, for the reads that convert slots and times; submit does not read it |
@@ -425,6 +425,20 @@ Example:
 ```sh
 singular wallet send --to 'addr_test1... 5 ada' --signing-key-vault payment.age --koios-url https://preprod.koios.rest/api/v1 --network-magic 1
 ```
+
+A payment the wallet cannot cover is refused with status 27, and standard error says where the wallet's ada is: the ada and the number of outputs in each group, one line for each group that has an output, then what `send` can spend. `send` spends plain outputs and outputs holding tokens, and leaves alone every output that carries a reference script or a datum, at any amount. For an address that holds 527.9 ada, of which 61.4 ada is in outputs `send` can spend:
+
+```
+cwt: the wallet cannot cover the payment: short by 999939.952119 ada (1.352119 ada of it is the minimum ada of the outputs and the fee)
+cwt: the wallet holds 527.900000 ada in 12 outputs:
+cwt:   plain outputs: 59.100000 ada in 3 outputs
+cwt:   outputs holding tokens: 2.300000 ada in 2 outputs
+cwt:   outputs carrying a reference script: 460.800000 ada in 4 outputs
+cwt:   outputs carrying a datum and no reference script: 5.700000 ada in 3 outputs
+cwt: send can spend 61.400000 ada, in the plain outputs and the outputs holding tokens; it leaves alone the outputs carrying a reference script or a datum
+```
+
+The balance a provider shows for the address includes the outputs `send` leaves alone, so it is more than `send` can spend.
 
 ## Exit statuses
 
