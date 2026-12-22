@@ -130,6 +130,7 @@ import Singular.CLI.WalletMount
     )
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.LedgerProvider (Asset)
+import Singular.Registry.ProviderAddress (shownWord)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 
 -- | A registry key: the bytes the leaf and the active token are named by.
@@ -597,7 +598,10 @@ renderCLIErrorFor program = \case
             name
                 <> " was removed: the network and the Koios provider come from the wallet settings, as --koios-url, --koios-token-file, --network-magic and --network-time, or CWT_KOIOS_URL, CWT_KOIOS_TOKEN_FILE, CWT_NETWORK_MAGIC and CWT_NETWORK_TIME, or the wallet configuration file"
     UnknownCommand ws ->
-        "not a command " <> program <> " supports: " <> unwords ws
+        "not a command "
+            <> program
+            <> " supports: "
+            <> unwords (map shownWord ws)
     MissingFlag name -> "missing " <> name
     BadValue name why -> name <> " " <> why
     KeyRefused KeyEmpty ->

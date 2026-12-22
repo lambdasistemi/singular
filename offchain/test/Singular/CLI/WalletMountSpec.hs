@@ -23,7 +23,7 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key (fromString)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromJust, fromMaybe)
 import Data.Version (showVersion)
 import Singular.CLI.Command
     ( CLIError (..)
@@ -42,6 +42,7 @@ import Singular.CLI.Inspect (ReaderArgs (..))
 import Singular.CLI.Options (Program)
 import Singular.CLI.Sources (Sources (..), configFromValue)
 import Singular.Registry.AddressOracle (addressOf)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -65,7 +66,8 @@ inspectLine =
 provider :: ProviderSettings
 provider =
     ProviderSettings
-        { providerUrl = "http://shared.example/api/v1"
+        { providerUrl =
+            fromJust (providerAddress "http://shared.example/api/v1")
         , providerMagic = 42
         , providerTokenFile = Nothing
         , providerTimeDirectory = Nothing

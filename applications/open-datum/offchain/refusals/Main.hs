@@ -158,6 +158,7 @@ import Singular.Registry.LedgerProvider
     )
 import Singular.Registry.LocalEvaluation (evaluationInputs)
 import Singular.Registry.PlainJson (PayloadSchema (PlainSchema))
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
@@ -322,7 +323,12 @@ withEnv flags action = do
             (requestScriptFromBlueprint blueprint (hashScript stateScript))
     token <-
         either (die . T.unpack) pure (parseStateToken (T.pack tokenText))
-    let settings = ProviderSettings url magic Nothing (Just timeDir)
+    address <-
+        maybe
+            (die "the provider address is not an http or https address")
+            pure
+            (providerAddress url)
+    let settings = ProviderSettings address magic Nothing (Just timeDir)
         env caps =
             Env
                 { envCaps = caps

@@ -1,0 +1,95 @@
+{- |
+Module      : Singular.Registry.ProviderAddress
+Description : The provider's address, shown without its secret parts
+License     : Apache-2.0
+
+An address of a ledger provider as a person gave it. It may carry a user, a
+password, a query or a fragment, and any of them may be a secret, so showing
+an address gives its scheme, host, port and path only. The text as given
+leaves through 'addressAsGiven', for the two places that have to hand it to
+the wallet library and the provider's library.
+-}
+module Singular.Registry.ProviderAddress
+    ( ProviderAddress
+    , providerAddress
+    , addressAsGiven
+    , shownAddress
+    , shownWord
+    , notAnAddress
+    ) where
+
+import Data.Char (toLower)
+import Data.List (isInfixOf)
+import Network.URI
+    ( URI (..)
+    , URIAuth (..)
+    , escapeURIString
+    , isAllowedInURI
+    , parseURI
+    )
+import Text.Read (readMaybe)
+
+-- | A provider's address. 'show' gives 'shownAddress', never the text given.
+data ProviderAddress = ProviderAddress
+    { addressAsGiven :: String
+    {- ^ the address exactly as given, secrets included: only what hands the
+    address to the wallet library or to the provider's library reads it
+    -}
+    , shownAddress :: String
+    -- ^ the address as given without user, password, query and fragment
+    }
+    deriving stock (Eq)
+
+instance Show ProviderAddress where
+    showsPrec d = showsPrec d . shownAddress
+
+{- | Read an http or https address. 'Nothing' for a text the provider's HTTP
+client would not take, and for one with an @\@@ left after its host: a
+password holding @\/@, @?@ or @#@ ends the host early, and would otherwise
+be read as part of the path.
+-}
+providerAddress :: String -> Maybe ProviderAddress
+providerAddress given = do
+    uri <- parseURI (escapeURIString isAllowedInURI given)
+    scheme <- case break (== ':') given of
+        (scheme, ':' : '/' : '/' : _)
+            | map toLower scheme `elem` ["http", "https"] -> Just scheme
+        _ -> Nothing
+    URIAuth{uriPort} <- uriAuthority uri
+    case uriPort of
+        ':' : port
+            | not (null port)
+            , maybe True (< 0) (readMaybe port :: Maybe Int) ->
+                Nothing
+        _ -> Just ()
+    let (authority, rest) =
+            break (`elem` hostEnds) (drop (length scheme + 3) given)
+        hostEnds = "/?#" :: String
+        host = reverse (takeWhile (/= '@') (reverse authority))
+        queryStarts = "?#" :: String
+    if '@' `elem` rest
+        then Nothing
+        else
+            Just
+                ProviderAddress
+                    { addressAsGiven = given
+                    , shownAddress =
+                        scheme <> "://" <> host <> takeWhile (`notElem` queryStarts) rest
+                    }
+
+{- | A word of a command line as a refusal may repeat it. A word that reads
+as an address is repeated without its secret parts, or not at all when they
+cannot be told apart; any other word is repeated as it is.
+-}
+shownWord :: String -> String
+shownWord word
+    | "://" `isInfixOf` word || '@' `elem` word =
+        maybe
+            "(an address, not shown)"
+            shownAddress
+            (providerAddress word)
+    | otherwise = word
+
+-- | What a refusal says of a setting whose value 'providerAddress' does not read.
+notAnAddress :: String
+notAnAddress = "is not an http or https address"

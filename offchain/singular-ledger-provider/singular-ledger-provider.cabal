@@ -54,6 +54,7 @@ library
     Singular.Registry.LedgerProvider
     Singular.Registry.LocalEvaluation
     Singular.Registry.NetworkTime
+    Singular.Registry.ProviderAddress
     Singular.Registry.ProviderSettings
     Singular.Registry.ProviderTrace
     Singular.Registry.SessionEvidence
@@ -89,6 +90,7 @@ library
     , filepath
     , memory
     , microlens
+    , network-uri                 >=2.6 && <2.8
     , ouroboros-consensus
     , serialise
     , text

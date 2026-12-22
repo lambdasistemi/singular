@@ -10,8 +10,10 @@ module Singular.Registry.LocknessKoiosSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_, unless)
+import Data.Maybe (fromJust)
 import Data.Text qualified as T
 import Singular.Registry.LocknessKoios (locknessKoios)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Test.Hspec
 
@@ -36,7 +38,7 @@ spec =
   where
     settings path =
         ProviderSettings
-            { providerUrl = "http://127.0.0.1:1/api/v1"
+            { providerUrl = fromJust (providerAddress "http://127.0.0.1:1/api/v1")
             , providerMagic = 42
             , providerTokenFile = Just path
             , providerTimeDirectory = Nothing

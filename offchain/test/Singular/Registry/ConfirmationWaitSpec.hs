@@ -83,6 +83,7 @@ import Singular.Registry.NetworkTime
     , validateNetworkTime
     )
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.StubSession (stubSession)
 import Singular.Registry.Terminal (newCapabilities)
@@ -375,7 +376,12 @@ shipping url =
 
 -- | The settings of a preprod service at this address.
 preprod :: Text -> ProviderSettings
-preprod url = ProviderSettings (T.unpack url) 1 Nothing Nothing
+preprod url =
+    ProviderSettings
+        (fromJust (providerAddress (T.unpack url)))
+        1
+        Nothing
+        Nothing
 
 -- | The sessions the trace says were acquired, and those it says released.
 sessionsOf :: Capabilities NoWitness IO -> IO ([Text], [Text])

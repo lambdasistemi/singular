@@ -21,6 +21,10 @@ import Data.Maybe qualified
 import Data.Word (Word32)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Evidence (NoWitness)
+import Singular.Registry.ProviderAddress
+    ( notAnAddress
+    , providerAddress
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Terminal (withWrites)
 import Singular.Registry.Wallet (Wallet, loadWallet)
@@ -62,7 +66,12 @@ runnerSettings args environment = do
     key <- required "--signing-key" "CWT_SIGNING_KEY"
     token <- selected "--koios-token-file" "SINGULAR_KOIOS_TOKEN_FILE"
     time <- selected "--network-time" "SINGULAR_NETWORK_TIME"
-    pure (RunnerSettings (ProviderSettings url magic token time) key)
+    address <-
+        maybe
+            (Left ("--koios-url " <> notAnAddress))
+            Right
+            (providerAddress url)
+    pure (RunnerSettings (ProviderSettings address magic token time) key)
   where
     obsolete argument =
         argument `elem` ["--backend", "--node-socket", "--wallet-skey"]

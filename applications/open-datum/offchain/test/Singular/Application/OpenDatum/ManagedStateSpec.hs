@@ -19,6 +19,7 @@ import Data.ByteString qualified as BS
     , writeFile
     )
 import Data.List (isInfixOf)
+import Data.Maybe (fromJust)
 import Data.Text qualified as T (pack)
 import Singular.Application.OpenDatum.Command
     ( ProviderSettings (..)
@@ -36,6 +37,7 @@ import Singular.CLI.ManagedState
     )
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.Session (CommandFailure (..))
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -69,7 +71,11 @@ spec = describe "external signer admission at the library boundary" $ do
     settings addr bundlePath =
         WriteSettings
             { writeProvider =
-                ProviderSettings "http://127.0.0.1:1" 42 Nothing Nothing
+                ProviderSettings
+                    (fromJust (providerAddress "http://127.0.0.1:1"))
+                    42
+                    Nothing
+                    Nothing
             , writeSigner = SignerExternal (T.pack addr) bundlePath
             , writeConfirmTimeout = Nothing
             }

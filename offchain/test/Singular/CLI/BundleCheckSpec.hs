@@ -41,7 +41,7 @@ import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromJust, fromMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -112,6 +112,7 @@ import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence (NoWitness, unverifiedVerifier)
 import Singular.Registry.Ledger (Coin (..), ConwayEra)
 import Singular.Registry.LedgerProvider qualified as Cage
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
     ( ChainFacts (..)
@@ -643,7 +644,7 @@ nodeSettings = ["--koios-url", fixtureUrl, "--network-magic", show (magic :: Int
 settingsOf :: ProviderSettings
 settingsOf =
     ProviderSettings
-        { providerUrl = fixtureUrl
+        { providerUrl = fromJust (providerAddress fixtureUrl)
         , providerMagic = magic
         , providerTokenFile = Nothing
         , providerTimeDirectory = Nothing

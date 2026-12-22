@@ -132,6 +132,7 @@ import Singular.Registry.Config.Application
     )
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.PlainJson (PayloadSchema)
+import Singular.Registry.ProviderAddress (shownWord)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.StateToken (parseStateToken)
 import Text.Read (readMaybe)
@@ -739,7 +740,7 @@ renderCLIError = \case
         name
             <> " was removed: singular uses Koios through --koios-url and optional --koios-token-file"
     UnknownCommand ws ->
-        "not a command singular supports: " <> unwords ws
+        "not a command singular supports: " <> unwords (map shownWord ws)
     MissingFlag name -> "missing " <> name
     BadValue name why -> name <> " " <> why
     KeyRefused KeyEmpty ->

@@ -150,6 +150,7 @@ import Singular.Registry.Private.Archive
 import Singular.Registry.Private.Archive qualified as Archive
 import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade (Facade (..), HeaderPoint)
+import Singular.Registry.ProviderAddress (addressAsGiven)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signTxWithKey, signedTx)
@@ -375,7 +376,7 @@ spec =
                             , "--state-dir"
                             , directory </> "refused-state"
                             , "--koios-url"
-                            , providerUrl settings
+                            , addressAsGiven (providerUrl settings)
                             , "--network-magic"
                             , show (providerMagic settings)
                             , "--signing-key"
@@ -579,7 +580,7 @@ runSubmit devnet label witnesses bundle = do
                 ( ["wallet", "submit", bundle]
                     <> concat [["--witnesses", w] | w <- witnesses]
                     <> [ "--koios-url"
-                       , providerUrl settings
+                       , addressAsGiven (providerUrl settings)
                        , "--network-magic"
                        , show (providerMagic settings)
                        , "--confirm-timeout"

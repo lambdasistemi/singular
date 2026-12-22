@@ -16,13 +16,16 @@
 # The local server also records the requests each kind of address produces:
 # what is sent to the provider does not depend on what is shown.
 #
-# Usage: tools/provider_address_check.sh SINGULAR OPEN_DATUM BLUEPRINT BUNDLE
+# Last, the sources under SOURCE are read for who takes the address as given.
+#
+# Usage: tools/provider_address_check.sh SINGULAR OPEN_DATUM BLUEPRINT BUNDLE SOURCE
 set -euo pipefail
 
 S=$1
 O=$2
 BP=$3
 bundle=$(realpath "$4")
+source_root=$(realpath "$5")
 
 work=$(mktemp -d)
 server=
@@ -532,6 +535,25 @@ as_sent userinfo "$with_endpoint"
 as_sent query "$base_only"
 as_sent fragment "$base_only"
 as_sent token 'GET /PATHMARK/api/v1/genesis authorization=Bearer BEARERTOKEN'
+
+# --- the address as given has two readers in the code that ships: the adapter
+# that configures the provider's library, and the mounted wallet's variables
+raw_readers() {
+  (cd "$1" && grep -rlw addressAsGiven --include='*.hs' \
+    --exclude-dir=test --exclude-dir=e2e-test --exclude-dir=contract-test \
+    --exclude-dir=devnet --exclude-dir=private-facade --exclude-dir=refusals \
+    --exclude-dir='dist*' offchain applications/*/offchain | LC_ALL=C sort) || true
+}
+expected='offchain/cli/src/Singular/CLI/WalletMount.hs
+offchain/koios-http/src/Singular/Registry/LocknessKoios.hs
+offchain/singular-ledger-provider/src/Singular/Registry/ProviderAddress.hs'
+readers=$(raw_readers "$source_root")
+[ "$readers" = "$expected" ] \
+  || fail "the address as given is read by: $(tr '\n' ' ' <<<"$readers")"
+mkdir -p "$work/planted/offchain/cli/src" "$work/planted/applications/planted/offchain"
+echo 'url = addressAsGiven address' >"$work/planted/offchain/cli/src/Planted.hs"
+[ "$(raw_readers "$work/planted")" = offchain/cli/src/Planted.hs ] \
+  || fail "the check of readers does not see a planted one"
 
 printf '%s cases, %s failures\n' "$cases" "$failures"
 [ "$failures" -eq 0 ]

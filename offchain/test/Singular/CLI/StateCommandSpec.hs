@@ -114,7 +114,7 @@ import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map (insert, keys, singleton)
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromJust, fromMaybe, isJust, mapMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -201,6 +201,7 @@ import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.LedgerProvider qualified as LP
     ( Network (Network)
     )
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
     ( ChainFacts (csPParams, csUTxO)
@@ -1198,7 +1199,9 @@ runWithSpoiledJournal rig signer = do
                     WriteSettings
                         { writeProvider =
                             ProviderSettings
-                                ("http://127.0.0.1:" <> show port)
+                                ( fromJust
+                                    (providerAddress ("http://127.0.0.1:" <> show port))
+                                )
                                 42
                                 Nothing
                                 Nothing
@@ -1456,7 +1459,11 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
                 settings =
                     WriteSettings
                         { writeProvider =
-                            ProviderSettings "http://fixture.invalid" 42 Nothing Nothing
+                            ProviderSettings
+                                (fromJust (providerAddress "http://fixture.invalid"))
+                                42
+                                Nothing
+                                Nothing
                         , writeSigner =
                             SignerExternal
                                 (T.pack (bech32Address owner))

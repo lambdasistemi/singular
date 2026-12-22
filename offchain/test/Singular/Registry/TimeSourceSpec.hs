@@ -17,6 +17,7 @@ import Data.Aeson (Value (..), encode)
 import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString qualified as BS
 import Data.List (isInfixOf)
+import Data.Maybe (fromJust)
 import Data.Text qualified as T
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
@@ -27,6 +28,7 @@ import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTimeFailure (..))
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionEvidence (FactRecord (..))
 import Singular.Registry.Terminal (newCapabilities)
@@ -89,7 +91,7 @@ spec = describe "the pinned time source" $ do
                     newCapabilities
                         nullTracer
                         ProviderSettings
-                            { providerUrl = T.unpack url
+                            { providerUrl = fromJust (providerAddress (T.unpack url))
                             , providerMagic = 1
                             , providerTokenFile = Nothing
                             , providerTimeDirectory =

@@ -720,7 +720,8 @@
                     ${pkgs.lib.getExe (stampedSingular system)} \
                     ${pkgs.lib.getExe (stampedOpenDatum system)} \
                     ${open-datum-onchain.packages.${system}.open-datum-blueprint} \
-                    ${./offchain/test/fixtures/bundle/unsigned-bundle.json}
+                    ${./offchain/test/fixtures/bundle/unsigned-bundle.json} \
+                    "$PWD"
                 '';
               }
             );

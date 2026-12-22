@@ -155,6 +155,7 @@ import Devnet.Probe qualified as Probe
 import Singular.Registry.Private.Codec (parseAddress)
 import Singular.Registry.Private.Facade
 import Singular.Registry.Private.Smoke (runFacadeSmoke)
+import Singular.Registry.ProviderAddress (shownAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Runner (runnerSettings, withRunner)
 import Singular.Registry.SessionIO qualified as Session
@@ -272,7 +273,7 @@ spawnAt args = case flag (flagName restartControlDirFlag) args of
             LBS.putStrLn
                 ( encode
                     ( object
-                        [ "providerUrl" .= providerUrl settings
+                        [ "providerUrl" .= shownAddress (providerUrl settings)
                         , "networkMagic" .= providerMagic settings
                         , "networkTimeDirectory" .= providerTimeDirectory settings
                         , "privateProbeSocket" .= facadeSocket facade
@@ -317,7 +318,7 @@ run command arguments = do
                 let key = directory </> "payment.skey"
                     settings = facadeSettings facade
                     overrides =
-                        [ ("SINGULAR_KOIOS_URL", providerUrl settings)
+                        [ ("SINGULAR_KOIOS_URL", shownAddress (providerUrl settings))
                         , ("SINGULAR_NETWORK_MAGIC", show (providerMagic settings))
                         ,
                             ( "SINGULAR_NETWORK_TIME"

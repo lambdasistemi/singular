@@ -77,6 +77,7 @@ import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text qualified as T
 import Data.Version (Version, showVersion)
+import Singular.Registry.ProviderAddress (shownWord)
 import System.Exit (ExitCode (..))
 import System.IO.Unsafe (unsafePerformIO)
 
@@ -355,7 +356,7 @@ refusalAs
 refusalAs removed bad program = \case
     Removed name -> removed name
     NeedsValue name -> bad name "needs a value"
-    UnknownFlag name -> bad name ("is not a flag " <> program <> " reads")
+    UnknownFlag name -> bad (shownWord name) ("is not a flag " <> program <> " reads")
 
 {- | Read a command line over the flags a program accepts. A word is any
 token that is not a flag it accepts, so a word that looks like a flag is

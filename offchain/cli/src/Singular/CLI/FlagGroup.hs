@@ -70,6 +70,11 @@ import Singular.Registry.PlainJson
     ( PayloadSchema (..)
     , parseSchemaName
     )
+import Singular.Registry.ProviderAddress
+    ( notAnAddress
+    , providerAddress
+    , shownWord
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Wallet (Wallet, bech32Address, walletAddr)
 
@@ -232,7 +237,7 @@ tokenizeWith removed bad full = go [] []
                                         ('=' : v, _) -> go ws (keep name v fs) rest
                                         (_, v : rest') -> go ws (keep name v fs) rest'
                                         (_, []) -> Left (bad name "needs a value")
-                                    else Left (bad name "is not a flag singular reads")
+                                    else Left (bad (shownWord name) "is not a flag singular reads")
         | otherwise = go (a : ws) fs rest
     keep name v fs
         | isJust (lookup name fs) = fs
@@ -340,9 +345,13 @@ data ProviderRead
     = ProviderMissing String
     | ProviderBad String String
 
--- | Read the node settings from tokenized flags, naming failures privately.
+{- | Read the node settings from tokenized flags, naming failures privately.
+The address is read last and apart from the network magic, so that a caller
+can refuse the network before the address is looked at.
+-}
 readProvider
-    :: [(String, Maybe String)] -> Either ProviderRead ProviderSettings
+    :: [(String, Maybe String)]
+    -> Either ProviderRead (Word32, Either ProviderRead ProviderSettings)
 readProvider flags = do
     url <- case flagValue "--koios-url" flags of
         Just v -> Right v
@@ -361,13 +370,20 @@ readProvider flags = do
                         "is not a network magic: 0 to 4294967295"
                     )
             | otherwise -> Right (fromIntegral n)
+    let settings address =
+            ProviderSettings
+                { providerUrl = address
+                , providerMagic = magic
+                , providerTokenFile = flagValue "--koios-token-file" flags
+                , providerTimeDirectory = flagValue "--network-time" flags
+                }
     Right
-        ProviderSettings
-            { providerUrl = url
-            , providerMagic = magic
-            , providerTokenFile = flagValue "--koios-token-file" flags
-            , providerTimeDirectory = flagValue "--network-time" flags
-            }
+        ( magic
+        , maybe
+            (Left (ProviderBad "--koios-url" notAnAddress))
+            (Right . settings)
+            (providerAddress url)
+        )
 
 -- | The value of a tokenized flag, if it took one.
 flagValue :: String -> [(String, Maybe String)] -> Maybe String
@@ -386,10 +402,11 @@ readProviderSettings
     -> [(String, Maybe String)]
     -- ^ the tokenized flags
     -> Either e ProviderSettings
-readProviderSettings missing bad flags = case readProvider flags of
-    Left (ProviderMissing name) -> Left (missing name)
-    Left (ProviderBad name why) -> Left (bad name why)
-    Right settings -> Right settings
+readProviderSettings missing bad flags =
+    case readProvider flags >>= snd of
+        Left (ProviderMissing name) -> Left (missing name)
+        Left (ProviderBad name why) -> Left (bad name why)
+        Right settings -> Right settings
 
 {- | Read the write settings from tokenized flags: the caller names the
 service, network and exactly one signer — the signing key, or the address
@@ -489,7 +506,10 @@ parseFlagGroup missing bad unsafe mkWrite environment flags = do
     when (not staged && isNothing keyNamed) $
         Left
             (unsafe ("partially configured write: no signer; " <> writeNeeds))
-    settings <- case readProvider flags of
+    let named = \case
+            ProviderMissing name -> missing name
+            ProviderBad name why -> bad name why
+    (magic, addressed) <- case readProvider flags of
         Left (ProviderBad "--network-magic" _) ->
             Left
                 ( unsafe
@@ -497,11 +517,11 @@ parseFlagGroup missing bad unsafe mkWrite environment flags = do
                         <> fromMaybe "" (flagValue "--network-magic" flags)
                     )
                 )
-        Left (ProviderMissing name) -> Left (missing name)
-        Left (ProviderBad name why) -> Left (bad name why)
+        Left refusal -> Left (named refusal)
         Right providers -> Right providers
-    when (providerMagic settings == 764824073) $
+    when (magic == 764824073) $
         Left (unsafe "mainnet is not supported")
+    settings <- first named addressed
     signer <- case (keyNamed, addressNamed, bundleNamed, vaultNamed) of
         (Just path, Nothing, Nothing, Nothing) -> Right (SignerKeyFile path)
         (Nothing, Just address, Just bundle, Nothing) -> do
