@@ -593,6 +593,11 @@ jobs:
         run: nix run --quiet .#wallet-help-equality
       - name: The wallet page is the page of the mounted tree
         run: nix run --quiet .#wallet-docs-check
+      # #903: every command of both programs, run with a provider address
+      # that carries a marker as user, password, query and fragment; nothing
+      # written may hold one.
+      - name: The provider address is never written with its secret parts
+        run: nix run --quiet .#provider-address-check
   no-pin-registration-journey:
     name: No-pin registration, update, termination and reading through the packaged commands
     needs: blueprint

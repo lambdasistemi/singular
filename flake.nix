@@ -698,6 +698,33 @@
               }
             );
           };
+          # #903: no command of either program writes a user, a password, a query
+          # or a fragment of the provider's address, to any stream or file:
+          # `nix run --quiet .#provider-address-check`.
+          provider-address-check = {
+            type = "app";
+            meta.description = "Check no output holds a secret part of the provider address";
+            program = pkgs.lib.getExe (
+              pkgs.writeShellApplication {
+                name = "provider-address-check";
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.diffutils
+                  pkgs.gawk
+                  pkgs.gnugrep
+                  pkgs.gnused
+                  pkgs.python3
+                ];
+                text = ''
+                  bash ${./tools/provider_address_check.sh} \
+                    ${pkgs.lib.getExe (stampedSingular system)} \
+                    ${pkgs.lib.getExe (stampedOpenDatum system)} \
+                    ${open-datum-onchain.packages.${system}.open-datum-blueprint} \
+                    ${./offchain/test/fixtures/bundle/unsigned-bundle.json}
+                '';
+              }
+            );
+          };
           # #691: `singular wallet <command> --help` equals `cwt <command> --help`
           # for every command of the mounted tree:
           # `nix run --quiet .#wallet-help-equality`.
