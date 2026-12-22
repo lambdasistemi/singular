@@ -34,6 +34,7 @@ module Singular.CLI.Finish
     , defaultResultKeys
     , saying
     , writeReceipt
+    , waitEnding
     ) where
 
 import Control.Exception
@@ -159,14 +160,10 @@ finishNamingFor program keys tracer command target action = do
             Right v -> (v, outcomeOf v, False)
             Left (e :: SomeException) -> case reportedOf e of
                 (marked, failure) -> case fromException failure of
-                    Just (CommandFailure c why fields) ->
-                        ( receipt command c (("reason", toJSON (T.pack why)) : fields)
-                        , c
-                        , marked
-                        )
+                    Just refused -> ended marked refused
                     Nothing -> case fromException failure of
                         Just (waited :: WaitFailure) ->
-                            (receipt command Timeout (waitFields waited), Timeout, marked)
+                            ended marked (waitEnding waited)
                         Nothing ->
                             ( receipt
                                 command
@@ -206,18 +203,34 @@ finishNamingFor program keys tracer command target action = do
     receiptFailure failure
         | Just (_ :: SomeAsyncException) <- fromException failure = Nothing
         | otherwise = Just failure
+    ended marked (CommandFailure c why fields) =
+        ( receipt command c (("reason", toJSON (T.pack why)) : fields)
+        , c
+        , marked
+        )
 
-{- | What a wait that gave up leaves in its receipt: the transaction, the stage, the seconds it waited against its bound, and the reason in plain words. Only a window seen to close says
-the transaction is not on the chain; every other end says it may still land or be accepted, and to look before running the command again. The reason never claims more than the wait saw.
+{- | How a command ends when a wait it was in gives up: the outcome class,
+always 'Timeout' (its exit status is 'exitCodeOf' of it); the sentence the
+receipt gives as @reason@; and the receipt's other fields, in order:
+@transaction@, @stage@, @waited-seconds@ and @bound-seconds@. Only a window
+seen to close says the transaction is not on the chain; every other end says
+it may still land or be accepted, and to look before running the command
+again. The sentence never claims more than the wait saw.
+
+'finish' and 'finishNaming' build the receipt of such a command from this
+value, so a caller that catches the 'WaitFailure' itself says what
+@singular@ says without reading a receipt.
 -}
-waitFields :: WaitFailure -> [(T.Text, Value)]
-waitFields waited =
-    [ ("reason", toJSON (T.pack reason))
-    , ("transaction", toJSON (T.pack identity))
-    , ("stage", toJSON (T.pack stage))
-    , ("waited-seconds", toJSON (waitElapsed waited))
-    , ("bound-seconds", toJSON (waitBound waited))
-    ]
+waitEnding :: WaitFailure -> CommandFailure
+waitEnding waited =
+    CommandFailure
+        Timeout
+        reason
+        [ ("transaction", toJSON (T.pack identity))
+        , ("stage", toJSON (T.pack stage))
+        , ("waited-seconds", toJSON (waitElapsed waited))
+        , ("bound-seconds", toJSON (waitBound waited))
+        ]
   where
     identity = txIdHex (waitTxId waited)
     seconds = show (waitBound waited) <> " s"
