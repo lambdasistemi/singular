@@ -104,7 +104,7 @@ import Control.Exception
     , try
     , tryJust
     )
-import Control.Monad (forM_, unless, when, (>=>))
+import Control.Monad (forM_, unless, void, when, (>=>))
 import Control.Tracer (Tracer (..), traceWith)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
@@ -533,13 +533,18 @@ withSession env dir command ws body = do
                                     , wcSource = envSource env
                                     , wcStaged = stagedOpt
                                     }
-                -- a staged run has sent nothing and uses no submissions: it does
-                -- not reread the journal here, so a fault reading it cannot
-                -- replace its refusal
+                -- a staged run has sent nothing and uses no submissions: one
+                -- that failed does not reread the journal, so a fault reading
+                -- it cannot replace its refusal
                 named <-
                     maybe (submissionsOf dir before) (const (pure Null)) stagedOpt
                 case (ran, stagedOpt) of
                     (Right (Object o), Just staged) -> do
+                        -- Read before anything is signed, sent or written as a
+                        -- bundle: a journal that cannot be read refuses here,
+                        -- since the bundle's waiting lines could not be read
+                        -- back.
+                        void (readJournal dir)
                         finished <-
                             tryJust failureOf (endStagedRun env settings caps magic o staged)
                         evidence <- sessionReceipts caps

@@ -79,7 +79,7 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
-import Control.Exception (IOException, bracket, try)
+import Control.Exception (IOException, SomeException, bracket, try)
 import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..))
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
@@ -98,6 +98,7 @@ import Data.ByteArray.Encoding qualified as Encoding
     )
 import Data.ByteString qualified as BS
     ( ByteString
+    , appendFile
     , concat
     , hGetSome
     , isInfixOf
@@ -111,7 +112,7 @@ import Data.ByteString.Lazy qualified as LBS (toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.List (sort)
+import Data.List (isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map (insert, keys, singleton)
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
@@ -125,6 +126,9 @@ import Data.Text qualified as T
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
+import Network.HTTP.Types (status500)
+import Network.Wai (rawPathInfo, responseLBS)
+import Network.Wai.Handler.Warp (testWithApplication)
 import Singular.CLI (runHosted)
 import Singular.CLI.Command
     ( CLIError (..)
@@ -156,12 +160,13 @@ import Singular.CLI.CommandRunSpec
     , withRigOf
     )
 import Singular.CLI.Failure (CommandFailure (..))
-import Singular.CLI.FlagGroup (Signer (..))
+import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
     ( JournalEntry (..)
     , OutcomeClass (Partial)
+    , bodiesDir
     , journalPath
     , readJournal
     )
@@ -1151,6 +1156,71 @@ atTerminal act = do
 stagedMarker :: BS.ByteString
 stagedMarker = "SYNTHETIC-BODY-MARKER-STAGED-5e1f20"
 
+{- | What a run with a spoiled journal left: what it refused with, whether
+anything asked the provider's own endpoint (where a signed bundle is sent),
+the bundles saved in its folder and what was submitted through the
+capabilities.
+-}
+data SpoiledRun = SpoiledRun String Bool [FilePath] [ConwayTx]
+
+{- | A run that builds one transaction, staged for this signer, and then finds
+its journal no journal: every later read of it fails, and it can still be
+written.
+-}
+runWithSpoiledJournal :: Rig -> Signer -> IO SpoiledRun
+runWithSpoiledJournal rig signer = do
+    (env, sent) <- recordingEnv rig
+    (input, held) : _ <- readWallet rig
+    let dir = rigDir rig </> "spoiled"
+        asked = rigDir rig </> "asked"
+        fee = Coin 1_000_000
+        body =
+            mkBasicTxBody
+                & inputsTxBodyL .~ Set.singleton input
+                & outputsTxBodyL
+                    .~ StrictSeq.singleton
+                        ( mkBasicTxOut
+                            (walletAddr (rigWallet rig))
+                            ((held ^. valueTxOutL) <-> inject fee)
+                        )
+                & feeTxBodyL .~ fee
+        endpoint request answer = do
+            BS.appendFile asked (rawPathInfo request <> "\n")
+            answer (responseLBS status500 [] "")
+        absent = HoldsToken applicationPolicy (AssetName "absent")
+    stopped <-
+        testWithApplication (pure endpoint) $ \port ->
+            try
+                $ withWrite
+                    env
+                    dir
+                    "probe"
+                    WriteSettings
+                        { writeProvider =
+                            ProviderSettings
+                                ("http://127.0.0.1:" <> show port)
+                                42
+                                Nothing
+                                Nothing
+                        , writeSigner = signer
+                        , writeConfirmTimeout = Nothing
+                        }
+                $ \wc -> do
+                    _ <-
+                        sendStep wc "probe" ["wallet"] (const absent) $ \_ ->
+                            pure (mkBasicTx body, ())
+                    BS.writeFile (journalPath dir) "no journal line\n"
+                    pure (Aeson.object [])
+    refused <- case stopped of
+        Right printed -> fail ("not refused: " <> show printed)
+        Left (why :: SomeException) -> pure (show why)
+    wrote <- doesDirectoryExist (bodiesDir dir)
+    saved <-
+        if wrote
+            then filter ("bundle-" `isPrefixOf`) <$> listDirectory (bodiesDir dir)
+            else pure []
+    SpoiledRun refused <$> doesFileExist asked <*> pure saved <*> sent
+
 -- | The session the fixture's one recorded fact names.
 recordedSession :: BS.ByteString
 recordedSession = "recorded-session-of-the-staged-run"
@@ -1461,6 +1531,34 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
                     valueAt "journalUnread" receipt `shouldSatisfy` isJust
             code `shouldBe` ExitFailure 10
             sent `shouldReturn` []
+    -- The build succeeds; only the journal is spoiled, so the run must stop
+    -- before its bundle is signed, sent or written.
+    it
+        "refuses a vault run whose journal cannot be read, before anything is signed or sent"
+        $ withStateRig
+        $ \rig -> do
+            SpoiledRun refused requests saved sent <-
+                runWithSpoiledJournal rig $
+                    SignerVaultOpened (OpenedVault (rigWallet rig))
+            refused `shouldSatisfy` isInfixOf "journal line does not decode"
+            requests `shouldBe` False
+            saved `shouldBe` []
+            sent `shouldBe` []
+    it
+        "refuses a run for a signer elsewhere whose journal cannot be read, and writes no bundle file"
+        $ withStateRig
+        $ \rig -> do
+            let bundlePath = rigDir rig </> "spoiled.bundle"
+            SpoiledRun refused requests saved sent <-
+                runWithSpoiledJournal rig $
+                    SignerExternal
+                        (T.pack (bech32Address (walletAddr (rigWallet rig))))
+                        bundlePath
+            refused `shouldSatisfy` isInfixOf "journal line does not decode"
+            doesFileExist bundlePath `shouldReturn` False
+            requests `shouldBe` False
+            saved `shouldBe` []
+            sent `shouldBe` []
     -- A standing assertion, not one seen red: the trace carries a refusal's
     -- kind and never its reason text.
     it

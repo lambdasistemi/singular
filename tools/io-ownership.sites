@@ -295,6 +295,10 @@ offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows race 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows takeMVar 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows waitCatch 2
+offchain/test/Singular/CLI/StateCommandSpec.hs refusingParametersOnceStaged modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs refusingParametersOnceStaged newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs refusingParametersOnceStaged readIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs stagedRefusalRows readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs startedOver modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs startedOver newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs startedOver readIORef 1
