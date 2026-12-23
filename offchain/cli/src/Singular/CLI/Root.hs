@@ -20,6 +20,7 @@ diagnostic that cannot be written is dropped.
 -}
 module Singular.CLI.Root
     ( runSingular
+    , runSingularVia
     , runPackaged
     , runPackagedWith
     , runPackagedVia
@@ -57,8 +58,8 @@ import Singular.CLI.Packaged
     , readPackaged
     , runInvocation
     )
-import Singular.CLI.Session (Env, serviceEnv)
-import Singular.CLI.Trace (Trace, withTracing)
+import Singular.CLI.Session (Env (..), serviceEnv)
+import Singular.CLI.Trace (Trace, announceSigning, withTracing)
 import Singular.CLI.WalletMount (runWalletTree)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, hIsTerminalDevice, hPutStrLn, stderr)
@@ -124,7 +125,15 @@ runSingularVia provider packaged errors environment args =
                                         terminal
                                         (phaseLog environment)
                                         request
-                                        (\tracer -> runInvocation packaged (provider tracer) invocation)
+                                        ( \tracer ->
+                                            runInvocation
+                                                packaged
+                                                (provider tracer)
+                                                    { envSigningNotice =
+                                                        announceSigning errors terminal request
+                                                    }
+                                                invocation
+                                        )
   where
     name = packagedName packaged
     said line = case errors of

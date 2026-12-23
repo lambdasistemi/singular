@@ -540,8 +540,8 @@ transaction <id> sent; waiting until it is on the chain
 ```
 
 A command that signs from a vault says, before it sends what it built,
-`signing and sending <n> transactions; this can take a minute`, when standard
-error is a terminal.
+`signing and sending <n> transactions; this can take a minute`, under the same
+condition: standard error is a terminal and no trace option is given.
 
 Indentation reflects the event's scope. Transaction mechanics retain their
 identifiers and elapsed times. A failure says

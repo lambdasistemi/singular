@@ -486,6 +486,7 @@ envOf :: Rig -> Env
 envOf rig =
     Env
         { envTracer = nullTracer
+        , envSigningNotice = \_ -> pure ()
         , envSource = "fixture"
         , envReads = \_ k -> k (capabilitiesOf rig)
         , envReaderReads = \_ k -> k (capabilitiesOf rig)

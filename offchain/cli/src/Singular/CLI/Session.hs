@@ -134,7 +134,7 @@ import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.FilePath ((</>))
-import System.IO (SeekMode (..), stderr)
+import System.IO (SeekMode (..))
 import System.Posix.IO
     ( LockRequest (..)
     , OpenFileFlags (..)
@@ -269,7 +269,6 @@ import Singular.CLI.Trace
     , Trace (..)
     , TxEvent (..)
     , What (..)
-    , announceSigning
     , backendUnder
     , ended
     , how
@@ -323,6 +322,7 @@ serviceEnv :: Tracer IO Trace -> Env
 serviceEnv tracer =
     Env
         { envTracer = tracer
+        , envSigningNotice = \_ -> pure ()
         , envSource = serviceSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)
@@ -1828,7 +1828,7 @@ endStagedRun env settings caps magic fields staged = do
                        , ("bundle", summaryWith ["written" .= T.pack bundlePath])
                        ]
         SignFromVault wallet -> do
-            announceSigning stderr (length inOrder)
+            envSigningNotice env (length inOrder)
             endFromVault
                 env
                 settings

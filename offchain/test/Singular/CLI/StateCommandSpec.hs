@@ -126,6 +126,7 @@ import Data.Text qualified as T
     , unpack
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
+import Data.Version (makeVersion)
 import Lens.Micro ((&), (.~), (^.))
 import Lockness.Submit qualified as L
 import Network.HTTP.Types (status500)
@@ -164,6 +165,13 @@ import Singular.CLI.CommandRunSpec
 import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
 import Singular.CLI.ManagedState (managedDir, walletPartition)
+import Singular.CLI.Options (Leaf (..), Shape (..))
+import Singular.CLI.Packaged
+    ( AppCommand (..)
+    , AppGroup (..)
+    , Packaged (..)
+    , neutralPackaged
+    )
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
     ( JournalEntry (..)
@@ -173,6 +181,7 @@ import Singular.CLI.Receipt
     , readJournal
     )
 import Singular.CLI.Registry (registryFields)
+import Singular.CLI.Root (runSingularVia)
 import Singular.CLI.Session (Env (..), serviceEnv, txIdHex, withWrite)
 import Singular.CLI.State (neutralHost)
 import Singular.CLI.Steps (observeOutput, sendStep)
@@ -274,6 +283,7 @@ import System.Posix.IO
     , stdOutput
     )
 import System.Posix.Terminal (openPseudoTerminal)
+import System.Timeout (timeout)
 import Test.Hspec
     ( Spec
     , anyErrorCall
@@ -297,6 +307,7 @@ spec = describe "singular registry create" $ do
     interruptionRows
     evidenceRows
     stagedRefusalRows
+    vaultNoticeRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -1442,6 +1453,138 @@ withErrorsCaptured path act = do
 its exit, what it printed there, what it wrote on standard error and the
 receipt file it was asked for.
 -}
+vaultNoticeRows :: Spec
+vaultNoticeRows = describe "a run that signs from a vault" $ do
+    let notice = "signing and sending 1 transaction; this can take a minute"
+    it "says before it sends, at a terminal with no trace option" $
+        withStateRig $ \rig -> do
+            (said, built) <- vaultRunAtTerminal rig []
+            built `shouldBe` True
+            said `shouldSatisfy` BS.isInfixOf notice
+    forM_
+        [ ("--trace off", const ["--trace", "off"])
+        , ("--trace-format json", const ["--trace-format", "json"])
+        ,
+            ( "--trace-to file:"
+            , \rig -> ["--trace-to", "file:" <> rigDir rig </> "trace.log"]
+            )
+        ]
+        $ \(label, asked) ->
+            it ("does not say it with " <> label) $
+                withStateRig $ \rig -> do
+                    (said, built) <- vaultRunAtTerminal rig (asked rig)
+                    built `shouldBe` True
+                    said
+                        `shouldNotSatisfy` BS.isInfixOf "signing and sending"
+
+{- | A packaged command that builds one transaction and signs it from the
+rig's vault wallet, run through the entry point with these trace options and a
+pseudo-terminal as its standard error: what the terminal received, and whether
+the run saved its bundle, the step before it signs.
+-}
+vaultRunAtTerminal :: Rig -> [String] -> IO (BS.ByteString, Bool)
+vaultRunAtTerminal rig options = do
+    (input, held) : _ <- readWallet rig
+    let dir = rigDir rig </> "notice"
+        fee = Coin 1_000_000
+        body =
+            mkBasicTxBody
+                & inputsTxBodyL .~ Set.singleton input
+                & outputsTxBodyL
+                    .~ StrictSeq.singleton
+                        ( mkBasicTxOut
+                            (walletAddr (rigWallet rig))
+                            ((held ^. valueTxOutL) <-> inject fee)
+                        )
+                & feeTxBodyL .~ fee
+        endpoint _ answer = answer (responseLBS status500 [] "")
+        absent = HoldsToken applicationPolicy (AssetName "absent")
+    (master, slave) <- openPseudoTerminal
+    errors <- fdToHandle slave
+    testWithApplication (pure endpoint) $ \port -> do
+        let settings =
+                WriteSettings
+                    { writeProvider =
+                        ProviderSettings
+                            ( fromJust
+                                (providerAddress ("http://127.0.0.1:" <> show port))
+                            )
+                            42
+                            Nothing
+                            Nothing
+                    , writeSigner =
+                        SignerVaultOpened (OpenedVault (rigWallet rig))
+                    , writeConfirmTimeout = Nothing
+                    }
+            -- the send is bounded: what is read here is said before it
+            sign env = do
+                _ <-
+                    timeout 30_000_000
+                        . try @SomeException
+                        $ withWrite env dir "probe" settings
+                        $ \wc -> do
+                            _ <-
+                                sendStep wc "probe" ["wallet"] (const absent) $ \_ ->
+                                    pure (mkBasicTx body, ())
+                            pure (Aeson.object [])
+                pure ExitSuccess
+        _ <-
+            runSingularVia
+                (\tracer -> (envOf rig){envTracer = tracer})
+                (signingApplication sign)
+                (Just errors)
+                []
+                (["stand", "sign"] <> options)
+        pure ()
+    hClose errors
+    terminal <- fdToHandle master
+    let drain seen =
+            try @IOException (BS.hGetSome terminal 4096) >>= \case
+                Right chunk
+                    | not (BS.null chunk) -> drain (seen <> chunk)
+                _ -> pure seen
+    said <- drain mempty
+    hClose terminal
+    wrote <- doesDirectoryExist (bodiesDir dir)
+    saved <-
+        if wrote
+            then filter ("bundle-" `isPrefixOf`) <$> listDirectory (bodiesDir dir)
+            else pure []
+    pure (said, not (null saved))
+
+-- | An application whose one command is this run.
+signingApplication :: (Env -> IO ExitCode) -> Packaged
+signingApplication sign =
+    neutralPackaged
+        { packagedName = "standin"
+        , packagedSummary = "A stand-in application."
+        , packagedVersion = makeVersion [1]
+        , packagedFooter = []
+        , packagedGroups =
+            [ AppGroup
+                ["stand"]
+                "Commands of the stand-in"
+                ["The stand-in's own commands."]
+            ]
+        , packagedCommands =
+            [ AppCommand
+                { appGroup = ["stand"]
+                , appLeaf =
+                    Leaf
+                        { leafName = "sign"
+                        , leafSummary = "Sign one transaction from a vault"
+                        , leafDescription = ["Builds one transaction and signs it."]
+                        , leafShape = Each []
+                        , leafWord = Nothing
+                        , leafEnvironment = []
+                        , leafExamples = []
+                        , leafNotes = []
+                        }
+                , appReading = \_ _ _ -> pure sign
+                }
+            ]
+        }
+
 createAtTerminal
     :: Rig
     -> Env

@@ -107,7 +107,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
 import Data.Tracer.ThreadSafe (newThreadSafeTracer)
 import Data.Word (Word64)
-import System.IO (Handle, hFlush, hIsTerminalDevice)
+import System.IO (Handle, hFlush)
 import Text.Printf (printf)
 
 import Singular.Registry.Trace
@@ -1276,8 +1276,7 @@ withTracing errors terminal phaseLog request body = case sinks of
     sinks =
         map (outputSink errors level) outputs
             <> [ sentLines h
-               | terminal
-               , request == noTraceRequest
+               | plainTerminal terminal request
                , Just h <- [errors]
                ]
             <> maybe [] (pure . phaseLogSink) phaseLog
@@ -1327,17 +1326,28 @@ sayLine errors line =
     (BS.hPut errors (TE.encodeUtf8 (line <> "\n")) >> hFlush errors)
         `catch` \(_ :: IOException) -> pure ()
 
--- | Say 'signingNotice' on this handle, when it is a terminal.
-announceSigning :: Handle -> Int -> IO ()
-announceSigning errors built = do
-    terminal <-
-        hIsTerminalDevice errors
-            `catch` \(_ :: IOException) -> pure False
-    forM_ (signingNotice terminal built) (sayLine errors)
+{- | Whether a person at a terminal is told what the command does without
+having asked how: a terminal, and no trace option at all, neither level,
+destination nor format.
+-}
+plainTerminal :: Bool -> TraceRequest -> Bool
+plainTerminal terminal request = terminal && request == noTraceRequest
+
+{- | Say 'signingNotice' for this many transactions on the command's standard
+error, under the rule of 'sentLines': whether it is a terminal, and what was
+asked of the trace.
+-}
+announceSigning
+    :: Maybe Handle -> Bool -> TraceRequest -> Int -> IO ()
+announceSigning errors terminal request built =
+    forM_ errors $ \h ->
+        forM_
+            (signingNotice (plainTerminal terminal request) built)
+            (sayLine h)
 
 {- | What a run that signs from a vault says before it sends the
-transactions it built, when standard error is a terminal; nothing when it is
-not, or when nothing was built.
+transactions it built, to a plain terminal; nothing elsewhere, or when
+nothing was built.
 -}
 signingNotice :: Bool -> Int -> Maybe Text
 signingNotice terminal built
