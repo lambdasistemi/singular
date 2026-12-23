@@ -466,8 +466,9 @@ rollBack command dir seen = do
 {- | The chain's evidence for each unresolved transaction, from its saved
 body bound to its @prepared@ line: journals @confirmed@ for an included
 one whose scripts succeeded and that lacked it, @rejected@ for one whose
-scripts failed, and @excluded@ for one that can never be included. One
-already journalled @confirmed@ keeps the result that line recorded.
+scripts failed, and @excluded@ for one that can never be included. A line
+already saying @confirmed@ records inclusion, so it needs the scripts'
+result too and is not written twice.
 -}
 recoverInclusion
     :: Text
