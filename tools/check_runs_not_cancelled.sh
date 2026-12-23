@@ -46,6 +46,11 @@ shared() {
   echo "homebrew-tap release-bundles.yml/dev-channels release.yml/homebrew"
 }
 
+# A workflow that always cancels is safe only for the triggers it has here.
+triggers() {
+  echo "sync-cabal-version.yml pull_request"
+}
+
 # one form for a setting, whatever order its keys are written in
 canonical='def canonical: if type == "object" then to_entries | sort_by(.key) | from_entries else . end;'
 
@@ -62,6 +67,11 @@ table_check() {
       continue
     fi
     at[$key]=yes
+    if [ "$(jq -r 'if type == "object" then ."cancel-in-progress" else false end' <<<"$setting")" = true ] \
+      && ! triggers | grep -q "^$file "; then
+      echo "refused: table: $key always cancels and names no trigger"
+      refused=1
+    fi
     group=$(jq -r 'if type == "object" then .group else . end // "" | ascii_downcase' <<<"$setting")
     [ -n "$group" ] || continue
     holders[$group]+="$key"$'\n'
@@ -132,6 +142,16 @@ check() { # check DIRECTORY : its workflows equal the table
       refused=1
     fi
   done
+  local file wanted actual
+  while read -r file wanted; do
+    [ -f "$directory/$file" ] || continue
+    actual=$(yq -o=json '.on' "$directory/$file" \
+      | jq -r 'if type == "string" then [.] elif type == "array" then . else keys end | sort | join(",")')
+    if [ "$actual" != "$wanted" ]; then
+      echo "refused: $file: -: always cancels, so it is triggered by $wanted alone, not by $actual"
+      refused=1
+    fi
+  done < <(triggers)
   [ "$refused" -eq 0 ] || return 1
   echo "runs-not-cancelled: ${#got[@]} settings are the table's"
 }
@@ -202,6 +222,8 @@ refuses "a pull request's run sent into the deploy's group" sync-cabal-version.y
   '.concurrency.group = "${{ github.event.pull_request.number && '\''GITHUB-PAGES'\'' }}"'
 refuses "a job that starts to set one" ci.yml '.jobs."build-gate".concurrency = "x"'
 refuses "a queue that is not max" release.yml '.concurrency.queue = "single"'
+refuses "a push trigger on the workflow that always cancels" sync-cabal-version.yml \
+  '.on.push = {"branches": ["main"]}'
 accepts "a new job that sets none" ci.yml '.jobs.another = {"runs-on": "nixos", "steps": []}'
 accepts "a setting with its keys in another order" sync-cabal-version.yml \
   '.concurrency |= {"cancel-in-progress": ."cancel-in-progress", "group": .group}'
@@ -235,6 +257,8 @@ table_refuses "a table with a third writer in the tap's line" \
   's/"github-pages"/"homebrew-tap"/'
 table_refuses "a table where a job waits for its own workflow's line" \
   's|"release-please-main"|"documentation-release-${{ startsWith(github.ref, '\''refs/tags/'\'') \&\& '\''tags'\'' \|\| github.run_id }}"|'
+table_refuses "a table with an always-cancelling row that names no trigger" \
+  '/^ci\.yml\t-\t/s/"cancel-in-progress":"[^"]*"/"cancel-in-progress":true/'
 table_refuses "a table with two rows for one place" '/ci\.yml\tpages\t/p'
 
 if [ "$failures" -ne 0 ]; then
