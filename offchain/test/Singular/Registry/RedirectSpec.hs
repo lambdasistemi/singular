@@ -169,7 +169,7 @@ place it named received none.
 -}
 expectOneRequest :: Run -> Text -> Expectation
 expectOneRequest run path = do
-    first <- filter ((/= "/elsewhere") . seenPath) <$> firstRequests run
+    first <- firstRequests run
     map (\s -> (seenPath s, bearer s)) first
         `shouldBe` [(path, Just ("Bearer " <> dummyToken))]
     there <- namedPlace run

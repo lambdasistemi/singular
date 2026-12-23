@@ -1841,6 +1841,10 @@ interruptionRows = describe "an interrupted creation" $ do
                           , journalTxId e == identity
                           ]
                             `shouldBe` ["prepared", "submit-unknown"]
+                        [ (tx, met, observed)
+                          | (_, tx, met, observed) <- submissionsOf (runReceipt r)
+                          ]
+                            `shouldBe` [(identity, Just "unknown", False)]
                         [ Trace.submitVerdict x
                           | Trace.Trace _ (Trace.How (Trace.Tx x@Trace.TxSubmitted{})) <-
                                 runEvents r
@@ -1860,15 +1864,17 @@ interruptionRows = describe "an interrupted creation" $ do
             , relayAnswer
             , "partial"
             , ["prepared", "submit-unknown"]
+            , "unknown"
             )
         ,
             ( "control: is a ledger refusal when the service's node judged it"
             , validationAnswer
             , "ledger-refusal"
             , ["prepared", "rejected"]
+            , "rejected"
             )
         ]
-        $ \(name, answer, outcome, journalled) ->
+        $ \(name, answer, outcome, journalled, met) ->
             it name $ withStateRig $ \rig -> do
                 script <- stateScriptOf rig
                 first : _ <- spareSeeds rig
@@ -1890,6 +1896,10 @@ interruptionRows = describe "an interrupted creation" $ do
                                 ["--seed", T.unpack (renderOutRef first)]
                         outcomeOf (runReceipt r) `shouldBe` Just outcome
                         [transaction] <- sent
+                        [ (tx, reported)
+                          | (_, tx, reported, _) <- submissionsOf (runReceipt r)
+                          ]
+                            `shouldBe` [(txIdHex transaction, Just met)]
                         entries <- creationJournal rig "alice" script
                         [ journalEvent e
                           | e <- entries
