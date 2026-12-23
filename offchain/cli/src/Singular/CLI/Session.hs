@@ -99,6 +99,7 @@ import Control.Exception
     , catchJust
     , evaluate
     , fromException
+    , handle
     , throwIO
     , toException
     , try
@@ -126,7 +127,7 @@ import Data.IORef
     )
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -210,6 +211,12 @@ import Cardano.Wallet.Tools.Ledger.Bundle
     , encodeBundle
     )
 import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
+import Singular.CLI.Budget
+    ( budgetLines
+    , budgetSummary
+    , budgetValue
+    , runBudget
+    )
 import Singular.CLI.BundleProducers
     ( ProducerRefusal (..)
     , producerIdsOf
@@ -293,6 +300,7 @@ import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.ProviderAddress (shownAddress)
 import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionIO qualified as Cage
+import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Terminal
     ( Capabilities (..)
@@ -1733,6 +1741,26 @@ producersOfRun env caps run = case producerIdsOf run of
         ProducerNotHeld _ -> ClientRefusal
         ProducerUnusable _ _ -> ClientRefusal
 
+{- | The clock time of each of these slots the provider gives one for. A time
+is only said: a provider that cannot give it does not stop the run.
+-}
+slotTimes
+    :: Env
+    -> Capabilities Cage.NoWitness IO
+    -> [Word64]
+    -> IO [(Word64, Integer)]
+slotTimes env caps slots =
+    handle unread
+        . readStep (envTracer env) (envSource env) ["deadline times"] caps
+        $ \session -> catMaybes <$> mapM (timed session) slots
+  where
+    timed session slot =
+        either (const Nothing) (Just . (slot,))
+            <$> Services.slotStart session (SlotNo slot)
+    unread (e :: SomeException)
+        | Just (_ :: SomeAsyncException) <- fromException e = throwIO e
+        | otherwise = pure []
+
 {- | End a staged run: assemble the bundle from what the run collected in
 build order, save its bytes and every body beside the journal with one
 waiting line per transaction, then end it as the signer says: create the
@@ -1780,15 +1808,32 @@ endStagedRun env settings caps magic fields staged = do
     let saved =
             bodiesDir (srDir staged)
                 </> ("bundle-" <> T.unpack bundleHash <> ".bundle")
+        members = [(step, stagedBody stagedTx) | (step, stagedTx) <- inOrder]
         own =
             KeyMap.delete "command" $
                 KeyMap.delete "outcome" $
                     KeyMap.delete "reconciled" fields
-        summaryWith extra =
+    -- said before anything is signed, and kept in every receipt of the run
+    payer <-
+        either (failWith ClientRefusal) pure (signerAddress (srSigner staged))
+    times <-
+        slotTimes
+            env
+            caps
+            [slot | (_, body) <- members, Just slot <- [bodyDeadline body]]
+    let budget = runBudget payer bundle members
+        timeOf slot = lookup slot times
+        cost = budgetValue timeOf budget
+    traceWith (how (envTracer env)) (Costed (budgetSummary budget) cost)
+    envSigningNotice
+        env
+        (budgetLines timeOf budget <> ["saved unsigned: " <> T.pack saved])
+    let summaryWith extra =
             object
                 ( [ "hash" .= bundleHash
                   , "saved" .= T.pack saved
                   , "signers" .= [srSigner staged]
+                  , "budget" .= cost
                   , "transactions"
                         .= [ object
                                 ( [ "step" .= step
@@ -1828,7 +1873,6 @@ endStagedRun env settings caps magic fields staged = do
                        , ("bundle", summaryWith ["written" .= T.pack bundlePath])
                        ]
         SignFromVault wallet -> do
-            envSigningNotice env (length inOrder)
             endFromVault
                 env
                 settings
@@ -1989,16 +2033,29 @@ endFromVault env settings caps staged members command bundle bytes bundleHash wa
   where
     -- each signature, traced under its own step as a key-file run's is
     traced identity act =
-        case [ (step, stagedBody stagedTx)
-             | (step, stagedTx) <- members
+        case [ (position, step, stagedBody stagedTx)
+             | (position, (step, stagedTx)) <- zip [1 :: Int ..] members
              , hexT (bodyIdentity (stagedBody stagedTx)) == identity
              ] of
-            (step, body) : _ -> do
+            (position, step, body) : _ -> do
                 let Coin fee = body ^. bodyTxL . feeTxBodyL
-                timedTrace
-                    (txUnder (within (InTransaction step) (envTracer env)))
-                    (\ms end -> TxSigned step identity (Just fee) ms (ended end))
-                    act
+                witness <-
+                    timedTrace
+                        (txUnder (within (InTransaction step) (envTracer env)))
+                        (\ms end -> TxSigned step identity (Just fee) ms (ended end))
+                        act
+                envSigningNotice
+                    env
+                    [ T.pack (show position)
+                        <> "/"
+                        <> T.pack (show (length members))
+                        <> " "
+                        <> step
+                        <> " "
+                        <> identity
+                        <> ": signed"
+                    ]
+                pure witness
             [] -> act
     -- the members the core sent or found before the refusal: those went through
     wentThrough coreFields =

@@ -39,6 +39,7 @@ import Cardano.Ledger.Api.Tx.Body
     )
 import Cardano.Ledger.Api.Tx.Out
     ( addrTxOutL
+    , coinTxOutL
     , mkBasicTxOut
     , referenceScriptTxOutL
     , valueTxOutL
@@ -48,6 +49,7 @@ import Cardano.Ledger.BaseTypes
     ( Inject (..)
     , Network (Testnet)
     , StrictMaybe (..)
+    , TxIx (..)
     )
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Core (extractHash, hashScript)
@@ -79,7 +81,14 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
-import Control.Exception (IOException, SomeException, bracket, try)
+import Control.Exception
+    ( IOException
+    , SomeException
+    , bracket
+    , fromException
+    , throwIO
+    , try
+    )
 import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..))
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
@@ -101,21 +110,33 @@ import Data.ByteString qualified as BS
     ( ByteString
     , appendFile
     , concat
+    , drop
     , hGetSome
     , isInfixOf
+    , isPrefixOf
     , null
     , readFile
     , replicate
     , split
+    , takeWhile
     , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Lazy qualified as LBS (toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
+import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (isInfixOf, isPrefixOf, sort)
-import Data.Map.Strict qualified as Map (insert, keys, singleton)
+import Data.Map.Strict qualified as Map
+    ( delete
+    , elems
+    , fromList
+    , insert
+    , keys
+    , singleton
+    , union
+    )
 import Data.Maybe (fromJust, fromMaybe, isJust, mapMaybe)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
@@ -129,7 +150,7 @@ import Data.Text qualified as T
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Data.Version (makeVersion)
-import Lens.Micro ((&), (.~), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
 import Lockness.Submit qualified as L
 import Network.HTTP.Types (status500)
 import Network.Wai (rawPathInfo, responseLBS)
@@ -220,6 +241,7 @@ import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
     ( ChainFacts (csPParams, csUTxO)
     , advanceChain
+    , fundOutputs
     , jumpChainTo
     , rawChainProvider
     )
@@ -315,6 +337,7 @@ spec = describe "singular registry create" $ do
     evidenceRows
     stagedRefusalRows
     vaultNoticeRows
+    costRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -1481,9 +1504,253 @@ withErrorsCaptured path act = do
 its exit, what it printed there, what it wrote on standard error and the
 receipt file it was asked for.
 -}
+
+{- | What a run that builds before it sends will cost, in its receipt and its
+trace, before anything is signed.
+-}
+costRows :: Spec
+costRows = describe "the cost, said before anything is sent" $ do
+    it
+        "puts the cost of an unsigned export in its receipt, as it traced it"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            before <- readWallet rig
+            (env, _) <- recordingEnv rig
+            let logPath = rigDir rig </> "cost.events"
+                bundlePath = rigDir rig </> "cost.bundle"
+            BS.writeFile logPath ""
+            r <-
+                runState
+                    rig
+                    env{envTracer = eventsTo logPath}
+                    "bob"
+                    "staged"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig bundlePath
+                    )
+            runExit r `shouldBe` ExitFailure 19
+            bytes <- BS.readFile bundlePath
+            bundle <- either (fail . show) pure (decodeBundle bytes)
+            bodies <-
+                either fail pure $
+                    traverse
+                        (decodeTransactionEnvelope . bundleTxEnvelope)
+                        (toList (bundleTransactions bundle))
+            let budget = valueAt "bundle" (runReceipt r) >>= valueAt "budget"
+                fees = sum [unCoin (tx ^. bodyTxL . feeTxBodyL) | tx <- bodies]
+                -- what the wallet holds before and after the bodies, walked
+                -- as the ledger would apply them
+                address = walletAddr (rigWallet rig)
+                ofWallet out =
+                    out ^. addrTxOutL == address
+                        && out ^. referenceScriptTxOutL == SNothing
+                applied held tx =
+                    Map.union
+                        ( Map.fromList
+                            [ (TxIn (txIdTx tx) (TxIx ix), out)
+                            | (ix, out) <-
+                                zip [0 ..] (toList (tx ^. bodyTxL . outputsTxBodyL))
+                            , ofWallet out
+                            ]
+                        )
+                        (foldr Map.delete held (tx ^. bodyTxL . inputsTxBodyL))
+                start = Map.fromList (filter (ofWallet . snd) before)
+                total held = sum [unCoin (out ^. coinTxOutL) | out <- Map.elems held]
+                leaves = total start - total (foldl applied start bodies) - fees
+            traced <- tracedCost logPath
+            budget `shouldBe` traced
+            (budget >>= valueAt "signatures")
+                `shouldBe` Just (Aeson.toJSON (length bodies))
+            (budget >>= valueAt "fees") `shouldBe` Just (Aeson.toJSON fees)
+            (budget >>= valueAt "leavesWallet")
+                `shouldBe` Just (Aeson.toJSON leaves)
+    it "traces the cost before it signs or asks the provider" $
+        withStateRig $ \rig -> do
+            body <- payingItself rig
+            (ended, events) <-
+                probeRun rig "ordered" (vaultOf rig) [pure body]
+            map (BS.takeWhile (/= 32)) (take 2 events)
+                `shouldBe` ["cost", "signed"]
+            traced <- tracedCost (rigDir rig </> "ordered.events")
+            case ended of
+                Left why
+                    | Just (CommandFailure _ _ fields) <- fromException why ->
+                        ( lookup "bundle" fields >>= \case
+                            Aeson.Object b -> KeyMap.lookup "budget" b
+                            _ -> Nothing
+                        )
+                            `shouldBe` traced
+                other -> expectationFailure ("not refused: " <> show other)
+    it "reckons the signer's wallet, though another owns the first input" $
+        withStateRig $ \rig -> do
+            (input, held) : _ <- readWallet rig
+            other <- otherWallet
+            let theirs =
+                    mkBasicTxOut (walletAddr other) (inject (Coin 5_000_000))
+                fund k =
+                    fundOutputs (rigChain rig) k [theirs] >>= \case
+                        [ref] | ref < input -> pure ref
+                        _ -> fund (k + 1)
+                fee = Coin 1_000_000
+            first <- fund 100
+            let body =
+                    mkBasicTx $
+                        mkBasicTxBody
+                            & inputsTxBodyL .~ Set.fromList [first, input]
+                            & outputsTxBodyL
+                                .~ StrictSeq.fromList
+                                    [ mkBasicTxOut
+                                        (walletAddr (rigWallet rig))
+                                        ((held ^. valueTxOutL) <-> inject fee)
+                                    , theirs
+                                    ]
+                            & feeTxBodyL .~ fee
+                signer =
+                    SignerExternal
+                        (T.pack (bech32Address (walletAddr (rigWallet rig))))
+                        (rigDir rig </> "payer.bundle")
+            Set.findMin (body ^. bodyTxL . inputsTxBodyL) `shouldBe` first
+            (ended, _) <- probeRun rig "payer" signer [pure body]
+            case ended of
+                Right receipt ->
+                    ( valueAt "bundle" receipt
+                        >>= valueAt "budget"
+                        >>= valueAt "leavesWallet"
+                    )
+                        `shouldBe` Just (Aeson.toJSON (0 :: Int))
+                Left why -> expectationFailure ("refused: " <> show why)
+    it "shows no cost and sends nothing when a later build fails" $
+        withStateRig $ \rig -> do
+            body <- payingItself rig
+            (ended, events) <-
+                probeRun
+                    rig
+                    "late"
+                    (vaultOf rig)
+                    [pure body, throwIO (userError "no second body")]
+            ended `shouldSatisfy` isLeft
+            events `shouldBe` []
+    it
+        "refuses a run that spends an output the view does not hold, as it \
+        \builds, before any cost is said"
+        $ withStateRig
+        $ \rig -> do
+            (TxIn made _, _) : _ <- readWallet rig
+            body <- payingItself rig
+            let missing =
+                    body
+                        & bodyTxL . inputsTxBodyL
+                            %~ Set.insert (TxIn made (TxIx 7))
+            (ended, events) <-
+                probeRun rig "missing" (vaultOf rig) [pure missing]
+            events `shouldBe` []
+            case ended of
+                Left why
+                    | Just (CommandFailure ClientRefusal said _) <-
+                        fromException why ->
+                        said `shouldSatisfy` isInfixOf "does not hold"
+                other -> expectationFailure ("not refused: " <> show other)
+
+-- | The rig's wallet as a vault already opened.
+vaultOf :: Rig -> Signer
+vaultOf = SignerVaultOpened . OpenedVault . rigWallet
+
+-- | A wallet that is not the rig's.
+otherWallet :: IO Wallet
+otherWallet =
+    either
+        (fail . ("the other key: " <>))
+        (pure . walletFromSignKey 42)
+        (parseSignKey (B16.encode (BS.replicate 32 122)))
+
+-- | A body that pays the rig wallet's first output back to it, less a fee of 1.
+payingItself :: Rig -> IO ConwayTx
+payingItself rig = do
+    (input, held) : _ <- readWallet rig
+    let fee = Coin 1_000_000
+    pure . mkBasicTx $
+        mkBasicTxBody
+            & inputsTxBodyL .~ Set.singleton input
+            & outputsTxBodyL
+                .~ StrictSeq.singleton
+                    ( mkBasicTxOut
+                        (walletAddr (rigWallet rig))
+                        ((held ^. valueTxOutL) <-> inject fee)
+                    )
+            & feeTxBodyL .~ fee
+
+{- | A tracer that appends one line for each cost said and each signature made,
+to the file the provider's endpoint of 'probeRun' also writes.
+-}
+eventsTo :: FilePath -> Tracer IO Trace.Trace
+eventsTo path = Tracer $ \case
+    Trace.Trace _ (Trace.How (Trace.Costed _ cost)) ->
+        said ("cost " <> LBS.toStrict (Aeson.encode cost))
+    Trace.Trace _ (Trace.How (Trace.Tx Trace.TxSigned{})) -> said "signed"
+    _ -> pure ()
+  where
+    said line = BS.appendFile path (line <> "\n")
+
+-- | The cost the first such line of the file carries.
+tracedCost :: FilePath -> IO (Maybe Aeson.Value)
+tracedCost path = do
+    held <- BS.readFile path
+    pure $ case filter ("cost " `BS.isPrefixOf`) (BS.split 10 held) of
+        line : _ -> Aeson.decodeStrict (BS.drop 5 line)
+        [] -> Nothing
+
+{- | A run that stages these bodies, in order, for this signer, with the
+provider's endpoint answering nothing it asks: what the run ended with, and
+the costs, signatures and requests in the order they happened.
+-}
+probeRun
+    :: Rig
+    -> FilePath
+    -> Signer
+    -> [IO ConwayTx]
+    -> IO (Either SomeException Aeson.Value, [BS.ByteString])
+probeRun rig name signer builds = do
+    (env, _) <- recordingEnv rig
+    let dir = rigDir rig </> name
+        logPath = rigDir rig </> (name <> ".events")
+        endpoint request answer = do
+            BS.appendFile logPath ("asked " <> rawPathInfo request <> "\n")
+            answer (responseLBS status500 [] "")
+        absent = HoldsToken applicationPolicy (AssetName "absent")
+    BS.writeFile logPath ""
+    ended <-
+        testWithApplication (pure endpoint) $ \port ->
+            try
+                $ withWrite
+                    env{envTracer = eventsTo logPath}
+                    dir
+                    "probe"
+                    WriteSettings
+                        { writeProvider =
+                            ProviderSettings
+                                ( fromJust
+                                    (providerAddress ("http://127.0.0.1:" <> show port))
+                                )
+                                42
+                                Nothing
+                                Nothing
+                        , writeSigner = signer
+                        , writeConfirmTimeout = Nothing
+                        }
+                $ \wc -> do
+                    forM_ builds $ \build ->
+                        void . sendStep wc "probe" ["wallet"] (const absent) $
+                            \_ -> (,()) <$> build
+                    pure (Aeson.object [])
+    held <- BS.readFile logPath
+    pure (ended, filter (not . BS.null) (BS.split 10 held))
+
 vaultNoticeRows :: Spec
 vaultNoticeRows = describe "a run that signs from a vault" $ do
-    let notice = "signing and sending 1 transaction; this can take a minute"
+    let notice =
+            "1 transaction, 1 signature; nothing is sent yet; the saved \
+            \bundle is unsigned"
     it "says each signature it makes, with --trace how" $
         withStateRig $ \rig -> do
             (said, built) <- vaultRunAtTerminal rig ["--trace", "how"]
@@ -1523,6 +1790,11 @@ vaultNoticeRows = describe "a run that signs from a vault" $ do
             (said, built) <- vaultRunAtTerminal rig []
             built `shouldBe` True
             said `shouldSatisfy` BS.isInfixOf notice
+            said
+                `shouldSatisfy` BS.isInfixOf
+                    "fees 1.000000 ADA; 0.000000 ADA leaves your wallet"
+            said `shouldSatisfy` BS.isInfixOf "1/1 probe "
+            said `shouldSatisfy` BS.isInfixOf ": signed"
     forM_
         [ ("--trace off", const ["--trace", "off"])
         , ("--trace-format json", const ["--trace-format", "json"])
@@ -1537,7 +1809,8 @@ vaultNoticeRows = describe "a run that signs from a vault" $ do
                     (said, built) <- vaultRunAtTerminal rig (asked rig)
                     built `shouldBe` True
                     said
-                        `shouldNotSatisfy` BS.isInfixOf "signing and sending"
+                        `shouldNotSatisfy` BS.isInfixOf "nothing is sent yet"
+                    said `shouldNotSatisfy` BS.isInfixOf ": signed"
 
 {- | A packaged command that builds one transaction and signs it from the
 rig's vault wallet, run through the entry point with these trace options and a

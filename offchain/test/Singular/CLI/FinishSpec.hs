@@ -85,7 +85,7 @@ import Singular.CLI.Trace
     , TxEvent (..)
     , noTraceRequest
     , sentLines
-    , signingNotice
+    , tellPerson
     , txUnder
     , withTracing
     )
@@ -404,15 +404,11 @@ spec = describe "the receipt of a finished command" $ do
                     20
                     Accepted
                 )
-    it "says how many transactions it signs and sends, only to a terminal" $ do
-        signingNotice True 1
-            `shouldBe` Just
-                "signing and sending 1 transaction; this can take a minute"
-        signingNotice True 3
-            `shouldBe` Just
-                "signing and sending 3 transactions; this can take a minute"
-        signingNotice True 0 `shouldBe` Nothing
-        signingNotice False 3 `shouldBe` Nothing
+            tellPerson
+                (Just handle)
+                True
+                noTraceRequest
+                ["fees 1.000000 ADA"]
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-

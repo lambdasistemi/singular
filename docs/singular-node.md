@@ -539,9 +539,27 @@ says one line for each transaction the node accepts, as it is sent:
 transaction <id> sent; waiting until it is on the chain
 ```
 
-A command that signs from a vault says, before it sends what it built,
-`signing and sending <n> transactions; this can take a minute`, under the same
-condition: standard error is a terminal and no trace option is given.
+A command that builds everything before it sends, because it signs from a vault
+or writes a bundle, says under the same condition what the run costs before
+anything is signed: each transaction with its fee, the collateral taken if its
+script fails and its last valid slot; then the fees of the run and what leaves
+the wallet if every transaction succeeds; then where the unsigned bundle is
+saved. A vault run then says each signature.
+
+```text
+3 transactions, 3 signatures; nothing is sent yet; the saved bundle is unsigned
+  1/3 publish-state-script  fee 0.410000 ADA  until slot 8120 (14:05 UTC)
+  2/3 ...
+  3/3 create  fee 0.410000 ADA  collateral 0.620000 ADA if its script fails  until slot 8120 (14:05 UTC)
+fees 1.230000 ADA; 45.100000 ADA leaves your wallet if every transaction succeeds (held by scripts, deposits, or paid to others)
+saved unsigned: <state>/submissions/bundle-<hash>.bundle
+1/3 publish-state-script <id>: signed
+```
+
+The figures above are made up. The receipt carries the same facts in
+`bundle.budget`, amounts in lovelace, and a trace shows them as `run-cost`.
+An output the run spends that the chain view does not hold refuses the run as
+it builds, before any cost is said or anything is signed.
 
 Indentation reflects the event's scope. Transaction mechanics retain their
 identifiers and elapsed times. A failure says

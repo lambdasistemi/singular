@@ -58,8 +58,7 @@ module Singular.CLI.Trace
       -- * Renderers
     , renderText
     , sentLines
-    , signingNotice
-    , announceSigning
+    , tellPerson
     , renderJsonLine
     , decodeJsonLine
     , renderPhaseLog
@@ -80,7 +79,7 @@ import Control.Exception
     , fromException
     , throwIO
     )
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 import Control.Tracer
     ( Tracer (..)
     , condTracing
@@ -247,6 +246,10 @@ data How
       bundle; it is never signed, sent, confirmed or observed in that run
       -}
       Staged Text Text
+    | {- | The cost of a run that builds everything before it sends, said before
+      anything is signed: one line, and the facts its receipt carries
+      -}
+      Costed Text Value
     deriving stock (Eq, Show, Data)
 
 -- | A read step a command opens and closes around its queries.
@@ -584,6 +587,7 @@ howLine = \case
         _ -> Nothing
     Backend _ -> Nothing
     Staged step tx -> Just ("stage " <> step <> " " <> short tx, Nothing)
+    Costed said _ -> Just (said, Nothing)
     Tx t -> case t of
         TxBuilt step ms end -> timed ("build " <> step <> endText end) ms
         TxSigned _ tx fee ms end ->
@@ -856,6 +860,7 @@ howJson = \case
         BackendViewOpened o -> named "backend-view-opened" (openingJson o)
         BackendViewReleased o -> named "backend-view-released" (releaseJson o)
     Staged step tx -> named "tx-staged" ["step" .= step, "tx" .= tx]
+    Costed said cost -> named "run-cost" ["said" .= said, "cost" .= cost]
     Tx t -> case t of
         TxBuilt step ms end ->
             named "tx-built" (["step" .= step, "elapsedMs" .= ms] <> endJson end)
@@ -1083,6 +1088,7 @@ howParser name o = case name of
     "backend-view-opened" -> Backend . BackendViewOpened <$> openingParser
     "backend-view-released" -> Backend . BackendViewReleased <$> releaseParser
     "tx-staged" -> Staged <$> o .: "step" <*> o .: "tx"
+    "run-cost" -> Costed <$> o .: "said" <*> o .: "cost"
     "tx-built" ->
         fmap Tx $ TxBuilt <$> o .: "step" <*> o .: "elapsedMs" <*> endParser
     "tx-signed" ->
@@ -1333,31 +1339,16 @@ destination nor format.
 plainTerminal :: Bool -> TraceRequest -> Bool
 plainTerminal terminal request = terminal && request == noTraceRequest
 
-{- | Say 'signingNotice' for this many transactions on the command's standard
-error, under the rule of 'sentLines': whether it is a terminal, and what was
-asked of the trace.
+{- | Say these lines on the command's standard error to a person at a plain
+terminal, under the rule of 'sentLines': whether it is a terminal, and what
+was asked of the trace. A terminal that cannot be written to does not stop
+the command.
 -}
-announceSigning
-    :: Maybe Handle -> Bool -> TraceRequest -> Int -> IO ()
-announceSigning errors terminal request built =
-    forM_ errors $ \h ->
-        forM_
-            (signingNotice (plainTerminal terminal request) built)
-            (sayLine h)
-
-{- | What a run that signs from a vault says before it sends the
-transactions it built, to a plain terminal; nothing elsewhere, or when
-nothing was built.
--}
-signingNotice :: Bool -> Int -> Maybe Text
-signingNotice terminal built
-    | terminal && built > 0 =
-        Just $
-            "signing and sending "
-                <> T.pack (show built)
-                <> (if built == 1 then " transaction" else " transactions")
-                <> "; this can take a minute"
-    | otherwise = Nothing
+tellPerson :: Maybe Handle -> Bool -> TraceRequest -> [Text] -> IO ()
+tellPerson errors terminal request said =
+    when (plainTerminal terminal request) $
+        forM_ errors $
+            \h -> mapM_ (sayLine h) said
 
 -- | The tracer appending the @SINGULAR_LOG@ phase log to a file.
 phaseLogSink :: FilePath -> Tracer IO Trace

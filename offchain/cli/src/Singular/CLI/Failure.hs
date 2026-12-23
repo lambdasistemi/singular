@@ -97,11 +97,14 @@ packaged command opens the chain service ('serviceEnv'); a test opens its own.
 -}
 data Env = Env
     { envTracer :: Tracer IO Trace
-    , envSigningNotice :: Int -> IO ()
-    {- ^ Say that a run signing from a vault is about to sign and send this
-    many transactions; the entry point gives it the person's terminal
+    , envSigningNotice :: [Text] -> IO ()
+    {- ^ lines for a person at a plain terminal about a run that builds
+    everything before it sends: what it costs, then each signature
     -}
-    , envSource :: Text
+    , -- \^ Say that a run signing from a vault is about to sign and send this
+      --    many transactions; the entry point gives it the person's terminal
+      --
+      envSource :: Text
     -- ^ The name the provider's reads report as
     , envReads
         :: forall a
