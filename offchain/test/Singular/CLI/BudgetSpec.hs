@@ -195,6 +195,21 @@ spec =
                     ]
                     `shouldBe` Right (WalletBalance 49_000_000 2_000_000 False)
         it
+            "of two outputs a transaction makes for the payer, only the one \
+            \spent again drops out: 100 in, 40 spent again, 59 left: 100 - 59 - \
+            \2 = 39"
+            $ do
+                let first =
+                        tx [at 1] [mine 40_000_000, mine 59_000_000] 1_000_000
+                    spent = madeBy first 0
+                    second =
+                        tx [spent] [script 39_000_000] 1_000_000
+                balance
+                    [ (first, Map.fromList [(at 1, mine 100_000_000)])
+                    , (second, Map.fromList [(spent, mine 40_000_000)])
+                    ]
+                    `shouldBe` Right (WalletBalance 39_000_000 2_000_000 False)
+        it
             "an input that is not known gives no amount, and names the \
             \transaction and the reference"
             $ do
