@@ -9,10 +9,11 @@ Description : The next command reconciles the journal with the chain
 License     : Apache-2.0
 
 The next command reconciles saved signed bodies and journal phases with
-an acquired session's chain reads, submitting nothing. Live spent inputs
-show rollback; an unresolved transaction's live first output shows inclusion;
-an expired upper bound and live input permit exclusion. These decisions
-append journal lines and preserve earlier observations.
+an acquired session's chain reads, submitting nothing. Each identity is
+judged by its 'standingOf': included with successful scripts is confirmed,
+with failed scripts rejected; not on the chain with an unspent input shows a
+rollback, and with its window shut as well permits exclusion. These
+decisions append journal lines and preserve earlier observations.
 
 Key after-states are proved by fresh public-history replay at the live
 state output. An included transaction is observed once when its prepared
@@ -30,10 +31,11 @@ module Singular.CLI.Reconcile
     , refusePendingBundle
     , observe
     , observeVerdicts
+    , Sighting
+    , sighted
     , rollBack
     , recoverInclusion
     , KeyRead
-    , LiveAt
 
       -- * Receipts
     , reconciledJson
@@ -48,14 +50,11 @@ import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.Either (isRight, rights)
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (nub)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe)
-import Data.Set (Set)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time.Clock.POSIX (getPOSIXTime)
 import Lens.Micro ((^.))
 import System.Directory (doesFileExist, removeFile)
 import System.FilePath ((</>))
@@ -63,7 +62,6 @@ import System.FilePath ((</>))
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( ValidityInterval (..)
-    , inputsTxBodyL
     , outputsTxBodyL
     , vldtTxBodyL
     )
@@ -73,7 +71,7 @@ import Cardano.Ledger.Api.Tx.Out
     , datumTxOutL
     , referenceScriptTxOutL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
+import Cardano.Ledger.BaseTypes (StrictMaybe (..))
 import Cardano.Ledger.Core (hashScript)
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
@@ -91,7 +89,7 @@ import Singular.CLI.Live
     , txInText
     )
 import Singular.CLI.Promise
-    ( describePromise
+    ( Promise (..)
     , parsePromise
     , promiseKept
     )
@@ -116,12 +114,7 @@ import Singular.CLI.Receipt
     , unresolved
     )
 import Singular.CLI.ReceiptBody (boundBody, waitingBody)
-import Singular.CLI.Recovery
-    ( Inclusion (..)
-    , excludedAt
-    , inclusionOf
-    , rollbackEvidence
-    )
+import Singular.CLI.Recovery (excludedBy, rollbackEvidence)
 import Singular.CLI.Registry
     ( hexT
     , pendingPath
@@ -132,14 +125,17 @@ import Singular.Registry.Application
     )
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.Evidence qualified as Cage
-import Singular.Registry.Ledger
-    ( Addr
-    , ConwayEra
-    , SlotNo (..)
-    )
+import Singular.Registry.Ledger (ConwayEra, SlotNo (..))
 import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.LedgerProvider qualified as Provider
 import Singular.Registry.SessionIO qualified as Cage
+import Singular.Registry.Standing
+    ( Place
+    , Standing (..)
+    , placesOf
+    , standingOf
+    , windowShut
+    )
 import Singular.Registry.TxBuilder.Internal
     ( extractCageDatum
     , mkInlineDatum
@@ -179,7 +175,9 @@ data Recovery = Recovery
     { recTx :: Text
     , recStep :: Text
     , recIncluded :: Bool
-    -- ^ Its first output is live: the transaction was included
+    -- ^ The chain has it and its scripts succeeded
+    , recUnshown :: Bool
+    -- ^ The chain has it and the provider shows no script result
     , recExcluded :: Bool
     -- ^ It can never be included: journalled @excluded@
     , recNote :: Text
@@ -201,9 +199,9 @@ reconcile
     -> IO Reconciliation
 reconcile app command dir saved view = do
     (bundles, pendingReports) <- reconcileBundles command dir view
-    liveAt <- liveReader view
-    rolled <- rollBack command dir view liveAt
-    recovered <- recoverInclusion command dir view liveAt
+    seen <- sighted dir view
+    rolled <- rollBack command dir seen
+    recovered <- recoverInclusion command dir view seen
     live <- attachLive view saved
     root <- either (failWith Partial) pure (observedRoot live)
     selected <- requireTrieSelection saved live
@@ -235,9 +233,9 @@ reconcileIncomplete
     -> IO Reconciliation
 reconcileIncomplete command dir view = do
     (bundles, pendingReports) <- reconcileBundles command dir view
-    liveAt <- liveReader view
-    rolled <- rollBack command dir view liveAt
-    recovered <- recoverInclusion command dir view liveAt
+    seen <- sighted dir view
+    rolled <- rollBack command dir seen
+    recovered <- recoverInclusion command dir view seen
     observedNow <- observe command dir Nothing recovered
     remaining <- remainingOf <$> readJournal dir
     pure
@@ -302,12 +300,8 @@ refuseRemaining r = case rcRemaining r of
                 <> T.unpack (caseName c)
                 <> " (last phase "
                 <> T.unpack (journalEvent e)
-                <> "), which the chain does not let this command reconcile"
-                <> ( if c == CaseIncluded
-                        then
-                            ": its prepared after-state is not observed at the ledger's root"
-                        else ""
-                   )
+                <> "), "
+                <> why e c
                 <> "; nothing was built or submitted, and it is never resubmitted"
             )
             [
@@ -321,6 +315,21 @@ refuseRemaining r = case rcRemaining r of
                 )
             , ("reconciled", reconciledJson r)
             ]
+  where
+    why e c
+        | any unshown (rcRecovered r) =
+            "which is on the chain, but this provider cannot show whether its \
+            \scripts succeeded: look for "
+                <> T.unpack (journalTxId e)
+        | otherwise =
+            "which the chain does not let this command reconcile"
+                <> ( if c == CaseIncluded
+                        then
+                            ": its prepared after-state is not observed at the ledger's root"
+                        else ""
+                   )
+      where
+        unshown found = recTx found == journalTxId e && recUnshown found
 
 -- | What a reconciliation did, as a receipt names it.
 reconciledJson :: Reconciliation -> Value
@@ -358,130 +367,133 @@ renderPoint p =
 -- 1 and 2. Rollback, inclusion and exclusion
 -- ---------------------------------------------------------
 
--- | The outputs live at an address, read once per address per view.
-type LiveAt = Addr -> IO (Set TxIn)
-
-{- | One address-output cache for one acquired view. The cache belongs
-to the 'Cage.Session' passed in: 'reconcile' and 'reconcileIncomplete'
-call 'liveReader' once per view, so two views never share entries and
-nothing leaks across view lifetimes. The product is single-threaded:
-lookups run in order on the calling thread, so plain 'readIORef' /
-'modifyIORef'' suffice and no thread outlives the command. The
-mutation is retained because the read-once behavior is required: a
-second lookup for the same address must return what the view showed
-the first time, not re-read the chain, keeping one view consistent
-while rollback, inclusion and exclusion all consult it.
+{- | A read of where journalled transactions stand. One that fails stops the
+command: nothing is journalled from missing data.
 -}
-liveReader :: Cage.Session Cage.NoWitness IO -> IO LiveAt
-liveReader view = do
-    cache <- newIORef Map.empty
-    pure $ \addr -> do
-        known <- Map.lookup addr <$> readIORef cache
-        case known of
-            Just found -> pure found
-            Nothing -> do
-                found <-
-                    Set.fromList . map fst <$> Cage.outputsAt view addr
-                modifyIORef' cache (Map.insert addr found)
-                pure found
+orStop :: IO (Either Cage.ReadFailure a) -> IO a
+orStop reading =
+    reading
+        >>= either
+            ( \failure ->
+                failWith
+                    NodeUnavailable
+                    ( "the standing of journalled transactions could not be read: "
+                        <> show failure
+                    )
+            )
+            pure
 
-{- | What the view shows about a body: its inclusion, read over every
-address its own outputs pay — the wallet's change and the registry's
-script, where the inputs it spends sit — and its first output.
+{- | One look at the chain for the journalled transactions rollback and
+recovery judge: the tip, and then where each of them sits, its identity asked
+once.
 -}
-inclusionAt
-    :: LiveAt -> ConwayTx -> IO (Inclusion, Maybe (TxOut ConwayEra))
-inclusionAt liveAt tx = do
-    let outs = toList (tx ^. bodyTxL . outputsTxBodyL)
-        spent = Set.toList (tx ^. bodyTxL . inputsTxBodyL)
-    live <- Set.unions <$> mapM liveAt (nub (map (^. addrTxOutL) outs))
-    pure
-        ( inclusionOf live (TxIn (txIdTx tx) (TxIx 0)) spent
-        , listToMaybe outs
-        )
+data Sighting = Sighting
+    { sightTip :: Provider.TipObservation
+    , sightPlaces :: [(Text, Place)]
+    }
 
-{- | Journal @rolled-back@ for every transaction whose latest case is
-included but which a live input now shows off the chain. Returns them.
+{- | Look at every transaction whose latest case is included or whose latest
+line does not settle it, by the saved body its @prepared@ line names.
 -}
-rollBack
-    :: Text
-    -> FilePath
-    -> Cage.Session Cage.NoWitness IO
-    -> LiveAt
-    -> IO [Text]
-rollBack command dir view liveAt = do
+sighted
+    :: FilePath -> Cage.Session Cage.NoWitness IO -> IO Sighting
+sighted dir view = do
     observed <- Cage.tip view
     entries <- nonMemberLines <$> readJournal dir
+    let judged t =
+            submissionCase entries t == Just CaseIncluded
+                || journalEvent (lastOf entries t) `notElem` settledEvents
+    bodies <-
+        forM (filter judged (nub (map journalTxId entries))) $ \t ->
+            (t,) . snd <$> boundBody entries t
+    let saved = [(t, tx) | (t, Right tx) <- bodies]
+    places <- orStop (placesOf view (map snd saved))
+    pure (Sighting observed (zip (map fst saved) places))
+
+-- | The journal events after which a transaction is not judged again.
+settledEvents :: [Text]
+settledEvents = ["observed", "rejected", "excluded"]
+
+{- | Journal @rolled-back@ for every transaction whose latest case is
+included but which the chain no longer has while an input it spends is
+unspent. Returns them.
+-}
+rollBack :: Text -> FilePath -> Sighting -> IO [Text]
+rollBack command dir seen = do
+    entries <- nonMemberLines <$> readJournal dir
+    let observed = sightTip seen
     let included =
             [ t
             | t <- nub (map journalTxId entries)
             , submissionCase entries t == Just CaseIncluded
             ]
     fmap catMaybes . forM included $ \t -> do
-        (prepared, body) <- boundBody entries t
-        case body of
-            Left _ -> pure Nothing
-            Right tx -> do
-                (inclusion, _) <- inclusionAt liveAt tx
-                case rollbackEvidence (Just CaseIncluded) inclusion of
-                    Nothing -> pure Nothing
-                    Just found -> do
-                        let transitions = maybe [] foldTransitions prepared
-                            isFold = not (null transitions)
-                            returnsTo = transitionRootBefore <$> listToMaybe transitions
-                        appendJournal
-                            dir
-                            ( recoveryLine
-                                command
-                                (lastOf entries t)
-                                "rolled-back"
-                                ( "its first output is not live and "
-                                    <> T.pack (show (length found))
-                                    <> " input(s) it spends are live again: it is no longer on the chain"
-                                    <> ( if isFold
-                                            then
-                                                "; its "
-                                                    <> T.pack (show (length transitions))
-                                                    <> " request(s) are pending again and the public state returns to its root before"
-                                            else ""
-                                       )
-                                )
-                            )
-                                { journalChainPoint = Nothing
-                                , journalObservedTip = Just (renderPoint observed)
-                                , journalInputs = Just (map txInText found)
-                                , journalRootBefore = if isFold then returnsTo else Nothing
-                                }
-                        pure (Just t)
+        (prepared, _) <- boundBody entries t
+        let offChain = either (Just . OffChain) (const Nothing)
+        case lookup t (sightPlaces seen)
+            >>= offChain
+            >>= rollbackEvidence (Just CaseIncluded) of
+            Nothing -> pure Nothing
+            Just found -> do
+                let transitions = maybe [] foldTransitions prepared
+                    isFold = not (null transitions)
+                    returnsTo = transitionRootBefore <$> listToMaybe transitions
+                appendJournal
+                    dir
+                    ( recoveryLine
+                        command
+                        (lastOf entries t)
+                        "rolled-back"
+                        ( "it is not on the chain and "
+                            <> T.pack (show (length found))
+                            <> " input(s) it spends are unspent: it is no longer on the chain"
+                            <> ( if isFold
+                                    then
+                                        "; its "
+                                            <> T.pack (show (length transitions))
+                                            <> " request(s) are pending again and the public state returns to its root before"
+                                    else ""
+                               )
+                        )
+                    )
+                        { journalChainPoint = Nothing
+                        , journalObservedTip = Just (renderPoint observed)
+                        , journalInputs = Just (map txInText found)
+                        , journalRootBefore = if isFold then returnsTo else Nothing
+                        }
+                pure (Just t)
 
-{- | Inclusion evidence for each unresolved transaction, from its saved
+{- | The chain's evidence for each unresolved transaction, from its saved
 body bound to its @prepared@ line: journals @confirmed@ for an included
-one that lacked it, and @excluded@ for one that can never be included.
+one whose scripts succeeded and that lacked it, @rejected@ for one whose
+scripts failed, and @excluded@ for one that can never be included. One
+already journalled @confirmed@ keeps the result that line recorded.
 -}
 recoverInclusion
     :: Text
     -> FilePath
     -> Cage.Session Cage.NoWitness IO
-    -> LiveAt
+    -> Sighting
     -> IO [Recovery]
-recoverInclusion command dir view liveAt = do
-    observed <- Cage.tip view
+recoverInclusion command dir view seen = do
+    now <- round . (* 1000) <$> getPOSIXTime
     entries <- nonMemberLines <$> readJournal dir
-    let settled = ["observed", "rejected", "excluded"]
+    let observed = sightTip seen
         open =
             [ lastOf entries t
             | t <- nub (map journalTxId entries)
-            , journalEvent (lastOf entries t) `notElem` settled
+            , journalEvent (lastOf entries t) `notElem` settledEvents
             ]
         tip = Cage.observedSlot observed
     forM open $ \e -> do
+        (prepared, body) <- boundBody entries (journalTxId e)
         let txid = journalTxId e
-        (prepared, body) <- boundBody entries txid
-        let base =
+            base =
                 Recovery
                     { recTx = txid
                     , recStep = journalStep e
                     , recIncluded = False
+                    , recUnshown = False
                     , recExcluded = False
                     , recNote = ""
                     , recPrepared = prepared
@@ -489,68 +501,93 @@ recoverInclusion command dir view liveAt = do
                     , recBody = Nothing
                     , recLast = e
                     }
-        case body of
-            Left why -> pure base{recNote = why}
-            Right tx -> do
-                (inclusion, out0) <- inclusionAt liveAt tx
-                case inclusion of
-                    OnChain -> do
-                        if journalEvent e == "confirmed"
-                            then pure ()
-                            else
+            succeeded tx = do
+                unless (journalEvent e == "confirmed") $
+                    appendJournal
+                        dir
+                        ( recoveryLine
+                            command
+                            e
+                            "confirmed"
+                            "the transaction is on the chain and its scripts succeeded"
+                        )
+                pure
+                    base
+                        { recIncluded = True
+                        , recNote = "included: its scripts succeeded"
+                        , recFirstOutput =
+                            listToMaybe (toList (tx ^. bodyTxL . outputsTxBodyL))
+                        , recBody = Just tx
+                        }
+        case (body, lookup txid (sightPlaces seen)) of
+            (Left why, _) -> pure base{recNote = why}
+            (Right _, Nothing) -> pure base
+            (Right tx, Just place) ->
+                standingOf view tx place >>= \case
+                    Succeeded{} -> succeeded tx
+                    -- a line saying it was confirmed records inclusion, not
+                    -- its scripts' result
+                    Unshown{} ->
+                        pure
+                            base
+                                { recUnshown = True
+                                , recNote =
+                                    "on the chain; this provider cannot show whether \
+                                    \its scripts succeeded"
+                                }
+                    Failed point _ -> do
+                        let why =
+                                "it is on the chain with failed scripts: collateral was \
+                                \taken and the work was not done"
+                        appendJournal
+                            dir
+                            (recoveryLine command e "rejected" why)
+                                { journalChainPoint = Just (chainPointText point)
+                                , journalObservedTip = Just (renderPoint observed)
+                                }
+                        pure base{recNote = why}
+                    OffChain unspent -> do
+                        shut <- windowShut view now observed tx
+                        case ( excludedBy shut (submissionCase entries txid) (OffChain unspent)
+                             , upperOf tx
+                             ) of
+                            (Just live, Just (SlotNo upper)) -> do
                                 appendJournal
                                     dir
                                     ( recoveryLine
                                         command
                                         e
-                                        "confirmed"
-                                        "its first output is live on the ledger"
+                                        "excluded"
+                                        ( "it is not on the chain ("
+                                            <> T.pack (show (length live))
+                                            <> " input(s) it spends are live) and the tip's slot "
+                                            <> T.pack (show (Cage.unSlotNo tip))
+                                            <> " has reached its validity upper bound "
+                                            <> T.pack (show upper)
+                                            <> ": it can never be included"
+                                        )
                                     )
-                        pure
-                            base
-                                { recIncluded = True
-                                , recNote = "included: its first output is live"
-                                , recFirstOutput = out0
-                                , recBody = Just tx
-                                }
-                    _
-                        | excludedAt tip (upperOf tx) (submissionCase entries txid) inclusion
-                        , OffChain found <- inclusion
-                        , Just (SlotNo upper) <- upperOf tx -> do
-                            appendJournal
-                                dir
-                                ( recoveryLine
-                                    command
-                                    e
-                                    "excluded"
-                                    ( "it is not on the chain ("
-                                        <> T.pack (show (length found))
-                                        <> " input(s) it spends are live) and the tip's slot "
-                                        <> T.pack (show (Cage.unSlotNo tip))
-                                        <> " has reached its validity upper bound "
-                                        <> T.pack (show upper)
-                                        <> ": it can never be included"
-                                    )
-                                )
-                                    { journalChainPoint = Nothing
-                                    , journalObservedTip = Just (renderPoint observed)
-                                    , journalInputs = Just (map txInText found)
-                                    }
-                            pure
-                                base
-                                    { recExcluded = True
-                                    , recNote = "excluded: off the chain and past its upper bound"
-                                    }
-                    OffChain _ ->
-                        pure
-                            base
-                                { recNote =
-                                    "not on the chain: an input it spends is live; \
-                                    \it may still be included"
-                                }
-                    Undetermined ->
-                        pure
-                            base{recNote = "its first output is not live; inclusion is unknown"}
+                                        { journalChainPoint = Nothing
+                                        , journalObservedTip = Just (renderPoint observed)
+                                        , journalInputs = Just (map txInText live)
+                                        }
+                                pure
+                                    base
+                                        { recExcluded = True
+                                        , recNote = "excluded: off the chain and past its upper bound"
+                                        }
+                            _ ->
+                                pure
+                                    base
+                                        { recNote =
+                                            if null unspent
+                                                then
+                                                    "not on the chain as far as this provider shows, and \
+                                                    \nothing it spends is unspent"
+                                                else
+                                                    "not on the chain: an input it spends is live; \
+                                                    \it may still be included"
+                                        }
 
 -- | A body's validity upper bound, when it has one.
 upperOf :: ConwayTx -> Maybe SlotNo
@@ -677,32 +714,35 @@ observeVerdicts command p out0 readKey = case foldTransitions p of
             | SJust sc <- out ^. referenceScriptTxOutL
             , ":" <> hexT (scriptHashBytes (hashScript sc)) == h ->
                 pure
-                    (Just (command <> ": the reference output is live carrying its script"))
+                    ( Just
+                        (command <> ": the reference output it created carries its script")
+                    )
         Just ("state", _)
             | Just (StateDatum _) <- extractCageDatum out ->
-                pure (Just (command <> ": the state output is live"))
+                pure (Just (command <> ": it created the state output"))
         Just ("request", _)
             | Just (RequestDatum _) <- extractCageDatum out ->
-                pure (Just (command <> ": the request output is live"))
+                pure (Just (command <> ": it created the request output"))
         Just ("reclaim", h)
             | Right request <- parseOutRef (T.drop 1 h)
             , Just inputs <- journalInputs entry
             , txInText request `elem` inputs
             , out ^. datumTxOutL == mkInlineDatum (toPlcData (txInToRef request)) ->
-                pure (Just (command <> ": the request-bound return output is live"))
+                pure
+                    (Just (command <> ": it created the request-bound return output"))
         Just ("funding", h)
             | T.pack (bech32Address (out ^. addrTxOutL)) == T.drop 1 h
             , adaOnlyOut out ->
                 pure
                     ( Just
                         ( command
-                            <> ": the funding output is live, ada only, at the payer's address"
+                            <> ": it created the funding output, ada only, at the payer's address"
                         )
                     )
         Just (tag, rest)
             | Just promise <- parsePromise tag rest
             , promiseKept promise out ->
-                pure (Just (command <> ": " <> describePromise promise))
+                pure (Just (command <> ": " <> createdAs promise))
         Just _
             | Just expect <- journalExpect entry ->
                 withKey entry expect keyHolds
@@ -735,6 +775,19 @@ observe command dir readKey recovered = do
                     (T.intercalate "; " (rights vs))
                 )
     pure [recTx r | (r, vs) <- verdicts, not (null vs), all isRight vs]
+
+{- | What a kept promise says once the transaction is read back: what its
+first output was created with, not that the output is still there.
+-}
+createdAs :: Promise -> Text
+createdAs = \case
+    CarriesScript _ -> "the first output it created carries its reference script"
+    HoldsToken{} -> "the first output it created holds the token alone"
+    MatchesOutput _ ->
+        "the first output it created matches the complete output prepared by \
+        \the command"
+    PaidTo _ ->
+        "the first output it created is ada only, at the address it was paid to"
 
 -- | A journal line reconciliation appends for a recovered transaction.
 recoveryLine :: Text -> JournalEntry -> Text -> Text -> JournalEntry

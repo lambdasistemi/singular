@@ -87,6 +87,7 @@ import Singular.Registry.NetworkTime
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.Standing (windowShut)
 import Singular.Registry.StubSession (stubSession)
 import Singular.Registry.Terminal (newCapabilities)
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
@@ -252,6 +253,34 @@ spec = describe "a confirmation waiting for its transaction" $ do
                     other ->
                         expectationFailure ("another outcome: " <> show other)
                 playedLooks played `shouldBe` 1
+
+    it
+        "shuts a window only past the margin, on a chain past its upper slot"
+        $ do
+            (time, genesisMs) <- devnetTime
+            let upperStart = genesisMs + 40000
+                deadline = upperStart + 120000
+                session =
+                    stubSession
+                        { LP.networkTime = pure (Right (Evidenced time Nothing))
+                        }
+                tipOf at =
+                    LP.TipObservation
+                        (SlotNo 0)
+                        (BS.replicate 32 0)
+                        1
+                        (fromInteger (at `div` 1000))
+                shut now tipMs =
+                    windowShut session now (tipOf tipMs)
+                        . spending source
+            shut deadline (upperStart + 1000) (boundedBy 400)
+                `shouldReturn` True
+            shut (deadline - 1) (upperStart + 1000) (boundedBy 400)
+                `shouldReturn` False
+            shut deadline (upperStart - 2000) (boundedBy 400)
+                `shouldReturn` False
+            shut deadline (upperStart + 1000) unbounded
+                `shouldReturn` False
 
     it "does not call a window closed whose upper slot could not be read" $
         do

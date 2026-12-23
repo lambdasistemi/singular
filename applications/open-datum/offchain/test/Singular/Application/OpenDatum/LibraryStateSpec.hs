@@ -65,12 +65,7 @@ import Singular.CLI.Receipt
     , submissionCase
     , unresolved
     )
-import Singular.CLI.Recovery
-    ( Inclusion (OffChain, OnChain, Undetermined)
-    , excludedAt
-    , inclusionOf
-    , rollbackEvidence
-    )
+import Singular.CLI.Recovery (excludedBy, rollbackEvidence)
 import Singular.CLI.Registry
     ( IdentityError (RegistryExists, SeedNotAdaOnly, SeedNotInWallet)
     , checkSeed
@@ -89,10 +84,13 @@ import Singular.Registry.Ledger
     ( AssetName (..)
     , Coin (..)
     , Root (..)
-    , SlotNo (..)
     , TokenId (..)
     )
-import Singular.Registry.LedgerProvider (ReadFailure (..))
+import Singular.Registry.LedgerProvider
+    ( ChainPoint (..)
+    , ReadFailure (..)
+    )
+import Singular.Registry.Standing (Standing (..))
 import Singular.Registry.Trie (Trie (..), TrieManager (..))
 import Singular.Registry.Trie.Pure (provesAbsent, provesMember)
 import Singular.Registry.Trie.PureManager (mkPureTrieManagerFrom)
@@ -614,27 +612,17 @@ rollback = describe "a rolled-back inclusion and an excluded transaction" $ do
             fmap journalEvent (unresolved rolled) `shouldBe` Just "rolled-back"
             unresolved excluded `shouldBe` Nothing
     it
-        "reads inclusion from a view's live outputs: output live, an input live, or neither"
+        "rolls back only an included transaction the chain no longer has \
+        \while an input it spends is unspent"
         $ do
-            let out0 = outRef 'f' 0
-                spent = [outRef 'a' 0, outRef 'b' 1, outRef 'c' 2]
-                live = Set.fromList
-            inclusionOf (live [out0]) out0 spent `shouldBe` OnChain
-            inclusionOf
-                (live [outRef 'b' 1, outRef 'c' 2, outRef 'e' 0])
-                out0
-                spent
-                `shouldBe` OffChain [outRef 'b' 1, outRef 'c' 2]
-            inclusionOf (live [outRef 'e' 0]) out0 spent `shouldBe` Undetermined
-            inclusionOf (live []) out0 [] `shouldBe` Undetermined
-    it
-        "rolls back only an included transaction a live input shows off the chain"
-        $ do
-            let gone = OffChain [outRef 'a' 0, outRef 'b' 1]
-            rollbackEvidence (Just CaseIncluded) gone
-                `shouldBe` Just [outRef 'a' 0, outRef 'b' 1]
-            rollbackEvidence (Just CaseIncluded) Undetermined `shouldBe` Nothing
-            rollbackEvidence (Just CaseIncluded) OnChain `shouldBe` Nothing
+            let unspent = [outRef 'a' 0, outRef 'b' 1]
+                gone = OffChain unspent
+            rollbackEvidence (Just CaseIncluded) gone `shouldBe` Just unspent
+            rollbackEvidence (Just CaseIncluded) (OffChain [])
+                `shouldBe` Nothing
+            forM_ onChain $ \standing ->
+                rollbackEvidence (Just CaseIncluded) standing
+                    `shouldBe` Nothing
             forM_
                 [ CaseAcknowledged
                 , CaseUnknown
@@ -646,20 +634,22 @@ rollback = describe "a rolled-back inclusion and an excluded transaction" $ do
                 $ \c -> rollbackEvidence (Just c) gone `shouldBe` Nothing
             rollbackEvidence Nothing gone `shouldBe` Nothing
     it
-        "excludes an unresolved transaction not on the chain once the tip reaches its upper bound"
+        "excludes an unresolved transaction not on the chain once its window \
+        \is shut and an input it spends is unspent"
         $ do
-            let gone = OffChain [outRef 'a' 0]
-                bound = Just (SlotNo 500)
+            let unspent = [outRef 'a' 0]
+                gone = OffChain unspent
             forM_ [CaseAcknowledged, CaseUnknown, CaseTimeout, CaseRolledBack] $ \c -> do
-                excludedAt (SlotNo 500) bound (Just c) gone `shouldBe` True
-                excludedAt (SlotNo 900) bound (Just c) gone `shouldBe` True
-                excludedAt (SlotNo 499) bound (Just c) gone `shouldBe` False
-                excludedAt (SlotNo 900) Nothing (Just c) gone `shouldBe` False
-                excludedAt (SlotNo 900) bound (Just c) OnChain `shouldBe` False
-                excludedAt (SlotNo 900) bound (Just c) Undetermined `shouldBe` False
+                excludedBy True (Just c) gone `shouldBe` Just unspent
+                excludedBy False (Just c) gone `shouldBe` Nothing
+                excludedBy True (Just c) (OffChain []) `shouldBe` Nothing
+                forM_ onChain $ \standing ->
+                    excludedBy True (Just c) standing `shouldBe` Nothing
             forM_ [CaseIncluded, CaseRejected, CaseExcluded] $ \c ->
-                excludedAt (SlotNo 900) bound (Just c) gone `shouldBe` False
+                excludedBy True (Just c) gone `shouldBe` Nothing
   where
+    onChain =
+        [standing Genesis 1 | standing <- [Succeeded, Failed, Unshown]]
     phases t = map (jline t)
     outRef c i =
         either error id $
