@@ -83,13 +83,14 @@ providerAddress given = do
                         <> host
                         <> takeWhile (`notElem` queryStarts) rest
 
-{- | A word of a command line as a refusal may repeat it. A word that reads
-as an address is repeated without its secret parts, or not at all when they
-cannot be told apart; any other word is repeated as it is.
+{- | A word of a command line as a refusal may repeat it. A word that holds
+@http:@ or @https:@ in any letter case, @:\/\/@ or an @\@@ is taken for an
+address: it is repeated without its secret parts, or not at all when they
+cannot be told apart. Any other word is repeated as it is.
 -}
 shownWord :: String -> String
 shownWord word
-    | "://" `isInfixOf` word || '@' `elem` word =
+    | any (`isInfixOf` map toLower word) ["http:", "https:", "://", "@"] =
         maybe
             "(an address, not shown)"
             shownAddress

@@ -55,10 +55,14 @@ runnerSettings args environment = do
     case lookup "SINGULAR_NODE_SOCKET" environment of
         Just _ -> Left "obsolete provider setting: SINGULAR_NODE_SOCKET"
         Nothing -> pure ()
+    urlFlag <- named "--koios-url" args
+    let urlSetting = maybe "SINGULAR_KOIOS_URL" (const "--koios-url") urlFlag
+    Control.Monad.when
+        ( Data.Maybe.isNothing urlFlag
+            && lookup urlSetting environment == Just ""
+        )
+        $ Left (urlSetting <> " needs a nonempty value")
     url <- required "--koios-url" "SINGULAR_KOIOS_URL"
-    urlSetting <-
-        maybe "SINGULAR_KOIOS_URL" (const "--koios-url")
-            <$> named "--koios-url" args
     magicText <- required "--network-magic" "SINGULAR_NETWORK_MAGIC"
     magic <-
         maybe

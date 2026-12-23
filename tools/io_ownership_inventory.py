@@ -117,6 +117,7 @@ CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
             "offchain/contract-test/",
             "offchain/e2e-test/",
             "offchain/signed-tx-control/",
+            "offchain/provider-address-control/",
             "offchain/private-facade/",
             "offchain/cli/test-harness/",
             "offchain/cli/ordinary/",

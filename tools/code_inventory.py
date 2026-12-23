@@ -1000,6 +1000,9 @@ def parse_manifests(root: Path) -> Manifests:
         # #326: the SignedTx forgery fixtures, type-checked by
         # tools/signed_tx_control.sh outside any Cabal stanza.
         "offchain/signed-tx-control",
+        # #903: the provider address forgery fixtures, type-checked by
+        # tools/provider_address_sealed.sh outside any Cabal stanza.
+        "offchain/provider-address-control",
     }
     for d in sorted(m.haskell_dirs):
         if not (root / d).is_dir():

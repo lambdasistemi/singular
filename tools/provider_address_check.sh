@@ -397,7 +397,7 @@ run refusals.magic "$R" spares --koios-url http://host.invalid --network-time ti
   --network-magic "$unparsed" --signing-key payment.skey --blueprint "$BP" \
   --state-token "$token"
 hides "--network-magic is not a number"
-run refusals.evaluate-batch "$R" evaluate-batch "${harness[@]}"
+run refusals.creation "$R" creation "${harness[@]}"
 hides "--koios-url $refused"
 
 # --- the writes. An address refused on the command line stops before there is
@@ -552,16 +552,24 @@ as_sent token 'GET /PATHMARK/api/v1/genesis authorization=Bearer BEARERTOKEN'
 
 # --- the address as given has two readers in the code that ships: the adapter
 # that configures the provider's library, and the mounted wallet's variables
+# uses of the address as given, by file; an import statement is not a use
 raw_readers() {
-  (cd "$1" && grep -row addressAsGiven --include='*.hs' \
+  (cd "$1" && grep -rlw addressAsGiven --include='*.hs' \
     --exclude-dir=test --exclude-dir=e2e-test --exclude-dir=contract-test \
     --exclude-dir=devnet --exclude-dir=private-facade --exclude-dir=refusals \
     --exclude-dir=provider-address-control \
     --exclude-dir='dist*' offchain applications/*/offchain \
-    | cut -d: -f1 | LC_ALL=C sort | uniq -c | awk '{ print $2, $1 }') || true
+    | LC_ALL=C sort \
+    | while read -r file; do
+      uses=$(awk '/^import / { importing = 1; next }
+        importing && /^[[:space:]]/ { next }
+        { importing = 0; print }' "$file" \
+        | { grep -ow addressAsGiven || true; } | wc -l)
+      [ "$uses" -eq 0 ] || echo "$file $uses"
+    done) || true
 }
-expected='offchain/cli/src/Singular/CLI/WalletMount.hs 2
-offchain/koios-http/src/Singular/Registry/LocknessKoios.hs 3
+expected='offchain/cli/src/Singular/CLI/WalletMount.hs 1
+offchain/koios-http/src/Singular/Registry/LocknessKoios.hs 2
 offchain/singular-ledger-provider/src/Singular/Registry/ProviderAddress.hs 4'
 readers=$(raw_readers "$source_root")
 [ "$readers" = "$expected" ] \

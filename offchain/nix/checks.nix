@@ -302,7 +302,7 @@ in
     text = ''
       cd "${../. + "/"}"
       # Active Haskell source extent, discovered at run time: every
-      # hs-source-dirs the Cabal package declares, plus the SignedTx controls
+      # hs-source-dirs the Cabal package declares, plus the sealed-type probes
       # compiled outside a Cabal stanza. New Cabal components join the extent
       # without editing this app.
       # P2 (finding 024, verdict 025): the discovery step's own failure must
@@ -324,7 +324,7 @@ in
       ) || { echo "lint: source discovery failed: cannot read singular-registry.cabal (awk exit $?)" >&2; exit 1; }
       [ -n "$cabal_dirs" ] || { echo "lint: source discovery found no hs-source-dirs in singular-registry.cabal" >&2; exit 1; }
       dirs=$(
-        printf '%s\n' "$cabal_dirs" signed-tx-control
+        printf '%s\n' "$cabal_dirs" signed-tx-control provider-address-control
       )
       # Deduplicate nested declarations (journey contains journey/li01 and
       # friends, so every file must be listed once), then fail closed: a
