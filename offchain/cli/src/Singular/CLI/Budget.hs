@@ -15,7 +15,13 @@ inside the run is on neither side. Collateral and reference inputs are never
 counted.
 -}
 module Singular.CLI.Budget
-    ( WalletBalance (..)
+    ( Budget (..)
+    , TransactionCost (..)
+    , runBudget
+    , budgetLines
+    , budgetSummary
+    , budgetValue
+    , WalletBalance (..)
     , UnknownInput (..)
     , walletBalance
     ) where
@@ -23,9 +29,12 @@ module Singular.CLI.Budget
 import Cardano.Ledger.Address (Addr)
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
-    ( feeTxBodyL
+    ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
+    , feeTxBodyL
     , inputsTxBodyL
     , outputsTxBodyL
+    , totalCollateralTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
     ( TxOut
@@ -40,12 +49,34 @@ import Cardano.Ledger.Conway (ConwayEra)
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , bodyDeadline
+    , bodyIdentity
+    , renderBundleRefusal
+    )
+import Cardano.Wallet.Tools.Ledger.Resolution
+    ( resolveBundle
+    , resolvedOutputs
+    , resolvedSoFar
+    )
 import Control.Monad (zipWithM)
+import Data.Aeson (Value, object, (.=))
+import Data.Bifunctor (first)
+import Data.ByteString.Base16 qualified as B16
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Format (defaultTimeLocale, formatTime)
+import Data.Word (Word64)
 import Lens.Micro ((^.))
+import Singular.Registry.Deployment (renderOutRef)
 
 -- | What a run's transactions do to the payer's wallet, in lovelace.
 data WalletBalance = WalletBalance
@@ -119,3 +150,208 @@ walletBalance payer run = do
 
     carriesTokens output = case output ^. valueTxOutL of
         MaryValue _ (MultiAsset assets) -> not (Map.null assets)
+
+-- | One transaction's part of the cost, in submission order.
+data TransactionCost = TransactionCost
+    { costStep :: Text
+    , costIdentity :: Text
+    , costFee :: Integer
+    , costCollateral :: Maybe Integer
+    , costUntilSlot :: Maybe Word64
+    }
+    deriving stock (Eq, Show)
+
+-- | What a run that builds everything before it sends will cost.
+data Budget = Budget
+    { budgetTransactions :: [TransactionCost]
+    , budgetSignatures :: Int
+    , budgetFees :: Integer
+    , budgetWallet :: Either Text WalletBalance
+    }
+    deriving stock (Eq, Show)
+
+{- | The cost of these transactions, the bundle's own, in submission order and
+each with the step that built it. An amount is given only when the wallet
+library resolves every reference of the bundle.
+-}
+runBudget :: Addr -> Bundle -> [(Text, ConwayTx)] -> Budget
+runBudget payer bundle run =
+    Budget
+        { budgetTransactions = costs
+        , budgetSignatures = length (bundleSigners bundle) * length run
+        , budgetFees = sum (map costFee costs)
+        , budgetWallet = amount
+        }
+  where
+    (resolution, refusals) = case resolveBundle bundle of
+        Right resolved -> (resolved, [])
+        Left refused -> (resolvedSoFar bundle, toList refused)
+
+    members =
+        [ (step, tx, resolvedOutputs resolution (bundleTxIdentity entry))
+        | (entry, (step, tx)) <-
+            zip (toList (bundleTransactions bundle)) run
+        ]
+
+    costs =
+        [ TransactionCost
+            { costStep = step
+            , costIdentity = TE.decodeUtf8 (B16.encode (bodyIdentity tx))
+            , costFee = unCoin (tx ^. bodyTxL . feeTxBodyL)
+            , costCollateral = collateralAtRisk inputs tx
+            , costUntilSlot = bodyDeadline tx
+            }
+        | (step, tx, inputs) <- members
+        ]
+
+    amount = case refusals of
+        [] ->
+            first unknown $
+                walletBalance payer [(tx, inputs) | (_, tx, inputs) <- members]
+        _ ->
+            Left . T.intercalate "; " $
+                map (T.pack . renderBundleRefusal) refusals
+
+    unknown (UnknownInput position ref) =
+        T.pack (show position)
+            <> "/"
+            <> T.pack (show (length run))
+            <> ": input "
+            <> renderOutRef ref
+            <> " unknown"
+
+{- | What a transaction loses if its script fails: what the body says, else
+what its collateral inputs hold less what comes back.
+-}
+collateralAtRisk
+    :: Map TxIn (TxOut ConwayEra) -> ConwayTx -> Maybe Integer
+collateralAtRisk resolved tx =
+    case tx ^. bodyTxL . totalCollateralTxBodyL of
+        SJust (Coin total) -> Just total
+        SNothing
+            | Set.null inputs -> Nothing
+            | otherwise -> do
+                put <- traverse (`Map.lookup` resolved) (Set.toList inputs)
+                pure (sum (map coinOf put) - back)
+  where
+    inputs = tx ^. bodyTxL . collateralInputsTxBodyL
+    back = case tx ^. bodyTxL . collateralReturnTxBodyL of
+        SJust output -> coinOf output
+        SNothing -> 0
+
+coinOf :: TxOut ConwayEra -> Integer
+coinOf output = unCoin (output ^. coinTxOutL)
+
+{- | What a person reads before anything is sent: the transactions, then one
+amount for the run. A slot whose time is not known stands alone.
+-}
+budgetLines :: (Word64 -> Maybe Integer) -> Budget -> [Text]
+budgetLines timeOf budget =
+    ( counted (length costs) "transaction"
+        <> ", "
+        <> counted (budgetSignatures budget) "signature"
+        <> "; nothing is sent yet; the saved bundle is unsigned"
+    )
+        : zipWith line [1 :: Int ..] costs
+            <> [amountLine budget]
+  where
+    costs = budgetTransactions budget
+
+    line position cost =
+        "  "
+            <> T.pack (show position)
+            <> "/"
+            <> T.pack (show (length costs))
+            <> " "
+            <> costStep cost
+            <> "  fee "
+            <> adaText (costFee cost)
+            <> foldMap
+                ( \lost ->
+                    "  collateral " <> adaText lost <> " if its script fails"
+                )
+                (costCollateral cost)
+            <> foldMap until_ (costUntilSlot cost)
+
+    until_ slot =
+        "  until slot "
+            <> T.pack (show slot)
+            <> foldMap
+                (\ms -> " (" <> utc "%H:%M UTC" ms <> ")")
+                (timeOf slot)
+
+-- | The amount of a run in one line, as a trace shows it.
+budgetSummary :: Budget -> Text
+budgetSummary budget =
+    "cost of "
+        <> counted (length (budgetTransactions budget)) "transaction"
+        <> ": "
+        <> amountLine budget
+
+amountLine :: Budget -> Text
+amountLine budget =
+    "fees " <> adaText (budgetFees budget) <> "; " <> case budgetWallet budget of
+        Left why -> "no amount is shown: " <> why
+        Right balance ->
+            said (leavesWallet balance)
+                <> if walletHoldsTokens balance
+                    then
+                        "; outputs that carry tokens are counted as your \
+                        \wallet's"
+                    else ""
+  where
+    said leaves
+        | leaves < 0 =
+            adaText (negate leaves)
+                <> " comes back to your wallet if every transaction succeeds"
+        | otherwise =
+            adaText leaves
+                <> " leaves your wallet if every transaction succeeds (held \
+                   \by scripts, deposits, or paid to others)"
+
+-- | The same facts for the receipt and the trace, amounts in lovelace.
+budgetValue :: (Word64 -> Maybe Integer) -> Budget -> Value
+budgetValue timeOf budget =
+    object $
+        [ "transactions" .= map entry (budgetTransactions budget)
+        , "signatures" .= budgetSignatures budget
+        , "fees" .= budgetFees budget
+        ]
+            <> case budgetWallet budget of
+                Left why -> ["unknownAmount" .= why]
+                Right balance ->
+                    [ "leavesWallet" .= leavesWallet balance
+                    , "walletHoldsTokens" .= walletHoldsTokens balance
+                    ]
+  where
+    entry cost =
+        object $
+            [ "step" .= costStep cost
+            , "identity" .= costIdentity cost
+            , "fee" .= costFee cost
+            ]
+                <> ["collateral" .= lost | Just lost <- [costCollateral cost]]
+                <> ["untilSlot" .= slot | Just slot <- [costUntilSlot cost]]
+                <> [ "until" .= utc "%Y-%m-%dT%H:%M:%SZ" ms
+                   | Just slot <- [costUntilSlot cost]
+                   , Just ms <- [timeOf slot]
+                   ]
+
+counted :: Int -> Text -> Text
+counted n thing =
+    T.pack (show n) <> " " <> thing <> (if n == 1 then "" else "s")
+
+adaText :: Integer -> Text
+adaText lovelace =
+    (if lovelace < 0 then "-" else "")
+        <> T.pack (show whole)
+        <> "."
+        <> T.justifyRight 6 '0' (T.pack (show part))
+        <> " ADA"
+  where
+    (whole, part) = abs lovelace `divMod` 1_000_000
+
+utc :: String -> Integer -> Text
+utc form ms =
+    T.pack . formatTime defaultTimeLocale form $
+        posixSecondsToUTCTime (fromIntegral ms / 1000)

@@ -13,16 +13,21 @@ under test. Amounts are in lovelace.
 module Singular.CLI.BudgetSpec (spec) where
 
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.Allegra.Scripts (mkRequireAllOfTimelock)
+import Cardano.Ledger.Allegra.Scripts
+    ( ValidityInterval (..)
+    , mkRequireAllOfTimelock
+    )
 import Cardano.Ledger.Alonzo.Scripts (AlonzoScript (NativeScript))
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
     , feeTxBodyL
     , inputsTxBodyL
     , outputsTxBodyL
     , referenceInputsTxBodyL
     , treasuryDonationTxBodyL
+    , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
     ( TxOut
@@ -40,17 +45,37 @@ import Cardano.Ledger.Mary.Value
     , PolicyID (..)
     )
 import Cardano.Ledger.TxIn (TxIn (..))
+import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , Producer (..)
+    , bodyDeadline
+    , bodyIdentity
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (isLeft)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Word (Word64)
 import Lens.Micro ((&), (.~))
 import Singular.CLI.Budget
-    ( UnknownInput (..)
+    ( Budget (..)
+    , TransactionCost (..)
+    , UnknownInput (..)
     , WalletBalance (..)
+    , budgetLines
+    , runBudget
     , walletBalance
     )
 import Singular.Registry.Wallet
@@ -58,10 +83,11 @@ import Singular.Registry.Wallet
     , parseSignKey
     , walletFromSignKey
     )
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
-spec =
+spec = do
+    costSpec
     describe "Singular.CLI.Budget: what leaves the payer's wallet" $ do
         it "a creation, publication included: 100 - 49 - 2 = 49" $
             balance
@@ -222,6 +248,119 @@ spec =
                     , (unknown, Map.empty)
                     ]
                     `shouldBe` Left (UnknownInput 2 (at 2))
+
+{- | A funding transaction of 100 and 5 ada at the payer, a first
+transaction that spends the 100, and a second that spends its change.
+-}
+funding :: ConwayTx
+funding = tx [at 9] [mine 100_000_000, mine 5_000_000] 0
+
+firstOfRun :: ConwayTx
+firstOfRun =
+    tx
+        [madeBy funding 0]
+        [published 40_000_000, mine 58_000_000]
+        2_000_000
+        & bodyTxL . vldtTxBodyL
+            .~ ValidityInterval SNothing (SJust (SlotNo 8120))
+
+secondSpending :: TxIn -> ConwayTx
+secondSpending change =
+    tx [change] [script 3_000_000, mine 54_000_000] 1_000_000
+        & bodyTxL . collateralInputsTxBodyL
+            .~ Set.singleton (madeBy funding 1)
+        & bodyTxL . collateralReturnTxBodyL
+            .~ SJust (mine 4_380_000)
+
+bundleOf :: [ConwayTx] -> Bundle
+bundleOf run =
+    Bundle
+        { bundleCommand = "probe"
+        , bundleNetworkMagic = 42
+        , bundleStateToken = Nothing
+        , bundleSigners = "payer" :| []
+        , bundleTransactions = NE.fromList (map entry run)
+        , bundleProducers =
+            Just [Producer (bodyIdentity funding) (transactionEnvelope funding)]
+        }
+  where
+    entry body =
+        BundleTransaction
+            { bundleTxIdentity = bodyIdentity body
+            , bundleTxEnvelope = transactionEnvelope body
+            , bundleTxDeadline = bodyDeadline body
+            , bundleTxEffects = []
+            }
+
+costOf :: ConwayTx -> ConwayTx -> Budget
+costOf first second =
+    runBudget
+        payer
+        (bundleOf [first, second])
+        [("publish", first), ("create", second)]
+
+shownIdentity :: ConwayTx -> Text
+shownIdentity = TE.decodeUtf8 . B16.encode . bodyIdentity
+
+-- | 2023-11-14 22:13:20 UTC, for slot 8120 only.
+clock :: Word64 -> Maybe Integer
+clock slot = if slot == 8120 then Just 1_700_000_000_000 else Nothing
+
+costSpec :: Spec
+costSpec =
+    describe "Singular.CLI.Budget: what a run costs before it is sent" $ do
+        let first = firstOfRun
+            second = secondSpending (madeBy first 1)
+        -- 40 published and 3 locked leave the wallet: 100 - 54 - 3 = 43
+        it
+            "gives each transaction its fee, the collateral at risk and its \
+            \deadline, the signatures, and one amount for the run"
+            $ costOf first second
+                `shouldBe` Budget
+                    [ TransactionCost
+                        "publish"
+                        (shownIdentity first)
+                        2_000_000
+                        Nothing
+                        (Just 8120)
+                    , TransactionCost
+                        "create"
+                        (shownIdentity second)
+                        1_000_000
+                        (Just 620_000)
+                        Nothing
+                    ]
+                    2
+                    3_000_000
+                    (Right (WalletBalance 43_000_000 3_000_000 False))
+        it "says it in lines a person reads before anything is sent" $
+            budgetLines clock (costOf first second)
+                `shouldBe` [ "2 transactions, 2 signatures; nothing is sent yet; \
+                             \the saved bundle is unsigned"
+                           , "  1/2 publish  fee 2.000000 ADA  until slot 8120 \
+                             \(22:13 UTC)"
+                           , "  2/2 create  fee 1.000000 ADA  collateral \
+                             \0.620000 ADA if its script fails"
+                           , "fees 3.000000 ADA; 43.000000 ADA leaves your wallet \
+                             \if every transaction succeeds (held by scripts, \
+                             \deposits, or paid to others)"
+                           ]
+        it
+            "an output an earlier transaction of the run does not have gives no \
+            \amount, and the fees are still shown"
+            $ do
+                let cost = costOf first (secondSpending (madeBy first 7))
+                budgetWallet cost `shouldSatisfy` isLeft
+                budgetFees cost `shouldBe` 3_000_000
+                last (budgetLines clock cost)
+                    `shouldSatisfy` T.isPrefixOf
+                        "fees 3.000000 ADA; no amount is shown: "
+        it "what comes back to the wallet is said as coming back" $ do
+            let back = Right (WalletBalance (-2_000_000) 1_000_000 True)
+            last (budgetLines clock (Budget [] 1 1_000_000 back))
+                `shouldBe` "fees 1.000000 ADA; 2.000000 ADA comes back to your \
+                           \wallet if every transaction succeeds; outputs that \
+                           \carry tokens are counted as your wallet's"
 
 balance
     :: [(ConwayTx, Map TxIn (TxOut ConwayEra))]
