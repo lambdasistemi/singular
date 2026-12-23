@@ -597,13 +597,7 @@ jobs:
         id: head
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          head=$(nix run --quiet nixpkgs#gh -- api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            echo "current=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "main is at $head: the site of $GITHUB_SHA is outdated and is not deployed"
-          fi
+        run: nix run --quiet .#deploy-head-check
       - uses: actions/upload-pages-artifact@v5
         if: steps.head.outputs.current == 'true'
         with:

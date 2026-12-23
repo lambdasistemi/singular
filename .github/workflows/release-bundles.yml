@@ -394,9 +394,10 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && inputs.dev_channels == 'yes'
     name: Dev channels (${{ matrix.system }})
-    # two manual publications of the dev channels follow each other
+    # the dev formula and a release's formula are written to one tap: their
+    # publications, and two manual ones, follow each other
     concurrency:
-      group: release-dev-channels-${{ matrix.system }}
+      group: homebrew-tap
       queue: max
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240

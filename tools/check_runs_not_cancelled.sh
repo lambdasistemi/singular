@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# runs-not-cancelled: only a pull request's older run is replaced.
+# runs-not-cancelled: every concurrency setting of the workflows is the one the
+# table below names.
 #
-# Every other run of every workflow ends: a concurrency group that is not a
-# run's own drops the older waiting run even when nothing is cancelled, so a
-# run outside a pull request either has a group of its own, or waits in a line
-# that keeps every waiting run (queue: max).
+# Only a pull request's older run is replaced. A run outside a pull request has
+# a group of its own, or waits in a line that keeps every waiting run
+# (queue: max): a shared group alone drops the older waiting run even when
+# nothing is cancelled. The check does not evaluate expressions: a setting that
+# is not literally the table's is refused, so a change of one is a change of
+# the table, where it is read.
 #
 # usage: check_runs_not_cancelled.sh [--self-test] REPOSITORY_ROOT
-
-# the rules and the controls hold workflow expressions, ${{ ... }}, literally
+#
+# the table and the controls hold workflow expressions, ${{ ... }}, literally
 # shellcheck disable=SC2016
 set -euo pipefail
 
@@ -19,56 +22,118 @@ if [ "${1:-}" = "--self-test" ]; then
 fi
 root=${1:?usage: check_runs_not_cancelled.sh [--self-test] REPOSITORY_ROOT}
 
-# One line per rule a concurrency setting breaks, nothing for a sound one.
-rules='
-def triggers: .on | if type == "string" then [.] elif type == "array" then . else keys end;
-def settings: if type == "string" then {group: .} else . end;
-"${{ github.event_name == \u0027pull_request\u0027 }}" as $on_pull_request
-| "\\$\\{\\{ github\\.event_name == \u0027pull_request\u0027 && (github\\.event\\.pull_request\\.number|github\\.ref) \\|\\| github\\.run_id \\}\\}$" as $own_group
-| (triggers == ["pull_request"]) as $pull_requests_only
-| ( [ {at: "the workflow", c: .concurrency} ]
-    + [ (.jobs // {}) | to_entries[] | {at: ("job " + .key), c: .value.concurrency} ] )[]
-| select(.c != null)
-| .at as $at
-| (.c | settings) as $c
-| ($c["cancel-in-progress"] // false) as $cancel
-| ($c.queue == "max") as $line
-| if $c.queue != null and ($line | not) then
-    "\($at): queue \($c.queue) is not max"
-  elif $line and $cancel != false then
-    "\($at): a line that keeps every waiting run cannot cancel one"
-  elif ($cancel == false or $cancel == $on_pull_request or ($pull_requests_only and $cancel == true)) | not then
-    "\($at): cancel-in-progress \($cancel) reaches a run that is not a pull request\u0027s"
-  elif $line then
-    empty
-  elif $pull_requests_only and ($c.group | contains("github.event.pull_request.number")) then
-    empty
-  elif ($pull_requests_only | not) and ($c.group | test($own_group)) then
-    empty
-  else
-    "\($at): group \($c.group) is shared by runs that are not one pull request\u0027s, so a waiting one is dropped"
-  end
-'
+# workflow, job ("-" for the workflow itself), its concurrency setting.
+# Every workflow has a row, "null" when it sets none; a job has one when it
+# sets one.
+table() {
+  sed 's/  */\t/; s/  */\t/' <<'TABLE'
+ci.yml                 -            {"group":"docs-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}","cancel-in-progress":"${{ github.event_name == 'pull_request' }}"}
+ci.yml                 pages        {"group":"github-pages","queue":"max"}
+conformance.yml        -            {"group":"conformance-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}","cancel-in-progress":"${{ github.event_name == 'pull_request' }}"}
+registry.yml           -            {"group":"blueprint-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}","cancel-in-progress":"${{ github.event_name == 'pull_request' }}"}
+release-bundles.yml    -            {"group":"release-bundles-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}","cancel-in-progress":"${{ github.event_name == 'pull_request' }}"}
+release-bundles.yml    dev-channels {"group":"homebrew-tap","queue":"max"}
+release.yml            -            {"group":"documentation-release-${{ startsWith(github.ref, 'refs/tags/') && 'tags' || github.run_id }}","cancel-in-progress":false,"queue":"max"}
+release.yml            release-pr   {"group":"release-please-main","queue":"max"}
+release.yml            homebrew     {"group":"homebrew-tap","queue":"max"}
+sync-cabal-version.yml -            {"group":"sync-cabal-versions-${{ github.event.pull_request.number }}","cancel-in-progress":true}
+TABLE
+}
 
-check() { # check DIRECTORY : every workflow in it
-  local directory=$1 file found=0 refused=0 broken
-  for file in "$directory"/*.yml "$directory"/*.yaml; do
-    [ -f "$file" ] || continue
-    found=$((found + 1))
-    broken=$(yq -o=json '.' "$file" | jq -r "$rules")
-    if [ -n "$broken" ]; then
-      while IFS= read -r line; do
-        echo "refused: ${file##*/}: $line"
-      done <<<"$broken"
+# A group more than one row holds, and exactly which rows mean to hold it.
+shared() {
+  # the two writers of the Homebrew tap follow each other
+  echo "homebrew-tap release-bundles.yml/dev-channels release.yml/homebrew"
+}
+
+# one form for a setting, whatever order its keys are written in
+canonical='def canonical: if type == "object" then to_entries | sort_by(.key) | from_entries else . end;'
+
+# The rows of a table on standard input are sound: one row per place, no group
+# held by two places unless named above, no job in its own workflow's line.
+table_check() {
+  local file job setting group key meant held refused=0
+  local -A at=() holders=() own=()
+  while IFS=$'\t' read -r file job setting; do
+    key=$file/$job
+    if [ -n "${at[$key]:-}" ]; then
+      echo "refused: table: two rows for $key"
+      refused=1
+      continue
+    fi
+    at[$key]=yes
+    group=$(jq -r 'if type == "object" then .group else . end // "" | ascii_downcase' <<<"$setting")
+    [ -n "$group" ] || continue
+    holders[$group]+="$key"$'\n'
+    if [ "$job" = - ]; then
+      own[$file]=$group
+    elif [ "${own[$file]:-}" = "$group" ]; then
+      echo "refused: table: $key waits for the line its own workflow holds"
       refused=1
     fi
   done
-  if [ "$found" -eq 0 ]; then
+  for group in "${!holders[@]}"; do
+    held=$(grep . <<<"${holders[$group]}" | sort)
+    [ "$(grep -c . <<<"$held")" -gt 1 ] || continue
+    meant=$(shared | awk -v g="$group" '$1 == g { for (i = 2; i <= NF; i++) print $i }' | sort)
+    if [ "$meant" != "$held" ]; then
+      echo "refused: table: the group $group is shared by $(tr '\n' ' ' <<<"$held")"
+      refused=1
+    fi
+  done
+  [ "$refused" -eq 0 ]
+}
+
+# "place<TAB>setting" for every row of the table
+expected() {
+  local file job setting
+  while IFS=$'\t' read -r file job setting; do
+    printf '%s/%s\t%s\n' "$file" "$job" "$(jq -c "$canonical canonical" <<<"$setting")"
+  done < <(table)
+}
+
+# "place<TAB>setting" for every workflow of a directory and every job that
+# sets one
+found() {
+  local directory=$1 file
+  for file in "$directory"/*.yml "$directory"/*.yaml; do
+    [ -f "$file" ] || continue
+    yq -o=json '.' "$file" | jq -r --arg file "${file##*/}" "$canonical"'
+      ( [ {job: "-", setting: .concurrency} ]
+        + [ (.jobs // {}) | to_entries[] | select(.value.concurrency != null)
+            | {job: .key, setting: .value.concurrency} ] )[]
+      | "\($file)/\(.job)\t\(.setting | canonical | tojson)"'
+  done
+}
+
+check() { # check DIRECTORY : its workflows equal the table
+  local directory=$1 key setting listing refused=0
+  local -A want=() got=()
+  listing=$(found "$directory")
+  if [ -z "$listing" ]; then
     echo "runs-not-cancelled: no workflow under $directory" >&2
     return 2
   fi
+  table_check < <(table) || refused=1
+  while IFS=$'\t' read -r key setting; do want[$key]=$setting; done < <(expected)
+  while IFS=$'\t' read -r key setting; do got[$key]=$setting; done <<<"$listing"
+  for key in "${!got[@]}"; do
+    if [ -z "${want[$key]+x}" ]; then
+      echo "refused: ${key%/*}: ${key#*/}: not in the table, sets ${got[$key]}"
+      refused=1
+    elif [ "${want[$key]}" != "${got[$key]}" ]; then
+      echo "refused: ${key%/*}: ${key#*/}: sets ${got[$key]}, the table says ${want[$key]}"
+      refused=1
+    fi
+  done
+  for key in "${!want[@]}"; do
+    if [ -z "${got[$key]+x}" ]; then
+      echo "refused: ${key%/*}: ${key#*/}: sets nothing, the table says ${want[$key]}"
+      refused=1
+    fi
+  done
   [ "$refused" -eq 0 ] || return 1
-  echo "runs-not-cancelled: $found workflows, only a pull request's older run is replaced"
+  echo "runs-not-cancelled: ${#got[@]} settings are the table's"
 }
 
 workflows=$root/.github/workflows
@@ -80,11 +145,15 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 failures=0
 
-# copy FILE EDIT : the workflows with one of them edited; the edit must apply
-copy() {
+fresh() {
   rm -rf "$scratch/copy"
   cp -r "$workflows" "$scratch/copy"
   chmod -R u+w "$scratch/copy"
+}
+
+# copy FILE EDIT : the workflows with one of them edited; the edit must apply
+copy() {
+  fresh
   yq -i "$2" "$scratch/copy/$1"
   if cmp -s "$workflows/$1" "$scratch/copy/$1"; then
     echo "setup: the edit did not change $1: $2" >&2
@@ -92,62 +161,81 @@ copy() {
   fi
 }
 
-refuses() { # refuses LABEL FILE EDIT
-  copy "$2" "$3"
-  local status=0
-  check "$scratch/copy" >"$scratch/out" 2>&1 || status=$?
-  if [ "$status" -eq 1 ] && grep -q "^refused: $2: " "$scratch/out"; then
-    echo "control: refused, $1"
+report() { # report refused|accepted LABEL WANTED_STATUS STATUS [PLACE]
+  if [ "$4" -eq "$3" ] && { [ -z "${5:-}" ] || grep -q "^refused: $5: " "$scratch/out"; }; then
+    echo "control: $1, $2"
   else
-    echo "control failed: not refused, $1" >&2
+    echo "control failed: not $1, $2" >&2
     cat "$scratch/out" >&2
     failures=$((failures + 1))
   fi
+}
+
+on_copy() {
+  local status=0
+  check "$scratch/copy" >"$scratch/out" 2>&1 || status=$?
+  echo "$status"
+}
+
+refuses() { # refuses LABEL FILE EDIT
+  copy "$2" "$3"
+  report refused "$1" 1 "$(on_copy)" "$2"
 }
 
 accepts() { # accepts LABEL FILE EDIT
   copy "$2" "$3"
-  if check "$scratch/copy" >"$scratch/out" 2>&1; then
-    echo "control: accepted, $1"
-  else
-    echo "control failed: refused, $1" >&2
-    cat "$scratch/out" >&2
-    failures=$((failures + 1))
-  fi
+  report accepted "$1" 0 "$(on_copy)"
 }
 
-own='x-${{ github.event_name == '\''pull_request'\'' && github.ref || github.run_id }}'
-refuses "a push run that is cancelled" ci.yml \
-  '.concurrency."cancel-in-progress" = true'
-refuses "a group keyed on the ref outside a pull request" registry.yml \
-  '.concurrency.group = "x-${{ github.event.pull_request.number || github.ref }}"'
-refuses "a shared group that cancels nothing but drops the waiting run" release.yml \
-  'del(.concurrency.queue)'
-refuses "a job's shared group without a line" ci.yml \
-  'del(.jobs.pages.concurrency.queue)'
-refuses "a group written as one word" conformance.yml \
-  '.concurrency = "conformance"'
-refuses "a pull request workflow whose requests share a group" sync-cabal-version.yml \
-  '.concurrency.group = "sync-cabal-versions"'
-refuses "a line that also cancels" release.yml \
-  '.concurrency."cancel-in-progress" = true'
-refuses "a queue that is not max" release.yml \
-  '.concurrency.queue = "single"'
-accepts "a run's own group outside a pull request" conformance.yml \
-  ".concurrency.group = \"$own\""
-accepts "a workflow without a concurrency setting" registry.yml \
-  'del(.concurrency)'
-accepts "a line shared by every run" registry.yml \
-  '.concurrency = {"group": "one-line", "queue": "max"}'
+refuses "a push run that is cancelled" ci.yml '.concurrency."cancel-in-progress" = true'
+refuses "a group keyed on the ref" registry.yml '.concurrency.group = "x-${{ github.ref }}"'
+refuses "the line of the tag releases removed" release.yml 'del(.concurrency)'
+refuses "the line of the release planner removed" release.yml 'del(.jobs."release-pr".concurrency)'
+refuses "the release planner given a group per run" release.yml \
+  '.jobs."release-pr".concurrency.group = "release-please-${{ github.run_id }}"'
+refuses "the line of the documentation deploy removed" ci.yml 'del(.jobs.pages.concurrency)'
+refuses "the release formula written outside the tap's line" release.yml \
+  'del(.jobs.homebrew.concurrency)'
+refuses "the dev formula written in a line of its own" release-bundles.yml \
+  '.jobs."dev-channels".concurrency.group = "release-dev-channels-${{ matrix.system }}"'
+refuses "a pull request's run sent into the deploy's group" sync-cabal-version.yml \
+  '.concurrency.group = "${{ github.event.pull_request.number && '\''GITHUB-PAGES'\'' }}"'
+refuses "a job that starts to set one" ci.yml '.jobs."build-gate".concurrency = "x"'
+refuses "a queue that is not max" release.yml '.concurrency.queue = "single"'
+accepts "a new job that sets none" ci.yml '.jobs.another = {"runs-on": "nixos", "steps": []}'
+accepts "a setting with its keys in another order" sync-cabal-version.yml \
+  '.concurrency |= {"cancel-in-progress": ."cancel-in-progress", "group": .group}'
+
+fresh
+printf 'on: push\njobs: {}\n' >"$scratch/copy/another.yml"
+report refused "a workflow that is not in the table" 1 "$(on_copy)" another.yml
+fresh
+rm "$scratch/copy/registry.yml"
+report refused "a workflow of the table that is gone" 1 "$(on_copy)" registry.yml
 mkdir -p "$scratch/empty"
 status=0
-check "$scratch/empty" >/dev/null 2>&1 || status=$?
-if [ "$status" -eq 2 ]; then
-  echo "control: refused, no workflow to read"
-else
-  echo "control failed: an empty directory is accepted" >&2
-  failures=$((failures + 1))
-fi
+check "$scratch/empty" >"$scratch/out" 2>&1 || status=$?
+report refused "no workflow to read" 2 "$status"
+
+# the table itself: an edited table must be refused
+table_refuses() { # table_refuses LABEL SED_EDIT
+  local status=0 edited
+  edited=$(table | sed "$2")
+  if [ "$edited" = "$(table)" ]; then
+    echo "setup: the edit did not change the table: $2" >&2
+    exit 2
+  fi
+  table_check <<<"$edited" >"$scratch/out" 2>&1 || status=$?
+  report refused "$1" 1 "$status" table
+}
+
+table_refuses "a table where two places share a group in another case" \
+  's/"github-pages"/"RELEASE-PLEASE-MAIN"/'
+table_refuses "a table with a third writer in the tap's line" \
+  's/"github-pages"/"homebrew-tap"/'
+table_refuses "a table where a job waits for its own workflow's line" \
+  's|"release-please-main"|"documentation-release-${{ startsWith(github.ref, '\''refs/tags/'\'') \&\& '\''tags'\'' \|\| github.run_id }}"|'
+table_refuses "a table with two rows for one place" '/ci\.yml\tpages\t/p'
 
 if [ "$failures" -ne 0 ]; then
   echo "runs-not-cancelled: $failures control(s) failed" >&2

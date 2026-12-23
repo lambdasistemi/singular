@@ -270,6 +270,10 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [verify-release, verify-macos-bundle]
     name: Publish the Homebrew formula
+    # one line with every other writer of the tap
+    concurrency:
+      group: homebrew-tap
+      queue: max
     runs-on: macos-15
     timeout-minutes: 90
     steps:
