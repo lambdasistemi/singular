@@ -27,8 +27,9 @@ data WaitStage
       -}
       SessionConfirmationWait
     | {- | A session confirmation whose window closed and whose end is not
-      known: the chain neither held the transaction nor showed an input it
-      spends live. It may be on the chain.
+      known: the chain was not shown to include the transaction, nor to be
+      still past the window with an input it spends live. It may be on the
+      chain.
       -}
       UndecidedConfirmationWait
     deriving stock (Eq, Show)

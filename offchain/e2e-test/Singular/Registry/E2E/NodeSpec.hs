@@ -70,7 +70,6 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
-import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
@@ -330,7 +329,7 @@ landedPayments = describe "the confirmation of a payment that has landed" $ do
                 (answer, seconds) <- timedConfirm caps payment
                 report "first output unspent" answer seconds
                 either (expectationFailure . show) pure answer
-    it "does not say a spent first output is not on the chain" $
+    it "confirms it after its first output is spent" $
         \(_, socket, wallet, caps) ->
             withPrivateConnection socket $ \oracle -> do
                 (payment, landed) <- landedPayment caps oracle wallet
@@ -341,12 +340,7 @@ landedPayments = describe "the confirmation of a payment that has landed" $ do
                     change `elem` held && fst landed `notElem` held
                 (answer, seconds) <- timedConfirm caps payment
                 report "first output spent" answer seconds
-                case answer of
-                    Right () -> pure ()
-                    Left failure -> do
-                        let CommandFailure _ why _ = waitEnding failure
-                        why
-                            `shouldNotSatisfy` isInfixOf "it is not on the chain"
+                either (expectationFailure . show) pure answer
 
 {- | A payment of the wallet's outputs to itself, valid for sixty seconds of
 slots, submitted and seen on the chain by the independent connection; with its
