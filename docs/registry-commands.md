@@ -136,7 +136,7 @@ that a fold, a reclaim or a cleanup consumes. The payload is the file
 `--payload` names, read in the form `--payload-schema` gives, plain JSON unless
 you say otherwise; [store ordinary JSON as a key's payload](payload-json.md) gives
 the rules. `--refund-address` says where a reclaim or a cleanup returns the
-value, and it is your own address when you do not say.
+value, an address of the network, and it is your own address when you do not say.
 
 The receipt names the pending registration, its approval, the key, the deposit,
 the tip, the refund address and the three times that matter: when it was booked,

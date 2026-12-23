@@ -425,6 +425,10 @@ test-suite cage-tests
     Singular.CLI.PayloadSpec
     Singular.CLI.PinGateSpec
     Singular.CLI.PrintedPayloadSpec
+    Singular.CLI.RelaySpec
+    Singular.CLI.ResumeSpec
+    Singular.Registry.RedirectSpec
+    Singular.CLI.SignerNetworkSpec
     Singular.CLI.FailureSentenceSpec
     Singular.CLI.FinishSpec
     Singular.CLI.FlagGroupSpec
@@ -502,6 +506,7 @@ test-suite cage-tests
     Singular.Registry.TypesSpec
     Singular.Registry.WaitSpec
     Singular.Testing.RecordedSpec
+    Singular.Testing.ResumeService
     Singular.Testing.Transactions
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec
@@ -549,6 +554,7 @@ test-suite cage-tests
     , directory
     , filepath
     , hspec
+    , http-client
     , http-types
     , memory
     , microlens

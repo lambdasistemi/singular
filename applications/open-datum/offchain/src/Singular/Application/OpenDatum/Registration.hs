@@ -40,6 +40,7 @@ import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -213,13 +214,13 @@ runBook env a = do
         key = unKey (bookArgsKey a)
         policy = PolicyID (hashScript script)
     refuseUnservedRegistry blueprint token
+    named <-
+        traverse
+            (either (failWith ClientRefusal) pure . anyAddress magic . T.pack)
+            (bookArgsRefund a)
     stateWrite env (bookArgsStateDir a) token "insert" ws $ \wc reconciled -> do
         let payer = wcCaller wc
-        refund <-
-            maybe
-                (pure payer)
-                (either (failWith ClientRefusal) pure . anyAddress . T.pack)
-                (bookArgsRefund a)
+            refund = fromMaybe payer named
         (confirmed, approval) <-
             sendStep
                 wc
