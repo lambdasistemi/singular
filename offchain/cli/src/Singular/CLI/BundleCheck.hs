@@ -168,7 +168,10 @@ readBundle path =
             payers <-
                 first
                     ("the bundle's signers cannot be read: " <>)
-                    (traverse signerAddress (toList (bundleSigners bundle)))
+                    ( traverse
+                        (signerAddress (bundleNetworkMagic bundle))
+                        (toList (bundleSigners bundle))
+                    )
             pure (bundle, bodies, payers)
 
 {- | What the chain tells about a bundle, read once through one session: the

@@ -97,7 +97,7 @@ resolveSignerDir rootOpt magic token signer = do
             either
                 (failWith ClientRefusal)
                 (pure . addressPartition)
-                (signerAddress given)
+                (signerAddress magic given)
         SignerVaultOpened (OpenedVault wallet) -> pure (walletPartition wallet)
         SignerVault vault _ _ _ -> unopenedVault vault
     root <- resolveStateRoot rootOpt

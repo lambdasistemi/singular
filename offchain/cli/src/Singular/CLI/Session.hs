@@ -679,7 +679,7 @@ signerWallet dir magic = \case
             either
                 (failWith ClientRefusal)
                 pure
-                (signerAddress given)
+                (signerAddress magic given)
         (,,) addr Nothing . Just
             <$> newStagedRun dir given (WriteBundleFile bundlePath)
     SignerVaultOpened (OpenedVault wallet) -> do
@@ -810,7 +810,7 @@ openSigner magic = \case
     opened@(SignerVaultOpened (OpenedVault wallet)) ->
         pure (Right (opened, walletAddr wallet))
     external@(SignerExternal given _) ->
-        pure ((,) external <$> signerAddress given)
+        pure ((,) external <$> signerAddress magic given)
     keyFile@(SignerKeyFile path) -> do
         opened <- openKeyFileWallet magic path
         pure $ case opened of
@@ -2052,7 +2052,7 @@ loadSignerWallet magic = \case
         loaded <- loadKeyFileWallet magic keyPath
         pure (walletAddr loaded, Just loaded)
     SignerExternal given _ ->
-        either (failWith ClientRefusal) pure (signerAddress given)
+        either (failWith ClientRefusal) pure (signerAddress magic given)
             >>= \addr -> pure (addr, Nothing)
     SignerVaultOpened (OpenedVault wallet) -> pure (walletAddr wallet, Nothing)
     SignerVault vault _ _ _ -> unopenedVault vault

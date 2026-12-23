@@ -55,6 +55,7 @@ import Data.Word (Word32)
 import Text.Read (readMaybe)
 
 import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
+import Cardano.Ledger.BaseTypes (Network (..))
 import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Wallet.Tools.Wallet.Passphrase (passphraseVariable)
 import Codec.Binary.Bech32 qualified as Bech32
@@ -131,11 +132,6 @@ instance Show OpenedVault where
 instance Eq OpenedVault where
     OpenedVault a == OpenedVault b = walletAddr a == walletAddr b
 
-{- | The address of an external signer, as the ledger reads it: bech32,
-decoded, and refused unless its payment part is a payment key — an address
-that pays a script, or a bootstrap address, cannot sign a bundle. Pure.
--}
-
 {- | An address of any kind, as the ledger reads it: bech32, decoded. A word
 that is not an address is refused naming it. Pure.
 -}
@@ -148,14 +144,25 @@ anyAddress given = do
   where
     notBech32 = shownWord (Text.unpack given) <> " is not a bech32 address"
 
-signerAddress :: Text -> Either String Addr
-signerAddress given = do
+{- | The address of an external signer for a run on the network of the given
+magic: bech32, decoded, and refused unless its payment part is a payment key
+— an address that pays a script, or a bootstrap address, cannot sign a
+bundle — and unless the address names that network. Pure.
+-}
+signerAddress :: Word32 -> Text -> Either String Addr
+signerAddress magic given = do
     (_, dataPart) <- first (const notBech32) (Bech32.decode given)
     bytes <-
         maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
     address <- first (const notBech32) (decodeAddrEither bytes)
     case address of
-        Addr _ (KeyHashObj _) _ -> Right address
+        Addr network (KeyHashObj _) _ ->
+            address
+                <$ onNetworkOf
+                    magic
+                    "name the signer's address on that network"
+                    given
+                    network
         Addr _ (ScriptHashObj _) _ -> Left paysScript
         AddrBootstrap _ -> Left bootstrap
   where
@@ -168,6 +175,29 @@ signerAddress given = do
     bootstrap =
         Text.unpack given
             <> " is a bootstrap address: the bundle's signer must be a payment key"
+
+{- | Refuse an address that names another network than the magic's: mainnet
+at magic 764824073, a test network at any other. The test networks share one
+kind of address, so no finer difference is told. The refusal names the
+address, its network and the magic, and then what to do.
+-}
+onNetworkOf
+    :: Word32 -> String -> Text -> Network -> Either String ()
+onNetworkOf magic remedy given network
+    | network == expected = Right ()
+    | otherwise =
+        Left (Text.unpack given <> " is " <> mismatch <> ": " <> remedy)
+  where
+    expected = if magic == 764824073 then Mainnet else Testnet
+    mismatch = case network of
+        Mainnet ->
+            "a mainnet address, but network magic "
+                <> show magic
+                <> " is for a test network"
+        Testnet ->
+            "a test network address, but network magic "
+                <> show magic
+                <> " is mainnet"
 
 -- | The valued flags every binary reads with today's refusals.
 commonFlagGroup :: [String]
@@ -527,7 +557,7 @@ parseFlagGroup missing bad unsafe mkWrite environment flags = do
         (Nothing, Just address, Just bundle, Nothing) -> do
             let given = Text.pack address
             SignerExternal given bundle
-                <$ first (bad "--wallet-address") (signerAddress given)
+                <$ first (bad "--wallet-address") (signerAddress magic given)
         (Nothing, Nothing, Nothing, Just vault) ->
             ( SignerVault vault <$> case descriptorNamed of
                 Nothing -> Right Nothing
