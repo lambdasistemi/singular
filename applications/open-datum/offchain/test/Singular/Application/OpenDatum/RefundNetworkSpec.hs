@@ -33,6 +33,7 @@ import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (sort)
 import Data.Maybe (fromJust, fromMaybe)
 import Data.Text qualified as T
 import Data.Word (Word32)
@@ -61,6 +62,7 @@ import Singular.Registry.Wallet
     , bech32Address
     , walletFromSignKey
     )
+import System.Directory (doesDirectoryExist, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec
@@ -224,6 +226,7 @@ theBookingOfAProgram = describe "used by a booking a program built" $ do
         it ("refuses " <> offerName offer <> ", before the chain") $
             withRegistry $ \rig args -> do
                 earlier <- length <$> readIORef (rigSubmitted rig)
+                disk <- filesUnder (rigDir rig)
                 reached <- newIORef False
                 stopped <-
                     try $
@@ -240,13 +243,19 @@ theBookingOfAProgram = describe "used by a booking a program built" $ do
                 length
                     <$> readIORef (rigSubmitted rig)
                     `shouldReturn` earlier
+                filesUnder (rigDir rig) `shouldReturn` disk
     forM_ accepted $ \offer ->
         it ("books with " <> offerName offer) $
             withRegistry $ \rig args -> do
                 earlier <- length <$> readIORef (rigSubmitted rig)
-                _ <- runBook (envOf rig) (naming offer args)
+                disk <- filesUnder (rigDir rig)
+                reached <- newIORef False
+                _ <- runBook (recording reached rig) (naming offer args)
+                readIORef reached `shouldReturn` True
                 later <- length <$> readIORef (rigSubmitted rig)
                 later `shouldSatisfy` (> earlier)
+                written <- filesUnder (rigDir rig)
+                written `shouldNotBe` disk
   where
     naming offer args =
         args
@@ -297,3 +306,20 @@ recording reached rig =
         }
   where
     seen = writeIORef reached True
+
+{- | Every directory and file below this one, each file with its bytes: a
+lock taken, a directory made or a journal line written changes it.
+-}
+filesUnder :: FilePath -> IO [(FilePath, BS.ByteString)]
+filesUnder root = do
+    names <- sort <$> listDirectory root
+    concat <$> mapM below names
+  where
+    below name = do
+        let path = root </> name
+        directory <- doesDirectoryExist path
+        if directory
+            then ((path, "") :) <$> filesUnder path
+            else do
+                bytes <- BS.readFile path
+                pure [(path, bytes)]
