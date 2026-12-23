@@ -34,11 +34,11 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.Receipt (OutcomeClass (..))
-import Singular.CLI.ResumeService
 import Singular.CLI.WriteSubmit (submitSigned)
 import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Testing.FakeService (countAt)
+import Singular.Testing.ResumeService
 import Test.Hspec
 
 spec :: Spec

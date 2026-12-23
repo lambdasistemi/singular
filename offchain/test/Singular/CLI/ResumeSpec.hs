@@ -33,9 +33,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Singular.CLI.ReceiptBody (txIdHexOf)
-import Singular.CLI.ResumeService
 import Singular.CLI.WalletMount (runWalletTree)
 import Singular.Testing.FakeService (Seen (..))
+import Singular.Testing.ResumeService
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO

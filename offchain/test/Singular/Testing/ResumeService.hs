@@ -2,7 +2,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
-Module      : Singular.CLI.ResumeService
+Module      : Singular.Testing.ResumeService
 Description : A loopback chain service that answers for the recorded deployment
 License     : Apache-2.0
 
@@ -11,7 +11,7 @@ outputs, served as @test/fixtures/submit-resume@ recorded it: which bodies are
 on the chain, which funding outputs are spent, and what a submission is
 answered. See that directory's README for what is recorded and what is written.
 -}
-module Singular.CLI.ResumeService
+module Singular.Testing.ResumeService
     ( Deployment (..)
     , loadDeployment
     , Chain (..)

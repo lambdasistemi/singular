@@ -283,9 +283,6 @@ offchain/test/Singular/CLI/PackagedSpec.hs postCommand modifyIORef' 1
 offchain/test/Singular/CLI/PackagedSpec.hs refusalsNameTheProgram newIORef 2
 offchain/test/Singular/CLI/PackagedSpec.hs singularCommandsUnderTheApplication newIORef 3
 offchain/test/Singular/CLI/PackagedSpec.hs singularCommandsUnderTheApplication readIORef 1
-offchain/test/Singular/CLI/ResumeService.hs withDeploymentService atomicModifyIORef' 1
-offchain/test/Singular/CLI/ResumeService.hs withDeploymentService newIORef 1
-offchain/test/Singular/CLI/ResumeService.hs withDeploymentService readIORef 1
 offchain/test/Singular/CLI/SignerNetworkSpec.hs envReaching IORef 1
 offchain/test/Singular/CLI/SignerNetworkSpec.hs reaching IORef 1
 offchain/test/Singular/CLI/SignerNetworkSpec.hs reaching writeIORef 1
@@ -411,6 +408,9 @@ offchain/test/Singular/Registry/WaitSpec.hs spec writeIORef 2
 offchain/test/Singular/State/StateFoldSpec.hs spec modifyIORef' 3
 offchain/test/Singular/State/StateFoldSpec.hs spec newIORef 2
 offchain/test/Singular/State/StateFoldSpec.hs spec readIORef 3
+offchain/test/Singular/Testing/ResumeService.hs withDeploymentService atomicModifyIORef' 1
+offchain/test/Singular/Testing/ResumeService.hs withDeploymentService newIORef 1
+offchain/test/Singular/Testing/ResumeService.hs withDeploymentService readIORef 1
 offchain/test/local-services-record/ConfirmationProbe.hs probeConfirmation modifyIORef' 1
 offchain/test/local-services-record/ConfirmationProbe.hs probeConfirmation newIORef 2
 offchain/test/local-services-record/ConfirmationProbe.hs probeConfirmation readIORef 2
