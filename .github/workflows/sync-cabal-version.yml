@@ -1,9 +1,14 @@
 name: Sync Cabal versions
-# Release-please bumps the release manifest on its pull request; the Cabal
-# version of each shipped program follows it (release 0.12.0 is Cabal version
-# 0.12.0.0), so that `singular --version` and `open-datum --version` print the
-# release. The commit is pushed with the repository's automation token so the
-# pull request's checks run again on it.
+# Release-please bumps the release manifest on its pull request. Two things then
+# follow it: the Cabal version of each shipped program (release 0.12.0 is Cabal
+# version 0.12.0.0, so that `singular --version` and `open-datum --version` print
+# the release), and the row of the release before it in the packaged contract
+# table. The commits are pushed together with the repository's automation token
+# so the pull request's checks run once on them.
+#
+# It runs on the self-hosted nixos runner because recording a row needs Nix: the
+# contract table's fill tool takes its pinned Aiken, and the compatibility record
+# the application blueprint built from this tree.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -17,8 +22,13 @@ jobs:
     name: Cabal versions follow the release manifest
     if: >-
       startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: nixos
     steps:
+      - name: Reuse this runner's Nix cache
+        run: |
+          cache_dir="$HOME/.cache/singular-ci-nix"
+          mkdir -p "$cache_dir"
+          printf 'XDG_CACHE_HOME=%s\n' "$cache_dir" >> "$GITHUB_ENV"
       - name: Mint repository-scoped automation token
         id: app-token
         uses: actions/create-github-app-token@v3
@@ -34,15 +44,44 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
       - name: Set the Cabal versions from the manifest
         run: bash tools/cabal_versions.sh sync .
-      - name: Commit the change to the release branch
+      # The release before this one is published by now; its row is recorded
+      # here so nobody has to remember it. The release's assets may still be
+      # building: the step then fails, the Cabal versions are pushed all the
+      # same, and the job fails at its end to be run again.
+      - name: Record the previous release in the contract table
+        id: record
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --quiet --depth 1 origin "$BASE_REF"
+          nix run --quiet .#record-release -- --from-base FETCH_HEAD
+      - name: Commit the changes to the release branch
         env:
           CI_APP_ID: ${{ vars.CI_APP_ID }}
         run: |
-          if git diff --quiet; then
-            echo "The Cabal versions already follow the manifest"
+          records=(offchain/singular-ledger-provider/data/contracts/state-contracts.json
+            docs/compatibility.rows.json docs/compatibility.md)
+          versions=(offchain/singular-registry.cabal
+            applications/open-datum/offchain/open-datum.cabal)
+          if git diff --quiet -- "${records[@]}" "${versions[@]}"; then
+            echo "The release branch already follows the manifest"
             exit 0
           fi
           git config user.name "lambdasistemi-ci[bot]"
           git config user.email "${CI_APP_ID}+lambdasistemi-ci[bot]@users.noreply.github.com"
-          git commit --all --message "chore: sync Cabal versions to the release manifest"
+          if ! git diff --quiet -- "${records[@]}"; then
+            git add -- "${records[@]}"
+            git commit --message "chore(contracts): record the previous release for the contract it serves"
+          fi
+          if ! git diff --quiet -- "${versions[@]}"; then
+            git add -- "${versions[@]}"
+            git commit --message "chore: sync Cabal versions to the release manifest"
+          fi
           git push
+      - name: Fail when the previous release could not be recorded
+        if: steps.record.outcome == 'failure'
+        run: |
+          echo "The previous release has no row yet: see the recording step, and run this job again once its assets are published." >&2
+          exit 1

@@ -1,11 +1,10 @@
 """Every workflow job runs on a runner the repository allows (#695).
 
 Jobs run on the self-hosted `nixos` runner, which carries Nix and the binary
-cache. Three workflows may also use a GitHub-hosted runner, each for a reason:
+cache. Two workflows may also use a GitHub-hosted runner, each for a reason:
 the release bundles are built and tested on the platform they are for, and
 macOS is not a machine the self-hosted runner can be; the release workflow
-runs the published macOS bundle on macOS; the Cabal version sync only edits
-a file and pushes a commit. A job that calls a workflow of this
+runs the published macOS bundle on macOS. A job that calls a workflow of this
 repository has no runner of its own.
 
 usage: check_workflow_runners.py ROOT     check the workflows under ROOT
@@ -21,7 +20,6 @@ SELF_HOSTED = "nixos"
 HOSTED = {
     "release-bundles.yml": {"ubuntu-24.04", "macos-15"},
     "release.yml": {"macos-15"},
-    "sync-cabal-version.yml": {"ubuntu-24.04"},
 }
 MATRIX_RUNNER = "${{ matrix.runner }}"
 
