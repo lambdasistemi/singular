@@ -1025,6 +1025,27 @@ creationRows = describe "creating a registry" $ do
             states `shouldSatisfy` null
 
     it
+        "words each effect of a staged body as what its output should be once \
+        \on the chain"
+        $ withStateRig
+        $ \rig -> do
+            let bundlePath = rigDir rig </> "worded.bundle"
+            r <- stagedCreate rig bundlePath
+            runExit r `shouldBe` ExitFailure 19
+            bytes <- BS.readFile bundlePath
+            bundle <- either (fail . show) pure (decodeBundle bytes)
+            let effects =
+                    concatMap
+                        bundleTxEffects
+                        (bundleTransactions bundle)
+            effects `shouldSatisfy` (not . null)
+            effects
+                `shouldSatisfy` all
+                    ( T.isPrefixOf
+                        "once on the chain, its first output should "
+                    )
+
+    it
         "writes a version 2 bundle carrying exactly the transactions that made what its own transactions use"
         $ withStateRig
         $ \rig -> do
