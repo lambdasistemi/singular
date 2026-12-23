@@ -70,12 +70,20 @@ policy_of() {
     | if length == 1 then .[0] else error("not one state validator") end' "$1"
 }
 
-# assets DIRECTORY STATED BLUEPRINT [NAMED] : what a download gives, for an
-# archive that carries BLUEPRINT and states the commit STATED, of a tag that
-# names the commit NAMED
+# assets DIRECTORY STATED BLUEPRINT [NAMED [PACKAGED]] : what a download gives,
+# for an archive that carries BLUEPRINT, states the commit STATED and packages
+# the application at version PACKAGED (no package manifest when empty), of a tag
+# that names the commit NAMED
 assets() {
   local dir=$1 stated=$2 carried=$3 named=${4:-$tagged} sum
+  local packaged=${5-${release#v}.0}
+  local application=$dir.pack/applications/open-datum/offchain
   mkdir -p "$dir" "$dir.pack/onchain"
+  if [ -n "$packaged" ]; then
+    mkdir -p "$application"
+    printf 'cabal-version: 3.4\nname:          open-datum\nversion:       %s\n' \
+      "$packaged" >"$application/open-datum.cabal"
+  fi
   cp "$carried" "$dir.pack/onchain/plutus.json"
   cp "$base/applications/open-datum/onchain/aiken.toml" "$dir.pack/onchain/"
   printf '%s\n' "$stated" >"$dir.pack/RELEASE-COMMIT"
@@ -189,6 +197,13 @@ expect_refusal "no archive" "$base" "$scratch/missing" "$name is missing"
 
 assets "$scratch/commit" "$other" "$blueprint"
 expect_refusal "an archive of another commit" "$base" "$scratch/commit" "states commit $other"
+
+assets "$scratch/unpackaged" "$tagged" "$blueprint" "$tagged" ""
+expect_refusal "an archive with no application package" "$base" "$scratch/unpackaged" \
+  "carries no open-datum package manifest"
+
+assets "$scratch/behind" "$tagged" "$blueprint" "$tagged" 0.0.1.0
+expect_refusal "an application of another version" "$base" "$scratch/behind" "packages open-datum 0.0.1.0"
 
 # An archive whose state program is not this checkout's: the same blueprint with
 # another program, the request validator applied to an arbitrary value, in the
