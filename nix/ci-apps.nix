@@ -209,7 +209,7 @@ in
   # and accepted.
   runs-not-cancelled = app (
     pkgs.writeShellApplication {
-              name = "runs-not-cancelled";
+      name = "runs-not-cancelled";
       runtimeInputs = with pkgs; [
         bash
         coreutils
