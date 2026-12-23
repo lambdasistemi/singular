@@ -24,7 +24,7 @@ import Cardano.Ledger.Api.Tx (txIdTx)
 import Control.Exception (IOException, finally, throwIO, try)
 import Control.Monad (forM_)
 import Control.Tracer (nullTracer)
-import Data.Aeson (Value, toJSON)
+import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson.Encode.Pretty (encodePretty)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -36,6 +36,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Char (isDigit)
 import Data.Either (isLeft)
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
+import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import System.Directory (doesFileExist, listDirectory)
@@ -254,6 +255,83 @@ spec = describe "the receipt of a finished command" $ do
                     )
             code `shouldBe` ExitSuccess
             out `shouldBe` BL.toStrict (encodePretty sample <> "\n")
+    it
+        "at a terminal: a list is shown one item a line, each item's fields \
+        \on its line, and the file keeps the receipt as it was"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "fold.json"
+                folded =
+                    object
+                        [ "key" .= ("454b" :: Text)
+                        , "kind" .= ("registration" :: Text)
+                        , "output" .= ("ab12#0" :: Text)
+                        ]
+                listed =
+                    object
+                        [ "command" .= ("fold" :: Text)
+                        , "outcome" .= ("success" :: Text)
+                        , "folded" .= [folded, folded]
+                        , "skipped" .= ([] :: [Value])
+                        , "reconciled" .= (["cd34", "ef56"] :: [Text])
+                        ]
+            (_, shown, _) <-
+                atATerminal
+                    ( finishNaming
+                        ["folded", "skipped", "reconciled"]
+                        nullTracer
+                        "fold"
+                        (Just file)
+                        (pure listed)
+                    )
+            let item = "  key 454b  kind registration  output ab12#0"
+            takeWhile (not . isInfixOf "receipt: ") (drop 1 (lines shown))
+                `shouldBe` [ "folded:"
+                           , item
+                           , item
+                           , "skipped: none"
+                           , "reconciled:"
+                           , "  cd34"
+                           , "  ef56"
+                           ]
+            BS.readFile file
+                `shouldReturn` BL.toStrict (encodePretty listed <> "\n")
+    it
+        "at a terminal: a line break or a terminal escape in a value or a \
+        \field name is written out, the item stays one line and the file \
+        \keeps the value"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "fold.json"
+                listed =
+                    object
+                        [ "command" .= ("fold" :: Text)
+                        , "outcome" .= ("success" :: Text)
+                        , "folded"
+                            .= [ object
+                                    [ "key" .= ("a\nb\r\ESC[2Jc\x9b\x2028" :: Text)
+                                    , "na\tme" .= object ["é" .= ("\x7f" :: Text)]
+                                    ]
+                               ]
+                        , "reconciled" .= ("one\ntwo" :: Text)
+                        ]
+            (_, shown, _) <-
+                atATerminal
+                    ( finishNaming
+                        ["folded", "reconciled"]
+                        nullTracer
+                        "fold"
+                        (Just file)
+                        (pure listed)
+                    )
+            takeWhile (not . isInfixOf "receipt: ") (drop 1 (lines shown))
+                `shouldBe` [ "folded:"
+                           , "  key a\\nb\\r\\u001b[2Jc\\u009b\\u2028  "
+                                <> "na\\tme {\"\195\169\":\"\\u007f\"}"
+                           , "reconciled: one\\ntwo"
+                           ]
+            BS.readFile file
+                `shouldReturn` BL.toStrict (encodePretty listed <> "\n")
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-
