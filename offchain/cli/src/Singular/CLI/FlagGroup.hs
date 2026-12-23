@@ -54,7 +54,11 @@ import Data.Text.Encoding qualified as TE
 import Data.Word (Word32)
 import Text.Read (readMaybe)
 
-import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
+import Cardano.Ledger.Address
+    ( Addr (..)
+    , decodeAddrEither
+    , getNetwork
+    )
 import Cardano.Ledger.BaseTypes (Network (..))
 import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Wallet.Tools.Wallet.Passphrase (passphraseVariable)
@@ -132,15 +136,22 @@ instance Show OpenedVault where
 instance Eq OpenedVault where
     OpenedVault a == OpenedVault b = walletAddr a == walletAddr b
 
-{- | An address of any kind, as the ledger reads it: bech32, decoded. A word
-that is not an address is refused naming it. Pure.
+{- | An address of any kind on the network of the magic, as the ledger reads
+it: bech32, decoded. A word that is not an address is refused naming it, and
+so is an address that names another network. Pure.
 -}
-anyAddress :: Text -> Either String Addr
-anyAddress given = do
+anyAddress :: Word32 -> Text -> Either String Addr
+anyAddress magic given = do
     (_, dataPart) <- first (const notBech32) (Bech32.decode given)
     bytes <-
         maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
-    first (const notBech32) (decodeAddrEither bytes)
+    address <- first (const notBech32) (decodeAddrEither bytes)
+    address
+        <$ onNetworkOf
+            magic
+            "name an address on that network"
+            given
+            (getNetwork address)
   where
     notBech32 = shownWord (Text.unpack given) <> " is not a bech32 address"
 

@@ -579,7 +579,9 @@ commandFrom environment (Raw ws allFlags) = do
             Just given ->
                 first
                     (BadValue "--refund-address")
-                    (Just given <$ anyAddress (T.pack given))
+                    ( Just given
+                        <$ anyAddress (providerMagic (writeProvider settings)) (T.pack given)
+                    )
         access <- registryAccess env flags
         pure
             BookArgs
