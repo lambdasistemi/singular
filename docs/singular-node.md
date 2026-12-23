@@ -388,8 +388,13 @@ With a vault the command builds its transactions, signs them and sends them
 itself. Once the provider has accepted a transaction, the command looks for it on
 the chain for up to 600 seconds, and tries again when a read fails.
 
-- **Status 13:** a transaction was accepted and not seen on the chain in that
-  time. It may still land, so look on the chain before running the command again.
+- **Status 13:** a transaction was accepted and not confirmed on the chain. The
+  receipt says which of three things holds. Its validity window closed and an
+  input it spends is still unspent: it is not on the chain and nothing was spent
+  by it, so run the command again. Its window closed and the chain showed
+  neither it nor such an input: it may be on the chain, so look before running
+  the command again. The time ran out first: it may still land, so look on the
+  chain before running the command again.
 - **Status 15:** the answer to a submission failed or was not understood, so its
   outcome is not known; or every transaction was sent, or already found on the
   chain, and the command could not then find them all landed, or could not record

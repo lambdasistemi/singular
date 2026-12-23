@@ -349,6 +349,20 @@ journalled under the application and the wallet, because the name of the
 registry it makes is known only once its seed is chosen; the other commands are
 journalled under the registry.
 
+A command confirms a transaction by seeing its first output. When the
+transaction's validity window closes without it, the command looks once more,
+for the transaction by its id and for the inputs it spends:
+
+| what the chain shows | how the confirmation ends |
+|---|---|
+| the transaction, by its id | it landed, even if its first output has since been spent |
+| not the transaction, and an input it spends still unspent | status 13: it is not on the chain and nothing was spent by it, so run the command again |
+| neither, or the chain could not be read | status 13: it may be on the chain, so look for it before running the command again |
+
+A transaction that landed and whose first output has been spent is confirmed,
+and the read of that output which follows stops the command with status 15,
+saying the output is not live.
+
 `--state-dir` names the root of the journals, and the default is the per-user
 state directory. [Recovering a registry command](cli-recovery.md) shows each of
 these interruptions on a development network.
