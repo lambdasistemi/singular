@@ -18,6 +18,7 @@ import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
+import Singular.CLI.RelaySpec qualified (spec)
 import Singular.CLI.SignerNetworkSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
@@ -245,6 +246,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.Redirect" [Cli])
         Singular.Registry.RedirectSpec.spec
+    describe
+        (tagged "Singular.CLI.Relay" [Cli, Wallet])
+        Singular.CLI.RelaySpec.spec
     describe
         (tagged "Singular.CLI.Inspect" [Cli])
         Singular.CLI.InspectSpec.spec

@@ -570,6 +570,12 @@ NONCODE_CLASSES: list[dict] = [
         "applies the package to a bundle Singular wrote",
     },
     {
+        "id": "submit-resume-fixtures",
+        "pattern": "offchain/test/fixtures/submit-resume/**/*.{hex,witness}",
+        "note": "the funding transaction and detached witnesses of a recorded "
+        "deployment; cage-tests sends its bundle against a loopback service",
+    },
+    {
         "id": "local-services-cbor-recordings",
         "pattern": "offchain/singular-ledger-provider/data/network/**/*.cbor",
         "note": "immutable network, transaction and input recordings; "

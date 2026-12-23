@@ -171,6 +171,7 @@ import Singular.CLI.Receipt
     , readJournal
     )
 import Singular.CLI.Registry (registryFields)
+import Singular.CLI.RelaySpec (relayAnswer, validationAnswer)
 import Singular.CLI.Session (Env (..), serviceEnv, txIdHex, withWrite)
 import Singular.CLI.State (neutralHost)
 import Singular.CLI.Steps (observeOutput, sendStep)
@@ -1852,6 +1853,50 @@ interruptionRows = describe "an interrupted creation" $ do
                             `shouldBe` [Trace.OutcomeNotKnown]
                         map seenPath <$> asked `shouldReturn` ["/submittx"]
                         map seenPath <$> followed `shouldReturn` []
+
+    forM_
+        [
+            ( "ends partial, not known, when the service's relay cannot reach its node"
+            , relayAnswer
+            , "partial"
+            , ["prepared", "submit-unknown"]
+            )
+        ,
+            ( "control: is a ledger refusal when the service's node judged it"
+            , validationAnswer
+            , "ledger-refusal"
+            , ["prepared", "rejected"]
+            )
+        ]
+        $ \(name, answer, outcome, journalled) ->
+            it name $ withStateRig $ \rig -> do
+                script <- stateScriptOf rig
+                first : _ <- spareSeeds rig
+                withFakeService
+                    ( \_ _ ->
+                        respond
+                            400
+                            [("content-type", "application/json")]
+                            answer
+                    )
+                    $ \url asked -> do
+                        (env, sent) <- submittingThrough rig url
+                        r <-
+                            runState
+                                rig
+                                env
+                                "alice"
+                                "answered 400"
+                                ["--seed", T.unpack (renderOutRef first)]
+                        outcomeOf (runReceipt r) `shouldBe` Just outcome
+                        [transaction] <- sent
+                        entries <- creationJournal rig "alice" script
+                        [ journalEvent e
+                          | e <- entries
+                          , journalTxId e == txIdHex transaction
+                          ]
+                            `shouldBe` journalled
+                        map seenPath <$> asked `shouldReturn` ["/submittx"]
 
     it
         "ends the transaction an hour past the tip, and declares it excluded once the tip reaches that bound, so the next command goes on"
