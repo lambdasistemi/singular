@@ -34,6 +34,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy.Char8 qualified as LBC
+import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.Function (on)
 import Data.List (isInfixOf, nub, nubBy, sort)
@@ -60,6 +61,7 @@ import Singular.CLI.Command
     , parseInvocation
     , renderCLIError
     )
+import Singular.CLI.Options (Accepted (..), readLine)
 import Singular.CLI.Trace (TraceRequest)
 import Singular.Registry.TxBuilder.Internal (addrFromKeyHashBytes)
 import Singular.Registry.Wallet (bech32Address)
@@ -144,8 +146,44 @@ spec = describe "the command lines in use" $ do
         -- setting, as that setting, and nothing else
         sort (nub [name | (True, name, _) <- leaks])
             `shouldBe` sort keptAsTyped
+    it "show the value of the address flag only when it is an address" $ do
+        entries <- readCorpus corpusFile
+        let given =
+                [ (entry, line)
+                | entry <- acceptedShapes entries
+                , value <- unreadValues
+                , line <- asAddressValue value (entryArgs entry)
+                ]
+        -- every line has a flat reading to show
+        take 8 [unwords line | (_, line) <- given, isLeft (flatReading line)]
+            `shouldBe` []
+        take
+            8
+            [ unwords line
+            | (entry, line) <- given
+            , shown <-
+                show (flatReading line)
+                    : map snd (shownResults entry line)
+            , any (`isInfixOf` shown) marks
+            ]
+            `shouldBe` []
   where
     isPrefix p s = take (length p) s == p
+    -- the line read flat, its own flags taken as what they are followed by
+    flatReading line =
+        let valuedHere =
+                nub $
+                    "--koios-url"
+                        : [ takeWhile (/= '=') flag
+                          | (flag@('-' : '-' : _), next) <- zip line (drop 1 line)
+                          , take 2 next /= "--" || '=' `elem` flag
+                          ]
+            switches =
+                [ flag
+                | flag@('-' : '-' : _) <- line
+                , takeWhile (/= '=') flag `notElem` valuedHere
+                ]
+        in  readLine (Accepted valuedHere [] switches) line
     acceptedKind entry = case parseEntry entry of
         Right (Help{}, _) -> Just "Help"
         Right (command, _) -> Just (takeWhile (/= ' ') (show command))
@@ -158,6 +196,34 @@ spec = describe "the command lines in use" $ do
         ( either (const False) (const True) result
         , show result <> either renderCLIError (const "") result
         )
+
+{- | Values of the address setting that are no address, with a mark in each part
+that could be a secret.
+-}
+unreadValues :: [String]
+unreadValues =
+    [ "host.invalid/api?t=TOKENMARK#FRAGMARK"
+    , "USERMARK:PASSMARK.host.invalid"
+    , "TOKENMARK"
+    ]
+
+{- | The line with a value given to the address setting: after it, before it,
+and in place of the value it holds, in both spellings.
+-}
+asAddressValue :: String -> [String] -> [[String]]
+asAddressValue value line =
+    concat
+        [ [line <> spelling, spelling <> line]
+            <> [ front <> spelling <> drop (width flag) rest
+               | i <- [0 .. length line - 1]
+               , (front, rest@(flag : _)) <- [splitAt i line]
+               , takeWhile (/= '=') flag == "--koios-url"
+               ]
+        | spelling <-
+            [["--koios-url", value], ["--koios-url=" <> value]]
+        ]
+  where
+    width flag = if '=' `elem` flag then 1 else 2
 
 {- | The paths and the file operand an accepted command holds as they were
 typed.
