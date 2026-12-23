@@ -70,6 +70,7 @@ let
     aiken
     pkgs.bash
     pkgs.coreutils
+    pkgs.diffutils
     pkgs.findutils
     pkgs.gawk
     pkgs.gh
@@ -104,6 +105,9 @@ in
     pkgs.writeShellApplication {
       name = "record-release";
       runtimeInputs = recordTools;
+      # The runner's PATH is not borrowed from: a tool missing here is missing
+      # everywhere the app runs.
+      inheritPath = false;
       text = ''bash tools/record_release.sh --blueprint ${applicationBlueprint} --root "$PWD" "$@"'';
     }
   );
@@ -112,7 +116,24 @@ in
     pkgs.writeShellApplication {
       name = "record-release-controls";
       runtimeInputs = recordTools;
+      inheritPath = false;
       text = ''bash tools/record_release_controls.sh --blueprint ${applicationBlueprint} --published ${publishedArchive} "$PWD"'';
+    }
+  );
+
+  # The Cabal version of each shipped program, set from the release manifest
+  # on the release pull request.
+  cabal-versions = app (
+    pkgs.writeShellApplication {
+      name = "cabal-versions";
+      runtimeInputs = [
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.jq
+      ];
+      inheritPath = false;
+      text = ''bash tools/cabal_versions.sh "$@"'';
     }
   );
 

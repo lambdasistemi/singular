@@ -20,6 +20,19 @@ setup_failed() {
 }
 trap 'setup_failed "controls line $LINENO"' ERR
 
+# A tool this environment does not have is a setup failure wherever it is
+# called from: inside a condition its absence reads as an answer, and in the
+# recorder, run as a child, it could read as a refusal.
+exec 3>&2
+export controls_pid=$$
+trap 'setup_failed "a tool is missing from this environment"' USR1
+command_not_found_handle() {
+  echo "SETUP-FAIL: missing tool: $1" >&3
+  kill -s USR1 "$controls_pid"
+  return 127
+}
+export -f command_not_found_handle
+
 [ "${1:-}" = "--blueprint" ] && [ "${3:-}" = "--published" ] && [ "$#" -ge 4 ] || {
   echo 'usage: record_release_controls.sh --blueprint FILE --published ARCHIVE [REPO-ROOT]' >&2
   exit 64

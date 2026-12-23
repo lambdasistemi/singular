@@ -35,7 +35,7 @@ jobs:
           ref: ${{ github.head_ref }}
           persist-credentials: false
       - name: Set the Cabal versions from the manifest
-        run: bash tools/cabal_versions.sh sync .
+        run: nix run --quiet .#cabal-versions -- sync .
       # The release before this one is published by now; its row is recorded
       # here so nobody has to remember it. When the recorder refuses, or the
       # release's assets are still building, the Cabal versions are pushed all
