@@ -1,5 +1,7 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 {- |
 Module      : Singular.CLI.ResumeSpec
@@ -15,18 +17,25 @@ refused before anything is sent, naming the output that is gone.
 -}
 module Singular.CLI.ResumeSpec (spec) where
 
+import Cardano.Ledger.Api.Era (eraProtVerHigh)
+import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
+import Cardano.Ledger.Conway (ConwayEra)
 import Control.Exception (finally)
 import Data.Aeson (Value (..), decodeStrict')
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bifunctor (bimap)
+import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import Singular.CLI.ReceiptBody (txIdHexOf)
 import Singular.CLI.ResumeService
 import Singular.CLI.WalletMount (runWalletTree)
-import Singular.Testing.FakeService (countAt)
+import Singular.Testing.FakeService (Seen (..))
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO
@@ -52,7 +61,8 @@ spec = describe "submitting again after the first bodies landed" $ do
                 `shouldBe` [Just "found", Just "found", Just "sent"]
             map (textAt "identity") (transactions run)
                 `shouldBe` map Just (bodyIds deployment)
-            runSubmissions run `shouldBe` 1
+            -- the bytes that left, not the name the service gave back
+            runSent run `shouldBe` [Right (bodyIds deployment !! 2)]
     it
         "control: refuses the same bundle, naming the spent input, when the \
         \first two bodies are not on the chain"
@@ -60,7 +70,7 @@ spec = describe "submitting again after the first bodies landed" $ do
             deployment <- loadDeployment
             run <- submit deployment (Chain [] [1, 2] (Accepts 3))
             runExit run `shouldBe` ExitFailure 10
-            runSubmissions run `shouldBe` 0
+            runSent run `shouldBe` []
             T.unpack (runSaid run)
                 `shouldContain` T.unpack (fundingId deployment <> "#TxIx {unTxIx = 1}")
 
@@ -72,8 +82,8 @@ data Run = Run
     { runExit :: ExitCode
     , runSaid :: Text
     -- ^ standard output, then standard error
-    , runSubmissions :: Int
-    -- ^ transactions sent to the service
+    , runSent :: [Either String Text]
+    -- ^ the identity of each transaction the service received
     }
 
 submit :: Deployment -> Chain -> IO Run
@@ -108,7 +118,11 @@ submit deployment chain =
                 Run
                     { runExit = status
                     , runSaid = T.pack (BC.unpack out <> BC.unpack err)
-                    , runSubmissions = countAt "/submittx" seen
+                    , runSent =
+                        [ identityOf (seenBody request)
+                        | request <- seen
+                        , seenPath request == "/submittx"
+                        ]
                     }
   where
     redirecting handle path action = do
@@ -119,6 +133,16 @@ submit deployment chain =
                             >> hDuplicateTo saved handle
                             >> hClose saved
                       )
+
+-- | Which transaction these bytes are.
+identityOf :: ByteString -> Either String Text
+identityOf bytes =
+    bimap show txIdHexOf $
+        decodeFullAnnotator
+            (eraProtVerHigh @ConwayEra)
+            "transaction"
+            decCBOR
+            (LBS.fromStrict bytes)
 
 -- | The transactions of the receipt printed on standard output.
 transactions :: Run -> [Value]
