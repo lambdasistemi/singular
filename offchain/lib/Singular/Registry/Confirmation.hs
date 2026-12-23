@@ -27,6 +27,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Control.Concurrent (threadDelay)
 import Control.Exception (Exception, fromException, throwIO, try)
 import Control.Monad qualified
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.Maybe qualified
 import Data.Text qualified as Text
@@ -132,7 +133,7 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
                             provider
                             network
                             (look (tipShowsClosed resolved now deadline))
-        pure $ case fmap (either (const FoundNeither) id) looked of
+        pure $ case fmap (fromRight FoundNeither) looked of
             Right FoundIncluded -> Right ()
             Right FoundNotLanded -> Left (ConfirmationWaitFailure closed)
             Right FoundNeither -> undecided

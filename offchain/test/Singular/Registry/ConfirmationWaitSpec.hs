@@ -608,21 +608,19 @@ playWith change time origin played tx = do
                     pure $ case included played of
                         Included ->
                             served
-                                (map (const (LP.IncludedAt (LP.Genesis) 1)) asked)
+                                (map (const (LP.IncludedAt LP.Genesis 1)) asked)
                         NotIncluded -> served (map (const LP.NotOnChain) asked)
                         InclusionFails ->
                             Left
                                 (LP.BackendReadFailure "the inclusion read failed")
-                , LP.transactions = \asked ->
-                    pure $
-                        Right
-                            ( fmap
-                                ( \identity ->
-                                    if archived played
-                                        then held tx
-                                        else LP.NotHeldByArchive identity
-                                )
-                                asked
+                , LP.transactions =
+                    pure
+                        . Right
+                        . fmap
+                            ( \identity ->
+                                if archived played
+                                    then held tx
+                                    else LP.NotHeldByArchive identity
                             )
                 }
         held body =
