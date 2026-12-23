@@ -18,6 +18,7 @@ import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
+import Singular.CLI.SignerNetworkSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
@@ -237,6 +238,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.PrintedPayload" [Cli])
         Singular.CLI.PrintedPayloadSpec.spec
+    describe
+        (tagged "Singular.CLI.SignerNetwork" [Cli, Wallet])
+        Singular.CLI.SignerNetworkSpec.spec
     describe
         (tagged "Singular.CLI.Inspect" [Cli])
         Singular.CLI.InspectSpec.spec

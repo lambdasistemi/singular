@@ -424,6 +424,7 @@ test-suite cage-tests
     Singular.CLI.PayloadSpec
     Singular.CLI.PinGateSpec
     Singular.CLI.PrintedPayloadSpec
+    Singular.CLI.SignerNetworkSpec
     Singular.CLI.FailureSentenceSpec
     Singular.CLI.FinishSpec
     Singular.CLI.FlagGroupSpec
