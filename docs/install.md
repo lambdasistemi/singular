@@ -69,11 +69,13 @@ For the releases after 0.13.1, a DEB or an RPM installs all three commands into
 your package manager removes them again. An AppImage holds one command as one
 file you run where it lies.
 
-**If your computer has Nix, do not install the DEB or the RPM of 3.2.0.** Their
-files under `/nix/store` include files your Nix already has there: removing the
-package deletes them from under your Nix, and Nix's garbage collection deletes
-the files of the installed package. Use the tarball of
-[Install on Linux](#install-on-linux) instead.
+**If your computer has Nix, do not install the DEB or the RPM of 3.2.0.** They
+put their files under `/nix/store` and carry builds of common libraries from
+nixpkgs, so a program in your Nix is likely to use some of the same files.
+Removing the package then deletes those files (the RPM leaves them empty), and
+that program no longer starts. Nix's garbage collection also deletes the files
+of the installed DEB or RPM, while your package manager still lists `singular` as
+installed. Use the tarball of [Install on Linux](#install-on-linux) instead.
 
 ```sh
 version=X.Y.Z
