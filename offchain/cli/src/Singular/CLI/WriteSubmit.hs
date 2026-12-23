@@ -15,11 +15,14 @@ write's outcome class. Nothing here signs or sends by itself.
 -}
 module Singular.CLI.WriteSubmit
     ( signBundle
+    , signBundleWith
     , submitSigned
     , submissionOf
     , endingClass
     ) where
 
+import Cardano.Crypto.Hash.Blake2b (Blake2b_256)
+import Cardano.Crypto.Hash.Class (hashToBytes, hashWith)
 import Cardano.Wallet.Tools.Ledger.Bundle (Bundle, bundleBytesHash)
 import Cardano.Wallet.Tools.Ledger.SignBundle
     ( bundleWitnesses
@@ -50,7 +53,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import System.Exit (ExitCode (..))
 
-import Singular.CLI.Failure (failWith, failWithFields)
+import Singular.CLI.Failure (failWithFields)
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.Registry.LocknessKoios (locknessKoiosBounded)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
@@ -61,15 +64,31 @@ wallet through the library's bundle signing; the first named refusal is a
 client refusal.
 -}
 signBundle :: Wallet -> Bundle -> IO [DetachedWitness]
-signBundle wallet bundle =
+signBundle = signBundleWith (const id) []
+
+{- | 'signBundle' with something done around each signature, told the
+transaction's identity, and with what a refusal's receipt carries.
+-}
+signBundleWith
+    :: (Text -> IO DetachedWitness -> IO DetachedWitness)
+    -> [(Text, Value)]
+    -> Wallet
+    -> Bundle
+    -> IO [DetachedWitness]
+signBundleWith around refused wallet bundle =
     bundleWitnesses signer bundle >>= \case
-        Left refusal -> failWith ClientRefusal (renderSignRefusal refusal)
+        Left refusal ->
+            failWithFields
+                ClientRefusal
+                (renderSignRefusal refusal <> "; nothing was sent")
+                refused
         Right witnesses -> pure (map snd witnesses)
   where
     signer =
         Signer $ \(TxBodyBytes body) ->
-            let (key, signature) = walletSignBody wallet body
-            in  pure (DetachedWitness key signature)
+            around (hex (hashToBytes (hashWith @Blake2b_256 id body))) $ do
+                let (key, signature) = walletSignBody wallet body
+                pure (DetachedWitness key signature)
 
 {- | Send the signed bundle with the library's submitter, in the order of the
 bundle, each member seen on the chain before the next. The fields the write's

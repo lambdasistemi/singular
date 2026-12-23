@@ -92,7 +92,7 @@ import Data.Aeson qualified as Aeson
     , object
     , toJSON
     )
-import Data.Aeson.KeyMap qualified as KeyMap (insert)
+import Data.Aeson.KeyMap qualified as KeyMap (insert, lookup)
 import Data.ByteArray.Encoding qualified as Encoding
     ( Base (Base64)
     , convertToBase
@@ -106,6 +106,7 @@ import Data.ByteString qualified as BS
     , null
     , readFile
     , replicate
+    , split
     , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
@@ -122,6 +123,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
     ( isInfixOf
     , isPrefixOf
+    , isSuffixOf
     , pack
     , unpack
     )
@@ -175,7 +177,7 @@ import Singular.CLI.Packaged
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
     ( JournalEntry (..)
-    , OutcomeClass (Partial)
+    , OutcomeClass (ClientRefusal, Partial)
     , bodiesDir
     , journalPath
     , readJournal
@@ -240,7 +242,12 @@ import Singular.Registry.TxBuilder.Internal
     , scriptHashBytes
     )
 import Singular.Registry.TxBuilder.Publication (selectFunding)
-import Singular.Registry.Wallet (Wallet (..), bech32Address)
+import Singular.Registry.Wallet
+    ( Wallet (..)
+    , bech32Address
+    , parseSignKey
+    , walletFromSignKey
+    )
 import Singular.State.Assemble (inlineDatumOf, readOutputs)
 import Singular.State.Preimage (stateTokenName)
 import Singular.State.Records (stateDatum)
@@ -1456,6 +1463,40 @@ receipt file it was asked for.
 vaultNoticeRows :: Spec
 vaultNoticeRows = describe "a run that signs from a vault" $ do
     let notice = "signing and sending 1 transaction; this can take a minute"
+    it "says each signature it makes, with --trace how" $
+        withStateRig $ \rig -> do
+            (said, built) <- vaultRunAtTerminal rig ["--trace", "how"]
+            built `shouldBe` True
+            said
+                `shouldSatisfy` any
+                    ( \line ->
+                        BS.isInfixOf "sign " line
+                            && BS.isInfixOf "fee 1.000000 tADA" line
+                    )
+                    . BS.split 10
+    it
+        "ends a refused signing with a receipt naming the saved bundle, \
+        \with nothing sent"
+        $ withStateRig
+        $ \rig -> do
+            (refused, saved, asked) <- refusedSigning rig
+            saved `shouldSatisfy` ((== 1) . length)
+            asked `shouldBe` False
+            case refused of
+                CommandFailure ClientRefusal _ fields -> do
+                    lookup "cause" fields
+                        `shouldBe` Just (Aeson.String "signing-refused")
+                    lookup "submissions" fields
+                        `shouldBe` Just (Aeson.toJSON ([] :: [Aeson.Value]))
+                    ( lookup "bundle" fields >>= \case
+                            Aeson.Object bundle -> KeyMap.lookup "saved" bundle
+                            _ -> Nothing
+                        )
+                        `shouldSatisfy` \case
+                            Just (Aeson.String path) ->
+                                any ((`T.isSuffixOf` path) . T.pack) saved
+                            _ -> False
+                other -> expectationFailure ("not refused for the signing: " <> show other)
     it "says before it sends, at a terminal with no trace option" $
         withStateRig $ \rig -> do
             (said, built) <- vaultRunAtTerminal rig []
@@ -1551,6 +1592,71 @@ vaultRunAtTerminal rig options = do
             then filter ("bundle-" `isPrefixOf`) <$> listDirectory (bodiesDir dir)
             else pure []
     pure (said, not (null saved))
+
+{- | A run that builds one transaction and signs it from a vault whose key is
+not the one its address names: the refusal it ends with, the bundles saved in
+its folder and whether anything asked the provider's endpoint, where a signed
+bundle is sent.
+-}
+refusedSigning :: Rig -> IO (CommandFailure, [FilePath], Bool)
+refusedSigning rig = do
+    (env, _) <- recordingEnv rig
+    (input, held) : _ <- readWallet rig
+    other <-
+        either
+            (fail . ("the other key: " <>))
+            (pure . walletFromSignKey 42)
+            (parseSignKey (B16.encode (BS.replicate 32 122)))
+    let dir = rigDir rig </> "refused-signing"
+        asked = rigDir rig </> "asked"
+        fee = Coin 1_000_000
+        body =
+            mkBasicTxBody
+                & inputsTxBodyL .~ Set.singleton input
+                & outputsTxBodyL
+                    .~ StrictSeq.singleton
+                        ( mkBasicTxOut
+                            (walletAddr (rigWallet rig))
+                            ((held ^. valueTxOutL) <-> inject fee)
+                        )
+                & feeTxBodyL .~ fee
+        endpoint request answer = do
+            BS.appendFile asked (rawPathInfo request <> "\n")
+            answer (responseLBS status500 [] "")
+        absent = HoldsToken applicationPolicy (AssetName "absent")
+        wallet =
+            (rigWallet rig){walletSignBody = walletSignBody other}
+    stopped <-
+        testWithApplication (pure endpoint) $ \port ->
+            try @CommandFailure
+                $ withWrite
+                    env
+                    dir
+                    "probe"
+                    WriteSettings
+                        { writeProvider =
+                            ProviderSettings
+                                ( fromJust
+                                    (providerAddress ("http://127.0.0.1:" <> show port))
+                                )
+                                42
+                                Nothing
+                                Nothing
+                        , writeSigner = SignerVaultOpened (OpenedVault wallet)
+                        , writeConfirmTimeout = Nothing
+                        }
+                $ \wc -> do
+                    _ <-
+                        sendStep wc "probe" ["wallet"] (const absent) $ \_ ->
+                            pure (mkBasicTx body, ())
+                    pure (Aeson.object [])
+    refused <- case stopped of
+        Right printed -> fail ("not refused: " <> show printed)
+        Left why -> pure why
+    saved <-
+        filter ("bundle-" `isPrefixOf`) <$> listDirectory (bodiesDir dir)
+    reached <- doesFileExist asked
+    pure (refused, saved, reached)
 
 -- | An application whose one command is this run.
 signingApplication :: (Env -> IO ExitCode) -> Packaged

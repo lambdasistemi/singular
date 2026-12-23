@@ -278,7 +278,7 @@ import Singular.CLI.Trace
     , what
     , within
     )
-import Singular.CLI.WriteSubmit (signBundle, submitSigned)
+import Singular.CLI.WriteSubmit (signBundleWith, submitSigned)
 import Singular.Registry.Capabilities
     ( sessionReceipt
     , sessionReceipts
@@ -1834,6 +1834,7 @@ endStagedRun env settings caps magic fields staged = do
                 settings
                 caps
                 staged
+                inOrder
                 command
                 bundle
                 bytes
@@ -1870,6 +1871,7 @@ endFromVault
     -> ProviderSettings
     -> Capabilities Cage.NoWitness IO
     -> StagedRun
+    -> [(Text, StagedTransaction)]
     -> Text
     -> Bundle
     -> BS.ByteString
@@ -1879,8 +1881,19 @@ endFromVault
     -> Value
     -> [(Key.Key, Value)]
     -> IO Value
-endFromVault env settings caps staged command bundle bytes bundleHash wallet own summary reconciled = do
-    witnesses <- signBundle wallet bundle
+endFromVault env settings caps staged members command bundle bytes bundleHash wallet own summary reconciled = do
+    witnesses <-
+        signBundleWith
+            traced
+            ( [ ("cause", toJSON ("signing-refused" :: Text))
+              , ("submissions", toJSON ([] :: [Value]))
+              , ("bundle", summary)
+              , ("expected", Object (KeyMap.fromList own))
+              ]
+                <> [(Key.toText k, v) | (k, v) <- reconciled]
+            )
+            wallet
+            bundle
     sent <-
         try @CommandFailure
             (submitSigned settings bundle bytes witnesses)
@@ -1974,6 +1987,19 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
         Left (CommandFailure c why coreFields) ->
             throwIO (CommandFailure c why (coreFields <> framing))
   where
+    -- each signature, traced under its own step as a key-file run's is
+    traced identity act =
+        case [ (step, stagedBody stagedTx)
+             | (step, stagedTx) <- members
+             , hexT (bodyIdentity (stagedBody stagedTx)) == identity
+             ] of
+            (step, body) : _ -> do
+                let Coin fee = body ^. bodyTxL . feeTxBodyL
+                timedTrace
+                    (txUnder (within (InTransaction step) (envTracer env)))
+                    (\ms end -> TxSigned step identity (Just fee) ms (ended end))
+                    act
+            [] -> act
     -- the members the core sent or found before the refusal: those went through
     wentThrough coreFields =
         [ identity
