@@ -377,6 +377,32 @@ booking-width parameter.
 The [recovery guide](cli-recovery.md) describes the retained commands' journals,
 transaction identities and refusal to resubmit an uncertain transaction.
 
+### When the ledger refuses a transaction
+
+The receipt and the journal say which failures the ledger named, and nothing
+else of the chain service's answer; the narration says only that the ledger
+rejected the transaction. The reason reads:
+
+```
+the ledger refused the transaction (TxCmdTxSubmitValidationError, status 400): ConwayUtxowFailure UtxoFailure BadInputsUTxO
+```
+
+At most eight names are given, only names of the ledger's own failures, read
+from the node's list of errors and never from a message or a script's output
+quoted in it. A verdict that names none of them is reported by its status and
+class alone, and the answer's addresses, amounts and script output are not kept
+anywhere.
+
+An answer that is not the node's verdict, and no answer at all, leave the
+outcome not known. The reason then says that the service gave no answer, which
+status it answered with, that its answer names no outcome for this transaction,
+that it named another transaction than the one sent, or that the submission
+failed before any answer was read. It repeats none of the service's words.
+
+A journal or a receipt written by an earlier release can hold the service's
+answer word for word where this says the names. It stays as it was written:
+nothing rewrites it, and it is read as the same refusal.
+
 ## Signing a write elsewhere, or from your vault
 
 Use `--signing-key-vault FILE` for a local vault, or `--wallet-address ADDR --bundle FILE`

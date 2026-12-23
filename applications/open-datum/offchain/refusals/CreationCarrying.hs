@@ -59,6 +59,7 @@ import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider (SubmitResult (..))
+import Singular.Registry.LocknessKoios (verbatimSubmission)
 import Singular.Registry.ProviderAddress
     ( notAnAddress
     , providerAddress
@@ -110,7 +111,10 @@ run out flags = do
             pure
             (requestScriptFromBlueprint blueprint (hashScript state))
     let settings = ProviderSettings address magic Nothing (Just timeDirectory)
-    withReads nullTracer nullTracer settings $ \caps -> do
+    -- the node's answer to a probe is judged word for word
+    verbatim <- verbatimSubmission settings >>= either (die . show) pure
+    withReads nullTracer nullTracer settings $ \shipped -> do
+        let caps = shipped{capSubmit = verbatim}
         publications <- publishMissing caps wallet [state, application]
         forms <- forM choices $ \(name, attachState, attachApplication, carryOutputs) ->
             Services.withLatest (capReads caps) $ \session -> do

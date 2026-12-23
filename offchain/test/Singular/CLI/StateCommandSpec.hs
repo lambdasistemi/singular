@@ -127,6 +127,7 @@ import Data.Text qualified as T
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
 import Lens.Micro ((&), (.~), (^.))
+import Lockness.Submit qualified as L
 import Network.HTTP.Types (status500)
 import Network.Wai (rawPathInfo, responseLBS)
 import Network.Wai.Handler.Warp (testWithApplication)
@@ -177,6 +178,7 @@ import Singular.CLI.State (neutralHost)
 import Singular.CLI.Steps (observeOutput, sendStep)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
+import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
@@ -195,7 +197,7 @@ import Singular.Registry.LedgerProvider
     , WithheldText (..)
     )
 import Singular.Registry.LedgerProvider qualified as Cage
-    ( LedgerProvider (acquire)
+    ( LedgerProvider (acquire, submitTx)
     , Session (outputs, protocolParameters)
     , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
     )
@@ -218,7 +220,7 @@ import Singular.Registry.SessionEvidence
 import Singular.Registry.SessionIO qualified as SessionIO
     ( withLatest
     )
-import Singular.Registry.Signing (signedTx)
+import Singular.Registry.Signing (SignedTx, signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
 import Singular.Registry.TimeSource (networkDataFile)
 import Singular.Registry.TxBuilder.Internal
@@ -517,7 +519,17 @@ answered as given.
 -}
 answeringSecondAs
     :: Rig -> Cage.SubmitResult -> IO (Env, IO [ConwayTx])
-answeringSecondAs rig answerGiven = do
+answeringSecondAs rig answerGiven =
+    answeringSecondBy rig (const (pure answerGiven))
+
+{- | An environment whose second submission is applied by the node and
+answered by this function of the signed bytes.
+-}
+answeringSecondBy
+    :: Rig
+    -> (SignedTx -> IO Cage.SubmitResult)
+    -> IO (Env, IO [ConwayTx])
+answeringSecondBy rig answering = do
     sent <- newIORef []
     let caps = capabilities rig
         watching =
@@ -526,14 +538,38 @@ answeringSecondAs rig answerGiven = do
                     before <- readIORef sent
                     modifyIORef' sent (<> [signedTx signed])
                     answer <- capSubmit caps signed
-                    pure $ case (before, answer) of
-                        (_ : _, Cage.SubmitAccepted _) -> answerGiven
-                        _ -> answer
+                    case (before, answer) of
+                        (_ : _, Cage.SubmitAccepted _) -> answering signed
+                        _ -> pure answer
                 }
     pure
         ( (envOf rig){envWrites = \_ k -> k watching}
         , readIORef sent
         )
+
+{- | What the shipping provider answers when the chain service refuses a
+submission with these bytes.
+-}
+refusedByTheService
+    :: BS.ByteString -> SignedTx -> IO Cage.SubmitResult
+refusedByTheService body = Cage.submitTx provider network
+  where
+    network = LP.Network 42
+    provider =
+        locknessLedgerProvider
+            network
+            (fail "a submission reads no network time")
+            (error "a submission reads nothing from the chain")
+            (L.Submitter (const (pure (L.Rejected body))))
+
+{- | The node's verdict naming two failures, with words of its own that no
+command may repeat.
+-}
+markedRefusal :: BS.ByteString
+markedRefusal =
+    "{\"tag\":\"TxSubmitFail\",\"contents\":{\"tag\":\
+    \\"TxCmdTxSubmitValidationError\",\"contents\":\
+    \\"ConwayUtxowFailure (BadInputsUTxO MARKED-BY-THE-SERVICE)\"}}"
 
 runState :: Rig -> Env -> FilePath -> String -> [String] -> IO Run
 runState rig env dir label extra =
@@ -1826,6 +1862,63 @@ interruptionRows = describe "an interrupted creation" $ do
               ]
                 `shouldBe` [False]
             drop (length verdicts - 1) verdicts `shouldBe` [Trace.SubmitNotKnown]
+
+    it
+        "keeps the chain service's words out of the receipt, the journal and the trace of a refused submission, and names the failures"
+        $ withStateRig
+        $ \rig -> do
+            script <- stateScriptOf rig
+            first : _ <- spareSeeds rig
+            (env, _) <-
+                answeringSecondBy rig (refusedByTheService markedRefusal)
+            r <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "refused"
+                    ["--seed", T.unpack (renderOutRef first)]
+            entries <- creationJournal rig "alice" script
+            let surfaces =
+                    [ ("receipt", LBS.toStrict (Aeson.encode (runReceipt r)))
+                    , ("journal", TE.encodeUtf8 (T.pack (show entries)))
+                    ,
+                        ( "trace"
+                        , BS.concat (map renderJsonLine (runEvents r))
+                        )
+                    ]
+            forM_ surfaces $ \(surface, bytes) -> do
+                (surface, "MARKED" `BS.isInfixOf` bytes)
+                    `shouldBe` (surface :: String, False)
+            forM_ (take 2 surfaces) $ \(surface, bytes) ->
+                (surface, "BadInputsUTxO" `BS.isInfixOf` bytes)
+                    `shouldBe` (surface, True)
+
+    it "prints none of the chain service's words at a terminal" $
+        withStateRig $ \rig -> do
+            first : _ <- spareSeeds rig
+            (env, _) <-
+                answeringSecondBy rig (refusedByTheService markedRefusal)
+            let receiptPath = rigDir rig </> "refused-receipt.json"
+            command <-
+                either (fail . show) pure $
+                    parseCommand
+                        ( commandLine
+                            rig
+                            "alice"
+                            ( ["registry", "create"]
+                                <> policyArgs
+                                <> ["--seed", T.unpack (renderOutRef first)]
+                                <> ["--receipt", receiptPath]
+                            )
+                        )
+            ((_, printed), errors) <-
+                withErrorsCaptured (rigDir rig </> "refused.stderr") $
+                    atTerminal
+                        (runHosted standInHost "singular" env command)
+            let shown = printed <> errors
+            ("MARKED" `BS.isInfixOf` shown) `shouldBe` False
+            ("BadInputsUTxO" `BS.isInfixOf` shown) `shouldBe` True
 
     it
         "ends the transaction an hour past the tip, and declares it excluded once the tip reaches that bound, so the next command goes on"
