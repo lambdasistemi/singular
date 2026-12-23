@@ -34,19 +34,31 @@ case.
 
 | what happened to the earlier transaction | what the next write does |
 | --- | --- |
-| the node took it and the answer was lost | finds the first output on the chain, records the transaction as observed once, names it under `reconciled` and goes on |
+| the node took it and the answer was lost | asks the provider where that transaction is; on the chain with its scripts succeeded, records it once as confirmed and observed, names it under `reconciled` and goes on, whether or not its outputs have been spent since |
 | the process was killed after the send | the same |
+| it is on the chain and its scripts failed | records it as `rejected`: the collateral was taken and the work was not done; goes on |
+| it is on the chain, its first output is spent and the provider holds no copy of it | stops, saying the provider cannot show whether its scripts succeeded: status 15, or status 14 when the journal already says the transaction was confirmed |
 | it never reached the node | stops with status 15, names the transaction under `unresolved` with the case `unknown`, builds nothing, sends nothing, and leaves the journal as it was |
 
+A transaction's scripts are shown to have succeeded by its first output being
+unspent, since a transaction whose scripts failed creates only its collateral
+return. When that output has been spent, the provider's copy of the transaction
+says which it was.
+
 A transaction the chain does not show cannot be told from one the network has not
-yet delivered, so the next write keeps naming it and stops for as long as the
-tip of the chain is short of the validity upper bound its body carries. Every
-transaction these commands build carries one: a booking, a reclaim, a cleanup, a
-fold, an update, a termination booking, a creation and each publication of a
-script. Once the tip has reached that bound and the transaction is still not on
-the chain, the next write records it as `excluded`, names it under `excluded` in
-its receipt and goes on. Waiting for the bound is the way out; the old journal is
-the record, and no other state directory is needed.
+yet delivered, so the next write keeps naming it and stops for as long as it may
+still be included. Every transaction these commands build carries a validity
+upper bound: a booking, a reclaim, a cleanup, a fold, an update, a termination
+booking, a creation and each publication of a script. Once the tip has reached
+that bound, two minutes have passed since it, an input the transaction spends is
+still unspent and the transaction is still not on the chain, the next write
+records it as `excluded`, names it under `excluded` in its receipt and goes on.
+Waiting is the way out; the old journal is the record, and no other state
+directory is needed.
+
+If the provider does not show the transaction and nothing it would spend is
+unspent, the write keeps stopping: what it would have spent was spent by
+something else.
 
 ## What the checks show
 
