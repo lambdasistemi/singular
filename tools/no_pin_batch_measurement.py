@@ -138,45 +138,97 @@ def builder_capacity(path):
     assert match and int(match[2]) > int(match[3]), "not a measured capacity refusal"
 
 
+# The ledger's refusal as the node of this measurement prints it, around the
+# list of failures; the number is the era's place among the eras before it.
+REFUSAL_START = (
+    "HardForkApplyTxErrFromEra "
+    + "S (" * 6
+    + "Z (WrapApplyTxErr {unwrapApplyTxErr = ConwayApplyTxError ("
+)
+REFUSAL_END = ")}" + ")" * 7
+
+
+def ledger_text(answer):
+    """The ledger's text in an answer: the whole answer, or its submit failure."""
+    try:
+        document = json.loads(answer)
+    except ValueError as error:
+        raise AssertionError(f"not an answer of the node: {answer[:300]}") from error
+    if isinstance(document, str):
+        return document
+    try:
+        text = document["contents"]["contents"]
+    except (KeyError, TypeError):
+        text = None
+    wrapper = {
+        "contents": {"contents": text, "tag": "TxCmdTxSubmitValidationError"},
+        "tag": "TxSubmitFail",
+    }
+    assert isinstance(text, str) and document == wrapper, (
+        f"not a ledger validation refusal: {answer[:300]}"
+    )
+    return text
+
+
+def separators(text, separator):
+    """Where separator stands outside every bracket; the brackets must pair."""
+    closing, open_brackets, found = {")": "(", "]": "[", "}": "{"}, [], []
+    for index, character in enumerate(text):
+        if not open_brackets and text.startswith(separator, index):
+            found.append(index)
+        if character in closing.values():
+            open_brackets.append(character)
+        elif character in closing:
+            assert open_brackets and open_brackets.pop() == closing[character], (
+                f"the failure list does not parse: {text[:300]}"
+            )
+    assert not open_brackets, f"the failure list is cut off: {text[:300]}"
+    return found
+
+
 def ledger_failures(answer):
-    """The failures a node's refusal lists, as the ledger prints them."""
-    marker = "ConwayApplyTxError ("
-    assert marker in answer, f"not a ledger refusal: {answer[:300]}"
-    failures, depth, current, rest = [], 0, "", answer.split(marker, 1)[1]
-    # The list prints as `first :| [second,third])`.
-    index = 0
-    while index < len(rest):
-        character = rest[index]
-        if rest.startswith(" :| [", index) and depth == 0:
-            failures.append(current)
-            current, depth, index = "", 0, index + len(" :| [")
-            continue
-        if character in "([{":
-            depth += 1
-        elif character in ")]}":
-            if depth == 0:
-                break
-            depth -= 1
-        if character == "," and depth == 0 and failures:
-            failures.append(current)
-            current = ""
-        else:
-            current += character
-        index += 1
-    assert failures, f"the refusal lists no failure: {answer[:300]}"
-    return failures + ([current] if current else [])
+    """Every failure the refusal lists, with the whole answer accounted for."""
+    text = ledger_text(answer)
+    assert text.startswith(REFUSAL_START) and text.endswith(REFUSAL_END), (
+        f"not a whole ledger refusal: {text[:300]}"
+    )
+    # The list prints as `first :| [second,third]`.
+    listed = text[len(REFUSAL_START) : -len(REFUSAL_END)]
+    marks = separators(listed, " :| [")
+    assert len(marks) == 1 and listed.endswith("]"), (
+        f"not a whole failure list: {listed[:300]}"
+    )
+    first, rest = listed[: marks[0]], listed[marks[0] + len(" :| [") : -1]
+    cuts = [-1, *separators(rest, ","), len(rest)]
+    others = [rest[start + 1 : end] for start, end in zip(cuts, cuts[1:])]
+    return [first, *(others if rest else [])]
+
+
+def argument(text, constructor):
+    """The one parenthesised argument a constructor is applied to, or None."""
+    head = constructor + " ("
+    if not (text.startswith(head) and text.endswith(")")):
+        return None
+    inner = text[len(head) : -1]
+    try:
+        separators(inner, ",")
+    except AssertionError:
+        return None
+    return inner
+
+
+def limit_rule(failure):
+    """Whether this whole failure is one of the limit rules."""
+    utxow = argument(failure, "ConwayUtxowFailure")
+    rule = argument(utxow, "UtxoFailure") if utxow else None
+    return bool(rule) and rule.split(" ", 1)[0] in LIMIT_RULES
 
 
 def capacity_refusal(receipt):
     """The node refused a send for exceeding a limit, and for nothing else."""
     assert receipt["outcome"] == "refused", "the node did not refuse the send"
     failures = ledger_failures(receipt["answer"])
-    limit = "|".join(LIMIT_RULES)
-    other = [
-        failure
-        for failure in failures
-        if not re.match(rf"ConwayUtxowFailure \(UtxoFailure \(({limit}) ", failure)
-    ]
+    other = [failure for failure in failures if not limit_rule(failure)]
     assert not other, "refused for more than a limit: " + "; ".join(
         failure[:300] for failure in other
     )
@@ -187,14 +239,25 @@ def check_capacity_refusal(path):
 
 
 def last_slot(source):
-    """The slot of the newest block in the chain's own record."""
-    slot = None
-    for line in Path(source).read_text().splitlines():
-        event = json.loads(line)
-        if event.get("kind") == "chain-sync-full-block":
-            slot = event["block"]["slot"]
-    assert slot is not None, "the chain's record holds no block"
-    return slot
+    """The slot of the newest complete block record, read from the end.
+
+    The observer is still writing the file and it grows to half a gigabyte.
+    """
+    with open(source, "rb") as record:
+        position, tail = record.seek(0, 2), b""
+        while position > 0:
+            step = min(1 << 20, position)
+            position -= step
+            record.seek(position)
+            tail = record.read(step) + tail
+            # The last piece has no newline yet: empty, or half written. The
+            # first may begin before what has been read.
+            lines = tail.split(b"\n")[:-1]
+            for line in reversed(lines if position == 0 else lines[1:]):
+                event = json.loads(line)
+                if event.get("kind") == "chain-sync-full-block":
+                    return event["block"]["slot"]
+    raise AssertionError("the chain's record holds no block")
 
 
 def margin(name, transaction, source, genesis, record):
@@ -213,16 +276,24 @@ def margin(name, transaction, source, genesis, record):
     row["secondsLeft"] = round(slots * length, 1)
     with Path(record).open("a") as out:
         out.write(json.dumps(row, sort_keys=True) + "\n")
-    print(f"validity margin at {name}: {row['secondsLeft']} s ({slots} slots)")
-
-
-def smallest_margin(record):
-    rows = [json.loads(line) for line in Path(record).read_text().splitlines()]
-    assert rows, "no send was measured"
-    least = min(rows, key=lambda row: row["slotsLeft"])
     print(
-        f"smallest validity margin of {len(rows)} sends: {least['secondsLeft']} s "
-        f"at {least['send']}"
+        f"validity margin at {name}: {row['secondsLeft']} s ({slots} slots), "
+        "from the newest block seen just before the send"
+    )
+
+
+def smallest_margin(record, seconds):
+    """How long the measurement took, and the smallest margin it left."""
+    path = Path(record)
+    lines = path.read_text().splitlines() if path.is_file() else []
+    took = f"the measurement took {int(seconds)} s"
+    if not lines:
+        print(f"{took}; it sent no transaction")
+        return
+    least = min(map(json.loads, lines), key=lambda row: row["slotsLeft"])
+    print(
+        f"{took}; smallest validity margin of {len(lines)} sends: "
+        f"{least['secondsLeft']} s at {least['send']}"
     )
 
 
@@ -566,30 +637,72 @@ def controls(expected):
 
 
 def refusal_controls(committed):
-    """Only a limit refusal counts: each kept one does, altered ones do not."""
+    """Only a whole limit refusal counts: kept and fresh ones do, others not."""
     committed = Path(committed)
+
+    def load(path):
+        return json.loads((committed / path).read_text())
+
     kept = [
         answer
         for path in sorted(committed.glob("packets/*/node.json"))
         if (answer := json.loads(path.read_text()))["outcome"] == "refused"
     ]
+    # A fresh capture wraps the ledger's text in the node's submit failure.
+    fresh = load("controls/fresh-limit-refusal.json")
     assert kept, "no kept refusal to control"
-    for answer in kept:
+    for answer in [*kept, fresh]:
         capacity_refusal(answer)
     # The node's own words for an expired body, from a hosted run.
-    expired = json.loads(
-        (committed / "controls/expired-window-refusal.json").read_text()
-    )
-    must_refuse(capacity_refusal, expired)
+    expired = load("controls/expired-window-refusal.json")
+    window = json.loads(expired["answer"])["contents"]["contents"]
+    window = window.split("ConwayApplyTxError (", 1)[1].split(" :| [])", 1)[0]
     # An expired body over a limit names both rules; the limit is no excuse.
-    window = expired["answer"].split("ConwayApplyTxError (", 1)[1]
-    window = window.split(" :| [])", 1)[0]
-    both = dict(kept[0])
-    both["answer"] = both["answer"].replace(" :| [])", " :| [" + window + "])", 1)
-    assert both != kept[0], "no failure list to alter"
-    must_refuse(capacity_refusal, both)
+    both = kept[0]["answer"].replace(" :| [])", " :| [" + window + "])", 1)
+    assert both != kept[0]["answer"], "no failure list to alter"
+    limit = json.loads(kept[0]["answer"])
+    cut = both.split(" :| [", 1)[0] + " :| ["
+    closed = cut + both[both.rindex("])") + 1 :]
+
+    def wrapped(text, tag="TxCmdTxSubmitValidationError"):
+        return json.dumps(
+            {"contents": {"contents": text, "tag": tag}, "tag": "TxSubmitFail"}
+        )
+
+    altered = {
+        "the expired refusal": expired["answer"],
+        "over a limit and expired": both,
+        "cut off after the list opens": cut,
+        "a list that does not close": closed,
+        "cut off at the end": kept[0]["answer"][:-12],
+        "another error quoting the limit": wrapped("Rejected, not: " + limit),
+        "the limit under another error tag": wrapped(limit, "TxCmdOtherError"),
+        "text after the refusal": wrapped(limit + " and more"),
+        "not an answer of the node": limit,
+    }
+    passed = []
+    for name, answer in altered.items():
+        try:
+            must_refuse(capacity_refusal, {**kept[0], "answer": answer})
+        except AssertionError:
+            passed.append(name)
+    assert not passed, "counted as a limit refusal: " + ", ".join(passed)
     must_refuse(capacity_refusal, {**kept[0], "outcome": "accepted"})
-    return 3
+    return len(altered) + 1
+
+
+def record_controls():
+    """The newest complete block record, with a later one still being written."""
+    block = '{"kind":"chain-sync-full-block","block":{"slot":%d}}\n'
+    with tempfile.TemporaryDirectory(prefix="record-control-") as scratch:
+        source = Path(scratch, "record.jsonl")
+        source.write_text(
+            block % 7
+            + block % 9
+            + '{"kind":"other"}\n'
+            + '{"kind":"chain-sync-full-block","block":{"sl'
+        )
+        assert last_slot(source) == 9, "not the newest complete block"
 
 
 def bind_source(source, committed):
@@ -621,6 +734,7 @@ def revalidate(harness, parameters, source, blueprint, committed, output):
     compare(first, stored["claim"])
     count = controls(first)
     refusals = refusal_controls(committed)
+    record_controls()
     print(f"recorded-parameter re-evaluation: identical runs; refused controls {count}")
     print(f"limit refusals only: refused controls {refusals}")
 

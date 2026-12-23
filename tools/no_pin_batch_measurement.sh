@@ -43,6 +43,8 @@ source "$(dirname "$chain_view")/no_pin_rig.sh"
 measurement_cleanup() {
   local status=$?
   cp "$evidence" "$work/node-source.jsonl" 2>/dev/null || true
+  # Printed whether the measurement passes or not.
+  python3 -I "$measurement" smallest-margin "$work/margins.jsonl" "$SECONDS" >&2 || true
   # Preserve the interrupted command's status for the rig's existing cleanup.
   if (exit "$status"); then release_scratch; else release_scratch; fi
 }
@@ -165,7 +167,6 @@ for kind in registrations terminations mixed; do
   python3 -I "$measurement" included "$evidence" "$(field "$kind-accepted" .transaction)" \
     "$work/packets/$kind-$accepted_count/transaction.cbor"
 done
-python3 -I "$measurement" smallest-margin "$work/margins.jsonl" >&2
 if [ "$mode" = --refresh ]; then
   python3 -I "$measurement" refresh "$harness" "$recorded_parameters" "$parameter_source" \
     "$blueprint_source" "$work" "$refresh_destination"
