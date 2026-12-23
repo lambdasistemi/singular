@@ -58,7 +58,13 @@ ELSEWHERE = {
 
 SHFMT = ["shfmt", "-i", "2", "-ci", "-bn"]
 
-ACTIONLINT_CONFIG = "self-hosted-runner:\n  labels: [nixos]\n"
+# actionlint predates the `queue` key of a concurrency setting; the value is
+# checked by tools/check_runs_not_cancelled.sh
+ACTIONLINT_CONFIG = (
+    "self-hosted-runner:\n  labels: [nixos]\n"
+    "paths:\n  '**/*.yml':\n    ignore:\n"
+    "      - 'unexpected key \"queue\" for \"concurrency\" section'\n"
+)
 F_GETPIPE_SZ = 1032  # linux/fcntl.h: F_LINUX_SPECIFIC_BASE + 8
 
 

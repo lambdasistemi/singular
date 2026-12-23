@@ -188,6 +188,24 @@ in
     }
   );
 
+  # No later run cancels or replaces a run outside a pull request: every
+  # workflow's concurrency settings, then edited copies that must be refused
+  # and accepted.
+  runs-not-cancelled = app (
+    pkgs.writeShellApplication {
+      name = "runs-not-cancelled";
+      runtimeInputs = with pkgs; [
+        bash
+        coreutils
+        diffutils
+        gnugrep
+        jq
+        yq-go
+      ];
+      text = ''bash tools/check_runs_not_cancelled.sh --self-test "$PWD"'';
+    }
+  );
+
   # #562 item 3: the publication boundary control. The control script
   # runs the publisher definition from nix/release.nix with only gh
   # replaced by a recorder, through its positive path and its mutated

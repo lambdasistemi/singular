@@ -31,8 +31,12 @@ on:
         default: "no"
 permissions:
   contents: read
+# A push to a pull request replaces that request's older run. Every other run
+# has a group of its own: none is cancelled, and none is dropped while waiting,
+# as a shared group keeps only one waiting run.
+# tools/check_runs_not_cancelled.sh holds this.
 concurrency:
-  group: release-bundles-${{ github.event.pull_request.number || github.ref }}
+  group: release-bundles-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
@@ -390,6 +394,10 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && inputs.dev_channels == 'yes'
     name: Dev channels (${{ matrix.system }})
+    # two manual publications of the dev channels follow each other
+    concurrency:
+      group: release-dev-channels-${{ matrix.system }}
+      queue: max
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     permissions:
