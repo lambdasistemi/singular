@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
@@ -26,6 +27,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Control.Concurrent (threadDelay)
 import Control.Exception (Exception, fromException, throwIO, try)
 import Control.Monad qualified
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.Maybe qualified
 import Data.Text qualified as Text
@@ -36,7 +38,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTimeFailure)
 import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Wait
-    ( WaitFailure
+    ( WaitFailure (..)
     , WaitStage (..)
     , boundWaitClosingSince
     , startWaitClock
@@ -68,6 +70,12 @@ instance Exception ConfirmationFailure
 
 data PollObservation = OutputVisible | WindowOpen | WindowClosed
 
+{- | What one look after the window closed shows of a transaction whose first output is not there: the
+chain included it, it can no longer be included and an input it spends is live so it never landed, or
+neither can be said.
+-}
+data AfterClosing = FoundIncluded | FoundNotLanded | FoundNeither
+
 {- | How long after the slot that ends a transaction's validity the confirmation waits before it
  calls the window closed: the provider's index of outputs may trail the chain by that much, so an
  output that is on its way is not given up.
@@ -75,7 +83,13 @@ data PollObservation = OutputVisible | WindowOpen | WindowClosed
 windowMargin :: Integer
 windowMargin = 120000
 
-{- | Output zero must be visible under its exact transaction reference.
+{- | The transaction landed when its first output is visible under its exact reference. That output may
+already be spent, so a closed window is not yet an absence: one more acquisition then reads where the
+transaction sits on the chain. Included, it is confirmed. Not on the chain, with the tip of that same
+acquisition still past the window and an input it spends live there, the wait ends with its window
+closed. Anything else, a look that cannot be made included, ends the wait as undecided.
+A transaction included with its scripts failed has landed in this sense; the read of its output says the
+rest.
 The finite upper bound is validated before its uncapped two-minute margin;
 an unbounded body, or one whose bound could not be resolved, waits the five-minute wall-clock window and
 ends by that bound, never as a closed window: the transaction may still land.
@@ -99,12 +113,61 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
             Right (resolved, deadline, bound) -> do
                 result <-
                     boundedConfirmation runtime tid bound (poll resolved deadline 1)
-                pure $ case result of
-                    Left failure -> Left (ConfirmationWaitFailure failure)
-                    Right outcome -> outcome
+                case result of
+                    Left failure@WaitFailure{waitClosedAt = Just _} ->
+                        afterClosing resolved deadline failure
+                    Left failure -> pure (Left (ConfirmationWaitFailure failure))
+                    Right outcome -> pure outcome
   where
     tid = txIdTx tx
     wanted = TxIn tid (TxIx 0)
+    -- the look has a bound of its own, and every way it can fail leaves the
+    -- end unknown: none of them shows the transaction absent
+    afterClosing resolved deadline closed = do
+        now <- currentPosixMs runtime
+        looked <-
+            boundedConfirmation runtime tid 30 $
+                fmap (Right . Control.Monad.join) $
+                    attemptWindowRead runtime $
+                        readScope
+                            provider
+                            network
+                            (look (tipShowsClosed resolved now deadline))
+        pure $ case fmap (fromRight FoundNeither) looked of
+            Right FoundIncluded -> Right ()
+            Right FoundNotLanded -> Left (ConfirmationWaitFailure closed)
+            Right FoundNeither -> undecided
+            Left _ -> undecided
+      where
+        undecided =
+            Left $
+                ConfirmationWaitFailure
+                    closed
+                        { waitStage = UndecidedConfirmationWait
+                        , waitClosedAt = Nothing
+                        }
+    -- the tip is read in the same acquisition as the input: an input live in
+    -- a view that has gone back before the window's end may still be spent
+    look stillClosed session =
+        inclusion session [tid] >>= \case
+            Right fact
+                | [IncludedAt{}] <- value fact -> pure (Right FoundIncluded)
+                | [NotOnChain] <- value fact ->
+                    tipObservation session >>= \case
+                        Right tip
+                            | stillClosed (value tip) ->
+                                Right <$> liveInput session (spentInputsOf tx)
+                        _ -> pure (Right FoundNeither)
+            _ -> pure (Right FoundNeither)
+    -- one input still live is enough: a landed transaction spent them all
+    liveInput _ [] = pure FoundNeither
+    liveInput session (input : rest) =
+        outputs session (AtTxIn input) >>= \case
+            Right fact
+                | any ((== input) . fst) (value fact) -> pure FoundNotLanded
+                | otherwise -> liveInput session rest
+            Left (MissingOutput _) -> liveInput session rest
+            Left _ -> pure FoundNeither
     poll resolved deadline delay = do
         now <- currentPosixMs runtime
         observed <- readScope provider network $ \session -> do
@@ -119,11 +182,7 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
                         Left failure -> Left (ConfirmationReadFailure failure)
                         Right fact ->
                             Right
-                                ( if windowClosed
-                                    resolved
-                                    now
-                                    deadline
-                                    (toInteger (observedBlockTime (value fact)) * 1000)
+                                ( if tipShowsClosed resolved now deadline (value fact)
                                     then WindowClosed
                                     else WindowOpen
                                 )
@@ -273,6 +332,15 @@ awaitTransaction provider network tx = do
 
 showService :: Services.ServiceFailure -> Text.Text
 showService = Text.pack . show
+
+-- | 'windowClosed' of the chain's time at this tip.
+tipShowsClosed :: Bool -> Integer -> Integer -> TipObservation -> Bool
+tipShowsClosed resolved now deadline tip =
+    windowClosed
+        resolved
+        now
+        deadline
+        (toInteger (observedBlockTime tip) * 1000)
 
 {- | Whether the transaction can no longer be included. Only a window whose end is a resolved upper slot
 can be closed: once the chain has shown a block at or after that slot, no later block can take the

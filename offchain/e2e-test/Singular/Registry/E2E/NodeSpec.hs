@@ -18,20 +18,26 @@ requirements, not public-chain acceptance.
 module Singular.Registry.E2E.NodeSpec (spec, walletSpec) where
 
 import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Api.PParams (ppMaxTxSizeL)
-import Cardano.Ledger.Api.Tx (mkBasicTx, txIdTx)
+import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( feeTxBodyL
     , inputsTxBodyL
     , mkBasicTxBody
     , outputsTxBodyL
+    , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out (mkBasicTxOut, valueTxOutL)
-import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (..))
+import Cardano.Ledger.BaseTypes
+    ( Network (Testnet)
+    , StrictMaybe (..)
+    , TxIx (..)
+    )
 import Cardano.Ledger.Binary (serialize')
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway (ConwayEra)
-import Cardano.Ledger.Core (eraProtVerHigh)
+import Cardano.Ledger.Core (TxOut, eraProtVerHigh)
 import Cardano.Ledger.State (UTxO (..))
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
@@ -54,6 +60,8 @@ import Cardano.Node.Client.N2C.LocalStateQuery
     , withAcquiredLSQ
     )
 import Cardano.Node.Client.N2C.Types (LSQChannel)
+import Cardano.Tx.Ledger (ConwayTx)
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (link, withAsync)
 import Control.Exception (finally, throwIO, try)
 import Control.Monad (forM_, unless)
@@ -67,6 +75,7 @@ import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
+import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((&), (.~), (^.))
 import Ouroboros.Consensus.Cardano.Block
     ( pattern QueryIfCurrentConway
@@ -86,6 +95,9 @@ import Ouroboros.Network.Protocol.Handshake.Type
     ( HandshakeProtocolError (HandshakeError)
     , RefuseReason (Refused)
     )
+import Singular.CLI.Failure (CommandFailure (..))
+import Singular.CLI.Finish (waitEnding)
+import Singular.CLI.Receipt (exitCodeOf)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.E2E.Fixture
     ( keepPrivateValue
@@ -99,6 +111,7 @@ import Singular.Registry.LedgerProvider
     , ReadFailure (..)
     , Session (..)
     , SubmitResult (..)
+    , TipObservation (..)
     )
 import Singular.Registry.Private.Codec (txIdHex)
 import Singular.Registry.Private.Facade (Facade (..))
@@ -111,6 +124,7 @@ import Singular.Registry.SessionEvidence (FactRecord (..))
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (SignedTx, signTx, signedTx)
 import Singular.Registry.TxBuilder.Internal (addrFromKeyHashBytes)
+import Singular.Registry.Wait (WaitFailure)
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -143,6 +157,7 @@ spec = aroundAll withSource $ do
         unsupported
             "keeps a transaction confirmed after acquisition out of that view, while a fresh acquisition sees it"
         unsupported "refuses a view read after its scope as ViewOutOfScope"
+    landedPayments
     describe "Shipping HTTP capabilities on a private development ledger" $ do
         it
             "queries full live parameters and wallet outputs against a separate private connection"
@@ -300,6 +315,92 @@ spec = aroundAll withSource $ do
         pendingWith
             "The public node/socket and atomic-view API is retired. Generic HTTP, funding, confirmation and released-session requirements are stated separately."
 
+{- | The confirmation wait of the commands, on a payment that has landed.
+
+The wait starts only after the chain shows what the case needs, so the order
+of the landing, the spending and the first read is fixed, not raced.
+-}
+landedPayments :: SpecWith Context
+landedPayments = describe "the confirmation of a payment that has landed" $ do
+    it "confirms it while its first output is unspent" $
+        \(_, socket, wallet, caps) ->
+            withPrivateConnection socket $ \oracle -> do
+                (payment, _) <- landedPayment caps oracle wallet
+                (answer, seconds) <- timedConfirm caps payment
+                report "first output unspent" answer seconds
+                either (expectationFailure . show) pure answer
+    it "confirms it after its first output is spent" $
+        \(_, socket, wallet, caps) ->
+            withPrivateConnection socket $ \oracle -> do
+                (payment, landed) <- landedPayment caps oracle wallet
+                let spend = selfPayment wallet [landed]
+                    change = TxIn (txIdTx (signedTx spend)) (TxIx 0)
+                submitOnly caps spend
+                _ <- privateOutputsUntil oracle wallet $ \held ->
+                    change `elem` held && fst landed `notElem` held
+                (answer, seconds) <- timedConfirm caps payment
+                report "first output spent" answer seconds
+                either (expectationFailure . show) pure answer
+
+{- | A payment of the wallet's outputs to itself, valid for sixty seconds of
+slots, submitted and seen on the chain by the independent connection; with its
+first output.
+-}
+landedPayment
+    :: Capabilities NoWitness IO
+    -> LSQChannel
+    -> Wallet
+    -> IO (SignedTx, (TxIn, TxOut ConwayEra))
+landedPayment caps oracle wallet = do
+    (held, now) <- Services.withLatest (capReads caps) $ \session ->
+        (,)
+            <$> Services.outputsAt session (walletAddr wallet)
+            <*> (observedSlot <$> Services.tip session)
+    let upper = now + 600
+        payment =
+            signTx wallet $
+                selfPaymentTx wallet held
+                    & bodyTxL . vldtTxBodyL
+                        .~ ValidityInterval SNothing (SJust upper)
+        created = TxIn (txIdTx (signedTx payment)) (TxIx 0)
+    submitOnly caps payment
+    outputs <- privateOutputsUntil oracle wallet (elem created)
+    case lookup created outputs of
+        Just out -> pure (payment, (created, out))
+        Nothing -> fail "E2E landed payment has no first output"
+
+-- | The wallet's outputs once they satisfy the condition, within a minute.
+privateOutputsUntil
+    :: LSQChannel -> Wallet -> ([TxIn] -> Bool) -> IO Outputs
+privateOutputsUntil oracle wallet done = go (300 :: Int)
+  where
+    go 0 = fail "E2E the chain did not show the awaited outputs in a minute"
+    go n = do
+        held <- privateOutputs oracle (walletAddr wallet)
+        if done (map fst held)
+            then pure held
+            else threadDelay 200_000 >> go (n - 1)
+
+timedConfirm
+    :: Capabilities NoWitness IO
+    -> SignedTx
+    -> IO (Either WaitFailure (), Double)
+timedConfirm caps payment = do
+    started <- getMonotonicTime
+    answer <- try (capConfirm caps (signedTx payment))
+    finished <- getMonotonicTime
+    pure (answer, finished - started)
+
+-- | What a command says of this end of the wait, and how long it took.
+report :: String -> Either WaitFailure () -> Double -> IO ()
+report label answer seconds =
+    putStrLn $
+        label <> ": after " <> show seconds <> " s, " <> case answer of
+            Right () -> "confirmed"
+            Left failure ->
+                let CommandFailure outcome why _ = waitEnding failure
+                in  show (exitCodeOf outcome) <> ": " <> why
+
 withSource :: (Context -> IO ()) -> IO ()
 withSource action = withDevnetSource $ \_ facade wallet caps ->
     action (facadeSettings facade, facadeSocket facade, wallet, caps)
@@ -385,7 +486,11 @@ withFreshWallet action = withSystemTempDirectory "e2e-joiner" $ \directory -> do
 
 -- | Retain the original full-input self-payment and its one-ada fee.
 selfPayment :: Wallet -> Outputs -> SignedTx
-selfPayment wallet held = signTx wallet (mkBasicTx body)
+selfPayment wallet = signTx wallet . selfPaymentTx wallet
+
+-- | The unsigned self-payment.
+selfPaymentTx :: Wallet -> Outputs -> ConwayTx
+selfPaymentTx wallet held = mkBasicTx body
   where
     fee = Coin 1_000_000
     value = foldMap ((^. valueTxOutL) . snd) held

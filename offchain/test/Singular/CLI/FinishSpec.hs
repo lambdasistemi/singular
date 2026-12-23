@@ -506,6 +506,11 @@ waits =
         , "it may still land"
         )
     ,
+        ( "a closed window that left the outcome unknown"
+        , (gaveUp Nothing){waitStage = UndecidedConfirmationWait}
+        , "it may be on the chain"
+        )
+    ,
         ( "a submission without an answer"
         , WaitFailure
             SubmissionWait
@@ -544,6 +549,12 @@ waitSentences =
         , "transaction "
             <> thatTransaction
             <> " was accepted by the node; after 122 s the chain showed neither it nor the end of its validity window, so it may still land: look for it on the chain before running the command again"
+        )
+    ,
+        ( "session-confirmation"
+        , "transaction "
+            <> thatTransaction
+            <> " was accepted by the node and its validity window has closed, but the chain did not show whether a block took it, so it may be on the chain: look for it on the chain before running the command again"
         )
     ,
         ( "submission"

@@ -251,6 +251,13 @@ waitEnding waited =
                 <> " the chain showed neither it nor the end of its validity window, so it may still land: "
                 <> lookFirst
             )
+        (UndecidedConfirmationWait, _) ->
+            ( "session-confirmation"
+            , "transaction "
+                <> identity
+                <> " was accepted by the node and its validity window has closed, but the chain did not show whether a block took it, so it may be on the chain: "
+                <> lookFirst
+            )
         (SubmissionWait, _) ->
             ( "submission"
             , "the node gave no answer for transaction "
