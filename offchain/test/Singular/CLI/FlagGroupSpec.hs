@@ -32,6 +32,7 @@ import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Char8 qualified as BC (pack)
 import Data.Either (isRight)
 import Data.List (nub)
+import Data.Maybe (fromJust)
 import Singular.CLI.Command
     ( CLIError (..)
     , WriteSettings (..)
@@ -53,6 +54,7 @@ import Singular.CLI.Trace
     , TraceRequest (..)
     , TraceSink (..)
     )
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Wallet
     ( Wallet (..)
@@ -266,7 +268,12 @@ validWriteFlags = validProviderFlags <> [("--signing-key", Just "key.skey")]
 
 -- | The node the valid flags above name.
 validProvider :: ProviderSettings
-validProvider = ProviderSettings "https://koios.example" 1 Nothing Nothing
+validProvider =
+    ProviderSettings
+        (fromJust (providerAddress "https://koios.example"))
+        1
+        Nothing
+        Nothing
 
 settings :: Spec
 settings = describe "settings" $ do

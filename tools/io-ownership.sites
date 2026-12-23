@@ -317,9 +317,10 @@ offchain/test/Singular/Registry/ConfirmationWaitSpec.hs bounded modifyIORef' 1
 offchain/test/Singular/Registry/ConfirmationWaitSpec.hs bounded readIORef 2
 offchain/test/Singular/Registry/ConfirmationWaitSpec.hs over IORef 1
 offchain/test/Singular/Registry/ConfirmationWaitSpec.hs over modifyIORef' 1
-offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith modifyIORef' 5
-offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith newIORef 5
-offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith readIORef 8
+offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith modifyIORef' 6
+offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith newIORef 7
+offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith readIORef 10
+offchain/test/Singular/Registry/ConfirmationWaitSpec.hs playWith writeIORef 2
 offchain/test/Singular/Registry/ConfirmationWaitSpec.hs spec newEmptyMVar 7
 offchain/test/Singular/Registry/ConfirmationWaitSpec.hs spec newIORef 2
 offchain/test/Singular/Registry/ConfirmationWaitSpec.hs spec putMVar 4

@@ -19,7 +19,8 @@ import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
-    ( mkBasicTxBody
+    ( inputsTxBodyL
+    , mkBasicTxBody
     , outputsTxBodyL
     , vldtTxBodyL
     )
@@ -61,6 +62,7 @@ import Data.IORef
 import Data.List (sort)
 import Data.Maybe (fromJust, isJust)
 import Data.Sequence.Strict qualified as StrictSeq
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Clock (getMonotonicTime)
@@ -83,6 +85,7 @@ import Singular.Registry.NetworkTime
     , validateNetworkTime
     )
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.StubSession (stubSession)
 import Singular.Registry.Terminal (newCapabilities)
@@ -153,7 +156,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
                                 , deadAfter = Just (deadline + 20000)
                                 , showsAnother = True
                                 }
-                            (boundedBy 400)
+                            (spending source (boundedBy 400))
                     playedOpen played `shouldBe` 0
                     case (closes, playedResult played) of
                         (True, Left (ConfirmationWaitFailure failure)) -> do
@@ -170,6 +173,85 @@ spec = describe "a confirmation waiting for its transaction" $ do
                         other ->
                             expectationFailure
                                 ("another outcome: " <> show (snd other))
+
+    -- the transaction spends one input and its first output is not there. One
+    -- look after the window closed tells what became of it
+    forM_
+        [
+            ( "not included, the tip past the window, its input live: not on the chain"
+            , closedOn
+            , id
+            )
+        ,
+            ( "included, its first output spent: it landed"
+            , landedOn
+            , \c -> c{included = Included, spentInput = InputGone}
+            )
+        ,
+            ( "included with its input still live, its scripts failed: it landed"
+            , landedOn
+            , \c -> c{included = Included}
+            )
+        ,
+            ( "not included, its input gone: not known"
+            , undecidedOn
+            , \c -> c{spentInput = InputGone}
+            )
+        ,
+            ( "the archive holds its body, but it is not included: not on the chain"
+            , closedOn
+            , \c -> c{archived = True}
+            )
+        ,
+            ( "the tip went back before the window's end, its input live: not known"
+            , undecidedOn
+            , \c -> c{lookTip = TipBack}
+            )
+        ,
+            ( "the tip read of the look fails: not known"
+            , undecidedOn
+            , \c -> c{lookTip = TipFails}
+            )
+        ,
+            ( "the inclusion read fails: not known, whatever the input"
+            , undecidedOn
+            , \c -> c{included = InclusionFails}
+            )
+        ,
+            ( "the read of the input fails: not known"
+            , undecidedOn
+            , \c -> c{spentInput = InputFails}
+            )
+        ]
+        $ \(label, ending, scene) ->
+            it ("looks once after the window closed: " <> label) $ do
+                (time, genesisMs) <- devnetTime
+                let upperStart = genesisMs + 40000
+                    deadline = upperStart + 120000
+                    base = upperStart + 5000
+                played <-
+                    play
+                        time
+                        base
+                        ( scene
+                            (chain genesisMs)
+                                { deadAfter = Just (deadline + 20000)
+                                }
+                        )
+                        (spending source (boundedBy 400))
+                playedOpen played `shouldBe` 0
+                playedClock played `shouldSatisfy` (>= deadline)
+                case (ending, playedResult played) of
+                    (Nothing, Right ()) -> pure ()
+                    ( Just (stage, closed)
+                        , Left (ConfirmationWaitFailure failure)
+                        ) -> do
+                            waitStage failure `shouldBe` stage
+                            waitClosedAt failure
+                                `shouldBe` (if closed then Just deadline else Nothing)
+                    other ->
+                        expectationFailure ("another outcome: " <> show other)
+                playedLooks played `shouldBe` 1
 
     it "does not call a window closed whose upper slot could not be read" $
         do
@@ -206,8 +288,13 @@ spec = describe "a confirmation waiting for its transaction" $ do
             (time, genesisMs) <- devnetTime
             let base = genesisMs + 1000
                 deadline = genesisMs + 160000
-            played <- play time base (chain genesisMs) (boundedBy 400)
-            playedBounds played `shouldBe` [30, 169]
+            played <-
+                play
+                    time
+                    base
+                    (chain genesisMs)
+                    (spending source (boundedBy 400))
+            playedBounds played `shouldBe` [30, 169, 30]
             case playedResult played of
                 Left (ConfirmationWaitFailure failure) -> do
                     waitClosedAt failure `shouldBe` Just deadline
@@ -233,6 +320,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
         playedReads played `shouldSatisfy` (> 0)
         playedSessions played `shouldBe` 2
         playedOpen played `shouldBe` 0
+        playedLooks played `shouldBe` 0
 
     -- the sessions counted are the ones the capabilities open and close
     -- themselves. The backend gives a request 20 s to answer, less than the
@@ -375,7 +463,12 @@ shipping url =
 
 -- | The settings of a preprod service at this address.
 preprod :: Text -> ProviderSettings
-preprod url = ProviderSettings (T.unpack url) 1 Nothing Nothing
+preprod url =
+    ProviderSettings
+        (fromJust (providerAddress (T.unpack url)))
+        1
+        Nothing
+        Nothing
 
 -- | The sessions the trace says were acquired, and those it says released.
 sessionsOf :: Capabilities NoWitness IO -> IO ([Text], [Text])
@@ -412,7 +505,27 @@ data Chain = Chain
     -- ^ past this clock the tip read fails, so that no poll runs forever
     , showsAnother :: Bool
     -- ^ whether an answer without the awaited output holds another one
+    , spentInput :: SpentInput
+    -- ^ what a read of the input the transaction spends shows
+    , included :: Included
+    -- ^ what the inclusion read of the transaction's id shows
+    , archived :: Bool
+    -- ^ whether the archive still holds the transaction's body
+    , lookTip :: LookTip
+    -- ^ the tip shown to the acquisition that reads inclusion
     }
+
+data SpentInput = InputLive | InputGone | InputFails
+
+data Included = Included | NotIncluded | InclusionFails
+
+data LookTip = SameTip | TipBack | TipFails
+
+-- | How a wait ends: confirmed, or a stage with whether its window is closed.
+closedOn, landedOn, undecidedOn :: Maybe (WaitStage, Bool)
+closedOn = Just (SessionConfirmationWait, True)
+landedOn = Nothing
+undecidedOn = Just (UndecidedConfirmationWait, False)
 
 chain :: Integer -> Chain
 chain genesisMs =
@@ -422,6 +535,10 @@ chain genesisMs =
         , tipAt = id
         , deadAfter = Nothing
         , showsAnother = False
+        , spentInput = InputLive
+        , included = NotIncluded
+        , archived = False
+        , lookTip = SameTip
         }
 
 data Played = Played
@@ -431,6 +548,8 @@ data Played = Played
     , playedReads :: Int
     , playedSessions :: Int
     , playedOpen :: Int
+    , playedLooks :: Int
+    -- ^ the inclusion reads of the transaction
     }
 
 play :: NetworkTime -> Integer -> Chain -> ConwayTx -> IO Played
@@ -452,44 +571,80 @@ playWith change time origin played tx = do
     reads' <- newIORef (0 :: Int)
     sessions <- newIORef (0 :: Int)
     open <- newIORef (0 :: Int)
+    looks <- newIORef (0 :: Int)
+    -- set by an inclusion read, cleared by the next acquisition
+    looking <- newIORef False
     let visible now = maybe False (now >=) (visibleAt played)
         session =
             stubSession
-                { LP.outputs = \_ -> do
+                { LP.outputs = \query -> do
                     modifyIORef' reads' (+ 1)
                     now <- readIORef clock
                     pure $
                         if
+                            | LP.AtTxIn wanted <- query
+                            , wanted /= first tx -> case spentInput played of
+                                InputLive -> served [(wanted, paid)]
+                                InputGone -> Left (LP.MissingOutput wanted)
+                                InputFails ->
+                                    Left
+                                        (LP.BackendReadFailure "the input read failed")
                             | visible now -> served [(first tx, paid)]
                             | showsAnother played ->
                                 served [(TxIn (txIdTx tx) (TxIx 7), paid)]
                             | otherwise -> Left (LP.MissingOutput (first tx))
                 , LP.tipObservation = do
                     now <- readIORef clock
-                    pure $
-                        if maybe False (now >) (deadAfter played)
-                            then
-                                Left
-                                    (LP.BackendReadFailure "the tip read failed")
-                            else served (tipAtClock now)
+                    inLook <- readIORef looking
+                    let failed =
+                            Left (LP.BackendReadFailure "the tip read failed")
+                        -- the upper slot of 'boundedBy' 400 starts 40 s after
+                        -- the first slot
+                        back = chainGenesisMs played + 39000
+                    pure $ case (inLook, lookTip played) of
+                        (True, TipFails) -> failed
+                        (True, TipBack) -> served (tipOf back)
+                        _
+                            | maybe False (now >) (deadAfter played) -> failed
+                            | otherwise -> served (tipOf (tipAt played now))
                 , LP.networkTime = pure (served time)
+                , LP.inclusion = \asked -> do
+                    modifyIORef' looks (+ 1)
+                    writeIORef looking True
+                    pure $ case included played of
+                        Included ->
+                            served
+                                (map (const (LP.IncludedAt LP.Genesis 1)) asked)
+                        NotIncluded -> served (map (const LP.NotOnChain) asked)
+                        InclusionFails ->
+                            Left
+                                (LP.BackendReadFailure "the inclusion read failed")
+                , LP.transactions =
+                    pure
+                        . Right
+                        . fmap
+                            ( \identity ->
+                                if archived played
+                                    then held tx
+                                    else LP.NotHeldByArchive identity
+                            )
                 }
+        held body =
+            LP.HeldByArchive
+                (LP.ArchivedTransaction (txIdTx body) "" body True)
         served answer = Right (Evidenced answer Nothing)
-        tipAtClock now =
+        tipOf at =
             LP.TipObservation
-                ( SlotNo
-                    ( fromInteger
-                        ((tipAt played now - chainGenesisMs played) `div` 100)
-                    )
-                )
+                (SlotNo (fromInteger ((at - chainGenesisMs played) `div` 100)))
                 (BS.replicate 32 0)
                 1
-                (fromInteger (tipAt played now `div` 1000))
+                (fromInteger (at `div` 1000))
         provider =
             LP.LedgerProvider
                 { LP.acquire = \_ action -> do
                     modifyIORef' sessions (+ 1)
                     modifyIORef' open (+ 1)
+                    writeIORef looking False
                     answer <- action session
                     modifyIORef' open (subtract 1)
                     pure (Right answer)
@@ -511,6 +666,7 @@ playWith change time origin played tx = do
         <*> readIORef reads'
         <*> readIORef sessions
         <*> readIORef open
+        <*> readIORef looks
 
 -- | The bound of a wait on the played clock, as the IO runtime states it.
 bounded
@@ -568,6 +724,15 @@ boundedBy upper =
     unbounded
         & bodyTxL . vldtTxBodyL
             .~ ValidityInterval SNothing (SJust (SlotNo (fromIntegral upper)))
+
+-- | The output a transaction under test spends.
+source :: TxIn
+source = TxIn (txIdTx unbounded) (TxIx 1)
+
+-- | The transaction, spending this output.
+spending :: TxIn -> ConwayTx -> ConwayTx
+spending input tx =
+    tx & bodyTxL . inputsTxBodyL .~ Set.singleton input
 
 first :: ConwayTx -> TxIn
 first tx

@@ -132,6 +132,7 @@ import Singular.Registry.Config.Application
     )
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.PlainJson (PayloadSchema)
+import Singular.Registry.ProviderAddress (shownWord)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.StateToken (parseStateToken)
 import Text.Read (readMaybe)
@@ -199,7 +200,8 @@ data HoldingArgs = HoldingArgs
 
 -- | Why an open-datum command line was refused before anything ran.
 data CLIError
-    = UnknownCommand [String]
+    = -- | the words, each as 'shownWord' repeats it
+      UnknownCommand [String]
     | RemovedSetting String
     | MissingFlag String
     | BadValue String String
@@ -338,7 +340,7 @@ commandFrom environment (Raw ws allFlags) = do
                             >> ( OpenRegistrationCleanup
                                     <$> (registryFlags flags >>= pendingArgs environment)
                                )
-                    _ -> Left (UnknownCommand ws)
+                    _ -> Left (UnknownCommand (map shownWord ws))
   where
     -- The registry named by its address gives the flags its state token and its
     -- network, so the rest of the reading is the one it always was.

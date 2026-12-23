@@ -90,6 +90,7 @@ import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence (SessionId (..))
 import Singular.Registry.Ledger (ConwayEra, Root (..), TxIn, TxOut)
 import Singular.Registry.LedgerProvider qualified as LP
+import Singular.Registry.ProviderAddress (shownAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.StateToken (parseStateToken)
 import Singular.Registry.Trace
@@ -226,7 +227,7 @@ runReader command env args present = do
                   , "answer" .= inspectionAnswer result
                   , "registry" .= address
                   , "keyHex" .= hex (R.readerKey request)
-                  , "provider" .= providerUrl (readerProvider args)
+                  , "provider" .= shownAddress (providerUrl (readerProvider args))
                   ]
                     <> inspectionFields result
                     <> measured
@@ -238,7 +239,8 @@ runReader command env args present = do
             mapM_
                 (putStrLn . T.unpack)
                 ( [ inspectionAnswer result
-                  , "Provider: " <> T.pack (providerUrl (readerProvider args))
+                  , "Provider: "
+                        <> T.pack (shownAddress (providerUrl (readerProvider args)))
                   ]
                     <> inspectionLines result
                     <> if readerQueryWork args then workLines work else []

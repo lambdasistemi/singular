@@ -46,6 +46,7 @@ import Singular.Registry.PlainJsonSpec qualified (spec)
 import Singular.Registry.Private.ArchiveSpec qualified (spec)
 import Singular.Registry.Private.FacadeRowsSpec qualified (spec)
 import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
+import Singular.Registry.ProviderAddressSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
@@ -137,6 +138,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Registry.StateIdentity" [Provider])
         Singular.Registry.StateIdentitySpec.spec
+    describe
+        (tagged "Singular.Registry.ProviderAddress" [Provider])
+        Singular.Registry.ProviderAddressSpec.spec
     describe
         (tagged "Singular.Registry.LocknessKoios" [Provider])
         Singular.Registry.LocknessKoiosSpec.spec

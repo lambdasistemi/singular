@@ -63,6 +63,7 @@ import Singular.CLI.Sources (Sources (sourceEnvironment))
 import Singular.CLI.State (Host, neutralHost)
 import Singular.CLI.Trace (TraceRequest)
 import Singular.Registry.Application (Application, neutralApplication)
+import Singular.Registry.ProviderAddress (shownWord)
 
 -- | What one application command does, over the provider environment the front door composed.
 type AppRun = Env -> IO ExitCode
@@ -357,7 +358,7 @@ readPackaged packaged binary sources =
             (Nothing, []) -> Right Nothing
             (Just _, [w]) -> Right (Just w)
             (Just (meta, _), []) -> Left (MissingFlag meta)
-            _ -> Left (UnknownCommand (path <> rest))
+            _ -> Left (UnknownCommand (map shownWord (path <> rest)))
         let own = [flag | flag@(name, _) <- flags, name /= "--config"]
         mapM_
             ( \(name, _) ->

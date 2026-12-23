@@ -65,6 +65,11 @@ import OptEnvConf.Capability (allCapabilities)
 import OptEnvConf.EnvMap qualified as EnvMap
 import OptEnvConf.Error (renderErrors)
 import OptEnvConf.Run (runParserOn)
+import Singular.Registry.ProviderAddress
+    ( addressAsGiven
+    , notAnAddress
+    , providerAddress
+    )
 import System.Directory (doesFileExist)
 import System.Environment
     ( getEnvironment
@@ -202,8 +207,10 @@ sharedEnvironment program environment flags signs = do
                     (EnvMap.parse environment)
                     Nothing
             pure $ case resolved of
-                Right (provider, signer) ->
-                    Right (maybe [] said provider <> maybe [] saidSigner signer)
+                Right (provider, signer) -> do
+                    shared <- traverse said provider
+                    Right
+                        (concat shared <> maybe [] saidSigner signer)
                 Left errors ->
                     Left
                         ( T.unpack
@@ -232,10 +239,20 @@ sharedEnvironment program environment flags signs = do
                        | Just bytes <- [chosenVariable choice]
                        ]
         SignerKeyFile path -> [("CWT_SIGNING_KEY", path)]
-    said settings =
-        catMaybes
-            [ Just ("CWT_KOIOS_URL", koiosUrl settings)
-            , Just ("CWT_NETWORK_MAGIC", show (koiosMagic settings))
-            , (,) "CWT_KOIOS_TOKEN_FILE" <$> koiosTokenFile settings
-            , (,) "CWT_NETWORK_TIME" <$> koiosNetworkTime settings
-            ]
+    -- the address is checked here, where it can still be said which
+    -- setting gave it
+    said settings = case providerAddress (koiosUrl settings) of
+        Nothing -> Left (urlSetting <> " " <> notAnAddress)
+        Just address ->
+            Right $
+                catMaybes
+                    [ Just ("CWT_KOIOS_URL", addressAsGiven address)
+                    , Just ("CWT_NETWORK_MAGIC", show (koiosMagic settings))
+                    , (,) "CWT_KOIOS_TOKEN_FILE" <$> koiosTokenFile settings
+                    , (,) "CWT_NETWORK_TIME" <$> koiosNetworkTime settings
+                    ]
+    urlSetting
+        | "--koios-url" `elem` map fst flags = "--koios-url"
+        | maybe False (not . null) (lookup "CWT_KOIOS_URL" environment) =
+            "CWT_KOIOS_URL"
+        | otherwise = "koios-url in the wallet configuration file"

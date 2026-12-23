@@ -56,10 +56,10 @@ import Data.List
     , nub
     , partition
     , sort
-    , stripPrefix
     )
 import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text qualified as T
+import Singular.Registry.ProviderAddress (shownWord)
 import System.Directory (doesFileExist)
 import System.IO.Error
     ( ioeGetErrorString
@@ -250,10 +250,10 @@ readConfig program path = do
                         <> ioeGetErrorString e
                     )
         Right content -> case eitherDecode content of
-            Left why -> Left ("the config file " <> path <> " is not JSON: " <> clean why)
+            -- the parser's own reason quotes the file, which may hold
+            -- what must not be repeated
+            Left _ -> Left ("the config file " <> path <> " is not JSON")
             Right value -> configFromValue program path value
-  where
-    clean why = fromMaybe why (stripPrefix "Error in $: " why)
 
 {- | A file's settings: one JSON object whose keys are setting names without
 their dashes and whose values are text or numbers. A key the file may not
@@ -331,7 +331,7 @@ configFromValue program path = \case
         _ -> Left (here (show name <> " must be text or a number"))
     unknown name =
         "has no setting "
-            <> show name
+            <> show (shownWord name)
             <> case nearestCommand keys name of
                 Just near -> "; did you mean " <> show near <> "?"
                 Nothing

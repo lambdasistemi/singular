@@ -40,16 +40,20 @@ import Data.ByteString qualified as BS
     )
 import Data.ByteString.Char8 qualified as BC (intercalate, pack)
 import Data.ByteString.Lazy.Char8 qualified as LBC (unpack)
+import Data.Either (isLeft)
 import Data.Foldable (toList)
-import Data.List (nub, sort)
+import Data.Function (on)
+import Data.List (isInfixOf, nub, nubBy, sort)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text qualified as T (unpack)
 import Singular.Application.OpenDatum.Command
     ( CLIError
     , OpenDatumCommand (..)
+    , parseOpenDatumCommand
     , parseOpenDatumInvocation
     , renderCLIError
     )
+import Singular.CLI.Options (Accepted (..), readLine)
 import Singular.CLI.Trace (TraceRequest)
 import Singular.Registry.TxBuilder.Internal
     ( addrFromKeyHashBytes
@@ -135,12 +139,176 @@ spec = describe "the command lines in use" $ do
         length entries `shouldSatisfy` (> 1500)
         length [() | e <- entries, "refused" `isPrefix` expectedResult e]
             `shouldSatisfy` (> 500)
+    it "show no part of a provider address placed anywhere in them" $ do
+        entries <- readCorpus corpusFile
+        let leaks =
+                [ (accepted, name, unwords line)
+                | entry <- acceptedShapes entries
+                , address <- markedAddresses
+                , (name, line) <- placed address (entryArgs entry)
+                , (accepted, shown) <- shownResults entry line
+                , any (`isInfixOf` shown) marks
+                ]
+        -- no refusal repeats a part of it, wherever it stood
+        take 8 [line | (False, _, line) <- leaks] `shouldBe` []
+        -- an accepted command keeps what was typed as the value of another
+        -- setting, as that setting, and nothing else
+        sort (nub [name | (True, name, _) <- leaks])
+            `shouldBe` sort keptAsTyped
+    it "show the value of the address flag only when it is an address" $ do
+        entries <- readCorpus corpusFile
+        let given =
+                [ (entry, line)
+                | entry <- acceptedShapes entries
+                , value <- unreadValues
+                , line <- asAddressValue value (entryArgs entry)
+                ]
+        -- every line has a flat reading to show
+        take 8 [unwords line | (_, line) <- given, isLeft (flatReading line)]
+            `shouldBe` []
+        take
+            8
+            [ unwords line
+            | (entry, line) <- given
+            , shown <-
+                show (flatReading line)
+                    : map snd (shownResults entry line)
+            , any (`isInfixOf` shown) marks
+            ]
+            `shouldBe` []
   where
     isPrefix p s = take (length p) s == p
+    -- the line read flat, its own flags taken as what they are followed by
+    flatReading line =
+        let valuedHere =
+                nub $
+                    "--koios-url"
+                        : [ takeWhile (/= '=') flag
+                          | (flag@('-' : '-' : _), next) <- zip line (drop 1 line)
+                          , take 2 next /= "--" || '=' `elem` flag
+                          ]
+            switches =
+                [ flag
+                | flag@('-' : '-' : _) <- line
+                , takeWhile (/= '=') flag `notElem` valuedHere
+                ]
+        in  readLine (Accepted valuedHere [] switches) line
     acceptedKind entry = case parseEntry entry of
         Right (OpenHelp{}, _) -> Just "OpenHelp"
         Right (command, _) -> Just (takeWhile (/= ' ') (show command))
         Left _ -> Nothing
+    shownResults entry line =
+        [ readResult (parseOpenDatumInvocation (entryEnv entry) line)
+        , readResult (parseOpenDatumCommand line)
+        ]
+    readResult result =
+        ( either (const False) (const True) result
+        , show result <> either renderCLIError (const "") result
+        )
+
+{- | Values of the address setting that are no address, with a mark in each part
+that could be a secret.
+-}
+unreadValues :: [String]
+unreadValues =
+    [ "host.invalid/api?t=TOKENMARK#FRAGMARK"
+    , "USERMARK:PASSMARK.host.invalid"
+    , "TOKENMARK"
+    ]
+
+{- | The line with a value given to the address setting: after it, before it,
+and in place of the value it holds, in both spellings.
+-}
+asAddressValue :: String -> [String] -> [[String]]
+asAddressValue value line =
+    concat
+        [ [line <> spelling, spelling <> line]
+            <> [ front <> spelling <> drop (width flag) rest
+               | i <- [0 .. length line - 1]
+               , (front, rest@(flag : _)) <- [splitAt i line]
+               , takeWhile (/= '=') flag == "--koios-url"
+               ]
+        | spelling <-
+            [["--koios-url", value], ["--koios-url=" <> value]]
+        ]
+  where
+    width flag = if '=' `elem` flag then 1 else 2
+
+{- | The paths and the file operand an accepted command holds as they were
+typed.
+-}
+keptAsTyped :: [String]
+keptAsTyped =
+    [ "--blueprint"
+    , "--bundle"
+    , "--koios-token-file"
+    , "--network-time"
+    , "--payload"
+    , "--receipt"
+    , "--signing-key"
+    , "--state-dir"
+    , "--trace-to"
+    ]
+
+{- | The accepted lines, one for each arrangement of command words and flags:
+the values they were recorded with do not matter to where a word is placed.
+-}
+acceptedShapes :: [Entry] -> [Entry]
+acceptedShapes entries =
+    nubBy
+        ((==) `on` shape)
+        [e | e <- entries, take 8 (expectedResult e) == "accepted"]
+  where
+    shape e = (map fst (entryEnv e), dropValues (entryArgs e))
+    dropValues = \case
+        flag@('-' : '-' : _) : rest
+            | '=' `elem` flag ->
+                takeWhile (/= '=') flag : dropValues rest
+            | value : others <- rest
+            , take 2 value /= "--" ->
+                flag : dropValues others
+        word : rest -> word : dropValues rest
+        [] -> []
+
+{- | Provider addresses with a mark in their secret parts: one that reads as
+an address, and two that do not, one of them with a single slash.
+-}
+markedAddresses :: [String]
+markedAddresses =
+    [ "http://USERMARK:PASSMARK@host.invalid/api?t=TOKENMARK#FRAGMARK"
+    , "htp//USERMARK:PASSMARK@host?t=TOKENMARK#FRAGMARK"
+    , "HTTPS:/host.invalid?token=TOKENMARK#FRAGMARK"
+    ]
+
+marks :: [String]
+marks = ["USERMARK", "PASSMARK", "TOKENMARK", "FRAGMARK"]
+
+{- | Every way of placing @word@ in a command line: before each word and at
+the end, in place of each word, written as a flag, and joined to the word it
+replaces. Each is named by the setting it was given as: the flag in front of
+it, or the flag it is written with, or none.
+-}
+placed :: String -> [String] -> [(String, [String])]
+placed word line =
+    [ (setting front put, front <> (put : rest))
+    | i <- [0 .. length line]
+    , let (front, back) = splitAt i line
+    , (put, rest) <-
+        [(word, back), ("--" <> word, back)]
+            <> [ choice
+               | old : others <- [back]
+               , choice <- [(word, others), (old <> "=" <> word, others)]
+               ]
+    ]
+  where
+    setting front put
+        | flag@('-' : '-' : _) : _ <- reverse front
+        , '=' `notElem` flag =
+            flag
+        | take 2 put == "--"
+        , (flag, '=' : _) <- break (== '=') put =
+            flag
+        | otherwise = "operand"
 
 -- | One recorded command line.
 data Entry = Entry

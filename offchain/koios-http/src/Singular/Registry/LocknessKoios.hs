@@ -32,6 +32,10 @@ import Singular.Registry.LedgerProvider
     , Session (..)
     )
 import Singular.Registry.NetworkTime (validateNetworkTime)
+import Singular.Registry.ProviderAddress
+    ( addressAsGiven
+    , shownAddress
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.ServiceEvidence (ServiceEvent (..))
 import Singular.Registry.TimeSource
@@ -53,13 +57,20 @@ locknessKoios settings = do
     config =
         ( defaultConfig
             (O.Network (fromIntegral (providerMagic settings)))
-            (Text.pack (providerUrl settings))
+            (Text.pack (addressAsGiven address))
         )
             { configTokenFile = providerTokenFile settings
             }
-    -- the refusal of a token file names the file: its path is kept out of
-    -- everything the command writes
-    unnamed reason = case providerTokenFile settings of
+    address = providerUrl settings
+    -- the library's refusals may name the address or the token file: neither
+    -- the address's secret parts nor the file's path reach what the command
+    -- writes
+    unnamed = unnamedToken . unnamedAddress
+    unnamedAddress =
+        Text.replace
+            (Text.pack (addressAsGiven address))
+            (Text.pack (shownAddress address))
+    unnamedToken reason = case providerTokenFile settings of
         -- an empty path names nothing, and 'Text.replace' raises on one
         Just path@(_ : _) ->
             Text.replace (Text.pack path) "(not shown)" reason

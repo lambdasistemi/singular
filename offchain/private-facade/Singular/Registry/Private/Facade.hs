@@ -182,6 +182,7 @@ import Singular.Registry.Private.Codec qualified as Codec
 import Singular.Registry.Private.EpochParameters (epochParameters)
 import Singular.Registry.Private.Source
 import Singular.Registry.Private.TimePublication (publishTime)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Signing (signTxWithKey, signedTx)
 import Singular.Registry.Wait (tryOutcome)
@@ -469,12 +470,19 @@ withFacadeSession start funding socket observer previous action = do
                         -- the source of the enacted chain replaces the one of the chain before the transition
                         void (publishTime timeRoot (seedGenesis seed) (timeFactsOf enacted))
                         withinStartup (awaitArchive server (sourcePoint enacted))
-                    result <- testWithApplication (pure (application server)) $ \port ->
+                    result <- testWithApplication (pure (application server)) $ \port -> do
+                        address <-
+                            maybe
+                                (fail "the facade's own address is not readable")
+                                pure
+                                ( providerAddress
+                                    ("http://127.0.0.1:" <> show port <> "/api/v1")
+                                )
                         action
                             Facade
                                 { facadeSettings =
                                     ProviderSettings
-                                        ("http://127.0.0.1:" <> show port <> "/api/v1")
+                                        address
                                         42
                                         Nothing
                                         (Just (timeRoot </> "current"))

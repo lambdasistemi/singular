@@ -69,6 +69,15 @@ For the releases after 0.13.1, a DEB or an RPM installs all three commands into
 your package manager removes them again. An AppImage holds one command as one
 file you run where it lies.
 
+**If your computer has Nix, do not install the DEB or the RPM.** They put their
+files under `/nix/store` and carry builds of common libraries from nixpkgs, so a
+program in your Nix is likely to use some of the same files. Removing the package
+then deletes those files, and that program no longer starts. Nix's garbage
+collection also deletes the files of the installed DEB or RPM, while your package
+manager still lists `singular` as installed. Use the tarball of
+[Install on Linux](#install-on-linux) instead. Seen with 3.2.0; every release with
+these packages puts its files there.
+
 ```sh
 version=X.Y.Z
 base="https://github.com/lambdasistemi/singular/releases/download/v${version}"
@@ -85,7 +94,7 @@ On Fedora and its relatives the RPM goes in the same way, with
 run as `./singular-${version}-x86_64-linux.AppImage --version`; it needs FUSE and
 user namespaces, which desktop distributions allow. The packages put their files
 under `/nix/store` and the commands in `/usr/bin`; they do not need Nix and do not
-install it.
+install it. Removing the RPM leaves empty folders under `/nix`.
 
 ## Install on Linux
 

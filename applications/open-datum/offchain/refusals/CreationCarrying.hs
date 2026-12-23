@@ -59,6 +59,10 @@ import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider (SubmitResult (..))
+import Singular.Registry.ProviderAddress
+    ( notAnAddress
+    , providerAddress
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
@@ -92,6 +96,11 @@ run out flags = do
     unless
         (magic == 42)
         (die "creation measurement requires the development network")
+    address <-
+        maybe
+            (die ("--koios-url " <> notAnAddress))
+            pure
+            (providerAddress url)
     wallet <- loadWallet magic key
     blueprint <- loadBlueprint blueprintFile >>= either die pure
     state <- either die pure (stateScriptFromBlueprint blueprint)
@@ -100,7 +109,7 @@ run out flags = do
             die
             pure
             (requestScriptFromBlueprint blueprint (hashScript state))
-    let settings = ProviderSettings url magic Nothing (Just timeDirectory)
+    let settings = ProviderSettings address magic Nothing (Just timeDirectory)
     withReads nullTracer nullTracer settings $ \caps -> do
         publications <- publishMissing caps wallet [state, application]
         forms <- forM choices $ \(name, attachState, attachApplication, carryOutputs) ->

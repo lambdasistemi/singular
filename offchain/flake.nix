@@ -471,7 +471,7 @@
           inherit (components.exes) wallet-docs;
           singular-test-harness = harnessComponents.exes.singular;
           # #326 R4: a SignedTx is constructible only through signTx.
-          inherit (haskellChecks) signed-tx-control;
+          inherit (haskellChecks) signed-tx-control provider-address-sealed;
           inherit (haskellChecks) network-data-packaged-lookup registry-core-without-backend;
           singular-ledger-provider-standalone =
             interfaceProject.project.hsPkgs.singular-ledger-provider.components.library;

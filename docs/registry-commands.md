@@ -349,6 +349,21 @@ journalled under the application and the wallet, because the name of the
 registry it makes is known only once its seed is chosen; the other commands are
 journalled under the registry.
 
+A write signed with a key file confirms a transaction by seeing its first
+output. When the transaction's validity window closes without it, the command
+looks once more, for the transaction by its id and for the inputs it spends:
+
+| what the chain shows | how the confirmation ends |
+|---|---|
+| the transaction is on the chain | it landed, even if its first output has since been spent |
+| it is not, the chain is still past the window, and an input it spends is unspent | status 13: it is not on the chain and nothing was spent by it, so run the command again |
+| anything else, a failed read or a chain that went back included | status 13: it may be on the chain, so look for it before running the command again |
+
+A transaction that landed and whose first output has been spent is confirmed,
+and a step that then reads that output back stops the command with status 15,
+saying the output is not live. A vault-signed write does not end this way: it
+has its own endings, linked above.
+
 `--state-dir` names the root of the journals, and the default is the per-user
 state directory. [Recovering a registry command](cli-recovery.md) shows each of
 these interruptions on a development network.

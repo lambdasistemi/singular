@@ -84,6 +84,7 @@ import Singular.Registry.LedgerProvider
     , Session (..)
     , TipObservation (..)
     )
+import Singular.Registry.ProviderAddress (shownAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as SessionIO
 
@@ -119,7 +120,7 @@ bundleCheck program env settings bundlePath receiptPath =
                         | otherwise ->
                             refused
                                 ( "the provider at "
-                                    <> providerUrl settings
+                                    <> shownAddress (providerUrl settings)
                                     <> " could not be read: "
                                     <> show failure
                                 )

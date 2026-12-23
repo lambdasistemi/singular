@@ -158,6 +158,11 @@ import Singular.Registry.LedgerProvider
     )
 import Singular.Registry.LocalEvaluation (evaluationInputs)
 import Singular.Registry.PlainJson (PayloadSchema (PlainSchema))
+import Singular.Registry.ProviderAddress
+    ( notAnAddress
+    , providerAddress
+    , shownWord
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
@@ -309,9 +314,14 @@ withEnv flags action = do
     tokenText <- need "--state-token"
     magic <-
         maybe
-            (die ("--network-magic is not a number: " <> magicText))
+            (die ("--network-magic is not a number: " <> shownWord magicText))
             pure
             (readMaybe magicText)
+    address <-
+        maybe
+            (die ("--koios-url " <> notAnAddress))
+            pure
+            (providerAddress url)
     wallet <- loadWallet magic keyPath
     blueprint <- loadBlueprint blueprintPath >>= either die pure
     stateScript <- either die pure (stateScriptFromBlueprint blueprint)
@@ -322,7 +332,7 @@ withEnv flags action = do
             (requestScriptFromBlueprint blueprint (hashScript stateScript))
     token <-
         either (die . T.unpack) pure (parseStateToken (T.pack tokenText))
-    let settings = ProviderSettings url magic Nothing (Just timeDir)
+    let settings = ProviderSettings address magic Nothing (Just timeDir)
         env caps =
             Env
                 { envCaps = caps

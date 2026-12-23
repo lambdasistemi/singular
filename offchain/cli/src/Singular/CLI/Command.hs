@@ -130,6 +130,7 @@ import Singular.CLI.WalletMount
     )
 import Singular.Registry.Deployment (parseOutRef)
 import Singular.Registry.LedgerProvider (Asset)
+import Singular.Registry.ProviderAddress (shownWord)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 
 -- | A registry key: the bytes the leaf and the active token are named by.
@@ -249,7 +250,8 @@ data Command
 
 -- | Why a command line was refused before anything ran.
 data CLIError
-    = UnknownCommand [String]
+    = -- | the words, each as 'shownWord' repeats it
+      UnknownCommand [String]
     | RemovedSetting String
     | MissingFlag String
     | BadValue String String
@@ -351,7 +353,7 @@ commandOver program environment (Raw ws allFlags) = do
                             ["registry", "create"] ->
                                 refuseOutside "registry create" stateCreateAllowed flags
                                     >> (StateCreate <$> stateCreateArgs flags)
-                            _ -> Left (UnknownCommand ws)
+                            _ -> Left (UnknownCommand (map shownWord ws))
   where
     refuseReadSwitches words' flags =
         unless (words' == ["registry", "inspect"]) $
@@ -597,7 +599,10 @@ renderCLIErrorFor program = \case
             name
                 <> " was removed: the network and the Koios provider come from the wallet settings, as --koios-url, --koios-token-file, --network-magic and --network-time, or CWT_KOIOS_URL, CWT_KOIOS_TOKEN_FILE, CWT_NETWORK_MAGIC and CWT_NETWORK_TIME, or the wallet configuration file"
     UnknownCommand ws ->
-        "not a command " <> program <> " supports: " <> unwords ws
+        "not a command "
+            <> program
+            <> " supports: "
+            <> unwords ws
     MissingFlag name -> "missing " <> name
     BadValue name why -> name <> " " <> why
     KeyRefused KeyEmpty ->
@@ -703,7 +708,7 @@ readLineFor binary line =
   where
     program = binaryProgram binary
     refused refusal = case (refusal, unknownCommand) of
-        (UnknownFlag _, Just word) -> UnknownCommand [word]
+        (UnknownFlag _, Just word) -> UnknownCommand [shownWord word]
         _ -> refusalAs RemovedSetting BadValue (programName program) refusal
     -- a flag the program does not read, on a line whose first word is no
     -- command of it, is a line for a command it does not have: it is

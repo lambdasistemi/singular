@@ -14,7 +14,9 @@ import Data.ByteString qualified as BS (writeFile)
 import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Char8 qualified as BC (replicate)
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.Maybe (fromJust)
 import Data.Text qualified as T (unpack)
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Terminal (withWritesObserved)
 import Singular.Registry.Wallet (loadWallet)
@@ -41,7 +43,12 @@ spec = do
             set <-
                 loadFixtureSet "test/fixtures/exchanges/preprod" >>= requireRight
             Fake.withFakeService (Fake.replayFixtures set) $ \url _ -> do
-                let settings = ProviderSettings (T.unpack url) 1 Nothing Nothing
+                let settings =
+                        ProviderSettings
+                            (fromJust (providerAddress (T.unpack url)))
+                            1
+                            Nothing
+                            Nothing
                 ran <- newIORef False
                 _ <-
                     try @SomeException

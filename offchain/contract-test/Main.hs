@@ -26,6 +26,10 @@ import Singular.Registry.ContractNode
     , providerHarness
     )
 import Singular.Registry.ContractSuite (contractSuite)
+import Singular.Registry.ProviderAddress
+    ( notAnAddress
+    , providerAddress
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 
 main :: IO ()
@@ -68,10 +72,15 @@ external args
                         (readMaybe number :: Maybe Word32)
                 if any null [url, timeSource, key, socket]
                     then Left "external settings cannot be empty"
-                    else
+                    else do
+                        address <-
+                            maybe
+                                (Left ("--provider-url " <> notAnAddress))
+                                Right
+                                (providerAddress url)
                         Right . Just $
                             Outside
-                                (ProviderSettings url magic Nothing (Just timeSource))
+                                (ProviderSettings address magic Nothing (Just timeSource))
                                 socket
                                 key
             _ ->

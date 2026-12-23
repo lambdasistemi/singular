@@ -27,7 +27,7 @@ module Singular.Registry.ContractTableSpec (spec) where
 
 import Cardano.Ledger.Core (hashScript)
 import Control.Exception (bracket_)
-import Control.Monad (forM_)
+import Control.Monad (forM_, unless)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types qualified as AesonTypes
 import Data.ByteString (ByteString)
@@ -363,7 +363,11 @@ releaseRows = describe "the release history" $ do
             published <- publishedReleases
             withPackaged $ \table -> do
                 let listed = listedReleases table
-                staleReleases packageTag published listed `shouldBe` []
+                let stale = staleReleases packageTag published listed
+                unless (null stale) . expectationFailure $
+                    "no row of the packaged table names "
+                        <> unwords (map T.unpack stale)
+                        <> ": record each with nix run .#record-release -- <tag>"
                 [r | r <- listed, length (filter (== r) listed) /= 1] `shouldBe` []
     it "holds every release the packaged table names" $ do
         published <- publishedReleases

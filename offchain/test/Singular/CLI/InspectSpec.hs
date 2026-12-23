@@ -83,6 +83,7 @@ import Data.IORef
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromJust)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -131,6 +132,7 @@ import Singular.Registry.LedgerProvider qualified as LP
 import Singular.Registry.LocknessKoios (locknessKoios)
 import Singular.Registry.NetworkTimeSpec (loadNetworkFixture)
 import Singular.Registry.Private.Codec qualified as Codec
+import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionEvidence (FactRecord (..))
 import Singular.Registry.StubSession (stubSession)
@@ -388,7 +390,12 @@ spec = describe "inspect a registry key without a signer" $ do
                 withFakeService scene $ \url _ -> do
                     backend <-
                         locknessKoios
-                            (ProviderSettings (T.unpack url) 42 Nothing Nothing)
+                            ( ProviderSettings
+                                (fromJust (providerAddress (T.unpack url)))
+                                42
+                                Nothing
+                                Nothing
+                            )
                     (served, submitter) <- either (fail . T.unpack) pure backend
                     let adapted =
                             locknessLedgerProvider

@@ -290,6 +290,7 @@ import Singular.Registry.ChainedView
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence qualified as Cage
 import Singular.Registry.LedgerProvider qualified as Cage
+import Singular.Registry.ProviderAddress (shownAddress)
 import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionIO qualified as Cage
 import Singular.Registry.Signing (signTx, signedTx)
@@ -363,7 +364,7 @@ writesWithEvidence backend reading settings body = do
                     failWithFields
                         NodeUnavailable
                         ( "the provider at "
-                            <> providerUrl settings
+                            <> shownAddress (providerUrl settings)
                             <> " could not be used: "
                             <> show failure
                         )
@@ -506,7 +507,7 @@ withSession
 withSession env dir command ws body = do
     let settings = writeProvider ws
         magic = providerMagic settings
-        url = providerUrl settings
+        url = shownAddress (providerUrl settings)
     (callerAddr, walletOpt, stagedOpt) <-
         signerWallet dir magic (writeSigner ws)
     connected <- newIORef False
