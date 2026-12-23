@@ -23,6 +23,10 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry writeIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundNetworkSpec.hs recording IORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundNetworkSpec.hs recording writeIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundNetworkSpec.hs theBookingOfAProgram newIORef 2
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundNetworkSpec.hs theBookingOfAProgram readIORef 6
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RegistryStateTokenSpec.hs resolveOn newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RegistryStateTokenSpec.hs resolveOn readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RegistryStateTokenSpec.hs searchOn newIORef 1
@@ -279,6 +283,16 @@ offchain/test/Singular/CLI/PackagedSpec.hs postCommand modifyIORef' 1
 offchain/test/Singular/CLI/PackagedSpec.hs refusalsNameTheProgram newIORef 2
 offchain/test/Singular/CLI/PackagedSpec.hs singularCommandsUnderTheApplication newIORef 3
 offchain/test/Singular/CLI/PackagedSpec.hs singularCommandsUnderTheApplication readIORef 1
+offchain/test/Singular/CLI/ResumeService.hs withDeploymentService atomicModifyIORef' 1
+offchain/test/Singular/CLI/ResumeService.hs withDeploymentService newIORef 1
+offchain/test/Singular/CLI/ResumeService.hs withDeploymentService readIORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs envReaching IORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs reaching IORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs reaching writeIORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs theBundleCheck newIORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs theBundleCheck readIORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs theWriteOfAProgram newIORef 1
+offchain/test/Singular/CLI/SignerNetworkSpec.hs theWriteOfAProgram readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs readIORef 2
@@ -302,6 +316,9 @@ offchain/test/Singular/CLI/StateCommandSpec.hs stagedRefusalRows readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs startedOver modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs startedOver newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs startedOver readIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough readIORef 1
 offchain/test/Singular/Registry/ChainedViewSpec.hs spec modifyIORef' 1
 offchain/test/Singular/Registry/ChainedViewSpec.hs spec newIORef 1
 offchain/test/Singular/Registry/ChainedViewSpec.hs spec readIORef 2
