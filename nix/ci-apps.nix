@@ -5,6 +5,7 @@
   offchain,
   onchain,
   system,
+  applicationBlueprint,
 }:
 let
   # The pinned Aiken the onchain flake's shell carries, so formatting
@@ -59,6 +60,28 @@ let
       esac
     '';
   };
+  # the published on-chain archive of v3.1.0, the release the controls record
+  # again as a person did
+  publishedArchive = pkgs.fetchurl {
+    url = "https://github.com/lambdasistemi/singular/releases/download/v3.1.0/singular-onchain-3.1.0.tar.gz";
+    sha256 = "59c22008ddab4bd3c345335b35d6d2d56573dca472968027a1939522baf3261f";
+  };
+  recordTools = [
+    aiken
+    pkgs.bash
+    pkgs.coreutils
+    pkgs.diffutils
+    pkgs.findutils
+    pkgs.gawk
+    pkgs.gh
+    pkgs.git
+    pkgs.gnugrep
+    pkgs.gnused
+    pkgs.gnutar
+    pkgs.gzip
+    pkgs.jq
+    pkgs.python3
+  ];
 in
 {
   creation-cost-check = app (
@@ -73,6 +96,46 @@ in
   );
 
   preimage-vectors = app preimageVectors;
+
+  # The previous release's row in the contract table, whole or not at all. The
+  # release pull request runs it (sync-cabal-version.yml) and its controls run
+  # in the release check job. The blueprint is this tree's, for the
+  # compatibility record.
+  record-release = app (
+    pkgs.writeShellApplication {
+      name = "record-release";
+      runtimeInputs = recordTools;
+      # The runner's PATH is not borrowed from: a tool missing here is missing
+      # everywhere the app runs.
+      inheritPath = false;
+      text = ''bash tools/record_release.sh --blueprint ${applicationBlueprint} --root "$PWD" "$@"'';
+    }
+  );
+
+  record-release-controls = app (
+    pkgs.writeShellApplication {
+      name = "record-release-controls";
+      runtimeInputs = recordTools;
+      inheritPath = false;
+      text = ''bash tools/record_release_controls.sh --blueprint ${applicationBlueprint} --published ${publishedArchive} "$PWD"'';
+    }
+  );
+
+  # The Cabal version of each shipped program, set from the release manifest
+  # on the release pull request.
+  cabal-versions = app (
+    pkgs.writeShellApplication {
+      name = "cabal-versions";
+      runtimeInputs = [
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.jq
+      ];
+      inheritPath = false;
+      text = ''bash tools/cabal_versions.sh "$@"'';
+    }
+  );
 
   presentation-check = app (
     pkgs.writeShellApplication {

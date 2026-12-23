@@ -453,6 +453,10 @@ jobs:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix run --quiet .#release-check
+      # The release pull request records the previous release with this script:
+      # it takes a good release and refuses each bad one, changing nothing.
+      - name: Recording a release in the contract table
+        run: nix run --quiet .#record-release-controls
   release-artifacts:
     if: github.event.action != 'closed'
     needs: build-gate
