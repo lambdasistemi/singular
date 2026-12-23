@@ -37,6 +37,7 @@ import Singular.Registry.Evidence (value)
 import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTimeFailure)
 import Singular.Registry.SessionServices qualified as Services
+import Singular.Registry.Standing (windowClosed, windowMargin)
 import Singular.Registry.Wait
     ( WaitFailure (..)
     , WaitStage (..)
@@ -75,13 +76,6 @@ chain included it, it can no longer be included and an input it spends is live s
 neither can be said.
 -}
 data AfterClosing = FoundIncluded | FoundNotLanded | FoundNeither
-
-{- | How long after the slot that ends a transaction's validity the confirmation waits before it
- calls the window closed: the provider's index of outputs may trail the chain by that much, so an
- output that is on its way is not given up.
--}
-windowMargin :: Integer
-windowMargin = 120000
 
 {- | The transaction landed when its first output is visible under its exact reference. That output may
 already be spent, so a closed window is not yet an absence: one more acquisition then reads where the
@@ -341,13 +335,3 @@ tipShowsClosed resolved now deadline tip =
         now
         deadline
         (toInteger (observedBlockTime tip) * 1000)
-
-{- | Whether the transaction can no longer be included. Only a window whose end is a resolved upper slot
-can be closed: once the chain has shown a block at or after that slot, no later block can take the
-transaction, and the margin for the output index has elapsed on the clock. A window made of the clock
-alone is never closed, and neither is one the chain has not passed: the wait then ends by its bound,
-with the transaction possibly still to land.
--}
-windowClosed :: Bool -> Integer -> Integer -> Integer -> Bool
-windowClosed resolved now deadline observedMs =
-    resolved && now >= deadline && observedMs >= deadline - windowMargin

@@ -188,6 +188,42 @@ in
     }
   );
 
+  # The documentation of a commit main has left behind is not deployed.
+  deploy-head-check = app (
+    pkgs.writeShellApplication {
+      name = "deploy-head-check";
+      runtimeInputs = [ pkgs.gh ];
+      text = ''
+        head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+        if [ "$head" = "$GITHUB_SHA" ]; then
+          echo "current=true" >>"$GITHUB_OUTPUT"
+        else
+          echo "main is at $head: the site of $GITHUB_SHA is outdated and is not deployed"
+        fi
+      '';
+    }
+  );
+
+  # No later run cancels or replaces a run outside a pull request: every
+  # workflow's concurrency settings, then edited copies that must be refused
+  # and accepted.
+  runs-not-cancelled = app (
+    pkgs.writeShellApplication {
+      name = "runs-not-cancelled";
+      runtimeInputs = with pkgs; [
+        bash
+        coreutils
+        diffutils
+        gawk
+        gnugrep
+        gnused
+        jq
+        yq-go
+      ];
+      text = ''bash tools/check_runs_not_cancelled.sh --self-test "$PWD"'';
+    }
+  );
+
   # #562 item 3: the publication boundary control. The control script
   # runs the publisher definition from nix/release.nix with only gh
   # replaced by a recorder, through its positive path and its mutated

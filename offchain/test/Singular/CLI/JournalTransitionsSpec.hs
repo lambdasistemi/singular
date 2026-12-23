@@ -257,13 +257,13 @@ baseEntry =
 -- The funding expectation (#491 remainder, pull request 1)
 -- ---------------------------------------------------------
 
-{- | A preparation is observed when the transaction's first output is
-live, ada only, at the payer's address: the @funding@ expectation names
+{- | A preparation is observed when the transaction's first output was
+created ada only, at the payer's address: the @funding@ expectation names
 the payer, and the read-back output is checked against it.
 -}
 fundingHolds :: Spec
 fundingHolds = describe "the funding expectation" $ do
-    it "observes a live ada-only output at the named payer" $ do
+    it "observes an ada-only output created at the named payer" $ do
         verdicts <-
             observeVerdicts
                 "fold"
@@ -274,7 +274,7 @@ fundingHolds = describe "the funding expectation" $ do
                 Nothing
         verdicts
             `shouldBe` [ Right
-                            "fold: the funding output is live, ada only, at the payer's address"
+                            "fold: it created the funding output, ada only, at the payer's address"
                        ]
     it "leaves an output at another address unread" $ do
         verdicts <-

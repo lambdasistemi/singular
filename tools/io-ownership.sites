@@ -20,6 +20,9 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs inspectPolicy modifyIORef' 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs inspectPolicy newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/ReaderSpec.hs inspectPolicy readIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs landedWrites modifyIORef' 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs landedWrites newIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs landedWrites readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry writeIORef 1
@@ -107,9 +110,6 @@ offchain/cli/src/Singular/CLI/Inspect.hs runReader newIORef 1
 offchain/cli/src/Singular/CLI/Inspect.hs runReader readIORef 1
 offchain/cli/src/Singular/CLI/Inspect.hs runReader writeIORef 1
 offchain/cli/src/Singular/CLI/Options.hs readLine unsafePerformIO 1
-offchain/cli/src/Singular/CLI/Reconcile.hs liveReader modifyIORef' 1
-offchain/cli/src/Singular/CLI/Reconcile.hs liveReader newIORef 1
-offchain/cli/src/Singular/CLI/Reconcile.hs liveReader readIORef 1
 offchain/cli/src/Singular/CLI/Root.hs containFailure async 2
 offchain/cli/src/Singular/CLI/Session.hs <decl> IORef 7
 offchain/cli/src/Singular/CLI/Session.hs endFromVault readIORef 1

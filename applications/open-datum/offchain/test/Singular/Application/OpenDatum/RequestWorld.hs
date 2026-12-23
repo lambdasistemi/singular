@@ -500,7 +500,12 @@ chainSession chain =
             pure
                 ( Right
                     ( Evidenced
-                        (TipObservation (SlotNo slot) (BS.replicate 32 0) (fromIntegral slot) 0)
+                        ( TipObservation
+                            (SlotNo slot)
+                            (BS.replicate 32 0)
+                            (fromIntegral slot)
+                            (fromIntegral slot)
+                        )
                         Nothing
                     )
                 )
