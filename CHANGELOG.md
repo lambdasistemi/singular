@@ -1,5 +1,65 @@
 # Changelog
 
+## [4.0.0](https://github.com/lambdasistemi/singular/compare/v3.2.0...v4.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **wallet:** singular wallet sign-tx refuses a key that is not a required signer of the transaction, status 21, unless --allow-unlisted-key is given (cardano-wallet-tools v0.14.0)
+* **open-datum:** anyAddress takes the network magic first. A program that called `anyAddress address` calls `anyAddress magic address`, with the magic of the network the run is for, and gets a refusal for an address of the other network.
+* **cli:** signerAddress takes the network magic first. A program that called `signerAddress address` calls `signerAddress magic address`, with the magic of the network the run is for, and gets a refusal for an address of the other network.
+* `providerUrl` in `ProviderSettings` is now a `ProviderAddress` (`Singular.Registry.ProviderAddress`), not a `String`. A program built on Singular makes one with `providerAddress`, which gives `Nothing` for a text that is no http or https address, prints it with `shownAddress`, and reads the text as given with `addressAsGiven`. Showing an address or the settings no longer gives the text as given. An address with an `@` after its host is no longer accepted.
+
+### Features
+
+* **library:** a confirmation has one more ending, `UndecidedConfirmationWait` in `WaitStage`, when a window has closed and the chain does not show whether the transaction landed; a `case` that lists every stage has to add it ([6143b3f](https://github.com/lambdasistemi/singular/commit/6143b3f647d3964c039c29472389b78b23dc819b))
+* **wallet:** singular wallet sign-tx refuses a key that is not a required signer of the transaction, status 21, unless --allow-unlisted-key is given (cardano-wallet-tools v0.14.0) ([6143b3f](https://github.com/lambdasistemi/singular/commit/6143b3f647d3964c039c29472389b78b23dc819b))
+* **wallet:** singular wallet sign-tx takes --expected-key-hash and refuses a key with another hash ([6143b3f](https://github.com/lambdasistemi/singular/commit/6143b3f647d3964c039c29472389b78b23dc819b))
+
+
+### Fixes
+
+* **cli:** refuse an external signer's address of another network ([24345c8](https://github.com/lambdasistemi/singular/commit/24345c81abf6b7ec31cb2783e53886b66abd8ed4))
+* **confirmation:** a spent first output no longer reads as not on the chain ([cfb7362](https://github.com/lambdasistemi/singular/commit/cfb73621775edf98734ecf5f04a1752dd024806b)), closes [#908](https://github.com/lambdasistemi/singular/issues/908)
+* **confirmation:** decide a closed window on what the chain includes now ([5380f62](https://github.com/lambdasistemi/singular/commit/5380f62679b5e3a6068cf36f07c032402760cdc0))
+* hide the provider address in refusals and seal its type ([51cb501](https://github.com/lambdasistemi/singular/commit/51cb501ba4a636fec3c96e36bac94c84982b60d3))
+* **measurement:** keep the batch measurement clear of the epoch end ([db9b605](https://github.com/lambdasistemi/singular/commit/db9b6054dedc0c1173e1e9ba00907d02f711d5a0))
+* **measurement:** read the node's refusal whole, and print the run's duration ([3a86f32](https://github.com/lambdasistemi/singular/commit/3a86f328362a5d005c3a376543ce92011979420f))
+* **open-datum:** refuse a refund address of another network ([110f9e8](https://github.com/lambdasistemi/singular/commit/110f9e8715d7ec4649939f4c77dda4dd2b666010))
+* **recovery:** after an interrupted write whose transaction landed, later writes of the registry go on also when its first output has been spent since ([546dd88](https://github.com/lambdasistemi/singular/commit/546dd882ca79f92de9f52fdcf50c4853ced70fe5))
+* **recovery:** settle a transaction by its inclusion and script result ([df9b29f](https://github.com/lambdasistemi/singular/commit/df9b29fca61344d034dc80b0ed6cbd56d4312255))
+* show the address flag's value only when it is an address ([06882e2](https://github.com/lambdasistemi/singular/commit/06882e26f253018edddfe065d5d4564cd1d7932e))
+* show the provider's address without user, password, query or fragment ([77666e6](https://github.com/lambdasistemi/singular/commit/77666e6985c194aceddfa7004dbca26aab8ea682))
+* treat a mistyped web address as an address wherever it is repeated ([882ccd3](https://github.com/lambdasistemi/singular/commit/882ccd3691e28aa547bb87ed0a56c0c840bc78cd))
+* **wallet:** singular wallet sign compares the opened key with the bundle's signers before it signs, and the refusal names the key's address ([6143b3f](https://github.com/lambdasistemi/singular/commit/6143b3f647d3964c039c29472389b78b23dc819b))
+* **wallet:** singular wallet sign names an output by the overlay as it names an input ([6143b3f](https://github.com/lambdasistemi/singular/commit/6143b3f647d3964c039c29472389b78b23dc819b))
+
+
+### Documentation
+
+* a redirect is not followed, and a signer's address is of the network ([d4daa8f](https://github.com/lambdasistemi/singular/commit/d4daa8f90b019cb7e89926ec3bcde19a19a86570))
+* confine the closed-window endings to a key-file write ([b860650](https://github.com/lambdasistemi/singular/commit/b860650380ee51b04ecf59af259529eefa23ff3e))
+* keep the DEB and the RPM off computers that have Nix ([7ff1f58](https://github.com/lambdasistemi/singular/commit/7ff1f58572ebc0b1a729ecbd25754e436feb1e31))
+* list the standing module in the API reference ([d479342](https://github.com/lambdasistemi/singular/commit/d479342dc9196ba76c719bd5fc57a1b79ba61e2a))
+* regenerate the wallet page for cardano-wallet-tools v0.14.0 ([6143b3f](https://github.com/lambdasistemi/singular/commit/6143b3f647d3964c039c29472389b78b23dc819b))
+* say how an interrupted write is settled in the skill too ([546dd88](https://github.com/lambdasistemi/singular/commit/546dd882ca79f92de9f52fdcf50c4853ced70fe5))
+* say what the commands print of the provider's address ([9989d52](https://github.com/lambdasistemi/singular/commit/9989d528e15045e8a8f279a3209e45d4d04be0ac))
+* say when the packages and a computer's Nix collide ([2590ddb](https://github.com/lambdasistemi/singular/commit/2590ddb27dfcf38b88175ad04216189546fedb84))
+* the package warning holds for every release with these packages ([e871f12](https://github.com/lambdasistemi/singular/commit/e871f12887d2559ad9d5ded965cccd6e3d336352))
+* the refund address is of the network too ([d1644e0](https://github.com/lambdasistemi/singular/commit/d1644e0a7c1295f80c9aac6d333ffe6bea0e2e11))
+* the three ways a confirmation ends when its window closes ([fd8b660](https://github.com/lambdasistemi/singular/commit/fd8b6602d7bb96373f8d3fab2cab15c166d220bf))
+
+
+### Automation
+
+* hold the triggers of the workflow that always cancels ([133b2d9](https://github.com/lambdasistemi/singular/commit/133b2d9d22c9e621e17bfa207b774f2bc069074f))
+* name every concurrency setting in one table ([0aa56c6](https://github.com/lambdasistemi/singular/commit/0aa56c6d31f8e46982791cc1eb4d7f74e2bc3d69))
+* no later run cancels or drops a run outside a pull request ([f107d63](https://github.com/lambdasistemi/singular/commit/f107d6344c614f0d2b0fa8816f46fb1ebd567b00))
+* the recorded archive must package the application at the release's version ([7b404b9](https://github.com/lambdasistemi/singular/commit/7b404b968ca019740487d3347330525f22463b72))
+* the recording and version-sync apps carry every tool they run ([1061846](https://github.com/lambdasistemi/singular/commit/1061846cd7bae2bdf4b30b5c4634095576ed2e9c))
+* the release pull request records the previous release in the contract table ([e7c763e](https://github.com/lambdasistemi/singular/commit/e7c763ed2c2e8faca0ae80a617fdb694ed293526))
+* the version sync records with a read-only token ([0b6f155](https://github.com/lambdasistemi/singular/commit/0b6f1559587ac62337ed44fbb5ba726b245b645f))
+
 ## [3.2.0](https://github.com/lambdasistemi/singular/compare/v3.1.0...v3.2.0) (2026-12-22)
 
 
