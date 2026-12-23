@@ -19,6 +19,15 @@ import urllib.request
 from pathlib import Path
 
 
+# The rules a refusal of an over-limit send may name, and no other.
+LIMIT_RULES = ("ExUnitsTooBigUTxO", "MaxTxSizeUTxO")
+
+# The slots of the measurement's own development network's epochs. A transaction's
+# validity is cut to the end of the epoch the node can tell time to, so the
+# first epoch has to outlast the run: 200000 slots of 0.1 s are five and a half
+# hours, and the hosted job stops after 45 minutes.
+EPOCH_SLOTS = 200000
+
 # The recorded parameters this measurement is bound to; the flake passes the
 # same file, and the claim states its repository path and digest.
 PARAMETER_SOURCE = "test/fixtures/batch-measurement/parameters/preprod-2026-10-30/cli_protocol_params-b777448425778d13.json"
@@ -52,11 +61,12 @@ def derive_genesis(source, original, destination):
     changes = []
     patches = {
         "shelley-genesis.json": {
+            "epochLength": EPOCH_SLOTS,
             "protocolParams": {
                 "minFeeA": target["txFeePerByte"],
                 "minFeeB": target["txFeeFixed"],
                 "maxTxSize": target["maxTxSize"],
-            }
+            },
         },
         "alonzo-genesis.json": {
             "maxTxExUnits": target["maxTxExecutionUnits"],
@@ -128,9 +138,92 @@ def builder_capacity(path):
     assert match and int(match[2]) > int(match[3]), "not a measured capacity refusal"
 
 
+def ledger_failures(answer):
+    """The failures a node's refusal lists, as the ledger prints them."""
+    marker = "ConwayApplyTxError ("
+    assert marker in answer, f"not a ledger refusal: {answer[:300]}"
+    failures, depth, current, rest = [], 0, "", answer.split(marker, 1)[1]
+    # The list prints as `first :| [second,third])`.
+    index = 0
+    while index < len(rest):
+        character = rest[index]
+        if rest.startswith(" :| [", index) and depth == 0:
+            failures.append(current)
+            current, depth, index = "", 0, index + len(" :| [")
+            continue
+        if character in "([{":
+            depth += 1
+        elif character in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        if character == "," and depth == 0 and failures:
+            failures.append(current)
+            current = ""
+        else:
+            current += character
+        index += 1
+    assert failures, f"the refusal lists no failure: {answer[:300]}"
+    return failures + ([current] if current else [])
+
+
 def capacity_refusal(receipt):
     """The node refused a send for exceeding a limit, and for nothing else."""
     assert receipt["outcome"] == "refused", "the node did not refuse the send"
+    failures = ledger_failures(receipt["answer"])
+    limit = "|".join(LIMIT_RULES)
+    other = [
+        failure
+        for failure in failures
+        if not re.match(rf"ConwayUtxowFailure \(UtxoFailure \(({limit}) ", failure)
+    ]
+    assert not other, "refused for more than a limit: " + "; ".join(
+        failure[:300] for failure in other
+    )
+
+
+def check_capacity_refusal(path):
+    capacity_refusal(json.loads(Path(path).read_text()))
+
+
+def last_slot(source):
+    """The slot of the newest block in the chain's own record."""
+    slot = None
+    for line in Path(source).read_text().splitlines():
+        event = json.loads(line)
+        if event.get("kind") == "chain-sync-full-block":
+            slot = event["block"]["slot"]
+    assert slot is not None, "the chain's record holds no block"
+    return slot
+
+
+def margin(name, transaction, source, genesis, record):
+    """How long the transaction about to be sent still has to live."""
+    reader = runpy.run_path(str(Path(__file__).with_name("no_pin_chain_view.py")))
+    raw = Path(transaction).read_bytes()
+    body, _ = reader["decode"](raw, 1)
+    upper = reader["get"](body, 3)
+    assert upper is not None, "the transaction names no validity end"
+    tip = last_slot(source)
+    slots = upper - tip
+    length = json.loads((Path(genesis) / "shelley-genesis.json").read_text())[
+        "slotLength"
+    ]
+    row = {"send": name, "tip": tip, "validityEnd": upper, "slotsLeft": slots}
+    row["secondsLeft"] = round(slots * length, 1)
+    with Path(record).open("a") as out:
+        out.write(json.dumps(row, sort_keys=True) + "\n")
+    print(f"validity margin at {name}: {row['secondsLeft']} s ({slots} slots)")
+
+
+def smallest_margin(record):
+    rows = [json.loads(line) for line in Path(record).read_text().splitlines()]
+    assert rows, "no send was measured"
+    least = min(rows, key=lambda row: row["slotsLeft"])
+    print(
+        f"smallest validity margin of {len(rows)} sends: {least['secondsLeft']} s "
+        f"at {least['send']}"
+    )
 
 
 def included(source, identity, transaction):
@@ -373,10 +466,7 @@ def claim(harness, parameters, source, blueprint, material):
                     "node disagrees with target evaluation"
                 )
                 if expected == "refused":
-                    assert any(
-                        name in answer["answer"]
-                        for name in ("ExUnitsTooBigUTxO", "MaxTxSizeUTxO")
-                    ), "node refusal is not a capacity rule"
+                    capacity_refusal(answer)
             samples.append(sample)
         assert kind != "mixed" or {
             row["kind"] for row in samples[-2]["measurement"]["changes"]
@@ -677,6 +767,9 @@ if __name__ == "__main__":
     commands = {
         "derive": derive_genesis,
         "builder-capacity": builder_capacity,
+        "capacity-refusal": check_capacity_refusal,
+        "margin": margin,
+        "smallest-margin": smallest_margin,
         "included": included,
         "pool": pool,
         "revalidate": revalidate,

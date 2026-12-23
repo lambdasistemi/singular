@@ -80,9 +80,14 @@ build_bundle() { # NAME [named requests]
   printf '%s\n' "$status" >"$receipts/$name.status"
 }
 
+# Before each send, how long the transaction still has to live.
+measure_margin() { # NAME TRANSACTION
+  python3 -I "$measurement" margin "$1" "$2" "$evidence" "$work/genesis" "$work/margins.jsonl" >&2
+}
+
 for kind in registrations terminations mixed; do
   as carol "$kind-create" "$open_datum" create --blueprint plutus.json \
-    --process-time 900000 --reclaim-time 60000 --booking-width 60000
+    --process-time 3600000 --reclaim-time 60000 --booking-width 60000
   token="$(field "$kind-create" .stateToken)"
   view_tx "$kind-create" "$(tx_of "$kind-create" create)"
   pending_flags=()
@@ -138,12 +143,18 @@ for kind in registrations terminations mixed; do
   done
   [ "$last" -gt 1 ] && [ "$last" -le 12 ] || setup_fail 'the pool does not bracket a positive target limit'
   accepted_count=$((last - 1))
+  measure_margin "$kind-refused" "$work/packets/$kind-$last/transaction.cbor"
   measure_harness "$kind-refused" send-batch --transaction "$work/packets/$kind-$last/transaction.cbor"
   cp "$receipts/$kind-refused.json" "$work/packets/$kind-$last/node.json"
   if ! jq -e '.outcome == "refused"' "$receipts/$kind-refused.json" >/dev/null; then
     say "DISAGREEMENT: node accepted the target's first refused $kind size $last"
     exit 1
   fi
+  if ! python3 -I "$measurement" capacity-refusal "$receipts/$kind-refused.json"; then
+    say "DISAGREEMENT: node did not refuse the target's first refused $kind size $last for its limit alone"
+    exit 1
+  fi
+  measure_margin "$kind-accepted" "$work/packets/$kind-$accepted_count/transaction.cbor"
   measure_harness "$kind-accepted" send-batch --transaction "$work/packets/$kind-$accepted_count/transaction.cbor"
   cp "$receipts/$kind-accepted.json" "$work/packets/$kind-$accepted_count/node.json"
   if ! jq -e '.outcome == "accepted"' "$receipts/$kind-accepted.json" >/dev/null; then
@@ -154,6 +165,7 @@ for kind in registrations terminations mixed; do
   python3 -I "$measurement" included "$evidence" "$(field "$kind-accepted" .transaction)" \
     "$work/packets/$kind-$accepted_count/transaction.cbor"
 done
+python3 -I "$measurement" smallest-margin "$work/margins.jsonl" >&2
 if [ "$mode" = --refresh ]; then
   python3 -I "$measurement" refresh "$harness" "$recorded_parameters" "$parameter_source" \
     "$blueprint_source" "$work" "$refresh_destination"
