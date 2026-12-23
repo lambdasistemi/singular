@@ -2,6 +2,32 @@
 
 ## [4.0.0](https://github.com/lambdasistemi/singular/compare/v3.2.0...v4.0.0) (2026-12-23)
 
+**What changes for you**
+
+Registries made with 3.2.0 use the same contracts, and the formats of journals and saved bundles have not changed: leave both where they are. This is a major version because some commands refuse input they took before, and because programs built on Singular have to change.
+
+*At the command line*
+
+* **`singular wallet sign-tx`** refuses a key that the transaction does not list as a required signer, with status 21. To sign with it all the same, add `--allow-unlisted-key`.
+* **Mainnet addresses are refused.** Registry writes support test networks only; an external signer's address or an `open-datum insert --refund-address` of mainnet is now refused with status 2, so give a test address. `singular bundle-check` refuses a saved bundle whose signer is of the other kind of network than the bundle.
+* **The provider's address** has to be an http or https address without an `@` after its host; anything else ends the registry commands with status 2. They and `bundle-check` print only its scheme, host, port and path. `singular wallet submit` and `send` can still repeat an address they cannot read, so keep secrets out of it and use `--koios-token-file`.
+* **If a key-file write times out**, run it again only when the message says that the transaction did not land and tells you to retry. Otherwise look for the transaction first: it may still land. Never retry on status 13 alone.
+* **After an interrupted key-file write**, the next write that uses the same journal asks the chain for the transaction itself. It no longer stops for good because the transaction's first output has been spent since. If the provider cannot show whether the scripts succeeded, the write still stops and says so.
+* **On a Linux computer that has Nix, do not install the DEB or the RPM**; use the tarball. Removing the package can delete files that your Nix uses, and Nix's garbage collection can delete the package's files. 4.0.0 does not repair this ([#912](https://github.com/lambdasistemi/singular/issues/912)).
+
+*In a program built on Singular*
+
+| changed | what to do |
+| --- | --- |
+| `providerUrl` is a `ProviderAddress`, no longer a `String` | make it with `providerAddress` of `Singular.Registry.ProviderAddress` and handle `Nothing`; print it with `shownAddress`; use `addressAsGiven` only to connect |
+| `anyAddress` and `signerAddress` | pass the network magic of the run first |
+| `WaitStage` has a new case, `UndecidedConfirmationWait` | treat it as uncertain: the transaction may have landed; `waitClosedAt` is `Nothing` |
+| `Singular.CLI.Recovery` has no `Inclusion`, `inclusionOf` or `excludedAt` any more | use `Standing` with `placesOf` and `standingOf` of `Singular.Registry.Standing`, and `excludedBy`; `rollbackEvidence` takes a `Standing` |
+| `Singular.CLI.Reconcile` has no `LiveAt` any more; `rollBack` and `recoverInclusion` changed | call `sighted` once and pass its result to both |
+| the `Recovery` record has a new field, `recUnshown` | add it where you build or match the record by position |
+
+In a receipt, `included` under `reconciled.recovery` now means included with successful scripts; `false` alone does not say that the transaction is missing from the chain.
+
 
 ### ⚠ BREAKING CHANGES
 
