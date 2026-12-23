@@ -953,6 +953,7 @@
           // (import ./nix/ci-apps.nix {
             pkgs = import nixpkgs { inherit system; };
             inherit offchain onchain system;
+            applicationBlueprint = open-datum-onchain.packages.${system}.open-datum-blueprint;
           })
           // (
             let
