@@ -239,7 +239,14 @@ rawChainProvider chain =
                                             , referencedOutputs = referencedFromExactReads exact
                                             , protocolParameters = fact (csPParams captured)
                                             , tipObservation =
-                                                fact (TipObservation slot header (fromIntegral (unSlotNo slot)) 0)
+                                                -- one-second slots from the epoch: a tip reports its slot's time
+                                                fact
+                                                    ( TipObservation
+                                                        slot
+                                                        header
+                                                        (fromIntegral (unSlotNo slot))
+                                                        (unSlotNo slot)
+                                                    )
                                             , networkTime = fact (csNetworkTime captured)
                                             , scriptRegistered = \script -> fact (Set.member script (csRegistered captured))
                                             , mintRecord = fact . findMint recorded

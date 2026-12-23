@@ -339,12 +339,13 @@ The recovery diagram shows what happens to a transaction that was in flight. Eve
 transaction is written to the journal under its identity before it is sent. If
 the command is interrupted, whatever the moment, the transaction keeps that
 identity. The next write of the same wallet for the same registry reads its
-journal before it builds anything. A transaction the chain holds is recorded as
-landed and named under `reconciled` in the next receipt, and a transaction the
-node refused stays recorded as refused. A transaction the chain does not yet show
-stops the next write, naming it, and nothing is built or sent until it is
-settled: it lands, or the tip of the chain reaches the validity upper bound its
-body carries and the next write records it as excluded. A creation is
+journal before it builds anything. A transaction the chain holds with its scripts
+succeeded is recorded as landed and named under `reconciled` in the next receipt,
+whether or not its outputs have been spent since; one whose scripts failed, or
+that the node refused, is recorded as rejected. A transaction the chain does not
+yet show stops the next write, naming it, and nothing is built or sent until it
+is settled: it lands, or its validity window closes while an input it spends is
+still unspent and the next write records it as excluded. A creation is
 journalled under the application and the wallet, because the name of the
 registry it makes is known only once its seed is chosen; the other commands are
 journalled under the registry.

@@ -144,7 +144,11 @@ let
       # check shown to refuse the unrooted build of each
       python3 ${src}/tools/check_verifier_roots.py --selftest ${src}/tools/verify_release.sh
       python3 ${src}/tools/check_verifier_roots.py ${src}/tools/verify_release.sh
-      actionlint -ignore 'label "nixos" is unknown' ${src}/.github/workflows/*.yml
+      # actionlint predates the `queue` key of a concurrency setting; its value is
+      # checked by tools/check_runs_not_cancelled.sh
+      actionlint -ignore 'label "nixos" is unknown' \
+        -ignore 'unexpected key "queue" for "concurrency" section' \
+        ${src}/.github/workflows/*.yml
     '';
   };
 

@@ -79,7 +79,7 @@ history are synthetic.
 module Singular.Application.OpenDatum.RecoverySpec (spec) where
 
 import Control.Exception (throwIO, try)
-import Control.Monad (forM, forM_, when)
+import Control.Monad (forM, forM_, replicateM, when)
 import Control.Monad.State.Strict (evalState)
 import Data.Aeson ((.:))
 import Data.Aeson qualified as Aeson
@@ -95,7 +95,8 @@ import Data.ByteString.Short qualified as SBS
 import Data.Char (isSpace)
 import Data.Either qualified as Either
 import Data.Foldable (toList)
-import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
@@ -178,9 +179,15 @@ import Singular.CLI.Live
     , applicationAddr
     , txInText
     )
+import Singular.CLI.Promise
+    ( Promise (..)
+    , matchesOutput
+    , renderPromise
+    )
 import Singular.CLI.Proof (Leaf (..))
 import Singular.CLI.Receipt
-    ( JournalEntry (..)
+    ( BundleState (..)
+    , JournalEntry (..)
     , OutcomeClass (..)
     , appendJournal
     , bodiesDir
@@ -195,11 +202,13 @@ import Singular.CLI.Reconcile
     , observe
     , observeVerdicts
     , reconcile
+    , reconcileBundles
     , reconcileIncomplete
     , reconciledJson
     , recoverInclusion
     , refuseUnreconciled
     , rollBack
+    , sighted
     )
 import Singular.CLI.Registry (hexT)
 import Singular.CLI.Session
@@ -242,7 +251,10 @@ import Singular.Registry.StubSession
     , withAddressOutputs
     , withTip
     )
-import Singular.Registry.TimeSource (TimeSource)
+import Singular.Registry.TimeSource
+    ( TimeSource
+    , loadPinnedSource
+    )
 import Singular.Registry.Trie (Trie (getRoot))
 import Singular.Registry.Trie.Pure (stateTrie)
 import Singular.Registry.TxBuilder.BookingFixture qualified as Booking
@@ -270,7 +282,11 @@ import Singular.Registry.Types
     , edgeInsertActive
     , edgeUpdateTerminal
     )
-import Singular.Registry.Wallet (Wallet (..), loadWallet)
+import Singular.Registry.Wallet
+    ( Wallet (..)
+    , bech32Address
+    , loadWallet
+    )
 import Singular.Testing.FakeService
     ( Seen (..)
     , replayFixtures
@@ -294,6 +310,9 @@ spec = do
         expiryRows
         rollbackRows
         repeatedRows
+        spentFirstOutputRows
+    pendingBundleRows
+    observedWordRows
     syntheticRows
 
 -- ---------------------------------------------------------
@@ -337,7 +356,8 @@ lostAcknowledgementRows =
                 withSystemTempDirectory "singular-recovery" $ \dir -> do
                     (bytes, txid) <- prepareRecorded dir tx
                     journalBefore <- journalBytes dir
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    result <-
+                        reconcileIncomplete "inspect" dir (chainWith True tx (recordedView r))
                     recIncluded (recoveryOf txid result) `shouldBe` True
                     recExcluded (recoveryOf txid result) `shouldBe` False
                     rcObserved result `shouldBe` [txid]
@@ -370,7 +390,8 @@ confirmedInterruptionRows =
                 withSystemTempDirectory "singular-recovery" $ \dir -> do
                     (_, txid) <- prepareConfirmedRecorded dir tx
                     journalBefore <- journalBytes dir
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    result <-
+                        reconcileIncomplete "inspect" dir (chainWith True tx (recordedView r))
                     rcObserved result `shouldBe` [txid]
                     eventsOf txid dir
                         `shouldReturn` ["prepared", "submitted", "confirmed", "observed"]
@@ -389,7 +410,8 @@ confirmedInterruptionRows =
                             dir
                             tx
                             (referenceExpectationOf other)
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    result <-
+                        reconcileIncomplete "inspect" dir (chainWith True tx (recordedView r))
                     rcObserved result `shouldBe` []
                     eventsOf txid dir
                         `shouldReturn` ["prepared", "submitted", "confirmed"]
@@ -417,7 +439,11 @@ expiryRows =
                     -- the boundary itself: the bound equals the recorded tip
                     upperBoundOf saved `shouldBe` Just (recordedTip r)
                     journalBefore <- journalBytes dir
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    result <-
+                        reconcileIncomplete
+                            "inspect"
+                            dir
+                            (chainWith False saved (recordedView r))
                     recExcluded (recoveryOf txid result) `shouldBe` True
                     recIncluded (recoveryOf txid result) `shouldBe` False
                     rcExcluded result `shouldBe` [txid]
@@ -433,7 +459,11 @@ expiryRows =
                 withRecordedWrite r FutureBound LostAnswer $ \dir txid saved -> do
                     upperBoundOf saved `shouldSatisfy` isJust
                     upperBoundOf saved `shouldBe` Just (beyondBy 1 (recordedTip r))
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    result <-
+                        reconcileIncomplete
+                            "inspect"
+                            dir
+                            (chainWith False saved (recordedView r))
                     recExcluded (recoveryOf txid result) `shouldBe` False
                     recIncluded (recoveryOf txid result) `shouldBe` False
                     eventsOf txid dir
@@ -444,7 +474,11 @@ expiryRows =
             withRecordedStory $ \r ->
                 withRecordedWrite r LiveInputsNoBound LostAnswer $ \dir txid saved -> do
                     upperBoundOf saved `shouldBe` Nothing
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    result <-
+                        reconcileIncomplete
+                            "inspect"
+                            dir
+                            (chainWith False saved (recordedView r))
                     recExcluded (recoveryOf txid result) `shouldBe` False
                     recIncluded (recoveryOf txid result) `shouldBe` False
                     eventsOf txid dir
@@ -453,8 +487,12 @@ expiryRows =
                     outcomeClass failure `shouldBe` Partial
         it "keeps an undetermined one unresolved: no live evidence at all" $
             withRecordedStory $ \r ->
-                withRecordedWrite r SpentInputsNoBound LostAnswer $ \dir txid _ -> do
-                    result <- reconcileIncomplete "inspect" dir (recordedView r)
+                withRecordedWrite r SpentInputsNoBound LostAnswer $ \dir txid saved -> do
+                    result <-
+                        reconcileIncomplete
+                            "inspect"
+                            dir
+                            (chainWith False saved (recordedView r))
                     recExcluded (recoveryOf txid result) `shouldBe` False
                     recIncluded (recoveryOf txid result) `shouldBe` False
                     eventsOf txid dir
@@ -479,9 +517,13 @@ rollbackRows =
                     r
                     LiveInputsNoBound
                     AnsweredAndConfirmed
-                    $ \dir txid _ -> do
+                    $ \dir txid saved -> do
                         journalBefore <- journalBytes dir
-                        result <- reconcileIncomplete "inspect" dir (recordedView r)
+                        result <-
+                            reconcileIncomplete
+                                "inspect"
+                                dir
+                                (chainWith False saved (recordedView r))
                         rcRolledBack result `shouldBe` [txid]
                         recExcluded (recoveryOf txid result) `shouldBe` False
                         recIncluded (recoveryOf txid result) `shouldBe` False
@@ -506,8 +548,12 @@ rollbackRows =
                     r
                     SpentInputsNoBound
                     AnsweredAndConfirmed
-                    $ \dir txid _ -> do
-                        result <- reconcileIncomplete "inspect" dir (recordedView r)
+                    $ \dir txid saved -> do
+                        result <-
+                            reconcileIncomplete
+                                "inspect"
+                                dir
+                                (chainWith False saved (recordedView r))
                         rcRolledBack result `shouldBe` []
                         eventsOf txid dir
                             `shouldReturn` ["prepared", "submitted", "confirmed"]
@@ -531,9 +577,10 @@ repeatedRows =
                 forM_ (take 2 candidates) $ \tx ->
                     withSystemTempDirectory "singular-recovery" $ \dir -> do
                         _ <- prepareRecorded dir tx
-                        first <- reconcileIncomplete "inspect" dir (recordedView r)
+                        let view = chainWith True tx (recordedView r)
+                        first <- reconcileIncomplete "inspect" dir view
                         afterFirst <- journalBytes dir
-                        second <- reconcileIncomplete "inspect" dir (recordedView r)
+                        second <- reconcileIncomplete "inspect" dir view
                         map recTx (rcRecovered second) `shouldBe` []
                         rcObserved second `shouldBe` []
                         rcRolledBack second `shouldBe` []
@@ -558,12 +605,13 @@ repeatedRows =
                     , (SpentInputsNoBound, LostAnswer)
                     ]
                     $ \(evidence, answer) ->
-                        withRecordedWrite r evidence answer $ \dir txid _ -> do
+                        withRecordedWrite r evidence answer $ \dir txid saved -> do
+                            let view = chainWith False saved (recordedView r)
                             bodyPath <- preparedBody dir txid
                             bodyBefore <- BS.readFile bodyPath
-                            first <- reconcileIncomplete "inspect" dir (recordedView r)
+                            first <- reconcileIncomplete "inspect" dir view
                             afterFirst <- journalBytes dir
-                            second <- reconcileIncomplete "inspect" dir (recordedView r)
+                            second <- reconcileIncomplete "inspect" dir view
                             -- an excluded outcome settles; a rolled-back or
                             -- unresolved one stays open and is re-reported
                             -- without journalling anything new
@@ -580,6 +628,545 @@ repeatedRows =
                             firstClass <- classOf <$> try (refuseUnreconciled first)
                             secondClass <- classOf <$> try (refuseUnreconciled second)
                             firstClass `shouldBe` secondClass
+
+-- ---------------------------------------------------------
+-- A landed submission whose first output has been spent
+-- ---------------------------------------------------------
+
+{- | One interrupted publication that the chain took, read by the writes
+that follow. The body spends inputs the recorded chain no longer holds,
+pays a recorded publication's first output again, and carries an upper
+bound the recorded tip has reached; its answer was lost. Supplied over the
+recorded view: the inclusion of that one identity, what the provider's
+archive holds of it, and whether its first output is unspent.
+-}
+spentFirstOutputRows :: Spec
+spentFirstOutputRows =
+    describe "the writes after a landed submission lost its answer" $ do
+        it "go on while its first output is unspent" $
+            landedWrites Lost FirstUnspent (Just True) settled
+        it "go on after its first output is spent" $
+            landedWrites Lost FirstSpent (Just True) settled
+        it
+            "take an unspent first output as its scripts' success, with \
+            \nothing held in the archive"
+            $ landedWrites Lost FirstUnspent Nothing settled
+        it "journal failed scripts as rejected, never as done" $
+            landedWrites Lost FirstSpent (Just False) $ \_ written -> do
+                writtenStops written `shouldBe` replicate 3 Nothing
+                map fst (writtenLines written)
+                    `shouldBe` ["prepared", "submit-unknown", "rejected"]
+                writtenAsked written `shouldBe` 1
+        it
+            "stay unsettled, saying so, when nothing shows its scripts' result"
+            $ landedWrites Lost FirstSpent Nothing
+            $ unshown Partial ["prepared", "submit-unknown"]
+        it
+            "do not take a confirmed line for the scripts' success when \
+            \nothing shows their result"
+            $ landedWrites Confirmed FirstSpent Nothing
+            $ unshown
+                StaleState
+                ["prepared", "submit-unknown", "confirmed"]
+        it "journal failed scripts as rejected after a confirmed line too" $
+            landedWrites Confirmed FirstSpent (Just False) $ \_ written -> do
+                writtenStops written `shouldBe` replicate 3 Nothing
+                map fst (writtenLines written)
+                    `shouldBe` [ "prepared"
+                               , "submit-unknown"
+                               , "confirmed"
+                               , "rejected"
+                               ]
+  where
+    settled l written = do
+        writtenStops written `shouldBe` replicate 3 Nothing
+        map fst (writtenLines written)
+            `shouldBe` [ "prepared"
+                       , "submit-unknown"
+                       , "confirmed"
+                       , "observed"
+                       ]
+        lookup "confirmed" (writtenLines written)
+            `shouldBe` Just
+                (Just "the transaction is on the chain and its scripts succeeded")
+        lookup "observed" (writtenLines written)
+            `shouldBe` Just
+                ( Just
+                    "insert: the reference output it created carries its \
+                    \script"
+                )
+        upperBoundOf (landedBody l) `shouldSatisfy` isJust
+        -- one question of the chain's inclusion for each write
+        writtenAsked written `shouldBe` 3
+    unshown refused events _ written = do
+        map (fmap fst) (writtenStops written)
+            `shouldBe` replicate 3 (Just refused)
+        forM_ (writtenStops written) $ \stop ->
+            fmap snd stop
+                `shouldSatisfy` maybe
+                    False
+                    ( List.isInfixOf
+                        "cannot show whether its scripts succeeded"
+                    )
+        map fst (writtenLines written) `shouldBe` events
+        writtenAsked written `shouldBe` 3
+
+data FirstOutput = FirstUnspent | FirstSpent
+
+-- | What the journal already says of the submission.
+data Prior
+    = -- | its answer was lost
+      Lost
+    | -- | and it was then said confirmed, without an observation
+      Confirmed
+
+-- | What three successive writes did.
+data Written = Written
+    { writtenStops :: [Maybe (OutcomeClass, String)]
+    , writtenLines :: [(Text, Maybe Text)]
+    -- ^ the journal's events for the transaction, with their details
+    , writtenAsked :: Int
+    -- ^ how often the chain's inclusion was asked
+    }
+
+{- | Three successive writes over one landed publication. The archive holds
+the body with the given script validity, or not at all.
+-}
+landedWrites
+    :: Prior
+    -> FirstOutput
+    -> Maybe Bool
+    -> (Landed -> Written -> IO a)
+    -> IO a
+landedWrites prior first archived story = withLandedSubmission $ \l -> do
+    case prior of
+        Lost -> pure ()
+        Confirmed -> do
+            entries <- readJournal (landedDir l)
+            case reverse [e | e <- entries, journalTxId e == landedTxId l] of
+                latest : _ ->
+                    appendJournal
+                        (landedDir l)
+                        latest{journalEvent = "confirmed", journalDetail = Nothing}
+                [] -> fail "the landed submission left no line"
+    asked <- newIORef (0 :: Int)
+    let unspent ref = pure $ case first of
+            FirstUnspent
+                | ref == landedFirstRef l -> Just (landedFirstOutput l)
+            _ -> Nothing
+        view =
+            holdingBody archived (landedBody l) $
+                answering True (landedBody l) unspent (landedView l)
+        counted =
+            view
+                { Cage.inclusion = \ids ->
+                    modifyIORef' asked (+ 1) >> Cage.inclusion view ids
+                }
+    stops <- threeWrites (landedDir l) counted
+    entries <- readJournal (landedDir l)
+    count <- readIORef asked
+    story
+        l
+        Written
+            { writtenStops = stops
+            , writtenLines =
+                [ (journalEvent e, journalDetail e)
+                | e <- entries
+                , journalTxId e == landedTxId l
+                ]
+            , writtenAsked = count
+            }
+
+data Landed = Landed
+    { landedDir :: FilePath
+    , landedView :: Cage.Session NoWitness IO
+    -- ^ the recorded view
+    , landedBody :: ConwayTx
+    , landedTxId :: Text
+    , landedFirstRef :: TxIn
+    , landedFirstOutput :: TxOut ConwayEra
+    }
+
+withLandedSubmission :: (Landed -> IO a) -> IO a
+withLandedSubmission story = withRecordedStory $ \r -> do
+    producer <- case recordedCandidates r of
+        (tx : _) -> pure tx
+        [] -> fail "the recorded set holds no candidate transaction"
+    out0 <- case toList (producer ^. bodyTxL . outputsTxBodyL) of
+        (o : _) -> pure o
+        [] -> fail "the recorded candidate has no output"
+    let address = firstAddress producer
+        spent = toList (producer ^. bodyTxL . inputsTxBodyL)
+        body =
+            mkBasicTx
+                ( mkBasicTxBody
+                    & inputsTxBodyL .~ Set.fromList spent
+                    & outputsTxBodyL
+                        .~ StrictSeq.fromList
+                            [ out0
+                            , mkBasicTxOut address (MaryValue (Coin 4_000_000) mempty)
+                            ]
+                    & vldtTxBodyL
+                        .~ ValidityInterval SNothing (SJust (recordedTip r))
+                )
+    withSystemTempDirectory "singular-recovery" $ \root -> do
+        wallet <- storyWallet root
+        let dir = root </> "registry"
+        writing <- storyContext dir wallet (recordedProvider r) LostAnswer
+        lost <-
+            try @CommandFailure
+                ( submitBuilt
+                    writing
+                    "publish-state-script"
+                    (const (expecting (referenceExpectationOf producer)))
+                    (\_ -> pure (body, ()))
+                )
+        case lost of
+            Left _ -> pure ()
+            Right _ -> fail "the submission was answered"
+        txid <- preparedTxId dir
+        (_, saved) <- savedTx dir txid
+        let firstRef = TxIn (txIdTx saved) (TxIx 0)
+        -- what the examples rest on, read from the recorded chain
+        live <- liveAt (recordedView r) address
+        live `shouldSatisfy` Set.notMember firstRef
+        forM_ spent $ \input -> live `shouldSatisfy` Set.notMember input
+        story
+            Landed
+                { landedDir = dir
+                , landedView = recordedView r
+                , landedBody = saved
+                , landedTxId = txid
+                , landedFirstRef = firstRef
+                , landedFirstOutput = out0
+                }
+
+{- | What stops each of three successive writes, or nothing when a write
+goes on. The third reads a tip far past the body's upper bound.
+-}
+threeWrites
+    :: FilePath
+    -> Cage.Session NoWitness IO
+    -> IO [Maybe (OutcomeClass, String)]
+threeWrites dir view = do
+    early <- replicateM 2 (nextWrite view)
+    late <- nextWrite (laterBy 100_000 view)
+    pure (early <> [late])
+  where
+    nextWrite seen = do
+        result <- reconcileIncomplete "insert" dir seen
+        outcome <- try @CommandFailure (refuseUnreconciled result)
+        pure $ case outcome of
+            Right () -> Nothing
+            Left (CommandFailure cls why _) -> Just (cls, why)
+
+{- | A vault run's bundle settles by inclusion alone: a member the chain has is
+landed, whatever is left of its outputs or said of its scripts, and no other
+member is touched.
+-}
+pendingBundleRows :: Spec
+pendingBundleRows =
+    describe "a pending bundle"
+        $ forM_
+            [ ("no copy in the archive", Nothing)
+            , ("a copy saying its scripts failed", Just False)
+            ]
+        $ \(held, archived) ->
+            it
+                ( "lands the member the chain has, its first output spent, \
+                  \with "
+                    <> held
+                    <> ", and leaves the absent one waiting"
+                )
+                $ withSystemTempDirectory "singular-bundle"
+                $ \dir -> do
+                    included <- member '8'
+                    absent <- member '9'
+                    mapM_ (journalMember dir) [included, absent]
+                    let status asked
+                            | asked == txIdTx included =
+                                Cage.IncludedAt
+                                    (Cage.At (SlotNo 1) (BS.replicate 32 1))
+                                    3
+                            | otherwise = Cage.NotOnChain
+                        chain =
+                            withTip
+                                ( Cage.TipObservation
+                                    (SlotNo 7)
+                                    (BS.replicate 32 3)
+                                    7
+                                    0
+                                )
+                                stubSession
+                        view =
+                            holdingBody archived included $
+                                chain
+                                    { Cage.inclusion = \ids ->
+                                        pure
+                                            ( Right
+                                                ( Evidenced
+                                                    (map status ids)
+                                                    Nothing
+                                                )
+                                            )
+                                    , Cage.outputs = \case
+                                        Cage.AtTxIn ref ->
+                                            pure
+                                                (Left (Cage.MissingOutput ref))
+                                        query -> Cage.outputs chain query
+                                    }
+                    (states, _) <- reconcileBundles "update" dir view
+                    states
+                        `shouldBe` [
+                                       ( "a-bundle"
+                                       , BundlePending [txIdHex absent]
+                                       )
+                                   ]
+                    eventsOf (txIdHex included) dir
+                        `shouldReturn` ["waiting-for-signatures", "landed"]
+                    eventsOf (txIdHex absent) dir
+                        `shouldReturn` ["waiting-for-signatures"]
+  where
+    member digit = do
+        seed <-
+            either
+                (fail . ("bundle fixture: " <>))
+                pure
+                (parseOutRef (T.pack (replicate 64 digit <> "#0")))
+        pure $
+            mkBasicTx
+                ( mkBasicTxBody
+                    & inputsTxBodyL .~ Set.singleton seed
+                    & outputsTxBodyL
+                        .~ StrictSeq.singleton
+                            ( mkBasicTxOut
+                                (cageAddrFromCfg Booking.cfg Testnet)
+                                (MaryValue (Coin 2_000_000) mempty)
+                            )
+                    & vldtTxBodyL
+                        .~ ValidityInterval SNothing (SJust (SlotNo 1_000))
+                )
+    journalMember dir body = do
+        let txid = txIdHex body
+            raw = serialize' (eraProtVerHigh @ConwayEra) body
+            path = bodiesDir dir </> (T.unpack txid <> ".cbor")
+        createDirectoryIfMissing True (bodiesDir dir)
+        durableWrite path (B16.encode raw)
+        appendJournal
+            dir
+            JournalEntry
+                { journalCommand = "update"
+                , journalStep = "update"
+                , journalTxId = txid
+                , journalEvent = "waiting-for-signatures"
+                , journalDetail = Just "a-bundle"
+                , journalInputs = Nothing
+                , journalBody = Just path
+                , journalBodyHash =
+                    Just (hexT (hashToBytes (hashWith @Blake2b_256 id raw)))
+                , journalNetwork = Just 1
+                , journalEra = Just "Conway"
+                , journalChainPoint = Nothing
+                , journalSession = Nothing
+                , journalObservedTip = Nothing
+                , journalKey = Nothing
+                , journalExpect = Nothing
+                , journalEdge = Nothing
+                , journalRootBefore = Nothing
+                , journalRootAfter = Nothing
+                , journalTransitions = Nothing
+                , journalTime = Nothing
+                }
+
+{- | What recovery writes when it reads an after-state back names what the
+transaction created: the output may have been spent since.
+-}
+observedWordRows :: Spec
+observedWordRows =
+    describe "what recovery writes of an included transaction"
+        $ it
+            "names what its first output was created with, never that it is \
+            \still there"
+        $ withSystemTempDirectory "singular-words"
+        $ \dir -> do
+            wallet <- storyWallet dir
+            let address = walletAddr wallet
+                bech = T.pack (bech32Address address)
+                plain =
+                    mkBasicTxOut address (MaryValue (Coin 2_000_000) mempty)
+                state = foldStateOutput address foldTestRoot
+                spentRequest = foldSeedRef
+                tid = TokenId (AssetName "registry")
+                request =
+                    plain
+                        & datumTxOutL
+                            .~ mkInlineDatum
+                                ( mkRequestDatumWith
+                                    tid
+                                    address
+                                    "a-key"
+                                    edgeInsertActive
+                                    2_000_000
+                                    0
+                                    (serialiseAddr address, Nothing)
+                                )
+                returned =
+                    plain
+                        & datumTxOutL
+                            .~ mkInlineDatum
+                                (toPlcData (txInToRef spentRequest))
+                policy = cagePolicyIdFromCfg Booking.cfg
+                -- a promised token name has 32 bytes
+                held = AssetName (SBS.toShort (BS.replicate 32 104))
+                token =
+                    mkBasicTxOut
+                        address
+                        ( MaryValue
+                            (Coin 2_000_000)
+                            ( MultiAsset
+                                ( Map.singleton
+                                    policy
+                                    (Map.singleton held 1)
+                                )
+                            )
+                        )
+                said expect inputs out = do
+                    let line =
+                            (foldPrepared "tx" "rb" (singleTransition :| []))
+                                { journalExpect = Just expect
+                                , journalInputs = inputs
+                                , journalTransitions = Nothing
+                                , journalKey = Nothing
+                                , journalEdge = Nothing
+                                , journalRootBefore = Nothing
+                                , journalRootAfter = Nothing
+                                }
+                    observeVerdicts "insert" line out Nothing
+                singleTransition =
+                    ( "req"
+                    , hexT foldKeyA
+                    , edgeInsertActive
+                    , "terminal"
+                    , hexT foldTestRoot
+                    )
+            said "state" Nothing state
+                `shouldReturn` [Right "insert: it created the state output"]
+            said "request" Nothing request
+                `shouldReturn` [Right "insert: it created the request output"]
+            said
+                ("reclaim:" <> txInText spentRequest)
+                (Just [txInText spentRequest])
+                returned
+                `shouldReturn` [ Right
+                                    "insert: it created the request-bound \
+                                    \return output"
+                               ]
+            said ("funding:" <> bech) Nothing plain
+                `shouldReturn` [ Right
+                                    "insert: it created the funding output, \
+                                    \ada only, at the payer's address"
+                               ]
+            said
+                (renderPromise (HoldsToken policy held))
+                Nothing
+                token
+                `shouldReturn` [ Right
+                                    "insert: the first output it created \
+                                    \holds the token alone"
+                               ]
+            said (renderPromise (PaidTo bech)) Nothing plain
+                `shouldReturn` [ Right
+                                    "insert: the first output it created is \
+                                    \ada only, at the address it was paid to"
+                               ]
+            said (renderPromise (matchesOutput state)) Nothing state
+                `shouldReturn` [ Right
+                                    "insert: the first output it created \
+                                    \matches the complete output prepared by \
+                                    \the command"
+                               ]
+
+-- | The recorded view of a chain that has, or does not have, this body.
+chainWith
+    :: Bool
+    -> ConwayTx
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+chainWith included body view = answering included body unspent view
+  where
+    unspent ref = lookup ref <$> Cage.outputsAt view (firstAddress body)
+
+{- | The same view, answering inclusion for this body's identity alone and
+each reference from what the given read holds unspent.
+-}
+answering
+    :: Bool
+    -> ConwayTx
+    -> (TxIn -> IO (Maybe (TxOut ConwayEra)))
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+answering included body unspent view =
+    view
+        { Cage.inclusion = \ids ->
+            pure $
+                if ids == [txIdTx body]
+                    then Right (Evidenced [status] Nothing)
+                    else
+                        Left
+                            ( Cage.BackendReadFailure
+                                "inclusion was asked of another identity"
+                            )
+        , Cage.outputs = \case
+            Cage.AtTxIn ref ->
+                maybe
+                    (Left (Cage.MissingOutput ref))
+                    (\out -> Right (Evidenced [(ref, out)] Nothing))
+                    <$> unspent ref
+            query -> Cage.outputs view query
+        }
+  where
+    status
+        | included =
+            Cage.IncludedAt (Cage.At (SlotNo 1) (BS.replicate 32 1)) 3
+        | otherwise = Cage.NotOnChain
+
+{- | The same view, whose archive holds this body with the given script
+validity, or does not hold it.
+-}
+holdingBody
+    :: Maybe Bool
+    -> ConwayTx
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+holdingBody archived body view =
+    view{Cage.transactions = pure . Right . fmap held}
+  where
+    held asked = case archived of
+        Just valid
+            | asked == txIdTx body ->
+                Cage.HeldByArchive
+                    ( Cage.ArchivedTransaction
+                        asked
+                        (serialize' (eraProtVerHigh @ConwayEra) body)
+                        body
+                        valid
+                    )
+        _ -> Cage.NotHeldByArchive asked
+
+-- | The same view at a later tip.
+laterBy
+    :: Word64
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+laterBy slots view =
+    view
+        { Cage.tipObservation = fmap (fmap later) (Cage.tipObservation view)
+        }
+  where
+    later (Evidenced seen w) =
+        Evidenced
+            seen{Cage.observedSlot = beyondBy slots (Cage.observedSlot seen)}
+            w
 
 -- ---------------------------------------------------------
 -- The recorded view
@@ -613,7 +1200,7 @@ withRecordedStory story = do
         let provider =
                 locknessLedgerProvider
                     (Cage.Network 1)
-                    noTimeSource
+                    recordedTime
                     served
                     (Submitter (\_ -> fail "a recorded set submits nothing"))
         Cage.withLatest (Cage.Network 1, provider) $ \view -> do
@@ -640,13 +1227,11 @@ withRecordedStory story = do
             , configPageCeiling = 10
             }
 
--- | The recorded set has no time source; recovery reads none.
-noTimeSource :: IO (Either Cage.ReadFailure TimeSource)
-noTimeSource =
-    pure
-        ( Left
-            (Cage.BackendReadFailure "the recorded set records no time source")
-        )
+{- | The recorded set records no time; a window is judged on the reviewed
+preprod time source.
+-}
+recordedTime :: IO (Either Cage.ReadFailure TimeSource)
+recordedTime = loadPinnedSource 1 Nothing
 
 -- | Run a story needing two distinct recorded candidates.
 twoCandidates :: (Recorded -> ConwayTx -> ConwayTx -> IO a) -> IO a
@@ -1274,7 +1859,29 @@ withSyntheticSavedRegistry publishHistory story =
             session =
                 serving
                     { Cage.tokenPath = \_ _ -> Right <$> readIORef historyRef
+                    , -- the chain holds the fold, asked by its identity alone
+                      Cage.inclusion = \ids ->
+                        pure $
+                            if ids == [txIdTx unsigned]
+                                then
+                                    Right
+                                        ( Evidenced
+                                            [ Cage.IncludedAt
+                                                (Cage.At (SlotNo 1) (BS.replicate 32 1))
+                                                3
+                                            ]
+                                            Nothing
+                                        )
+                                else
+                                    Left
+                                        ( Cage.BackendReadFailure
+                                            "inclusion was asked of another identity"
+                                        )
                     , Cage.outputs = \case
+                        Cage.AtTxIn ref
+                            | ref == foldStateIn ->
+                                pure
+                                    (Right (Evidenced [(ref, foldStateOut)] Nothing))
                         -- The resolver finds the registry's state output by
                         -- the token it holds, not by its address.
                         Cage.HoldingAsset asset
@@ -1792,12 +2399,13 @@ syntheticRows =
                                 (Cage.TipObservation (SlotNo 7) (BS.replicate 32 3) 7 0)
                                 stubSession
                         out0In = TxIn (txIdTx body) (TxIx 0)
-                    included <-
-                        recoverInclusion
-                            "inspect"
-                            dir
-                            view
-                            (\_ -> pure (Set.fromList [out0In]))
+                    out0 <- case toList (body ^. bodyTxL . outputsTxBodyL) of
+                        (o : _) -> pure o
+                        [] -> fail "the fold body has no output"
+                    let onlyThese refs ref =
+                            pure (if ref `elem` refs then Just out0 else Nothing)
+                    let has = answering True body (onlyThese [out0In]) view
+                    included <- recoverInclusion "inspect" dir has =<< sighted dir has
                     case [r | r <- included, recTx r == txid] of
                         [r] -> recIncluded r `shouldBe` True
                         _ ->
@@ -1809,11 +2417,10 @@ syntheticRows =
                         [confirmed] -> journalTransitions confirmed `shouldBe` Nothing
                         _ -> expectationFailure "the journal holds no single confirmed line"
                     rolled <-
-                        rollBack
-                            "inspect"
-                            dir
-                            view
-                            (\_ -> pure (Set.fromList [seedIn, seedIn2]))
+                        rollBack "inspect" dir
+                            =<< sighted
+                                dir
+                                (answering False body (onlyThese [seedIn, seedIn2]) view)
                     rolled `shouldBe` [txid]
                     eventsOf txid dir
                         `shouldReturn` ["prepared", "confirmed", "rolled-back"]
@@ -1924,6 +2531,7 @@ foldRecovery prepared out0 =
         { recTx = journalTxId prepared
         , recStep = journalStep prepared
         , recIncluded = True
+        , recUnshown = False
         , recExcluded = False
         , recNote = ""
         , recPrepared = Just prepared

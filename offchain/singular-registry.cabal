@@ -94,6 +94,7 @@ library
     Singular.Registry.PlainJson
     Singular.Registry.Proof
     Singular.Registry.Replay
+    Singular.Registry.Standing
     Singular.Registry.StateToken
     Singular.Registry.Trie
     Singular.Registry.Trie.Pure

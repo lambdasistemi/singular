@@ -8,9 +8,13 @@ on:
     types: [opened, synchronize, reopened, closed]
 permissions:
   contents: read
+# A push to a pull request replaces that request's older run. Every other run
+# has a group of its own: none is cancelled, and none is dropped while waiting,
+# as a shared group keeps only one waiting run.
+# tools/check_runs_not_cancelled.sh holds this.
 concurrency:
-  group: docs-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: docs-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build-gate:
     if: github.event.action != 'closed'
@@ -263,6 +267,9 @@ jobs:
       # app and a missing package and requires both refused. One job covers
       # the check and its controls; the clean run's summary reaches the log.
       - run: nix run --quiet .#workflow-commands-resolve-controls
+      # no later run cancels or drops a run outside a pull request; the check
+      # refuses edited copies of these workflows before it passes
+      - run: nix run --quiet .#runs-not-cancelled
   declared-checks-hosted:
     if: github.event.action != 'closed'
     needs: build-gate
@@ -569,9 +576,11 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    # every run of main goes to its end, so their deploys wait in one line, one
+    # running and up to 100 waiting; an outdated one deploys nothing
     concurrency:
       group: github-pages
-      cancel-in-progress: false
+      queue: max
     steps:
       - name: Reuse this runner's Nix cache
         run: |
@@ -584,8 +593,15 @@ jobs:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix build --quiet .#docs -o result-docs
+      - name: Deploy only the commit main is at now
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: nix run --quiet .#deploy-head-check
       - uses: actions/upload-pages-artifact@v5
+        if: steps.head.outputs.current == 'true'
         with:
           path: result-docs
       - id: deployment
+        if: steps.head.outputs.current == 'true'
         uses: actions/deploy-pages@v5

@@ -79,6 +79,7 @@ Run: mkdocs serve
 - <a href="../offchain/lib/Singular/Registry/Proof.hs" data-api="module">Singular.Registry.Proof</a> — <a href="../offchain/lib/Singular/Registry/Proof.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Replay.hs" data-api="module">Singular.Registry.Replay</a> — <a href="../offchain/lib/Singular/Registry/Replay.hs" data-api="source">source</a>
 - <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Signing.hs" data-api="module">Singular.Registry.Signing</a> — <a href="../offchain/singular-ledger-provider/src/Singular/Registry/Signing.hs" data-api="source">source</a>
+- <a href="../offchain/lib/Singular/Registry/Standing.hs" data-api="module">Singular.Registry.Standing</a> — <a href="../offchain/lib/Singular/Registry/Standing.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/StateToken.hs" data-api="module">Singular.Registry.StateToken</a> — <a href="../offchain/lib/Singular/Registry/StateToken.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Trie.hs" data-api="module">Singular.Registry.Trie</a> — <a href="../offchain/lib/Singular/Registry/Trie.hs" data-api="source">source</a>
 - <a href="../offchain/lib/Singular/Registry/Trie/Pure.hs" data-api="module">Singular.Registry.Trie.Pure</a> — <a href="../offchain/lib/Singular/Registry/Trie/Pure.hs" data-api="source">source</a>
