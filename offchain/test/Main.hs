@@ -1,5 +1,6 @@
 module Main (main) where
 
+import Singular.CLI.BudgetSpec qualified (spec)
 import Singular.CLI.BundleCheckSpec qualified (spec)
 import Singular.CLI.BundleProducersSpec qualified (spec)
 import Singular.CLI.CommandRunSpec qualified (spec)
@@ -264,6 +265,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.BundleCheck" [Cli, Submit])
         Singular.CLI.BundleCheckSpec.spec
+    describe
+        (tagged "Singular.CLI.Budget" [Cli, Submit])
+        Singular.CLI.BudgetSpec.spec
     describe
         (tagged "Singular.CLI.BundleProducers" [Cli, Submit])
         Singular.CLI.BundleProducersSpec.spec

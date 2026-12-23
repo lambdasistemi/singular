@@ -161,6 +161,7 @@ library registry-cli
   exposed-modules:
     Singular.CLI
     Singular.CLI.BundleCheck
+    Singular.CLI.Budget
     Singular.CLI.BundleProducers
     Singular.CLI.Command
     Singular.CLI.Declared
@@ -437,6 +438,7 @@ test-suite cage-tests
     Singular.CLI.StateCommandSpec
     Singular.CLI.JournalTransitionsSpec
     Singular.CLI.BundleCheckSpec
+    Singular.CLI.BudgetSpec
     Singular.CLI.BundleProducersSpec
     Singular.CLI.WriteSubmitSpec
     Singular.CLI.TrieRefusalSpec
