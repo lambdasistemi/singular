@@ -23,7 +23,7 @@ module Singular.CLI.FinishSpec
 import Cardano.Ledger.Api.Tx (txIdTx)
 import Control.Exception (IOException, finally, throwIO, try)
 import Control.Monad (forM_)
-import Control.Tracer (nullTracer)
+import Control.Tracer (nullTracer, traceWith)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson.Encode.Pretty (encodePretty)
 import Data.Aeson.Key qualified as Key
@@ -49,6 +49,7 @@ import System.IO
     , hClose
     , hFlush
     , hPutStrLn
+    , openFile
     , stderr
     , stdout
     , withFile
@@ -74,6 +75,20 @@ import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.Finish (finish, finishNaming, waitEnding)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..), exitCodeOf)
+import Singular.CLI.Trace
+    ( ConfirmVerdict (..)
+    , SubmitVerdict (..)
+    , TipAt (..)
+    , TraceLevel (..)
+    , TraceRequest (..)
+    , TraceSink (..)
+    , TxEvent (..)
+    , noTraceRequest
+    , sentLines
+    , signingNotice
+    , txUnder
+    , withTracing
+    )
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
 import Singular.Testing.Transactions (signedTransaction)
@@ -332,6 +347,72 @@ spec = describe "the receipt of a finished command" $ do
                            ]
             BS.readFile file
                 `shouldReturn` BL.toStrict (encodePretty listed <> "\n")
+    it
+        "at a terminal with no trace option, a transaction the node accepted \
+        \is one line as it is sent; a trace option or a pipe adds none"
+        $ withSystemTempDirectory "sent"
+        $ \dir -> do
+            let submitted identity =
+                    TxSubmitted
+                        "book"
+                        identity
+                        Nothing
+                        Nothing
+                        (TipSlot 7)
+                        20
+                events =
+                    [ submitted "aa11" Accepted
+                    , TxConfirmed "book" "aa11" 12300 Confirmed
+                    , submitted "bb22" LedgerRefusedIt
+                    ]
+                narrated name terminal request = do
+                    let path = dir </> name
+                    withFile path WriteMode $ \handle ->
+                        withTracing
+                            (Just handle)
+                            terminal
+                            Nothing
+                            request
+                            (\tracer -> mapM_ (traceWith (txUnder tracer)) events)
+                    BC.unpack <$> BS.readFile path
+                line =
+                    "transaction aa11 sent; waiting until it is on the chain\n"
+            narrated "plain" True noTraceRequest `shouldReturn` line
+            narrated
+                "level"
+                True
+                noTraceRequest{requestLevel = Just TraceWhat}
+                `shouldReturn` ""
+            narrated
+                "sink"
+                True
+                noTraceRequest{requestSinks = [ToStderr]}
+                >>= (`shouldSatisfy` (not . isInfixOf "waiting until"))
+            narrated "piped" False noTraceRequest `shouldReturn` ""
+    it "a terminal that cannot be written to does not stop the command" $
+        withSystemTempDirectory "sent" $ \dir -> do
+            handle <- openFile (dir </> "closed") WriteMode
+            hClose handle
+            traceWith
+                (txUnder (sentLines handle))
+                ( TxSubmitted
+                    "book"
+                    "aa11"
+                    Nothing
+                    Nothing
+                    (TipSlot 7)
+                    20
+                    Accepted
+                )
+    it "says how many transactions it signs and sends, only to a terminal" $ do
+        signingNotice True 1
+            `shouldBe` Just
+                "signing and sending 1 transaction; this can take a minute"
+        signingNotice True 3
+            `shouldBe` Just
+                "signing and sending 3 transactions; this can take a minute"
+        signingNotice True 0 `shouldBe` Nothing
+        signingNotice False 3 `shouldBe` Nothing
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-

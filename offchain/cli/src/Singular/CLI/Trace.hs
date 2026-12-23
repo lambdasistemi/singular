@@ -57,6 +57,9 @@ module Singular.CLI.Trace
 
       -- * Renderers
     , renderText
+    , sentLines
+    , signingNotice
+    , announceSigning
     , renderJsonLine
     , decodeJsonLine
     , renderPhaseLog
@@ -70,7 +73,8 @@ module Singular.CLI.Trace
 
 import Control.Applicative ((<|>))
 import Control.Exception
-    ( SomeAsyncException
+    ( IOException
+    , SomeAsyncException
     , SomeException
     , catch
     , fromException
@@ -103,7 +107,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
 import Data.Tracer.ThreadSafe (newThreadSafeTracer)
 import Data.Word (Word64)
-import System.IO (Handle, hFlush)
+import System.IO (Handle, hFlush, hIsTerminalDevice)
 import Text.Printf (printf)
 
 import Singular.Registry.Trace
@@ -1253,8 +1257,9 @@ contained sink = Tracer $ \event ->
 
 {- | Run the command with the tracer the entry point composes: every output
 the request resolves to, given the process's standard error and whether it is
-a terminal, and the @SINGULAR_LOG@ phase log when a path is given. Nothing is
-opened here: a file sink opens per line, inside its containment.
+a terminal, and the @SINGULAR_LOG@ phase log when a path is given. A terminal
+with no trace option also gets 'sentLines'. Nothing is opened here: a file
+sink opens per line, inside its containment.
 -}
 withTracing
     :: Maybe Handle
@@ -1270,6 +1275,11 @@ withTracing errors terminal phaseLog request body = case sinks of
     (level, outputs) = resolveOutputs terminal request
     sinks =
         map (outputSink errors level) outputs
+            <> [ sentLines h
+               | terminal
+               , request == noTraceRequest
+               , Just h <- [errors]
+               ]
             <> maybe [] (pure . phaseLogSink) phaseLog
 
 {- | The tracer writing one output at a level: only the events shown at that
@@ -1292,6 +1302,52 @@ outputSink errors level (Output sink format) = case (sink, errors) of
     rendered t = case format of
         TextFormat -> (\l -> TE.encodeUtf8 (l <> "\n")) <$> renderText t
         JsonFormat -> Just (renderJsonLine t)
+
+{- | What a terminal also says when no trace option is given: one line for
+each transaction the node accepted, as it is sent, with its whole identity.
+A terminal that cannot be written to does not stop the command.
+-}
+sentLines :: Handle -> Tracer IO Trace
+sentLines errors = Tracer $ \case
+    Trace
+        _
+        ( How
+                ( Tx
+                        TxSubmitted{submitVerdict = Accepted, submitTxId = sent}
+                    )
+            ) ->
+            sayLine
+                errors
+                ("transaction " <> sent <> " sent; waiting until it is on the chain")
+    _ -> pure ()
+
+-- | A line for the person at the terminal, when it can be written.
+sayLine :: Handle -> Text -> IO ()
+sayLine errors line =
+    (BS.hPut errors (TE.encodeUtf8 (line <> "\n")) >> hFlush errors)
+        `catch` \(_ :: IOException) -> pure ()
+
+-- | Say 'signingNotice' on this handle, when it is a terminal.
+announceSigning :: Handle -> Int -> IO ()
+announceSigning errors built = do
+    terminal <-
+        hIsTerminalDevice errors
+            `catch` \(_ :: IOException) -> pure False
+    forM_ (signingNotice terminal built) (sayLine errors)
+
+{- | What a run that signs from a vault says before it sends the
+transactions it built, when standard error is a terminal; nothing when it is
+not, or when nothing was built.
+-}
+signingNotice :: Bool -> Int -> Maybe Text
+signingNotice terminal built
+    | terminal && built > 0 =
+        Just $
+            "signing and sending "
+                <> T.pack (show built)
+                <> (if built == 1 then " transaction" else " transactions")
+                <> "; this can take a minute"
+    | otherwise = Nothing
 
 -- | The tracer appending the @SINGULAR_LOG@ phase log to a file.
 phaseLogSink :: FilePath -> Tracer IO Trace

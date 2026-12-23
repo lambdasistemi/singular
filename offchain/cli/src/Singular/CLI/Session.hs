@@ -134,7 +134,7 @@ import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.FilePath ((</>))
-import System.IO (SeekMode (..))
+import System.IO (SeekMode (..), stderr)
 import System.Posix.IO
     ( LockRequest (..)
     , OpenFileFlags (..)
@@ -269,6 +269,7 @@ import Singular.CLI.Trace
     , Trace (..)
     , TxEvent (..)
     , What (..)
+    , announceSigning
     , backendUnder
     , ended
     , how
@@ -1826,7 +1827,8 @@ endStagedRun env settings caps magic fields staged = do
                     <> [ ("expected", Object own)
                        , ("bundle", summaryWith ["written" .= T.pack bundlePath])
                        ]
-        SignFromVault wallet ->
+        SignFromVault wallet -> do
+            announceSigning stderr (length inOrder)
             endFromVault
                 env
                 settings
