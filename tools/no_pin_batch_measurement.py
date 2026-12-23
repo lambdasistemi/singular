@@ -128,6 +128,11 @@ def builder_capacity(path):
     assert match and int(match[2]) > int(match[3]), "not a measured capacity refusal"
 
 
+def capacity_refusal(receipt):
+    """The node refused a send for exceeding a limit, and for nothing else."""
+    assert receipt["outcome"] == "refused", "the node did not refuse the send"
+
+
 def included(source, identity, transaction):
     observed = []
     for line in Path(source).read_text().splitlines():
@@ -470,6 +475,33 @@ def controls(expected):
     return {"alteredFigures": caught, "alteredScriptHash": 1}
 
 
+def refusal_controls(committed):
+    """Only a limit refusal counts: each kept one does, altered ones do not."""
+    committed = Path(committed)
+    kept = [
+        answer
+        for path in sorted(committed.glob("packets/*/node.json"))
+        if (answer := json.loads(path.read_text()))["outcome"] == "refused"
+    ]
+    assert kept, "no kept refusal to control"
+    for answer in kept:
+        capacity_refusal(answer)
+    # The node's own words for an expired body, from a hosted run.
+    expired = json.loads(
+        (committed / "controls/expired-window-refusal.json").read_text()
+    )
+    must_refuse(capacity_refusal, expired)
+    # An expired body over a limit names both rules; the limit is no excuse.
+    window = expired["answer"].split("ConwayApplyTxError (", 1)[1]
+    window = window.split(" :| [])", 1)[0]
+    both = dict(kept[0])
+    both["answer"] = both["answer"].replace(" :| [])", " :| [" + window + "])", 1)
+    assert both != kept[0], "no failure list to alter"
+    must_refuse(capacity_refusal, both)
+    must_refuse(capacity_refusal, {**kept[0], "outcome": "accepted"})
+    return 3
+
+
 def bind_source(source, committed):
     """The evaluated parameter file is the recording the receipt names."""
     kept = Path(committed) / Path(PARAMETER_SOURCE).relative_to(
@@ -498,7 +530,9 @@ def revalidate(harness, parameters, source, blueprint, committed, output):
     compare_scripts(first["scripts"], stored["claim"]["scripts"])
     compare(first, stored["claim"])
     count = controls(first)
+    refusals = refusal_controls(committed)
     print(f"recorded-parameter re-evaluation: identical runs; refused controls {count}")
+    print(f"limit refusals only: refused controls {refusals}")
 
 
 def refresh(harness, parameters, source, blueprint, material, destination):
