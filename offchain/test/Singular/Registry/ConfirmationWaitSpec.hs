@@ -19,7 +19,8 @@ import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
-    ( mkBasicTxBody
+    ( inputsTxBodyL
+    , mkBasicTxBody
     , outputsTxBodyL
     , vldtTxBodyL
     )
@@ -61,6 +62,7 @@ import Data.IORef
 import Data.List (sort)
 import Data.Maybe (fromJust, isJust)
 import Data.Sequence.Strict qualified as StrictSeq
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Clock (getMonotonicTime)
@@ -170,6 +172,41 @@ spec = describe "a confirmation waiting for its transaction" $ do
                         other ->
                             expectationFailure
                                 ("another outcome: " <> show (snd other))
+
+    -- the transaction spends one input. Its first output is gone or not yet
+    -- there; what the chain still shows of the input tells the two apart
+    forM_
+        [ ("the input it spends is still live", True)
+        , ("the input it spends is gone: it landed and was spent", False)
+        ]
+        $ \(label, live) ->
+            it
+                ( "calls the window closed only while it can see the transaction did not land: "
+                    <> label
+                )
+                $ do
+                    (time, genesisMs) <- devnetTime
+                    let upperStart = genesisMs + 40000
+                        deadline = upperStart + 120000
+                        base = upperStart + 5000
+                    played <-
+                        play
+                            time
+                            base
+                            (chain genesisMs)
+                                { deadAfter = Just (deadline + 20000)
+                                , liveInputs = [source | live]
+                                }
+                            (spending source (boundedBy 400))
+                    playedOpen played `shouldBe` 0
+                    case playedResult played of
+                        Left (ConfirmationWaitFailure failure) ->
+                            waitClosedAt failure
+                                `shouldBe` (if live then Just deadline else Nothing)
+                        Right () -> live `shouldBe` False
+                        other ->
+                            expectationFailure
+                                ("another outcome: " <> show other)
 
     it "does not call a window closed whose upper slot could not be read" $
         do
@@ -412,6 +449,8 @@ data Chain = Chain
     -- ^ past this clock the tip read fails, so that no poll runs forever
     , showsAnother :: Bool
     -- ^ whether an answer without the awaited output holds another one
+    , liveInputs :: [TxIn]
+    -- ^ the outputs, other than the awaited one, that are live
     }
 
 chain :: Integer -> Chain
@@ -422,6 +461,7 @@ chain genesisMs =
         , tipAt = id
         , deadAfter = Nothing
         , showsAnother = False
+        , liveInputs = []
         }
 
 data Played = Played
@@ -455,11 +495,16 @@ playWith change time origin played tx = do
     let visible now = maybe False (now >=) (visibleAt played)
         session =
             stubSession
-                { LP.outputs = \_ -> do
+                { LP.outputs = \query -> do
                     modifyIORef' reads' (+ 1)
                     now <- readIORef clock
                     pure $
                         if
+                            | LP.AtTxIn wanted <- query
+                            , wanted /= first tx ->
+                                if wanted `elem` liveInputs played
+                                    then served [(wanted, paid)]
+                                    else Left (LP.MissingOutput wanted)
                             | visible now -> served [(first tx, paid)]
                             | showsAnother played ->
                                 served [(TxIn (txIdTx tx) (TxIx 7), paid)]
@@ -568,6 +613,15 @@ boundedBy upper =
     unbounded
         & bodyTxL . vldtTxBodyL
             .~ ValidityInterval SNothing (SJust (SlotNo (fromIntegral upper)))
+
+-- | The output a transaction under test spends.
+source :: TxIn
+source = TxIn (txIdTx unbounded) (TxIx 1)
+
+-- | The transaction, spending this output.
+spending :: TxIn -> ConwayTx -> ConwayTx
+spending input tx =
+    tx & bodyTxL . inputsTxBodyL .~ Set.singleton input
 
 first :: ConwayTx -> TxIn
 first tx
