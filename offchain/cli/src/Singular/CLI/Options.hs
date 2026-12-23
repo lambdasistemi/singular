@@ -77,7 +77,10 @@ import Data.List.NonEmpty qualified as NE
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text qualified as T
 import Data.Version (Version, showVersion)
-import Singular.Registry.ProviderAddress (shownWord)
+import Singular.Registry.ProviderAddress
+    ( shownAddressValue
+    , shownWord
+    )
 import System.Exit (ExitCode (..))
 import System.IO.Unsafe (unsafePerformIO)
 
@@ -337,7 +340,8 @@ data Raw = Raw
     deriving stock (Eq)
 
 {- | Each word, flag and value as a refusal would repeat it, so showing a line
-that held a provider address gives no secret part of it.
+that held a provider address gives no secret part of it. The value of
+@--koios-url@ is shown only when it is an address, whatever it looks like.
 -}
 instance Show Raw where
     showsPrec d (Raw ws fs) =
@@ -346,8 +350,12 @@ instance Show Raw where
                 . shows (map shownWord ws)
                 . showString ", rawFlags = "
                 . shows
-                    [(shownWord name, shownWord <$> value) | (name, value) <- fs]
+                    [(shownWord name, shownAs name <$> value) | (name, value) <- fs]
                 . showChar '}'
+      where
+        shownAs = \case
+            "--koios-url" -> shownAddressValue
+            _ -> shownWord
 
 {- | A token the program cannot take, named for the refusal that reports it.
 An unknown one is kept as 'shownWord' repeats it.

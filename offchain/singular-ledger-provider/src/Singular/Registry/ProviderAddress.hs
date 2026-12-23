@@ -14,6 +14,7 @@ module Singular.Registry.ProviderAddress
     , providerAddress
     , addressAsGiven
     , shownAddress
+    , shownAddressValue
     , shownWord
     , notAnAddress
     ) where
@@ -83,6 +84,13 @@ providerAddress given = do
                         <> host
                         <> takeWhile (`notElem` queryStarts) rest
 
+{- | The value of the address setting as it may be repeated: an address
+without its secret parts, and anything else not at all.
+-}
+shownAddressValue :: String -> String
+shownAddressValue =
+    maybe "(an address, not shown)" shownAddress . providerAddress
+
 {- | A word of a command line as a refusal may repeat it. A word that holds
 @http:@ or @https:@ in any letter case, @:\/\/@ or an @\@@ is taken for an
 address: it is repeated without its secret parts, or not at all when they
@@ -91,10 +99,7 @@ cannot be told apart. Any other word is repeated as it is.
 shownWord :: String -> String
 shownWord word
     | any (`isInfixOf` map toLower word) ["http:", "https:", "://", "@"] =
-        maybe
-            "(an address, not shown)"
-            shownAddress
-            (providerAddress word)
+        shownAddressValue word
     | otherwise = word
 
 -- | What a refusal says of a setting whose value 'providerAddress' does not read.
