@@ -424,6 +424,7 @@ test-suite cage-tests
     Singular.CLI.PayloadSpec
     Singular.CLI.PinGateSpec
     Singular.CLI.PrintedPayloadSpec
+    Singular.Registry.RedirectSpec
     Singular.CLI.SignerNetworkSpec
     Singular.CLI.FailureSentenceSpec
     Singular.CLI.FinishSpec
@@ -549,6 +550,7 @@ test-suite cage-tests
     , directory
     , filepath
     , hspec
+    , http-client
     , http-types
     , memory
     , microlens

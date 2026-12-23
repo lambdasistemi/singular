@@ -50,6 +50,7 @@ import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
 import Singular.Registry.ProviderAddressSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
+import Singular.Registry.RedirectSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SessionSitesSpec qualified (spec)
@@ -241,6 +242,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.SignerNetwork" [Cli, Wallet])
         Singular.CLI.SignerNetworkSpec.spec
+    describe
+        (tagged "Singular.Registry.Redirect" [Cli])
+        Singular.Registry.RedirectSpec.spec
     describe
         (tagged "Singular.CLI.Inspect" [Cli])
         Singular.CLI.InspectSpec.spec

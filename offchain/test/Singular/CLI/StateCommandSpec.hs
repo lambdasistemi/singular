@@ -194,13 +194,14 @@ import Singular.Registry.LedgerProvider
     , WithheldText (..)
     )
 import Singular.Registry.LedgerProvider qualified as Cage
-    ( LedgerProvider (acquire)
+    ( LedgerProvider (acquire, submitTx)
     , Session (outputs, protocolParameters)
     , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
     )
 import Singular.Registry.LedgerProvider qualified as LP
     ( Network (Network)
     )
+import Singular.Registry.LocknessKoios (withLocknessKoios)
 import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
@@ -528,6 +529,30 @@ answeringSecondAs rig answerGiven = do
                     pure $ case (before, answer) of
                         (_ : _, Cage.SubmitAccepted _) -> answerGiven
                         _ -> answer
+                }
+    pure
+        ( (envOf rig){envWrites = \_ k -> k watching}
+        , readIORef sent
+        )
+
+{- | An environment whose submissions go to the chain service at this address,
+through the provider the program opens for it, and what it was asked to
+submit.
+-}
+submittingThrough :: Rig -> Text -> IO (Env, IO [ConwayTx])
+submittingThrough rig url = do
+    sent <- newIORef []
+    address <-
+        maybe (fail "no address") pure (providerAddress (T.unpack url))
+    let caps = capabilities rig
+        watching =
+            caps
+                { capSubmit = \signed -> do
+                    modifyIORef' sent (<> [signedTx signed])
+                    withLocknessKoios
+                        (ProviderSettings address 42 Nothing Nothing)
+                        (\ledger -> Cage.submitTx ledger (LP.Network 42) signed)
+                        >>= either (fail . T.unpack) pure
                 }
     pure
         ( (envOf rig){envWrites = \_ k -> k watching}
@@ -1772,6 +1797,61 @@ interruptionRows = describe "an interrupted creation" $ do
               ]
                 `shouldBe` [False]
             drop (length verdicts - 1) verdicts `shouldBe` [Trace.SubmitNotKnown]
+
+    it
+        "journals a redirected submission once as prepared and once as not known, and sends it no further"
+        $ withStateRig
+        $ \rig -> do
+            script <- stateScriptOf rig
+            first : _ <- spareSeeds rig
+            withFakeService (\_ _ -> respond 200 [] "{}") $ \elsewhere followed ->
+                withFakeService
+                    ( \_ _ ->
+                        respond
+                            307
+                            [("location", elsewhere <> "/submittx")]
+                            ""
+                    )
+                    $ \url asked -> do
+                        (env, sent) <- submittingThrough rig url
+                        r <-
+                            runState
+                                rig
+                                env
+                                "alice"
+                                "redirected"
+                                ["--seed", T.unpack (renderOutRef first)]
+                        runExit r `shouldBe` ExitFailure 15
+                        outcomeOf (runReceipt r) `shouldBe` Just "partial"
+                        [transaction] <- sent
+                        let identity = txIdHex transaction
+                        fromMaybe "" (textAt "reason" (runReceipt r))
+                            `shouldSatisfy` ( \reason ->
+                                                all
+                                                    (`T.isInfixOf` reason)
+                                                    [ identity
+                                                    , "may or may not"
+                                                    , "redirect"
+                                                    ]
+                                            )
+                        entries <- creationJournal rig "alice" script
+                        [ journalEvent e
+                          | e <- entries
+                          , journalTxId e == identity
+                          ]
+                            `shouldBe` ["prepared", "submit-unknown"]
+                        [ Trace.submitVerdict x
+                          | Trace.Trace _ (Trace.How (Trace.Tx x@Trace.TxSubmitted{})) <-
+                                runEvents r
+                          ]
+                            `shouldBe` [Trace.SubmitNotKnown]
+                        [ k
+                          | Trace.Trace _ (Trace.What (Trace.Refused k _)) <-
+                                runEvents r
+                          ]
+                            `shouldBe` [Trace.OutcomeNotKnown]
+                        map seenPath <$> asked `shouldReturn` ["/submittx"]
+                        map seenPath <$> followed `shouldReturn` []
 
     it
         "ends the transaction an hour past the tip, and declares it excluded once the tip reaches that bound, so the next command goes on"
