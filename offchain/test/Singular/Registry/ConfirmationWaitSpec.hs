@@ -155,7 +155,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
                                 , deadAfter = Just (deadline + 20000)
                                 , showsAnother = True
                                 }
-                            (boundedBy 400)
+                            (spending source (boundedBy 400))
                     playedOpen played `shouldBe` 0
                     case (closes, playedResult played) of
                         (True, Left (ConfirmationWaitFailure failure)) -> do
@@ -173,40 +173,69 @@ spec = describe "a confirmation waiting for its transaction" $ do
                             expectationFailure
                                 ("another outcome: " <> show (snd other))
 
-    -- the transaction spends one input. Its first output is gone or not yet
-    -- there; what the chain still shows of the input tells the two apart
+    -- the transaction spends one input and its first output is not there. One
+    -- look after the window closed tells what became of it
     forM_
-        [ ("the input it spends is still live", True)
-        , ("the input it spends is gone: it landed and was spent", False)
+        [
+            ( "not held, its input live: not on the chain"
+            , NotHeld
+            , InputLive
+            , Just (SessionConfirmationWait, True)
+            )
+        ,
+            ( "held by its id: it landed"
+            , Held
+            , InputGone
+            , Nothing
+            )
+        ,
+            ( "not held, its input gone: not known"
+            , NotHeld
+            , InputGone
+            , Just (UndecidedConfirmationWait, False)
+            )
+        ,
+            ( "the read by id fails: not known, whatever the input"
+            , ArchiveFails
+            , InputLive
+            , Just (UndecidedConfirmationWait, False)
+            )
+        ,
+            ( "the read of the input fails: not known"
+            , NotHeld
+            , InputFails
+            , Just (UndecidedConfirmationWait, False)
+            )
         ]
-        $ \(label, live) ->
-            it
-                ( "calls the window closed only while it can see the transaction did not land: "
-                    <> label
-                )
-                $ do
-                    (time, genesisMs) <- devnetTime
-                    let upperStart = genesisMs + 40000
-                        deadline = upperStart + 120000
-                        base = upperStart + 5000
-                    played <-
-                        play
-                            time
-                            base
-                            (chain genesisMs)
-                                { deadAfter = Just (deadline + 20000)
-                                , liveInputs = [source | live]
-                                }
-                            (spending source (boundedBy 400))
-                    playedOpen played `shouldBe` 0
-                    case playedResult played of
-                        Left (ConfirmationWaitFailure failure) ->
+        $ \(label, held, input, ending) ->
+            it ("looks once after the window closed: " <> label) $ do
+                (time, genesisMs) <- devnetTime
+                let upperStart = genesisMs + 40000
+                    deadline = upperStart + 120000
+                    base = upperStart + 5000
+                played <-
+                    play
+                        time
+                        base
+                        (chain genesisMs)
+                            { deadAfter = Just (deadline + 20000)
+                            , archive = held
+                            , spentInput = input
+                            }
+                        (spending source (boundedBy 400))
+                playedOpen played `shouldBe` 0
+                playedLooks played `shouldBe` 1
+                playedClock played `shouldSatisfy` (>= deadline)
+                case (ending, playedResult played) of
+                    (Nothing, Right ()) -> pure ()
+                    ( Just (stage, closed)
+                        , Left (ConfirmationWaitFailure failure)
+                        ) -> do
+                            waitStage failure `shouldBe` stage
                             waitClosedAt failure
-                                `shouldBe` (if live then Just deadline else Nothing)
-                        Right () -> live `shouldBe` False
-                        other ->
-                            expectationFailure
-                                ("another outcome: " <> show other)
+                                `shouldBe` (if closed then Just deadline else Nothing)
+                    other ->
+                        expectationFailure ("another outcome: " <> show other)
 
     it "does not call a window closed whose upper slot could not be read" $
         do
@@ -243,8 +272,13 @@ spec = describe "a confirmation waiting for its transaction" $ do
             (time, genesisMs) <- devnetTime
             let base = genesisMs + 1000
                 deadline = genesisMs + 160000
-            played <- play time base (chain genesisMs) (boundedBy 400)
-            playedBounds played `shouldBe` [30, 169]
+            played <-
+                play
+                    time
+                    base
+                    (chain genesisMs)
+                    (spending source (boundedBy 400))
+            playedBounds played `shouldBe` [30, 169, 30]
             case playedResult played of
                 Left (ConfirmationWaitFailure failure) -> do
                     waitClosedAt failure `shouldBe` Just deadline
@@ -270,6 +304,7 @@ spec = describe "a confirmation waiting for its transaction" $ do
         playedReads played `shouldSatisfy` (> 0)
         playedSessions played `shouldBe` 2
         playedOpen played `shouldBe` 0
+        playedLooks played `shouldBe` 0
 
     -- the sessions counted are the ones the capabilities open and close
     -- themselves. The backend gives a request 20 s to answer, less than the
@@ -449,9 +484,15 @@ data Chain = Chain
     -- ^ past this clock the tip read fails, so that no poll runs forever
     , showsAnother :: Bool
     -- ^ whether an answer without the awaited output holds another one
-    , liveInputs :: [TxIn]
-    -- ^ the outputs, other than the awaited one, that are live
+    , spentInput :: SpentInput
+    -- ^ what a read of the input the transaction spends shows
+    , archive :: Archive
+    -- ^ what a read of the transaction by its id shows
     }
+
+data SpentInput = InputLive | InputGone | InputFails
+
+data Archive = Held | NotHeld | ArchiveFails
 
 chain :: Integer -> Chain
 chain genesisMs =
@@ -461,7 +502,8 @@ chain genesisMs =
         , tipAt = id
         , deadAfter = Nothing
         , showsAnother = False
-        , liveInputs = []
+        , spentInput = InputLive
+        , archive = NotHeld
         }
 
 data Played = Played
@@ -471,6 +513,8 @@ data Played = Played
     , playedReads :: Int
     , playedSessions :: Int
     , playedOpen :: Int
+    , playedLooks :: Int
+    -- ^ the reads of the transaction by its id
     }
 
 play :: NetworkTime -> Integer -> Chain -> ConwayTx -> IO Played
@@ -492,6 +536,7 @@ playWith change time origin played tx = do
     reads' <- newIORef (0 :: Int)
     sessions <- newIORef (0 :: Int)
     open <- newIORef (0 :: Int)
+    looks <- newIORef (0 :: Int)
     let visible now = maybe False (now >=) (visibleAt played)
         session =
             stubSession
@@ -501,10 +546,12 @@ playWith change time origin played tx = do
                     pure $
                         if
                             | LP.AtTxIn wanted <- query
-                            , wanted /= first tx ->
-                                if wanted `elem` liveInputs played
-                                    then served [(wanted, paid)]
-                                    else Left (LP.MissingOutput wanted)
+                            , wanted /= first tx -> case spentInput played of
+                                InputLive -> served [(wanted, paid)]
+                                InputGone -> Left (LP.MissingOutput wanted)
+                                InputFails ->
+                                    Left
+                                        (LP.BackendReadFailure "the input read failed")
                             | visible now -> served [(first tx, paid)]
                             | showsAnother played ->
                                 served [(TxIn (txIdTx tx) (TxIx 7), paid)]
@@ -518,7 +565,20 @@ playWith change time origin played tx = do
                                     (LP.BackendReadFailure "the tip read failed")
                             else served (tipAtClock now)
                 , LP.networkTime = pure (served time)
+                , LP.transactions = \asked -> do
+                    modifyIORef' looks (+ 1)
+                    pure $ case archive played of
+                        Held -> Right (fmap (const (held tx)) asked)
+                        NotHeld -> Right (fmap LP.NotHeldByArchive asked)
+                        ArchiveFails ->
+                            Left
+                                ( LP.HistoryReadFailure
+                                    (LP.BackendReadFailure "the archive read failed")
+                                )
                 }
+        held body =
+            LP.HeldByArchive
+                (LP.ArchivedTransaction (txIdTx body) "" body True)
         served answer = Right (Evidenced answer Nothing)
         tipAtClock now =
             LP.TipObservation
@@ -556,6 +616,7 @@ playWith change time origin played tx = do
         <*> readIORef reads'
         <*> readIORef sessions
         <*> readIORef open
+        <*> readIORef looks
 
 -- | The bound of a wait on the played clock, as the IO runtime states it.
 bounded

@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
@@ -27,6 +28,7 @@ import Control.Concurrent (threadDelay)
 import Control.Exception (Exception, fromException, throwIO, try)
 import Control.Monad qualified
 import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe qualified
 import Data.Text qualified as Text
 import Data.Time.Clock.POSIX (getPOSIXTime)
@@ -36,7 +38,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.NetworkTime (NetworkTimeFailure)
 import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Wait
-    ( WaitFailure
+    ( WaitFailure (..)
     , WaitStage (..)
     , boundWaitClosingSince
     , startWaitClock
@@ -68,6 +70,11 @@ instance Exception ConfirmationFailure
 
 data PollObservation = OutputVisible | WindowOpen | WindowClosed
 
+{- | What one look after the window closed shows of a transaction whose first output is not there: the
+chain holds it, an input it spends is live so it never landed, or neither can be said.
+-}
+data AfterClosing = FoundHeld | FoundNotLanded | FoundNeither
+
 {- | How long after the slot that ends a transaction's validity the confirmation waits before it
  calls the window closed: the provider's index of outputs may trail the chain by that much, so an
  output that is on its way is not given up.
@@ -75,7 +82,11 @@ data PollObservation = OutputVisible | WindowOpen | WindowClosed
 windowMargin :: Integer
 windowMargin = 120000
 
-{- | Output zero must be visible under its exact transaction reference.
+{- | The transaction landed when its first output is visible under its exact reference. That output may
+already be spent, so a closed window is not yet an absence: one more acquisition then reads the
+transaction by its id and, when the chain does not hold it, the inputs it spends. Held, it is confirmed;
+an input still live, the wait ends with its window closed; otherwise, or when the look cannot be made,
+the wait ends as undecided.
 The finite upper bound is validated before its uncapped two-minute margin;
 an unbounded body, or one whose bound could not be resolved, waits the five-minute wall-clock window and
 ends by that bound, never as a closed window: the transaction may still land.
@@ -99,12 +110,50 @@ confirmTransaction runtime provider network tx = case toList (tx ^. bodyTxL . ou
             Right (resolved, deadline, bound) -> do
                 result <-
                     boundedConfirmation runtime tid bound (poll resolved deadline 1)
-                pure $ case result of
-                    Left failure -> Left (ConfirmationWaitFailure failure)
-                    Right outcome -> outcome
+                case result of
+                    Left failure@WaitFailure{waitClosedAt = Just _} ->
+                        afterClosing failure
+                    Left failure -> pure (Left (ConfirmationWaitFailure failure))
+                    Right outcome -> pure outcome
   where
     tid = txIdTx tx
     wanted = TxIn tid (TxIx 0)
+    -- the look has a bound of its own, and every way it can fail leaves the
+    -- end unknown: none of them shows the transaction absent
+    afterClosing closed = do
+        looked <-
+            boundedConfirmation runtime tid 30 $
+                fmap (Right . Control.Monad.join) $
+                    attemptWindowRead runtime $
+                        readScope provider network look
+        pure $ case fmap (either (const FoundNeither) id) looked of
+            Right FoundHeld -> Right ()
+            Right FoundNotLanded -> Left (ConfirmationWaitFailure closed)
+            Right FoundNeither -> undecided
+            Left _ -> undecided
+      where
+        undecided =
+            Left $
+                ConfirmationWaitFailure
+                    closed
+                        { waitStage = UndecidedConfirmationWait
+                        , waitClosedAt = Nothing
+                        }
+    look session =
+        transactions session (tid :| []) >>= \case
+            Right (HeldByArchive _ :| _) -> pure (Right FoundHeld)
+            Right (NotHeldByArchive _ :| _) ->
+                Right <$> liveInput session (spentInputsOf tx)
+            Left _ -> pure (Right FoundNeither)
+    -- one input still live is enough: a landed transaction spent them all
+    liveInput _ [] = pure FoundNeither
+    liveInput session (input : rest) =
+        outputs session (AtTxIn input) >>= \case
+            Right fact
+                | any ((== input) . fst) (value fact) -> pure FoundNotLanded
+                | otherwise -> liveInput session rest
+            Left (MissingOutput _) -> liveInput session rest
+            Left _ -> pure FoundNeither
     poll resolved deadline delay = do
         now <- currentPosixMs runtime
         observed <- readScope provider network $ \session -> do

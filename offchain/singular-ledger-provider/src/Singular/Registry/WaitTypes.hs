@@ -26,6 +26,11 @@ data WaitStage
       chain's tip passing the confirmation window.
       -}
       SessionConfirmationWait
+    | {- | A session confirmation whose window closed and whose end is not
+      known: the chain neither held the transaction nor showed an input it
+      spends live. It may be on the chain.
+      -}
+      UndecidedConfirmationWait
     deriving stock (Eq, Show)
 
 {- | A wait on a submitted transaction that did not end within its
@@ -78,10 +83,14 @@ stageLabel = \case
     SubmissionWait -> "submission"
     IndexedConfirmationWait -> "indexed confirmation"
     SessionConfirmationWait -> "session confirmation"
+    UndecidedConfirmationWait -> "session confirmation"
 
 -- | What the stage's wait was still waiting for when it gave up.
 stageDetail :: WaitStage -> Maybe Integer -> String
 stageDetail stage closedAt = case (stage, closedAt) of
+    (UndecidedConfirmationWait, _) ->
+        "the confirmation window closed and the outcome is not known: the \
+        \transaction may be on the chain"
     (SubmissionWait, _) ->
         "the node returned no verdict for the transaction"
     (IndexedConfirmationWait, _) ->
