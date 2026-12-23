@@ -16,7 +16,8 @@
 #
 # It refuses, leaving the tree as it was, when: one of the four is missing; the
 # archive's sha256 differs from the release's digest or from its SHA256SUMS
-# line; the archive is not of the tag's commit; the archive recorded for this
+# line; the archive is not of the tag's commit; the archive does not package the
+# open-datum application at the release's version; the archive recorded for this
 # release was another; or the release carries a state policy the table does not
 # hold, which a person decides. A release already recorded changes nothing.
 #
@@ -115,6 +116,14 @@ tar -xzf "$assets/$name" -C "$scratch/archive"
 stated=$(cat "$scratch/archive/RELEASE-COMMIT" 2>/dev/null || echo nothing)
 [ "$stated" = "$(cat "$assets/commit")" ] \
   || refuse "$name states commit $stated, and $tag names $(cat "$assets/commit")"
+
+# The table names the tag as the application's release too, so the archive has to
+# package the application at that version.
+manifest=$scratch/archive/applications/open-datum/offchain/open-datum.cabal
+[ -f "$manifest" ] || refuse "$name carries no open-datum package manifest"
+packaged=$(awk '/^name:/ { name = $2 } /^version:/ { version = $2 } END { print name " " version }' "$manifest")
+[ "$packaged" = "open-datum ${tag#v}.0" ] \
+  || refuse "$name packages $packaged, and $tag is open-datum ${tag#v}.0"
 
 # The row is made on a copy of the table and looked at before the tree is touched.
 cp "$table" "$scratch/table.json"
