@@ -118,6 +118,7 @@ import Singular.CLI.Session
     ( Env
     , WriteContext (..)
     , failWith
+    , failWithFields
     )
 import Singular.CLI.State (Host (..))
 import Singular.CLI.Steps
@@ -152,6 +153,7 @@ import Singular.Registry.TxBuilder.Internal (scriptHashBytes)
 import Singular.Registry.Wallet (bech32Address)
 import Singular.State.Assemble (inlineDatumOf, readOutputs)
 import Singular.State.Publication (References (..), planReferences)
+import Singular.State.Refusal (shortfallFields, shortfallMessage)
 import Singular.State.Script
     ( ScriptSource (..)
     , stateScriptFromBlueprint
@@ -515,7 +517,18 @@ sourceOf view payer script = do
         )
 
 requested :: Either Refusal a -> IO a
-requested = either (failWith ClientRefusal . renderRefusal) pure
+requested =
+    either
+        ( \refusal ->
+            failWithFields
+                ClientRefusal
+                (renderRefusal refusal)
+                ( case refusal of
+                    WalletTooSmall short -> shortfallFields short
+                    _ -> []
+                )
+        )
+        pure
 
 -- | The one token a transaction mints under a policy.
 mintedUnder :: PolicyID -> ConwayTx -> IO AssetName
@@ -535,6 +548,7 @@ addressText = T.pack . bech32Address
 -- | A request builder's refusal, in a sentence.
 renderRefusal :: Refusal -> String
 renderRefusal = \case
+    WalletTooSmall short -> T.unpack (shortfallMessage short)
     NoConfiguration ->
         "the registry has no configuration record at the request address"
     AmbiguousConfiguration n ->

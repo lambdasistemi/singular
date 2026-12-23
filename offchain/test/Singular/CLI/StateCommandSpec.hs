@@ -84,8 +84,9 @@ import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..))
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
-    ( KeyValue ((.=))
-    , Value (Array, Bool, Null, Object, String)
+    ( Key
+    , KeyValue ((.=))
+    , Value (Array, Bool, Null, Number, Object, String)
     , decodeStrict
     , encode
     , object
@@ -1080,9 +1081,47 @@ stagedReason command cause =
 of 'withTightUnits', and a payer 'withLowFunds' cannot fund the creation
 with.
 -}
-unitsCause, fundsCause :: Text
+unitsCause :: Text
 unitsCause = "the execution memory 100 exceeds the limit 1"
-fundsCause = "BalanceFailed (InsufficientFee (Coin 201617) (Coin 2000000))"
+
+{- | The sentence for 'withLowFunds', with the figures the receipt carries: the
+wallet's address, what it may spend and what the payment lacks.
+-}
+fundsCause :: Aeson.Value -> IO Text
+fundsCause receipt = do
+    address <-
+        maybe (fail "no wallet address") pure (textAt "walletAddress" receipt)
+    outputs <- numberAt "walletOutputs" receipt
+    total <- numberAt "walletLovelace" receipt
+    largest <- numberAt "walletLargestLovelace" receipt
+    short <- numberAt "shortfallLovelace" receipt
+    funding <- numberAt "fundingLovelace" receipt
+    pure $
+        "the wallet at "
+            <> address
+            <> " is too small: the payment is "
+            <> shown short
+            <> " lovelace short. It may spend "
+            <> shown outputs
+            <> (if outputs == 1 then " ada-only output" else " ada-only outputs")
+            <> " holding "
+            <> shown total
+            <> " lovelace together, the largest "
+            <> shown largest
+            <> ". Add at least "
+            <> shown short
+            <> " lovelace: a transaction is funded from one output, so send \
+               \one holding at least "
+            <> shown (funding + short)
+            <> "; the fee and the change may ask for a little more"
+  where
+    shown = T.pack . show
+
+-- | A whole number a receipt carries under this name.
+numberAt :: Aeson.Key -> Aeson.Value -> IO Integer
+numberAt name receipt = case valueAt name receipt of
+    Just (Aeson.Number n) -> pure (round n)
+    other -> fail ("no number: " <> show other)
 
 {- | A rig whose protocol allows a script almost no execution units: the
 publications, which run no script, build, and the creation that follows
@@ -1427,15 +1466,30 @@ stagedRefusalRows = describe "a staged run that refuses after staging" $ do
         $ withLowFunds
         $ \rig spend -> withLowFunds $ \other spendOther -> do
             signed <- createSpending other spendOther []
+            short <- numberAt "shortfallLovelace" (runReceipt signed)
+            short `shouldSatisfy` (> 0)
+            textAt "shortfall" (runReceipt signed) `shouldBe` Just "payment"
+            numberAt "fundingLovelace" (runReceipt signed)
+                `shouldReturn` 2_000_000
+            textAt "walletAddress" (runReceipt signed)
+                `shouldBe` Just
+                    (T.pack (bech32Address (walletAddr (rigWallet other))))
+            signedCause <- fundsCause (runReceipt signed)
             fromMaybe "" (textAt "reason" (runReceipt signed))
-                `shouldSatisfy` T.isInfixOf fundsCause
+                `shouldSatisfy` T.isInfixOf signedCause
             staged <-
                 createSpending
                     rig
                     spend
                     (externalArgs rig (rigDir rig </> "low.bundle"))
+            textAt "walletAddress" (runReceipt staged)
+                `shouldBe` Just
+                    (T.pack (bech32Address (walletAddr (rigWallet rig))))
+            stagedSaid <- fundsCause (runReceipt staged)
             textAt "reason" (runReceipt staged)
-                `shouldBe` Just (stagedReason "registry create" fundsCause)
+                `shouldBe` Just (stagedReason "registry create" stagedSaid)
+            numberAt "shortfallLovelace" (runReceipt staged)
+                `shouldReturn` short
             stagedCount (runReceipt staged) `shouldBe` Just 1
             outcomeOf (runReceipt staged) `shouldBe` Just "client-refusal"
     -- The account of this failure is written for the key-file path: there the

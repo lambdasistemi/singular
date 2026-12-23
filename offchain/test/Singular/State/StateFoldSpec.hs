@@ -49,6 +49,7 @@ import Cardano.Ledger.Api.Tx.Out
     ( addrTxOutL
     , coinTxOutL
     , datumTxOutL
+    , mkBasicTxOut
     , valueTxOutL
     )
 import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
@@ -122,7 +123,12 @@ import Singular.State.Records
     , foldRedeemer
     , stateDatum
     )
-import Singular.State.Refusal (CapacityLimit (..), Refusal (..))
+import Singular.State.Refusal
+    ( CapacityLimit (..)
+    , Missing (..)
+    , Refusal (..)
+    , Shortfall (..)
+    )
 import Singular.State.Script
     ( stateAddress
     , statePolicy
@@ -1130,6 +1136,60 @@ spec = do
             refs <- book rg 'q' [bookedKey "key one" processingDeadline]
             outcome <- foldAs rg (keyAddress 0x99) refs
             outcome `shouldBe` Left PayerHasNoFunding
+
+        it
+            "when the folder's output cannot secure the fold, as collateral with \
+            \its own sum"
+            $ do
+                rg <- newRegistered
+                refs <- book rg 'q' [bookedKey "key one" processingDeadline]
+                let small = keyAddress 0x98
+                advanceChain (worldChain (rgWorld rg)) $ \facts ->
+                    facts
+                        { csUTxO =
+                            Map.insert
+                                (txInOf 'f' 0)
+                                ( mkBasicTxOut
+                                    small
+                                    (MaryValue (Coin 100_000) mempty)
+                                )
+                                (csUTxO facts)
+                        }
+                outcome <- foldAs rg small refs
+                outcome `shouldSatisfy` \case
+                    Left
+                        ( WalletTooSmall
+                                Shortfall
+                                    { shortMissing =
+                                        CollateralShort (Coin 100_000) (Coin needed)
+                                    }
+                            ) -> needed > 100_000
+                    _ -> False
+
+        it
+            "a funding output that is also too small does not hide a refusal \
+            \that is not about the wallet"
+            $ do
+                rg <- newRegistered
+                refs <- book rg 'q' [bookedKey "key one" processingDeadline]
+                let small = keyAddress 0x98
+                advanceChain (worldChain (rgWorld rg)) $ \facts ->
+                    facts
+                        { csUTxO =
+                            Map.insert
+                                (txInOf 'f' 0)
+                                ( mkBasicTxOut
+                                    small
+                                    (MaryValue (Coin 100_000) mempty)
+                                )
+                                (csUTxO facts)
+                        , csPParams =
+                            csPParams facts & ppMaxTxExUnitsL .~ ExUnits 1 1
+                        }
+                outcome <- foldAs rg small refs
+                outcome `shouldSatisfy` \case
+                    Left (CapacityExceeded _) -> True
+                    _ -> False
 
         it "when the folder is a script" $ do
             rg <- newRegistered

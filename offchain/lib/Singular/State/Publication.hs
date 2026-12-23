@@ -57,7 +57,7 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.SessionIO (parameters)
 import Singular.State.Assemble
     ( Payer (..)
-    , assembleTransaction
+    , assembleReserving
     , noUsableWindow
     , readOutputs
     , resolvePayerReserving
@@ -192,7 +192,8 @@ publish reserved session payerAddress missing = runExceptT $ do
     let holders = map (holder protocol payerAddress) missing
     tx <-
         ExceptT $
-            assembleTransaction
+            assembleReserving
+                reserved
                 session
                 [payerFunding payer]
                 []
