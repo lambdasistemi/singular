@@ -79,7 +79,7 @@ history are synthetic.
 module Singular.Application.OpenDatum.RecoverySpec (spec) where
 
 import Control.Exception (throwIO, try)
-import Control.Monad (forM, forM_, when)
+import Control.Monad (forM, forM_, replicateM, when)
 import Control.Monad.State.Strict (evalState)
 import Data.Aeson ((.:))
 import Data.Aeson qualified as Aeson
@@ -294,6 +294,7 @@ spec = do
         expiryRows
         rollbackRows
         repeatedRows
+        spentFirstOutputRows
     syntheticRows
 
 -- ---------------------------------------------------------
@@ -580,6 +581,176 @@ repeatedRows =
                             firstClass <- classOf <$> try (refuseUnreconciled first)
                             secondClass <- classOf <$> try (refuseUnreconciled second)
                             firstClass `shouldBe` secondClass
+
+-- ---------------------------------------------------------
+-- A landed submission whose first output has been spent
+-- ---------------------------------------------------------
+
+{- | One interrupted publication that the chain took, read by the writes
+that follow. The body spends inputs the recorded chain no longer holds,
+pays a recorded publication's first output again, and carries an upper
+bound the recorded tip has reached; its answer was lost. Supplied over the
+recorded view: the inclusion the provider reports, the archive's copy of the
+body with valid scripts, and in the first example the unspent first output.
+The two examples differ in that output alone.
+-}
+spentFirstOutputRows :: Spec
+spentFirstOutputRows =
+    describe "the writes after a landed submission lost its answer" $ do
+        it "go on while its first output is unspent" $
+            withLandedSubmission $ \l -> do
+                let view =
+                        withUnspent
+                            (landedAddress l)
+                            (landedFirstRef l)
+                            (landedFirstOutput l)
+                            (landedView l)
+                threeWrites (landedDir l) view
+                    `shouldReturn` replicate 3 Nothing
+        it "go on after its first output is spent" $
+            withLandedSubmission $ \l ->
+                threeWrites (landedDir l) (landedView l)
+                    `shouldReturn` replicate 3 Nothing
+
+data Landed = Landed
+    { landedDir :: FilePath
+    , landedView :: Cage.Session NoWitness IO
+    -- ^ reports the body included with valid scripts; no first output
+    , landedAddress :: Addr
+    , landedFirstRef :: TxIn
+    , landedFirstOutput :: TxOut ConwayEra
+    }
+
+withLandedSubmission :: (Landed -> IO a) -> IO a
+withLandedSubmission story = withRecordedStory $ \r -> do
+    producer <- case recordedCandidates r of
+        (tx : _) -> pure tx
+        [] -> fail "the recorded set holds no candidate transaction"
+    out0 <- case toList (producer ^. bodyTxL . outputsTxBodyL) of
+        (o : _) -> pure o
+        [] -> fail "the recorded candidate has no output"
+    let address = firstAddress producer
+        spent = toList (producer ^. bodyTxL . inputsTxBodyL)
+        body =
+            mkBasicTx
+                ( mkBasicTxBody
+                    & inputsTxBodyL .~ Set.fromList spent
+                    & outputsTxBodyL
+                        .~ StrictSeq.fromList
+                            [ out0
+                            , mkBasicTxOut address (MaryValue (Coin 4_000_000) mempty)
+                            ]
+                    & vldtTxBodyL
+                        .~ ValidityInterval SNothing (SJust (recordedTip r))
+                )
+    withSystemTempDirectory "singular-recovery" $ \root -> do
+        wallet <- storyWallet root
+        let dir = root </> "registry"
+        writing <- storyContext dir wallet (recordedProvider r) LostAnswer
+        lost <-
+            try @CommandFailure
+                ( submitBuilt
+                    writing
+                    "publish-state-script"
+                    (const (expecting (referenceExpectationOf producer)))
+                    (\_ -> pure (body, ()))
+                )
+        case lost of
+            Left _ -> pure ()
+            Right _ -> fail "the submission was answered"
+        txid <- preparedTxId dir
+        (_, saved) <- savedTx dir txid
+        let firstRef = TxIn (txIdTx saved) (TxIx 0)
+        -- what the examples rest on, read from the recorded chain
+        live <- liveAt (recordedView r) address
+        live `shouldSatisfy` Set.notMember firstRef
+        forM_ spent $ \input -> live `shouldSatisfy` Set.notMember input
+        story
+            Landed
+                { landedDir = dir
+                , landedView = reportingIncluded saved (recordedView r)
+                , landedAddress = address
+                , landedFirstRef = firstRef
+                , landedFirstOutput = out0
+                }
+
+{- | What stops each of three successive writes, or nothing when a write
+goes on. The third reads a tip far past the body's upper bound.
+-}
+threeWrites
+    :: FilePath
+    -> Cage.Session NoWitness IO
+    -> IO [Maybe (OutcomeClass, String)]
+threeWrites dir view = do
+    early <- replicateM 2 (nextWrite view)
+    late <- nextWrite (laterBy 100_000 view)
+    pure (early <> [late])
+  where
+    nextWrite seen = do
+        result <- reconcileIncomplete "insert" dir seen
+        outcome <- try @CommandFailure (refuseUnreconciled result)
+        pure $ case outcome of
+            Right () -> Nothing
+            Left (CommandFailure cls why _) -> Just (cls, why)
+
+{- | The same view, reporting every transaction asked about as included,
+and holding the body in its archive with valid scripts.
+-}
+reportingIncluded
+    :: ConwayTx
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+reportingIncluded body view =
+    view
+        { Cage.inclusion = \ids ->
+            pure (Right (Evidenced (map (const included) ids) Nothing))
+        , Cage.transactions = pure . Right . fmap archived
+        }
+  where
+    included = Cage.IncludedAt (Cage.At (SlotNo 1) (BS.replicate 32 1)) 3
+    archived asked
+        | asked == txIdTx body =
+            Cage.HeldByArchive
+                ( Cage.ArchivedTransaction
+                    asked
+                    (serialize' (eraProtVerHigh @ConwayEra) body)
+                    body
+                    True
+                )
+        | otherwise = Cage.NotHeldByArchive asked
+
+-- | The same view, also holding one unspent output at one address.
+withUnspent
+    :: Addr
+    -> TxIn
+    -> TxOut ConwayEra
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+withUnspent address ref out view =
+    view
+        { Cage.outputs = \case
+            query@(Cage.AtAddress asked)
+                | asked == address ->
+                    fmap (fmap holding) (Cage.outputs view query)
+            query -> Cage.outputs view query
+        }
+  where
+    holding (Evidenced found w) = Evidenced ((ref, out) : found) w
+
+-- | The same view at a later tip.
+laterBy
+    :: Word64
+    -> Cage.Session NoWitness IO
+    -> Cage.Session NoWitness IO
+laterBy slots view =
+    view
+        { Cage.tipObservation = fmap (fmap later) (Cage.tipObservation view)
+        }
+  where
+    later (Evidenced seen w) =
+        Evidenced
+            seen{Cage.observedSlot = beyondBy slots (Cage.observedSlot seen)}
+            w
 
 -- ---------------------------------------------------------
 -- The recorded view
