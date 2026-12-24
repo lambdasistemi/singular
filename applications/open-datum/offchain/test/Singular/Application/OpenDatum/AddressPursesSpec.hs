@@ -43,7 +43,7 @@ import Singular.Registry.RawChainFixture
     ( fundOutputs
     )
 import Singular.Registry.Wallet (Wallet (..), bech32Address)
-import System.Directory (listDirectory, removeFile)
+import System.Directory (copyFile, listDirectory, removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeFileName, (</>))
 import Test.Hspec
@@ -112,29 +112,43 @@ spec = describe "one payment key, with and without a stake part" $ do
                 withRegistry $
                     \rig token _ _ -> do
                         fund rig (stakedAddress rig)
-                        staged <- stage rig token (stakedAddress rig) "first"
-                        saved <- case textAt "saved" =<< bundleOf staged of
-                            Just path -> pure (T.unpack path)
-                            Nothing ->
-                                fail
-                                    ( "the staging names no saved bundle: "
-                                        <> show (runReceipt staged)
-                                    )
-                        removeFile saved
+                        stage rig token (stakedAddress rig) "first"
+                            >>= savedBundle
+                            >>= removeFile
                         ran <- insert rig token "second" []
                         runExit ran `shouldBe` ExitFailure 19
                         fmap T.unpack (textAt "reason" (runReceipt ran))
-                            `shouldSatisfy` maybe
-                                False
-                                ( \reason ->
-                                    "the journal holds bundle " `isPrefixOf` reason
-                                        && ", waiting for signatures: " `isInfixOf` reason
-                                )
+                            `shouldSatisfy` maybe False unnamed
+            it "names no address when the saved bundle is not the journalled one" $
+                withRegistry $
+                    \rig token _ _ -> do
+                        fund rig (stakedAddress rig)
+                        saved <-
+                            stage rig token (stakedAddress rig) "first"
+                                >>= savedBundle
+                        -- another valid bundle of the same key, staged elsewhere
+                        withRegistry $ \other otherToken _ _ -> do
+                            stage
+                                other
+                                otherToken
+                                (walletAddr (rigWallet other))
+                                "first"
+                                >>= savedBundle
+                                >>= (`copyFile` saved)
+                        ran <- insert rig token "second" []
+                        runExit ran `shouldBe` ExitFailure 19
+                        fmap T.unpack (textAt "reason" (runReceipt ran))
+                            `shouldSatisfy` maybe False unnamed
+                        (KeyMap.lookup "signers" =<< objectAt "pendingBundle" (runReceipt ran))
+                            `shouldBe` Nothing
   where
+    unnamed reason =
+        "the journal holds bundle " `isPrefixOf` reason
+            && ", waiting for signatures: " `isInfixOf` reason
     saysNotSeen =
         maybe False $ \reason ->
-            "funds at the same key's address with another stake part, or \
-            \none, are not seen under it"
+            "only its own address was looked at, not the same key's address \
+            \with another stake part or with none"
                 `isInfixOf` T.unpack reason
 
 {- | Stage under one address, then write under the other (the rig's key
@@ -271,3 +285,11 @@ withRegistry use = withRigOf syntheticBlueprint pure $ \rig -> do
         [] -> fail "the fold submitted nothing"
     listed <- book token "gamma" >>= field "pending"
     use rig token listed holding
+
+-- | The path of the bundle a staging saved.
+savedBundle :: Run -> IO FilePath
+savedBundle staged = case textAt "saved" =<< bundleOf staged of
+    Just path -> pure (T.unpack path)
+    Nothing ->
+        fail
+            ("the staging names no saved bundle: " <> show (runReceipt staged))

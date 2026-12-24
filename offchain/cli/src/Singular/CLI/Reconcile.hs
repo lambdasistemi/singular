@@ -82,6 +82,7 @@ import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
+    , bundleBytesHash
     , decodeBundle
     )
 
@@ -922,7 +923,7 @@ reconcileBundles command dir view = do
                            ]
                     )
         let saved = bodiesDir dir </> ("bundle-" <> T.unpack h <> ".bundle")
-        signers <- savedSigners saved
+        signers <- savedSigners h saved
         pure
             ( h
             , object
@@ -935,12 +936,14 @@ reconcileBundles command dir view = do
             )
     pure (states, reports)
   where
-    -- the addresses the saved bundle names; a file that cannot be read
+    -- the addresses the saved bundle names, and only if its bytes are the
+    -- journalled bundle: a file that cannot be read or is another one
     -- leaves the stop naming the path alone
-    savedSigners path =
+    savedSigners h path =
         try @IOException (BS.readFile path) <&> \case
             Right bytes
-                | Right bundle <- decodeBundle bytes ->
+                | hexT (bundleBytesHash bytes) == h
+                , Right bundle <- decodeBundle bytes ->
                     Just (toList (bundleSigners bundle))
             _ -> Nothing
     memberBody entries m =

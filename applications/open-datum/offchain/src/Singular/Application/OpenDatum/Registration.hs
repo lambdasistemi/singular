@@ -549,8 +549,8 @@ renderRefusal = \case
                \registry cannot be read"
     PayerHasNoFunding ->
         "the wallet holds no ada-only output to pay the fee and secure "
-            <> "the transaction; funds at the same key's address with another "
-            <> "stake part, or none, are not seen under it"
+            <> "the transaction; only its own address was looked at, not the "
+            <> "same key's address with another stake part or with none"
     PayerIsNotAKey -> "the wallet's address is not a key's: a script cannot sign"
     BookingWidthTooNarrow width ->
         "the registry's booking width ("
