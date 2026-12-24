@@ -139,16 +139,24 @@ instance Show OpenedVault where
 instance Eq OpenedVault where
     OpenedVault a == OpenedVault b = walletAddr a == walletAddr b
 
+{- | The address a bech32 word spells, at whatever length: an address with a
+stake part is longer than the 90 characters bech32 sets as its own limit.
+-}
+spelledAddress :: Text -> Maybe Addr
+spelledAddress word = do
+    (_, dataPart) <- rightToMaybe (Bech32.decodeLenient word)
+    bytes <- Bech32.dataPartToBytes dataPart
+    rightToMaybe (decodeAddrEither bytes)
+  where
+    rightToMaybe = either (const Nothing) Just
+
 {- | An address of any kind on the network of the magic, as the ledger reads
 it: bech32, decoded. A word that is not an address is refused naming it, and
 so are an address that names another network and a pointer address. Pure.
 -}
 anyAddress :: Word32 -> Text -> Either String Addr
 anyAddress magic given = do
-    (_, dataPart) <- first (const notBech32) (Bech32.decode given)
-    bytes <-
-        maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
-    address <- first (const notBech32) (decodeAddrEither bytes)
+    address <- maybe (Left notBech32) Right (spelledAddress given)
     onNetworkOf
         magic
         "name an address on that network"
@@ -170,10 +178,7 @@ address. Pure.
 -}
 signerAddress :: Word32 -> Text -> Either String Addr
 signerAddress magic given = do
-    (_, dataPart) <- first (const notBech32) (Bech32.decode given)
-    bytes <-
-        maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
-    address <- first (const notBech32) (decodeAddrEither bytes)
+    address <- maybe (Left notBech32) Right (spelledAddress given)
     case address of
         Addr network (KeyHashObj _) _ -> do
             onNetworkOf
