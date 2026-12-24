@@ -43,14 +43,19 @@ module Singular.CLI.Reconcile
     , renderPoint
     ) where
 
+import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_, unless, when)
 import Data.Aeson (Value, object, toJSON, (.=))
+import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.Either (isRight, rights)
 import Data.Foldable (toList)
-import Data.List (nub)
+import Data.Functor ((<&>))
+import Data.List (intercalate, nub)
 import Data.Maybe (catMaybes, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -75,6 +80,10 @@ import Cardano.Ledger.BaseTypes (StrictMaybe (..))
 import Cardano.Ledger.Core (hashScript)
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , decodeBundle
+    )
 
 import Cardano.Slotting.Slot qualified as Cage
 import Singular.CLI.Failure (failWith, failWithFields)
@@ -280,10 +289,21 @@ refusePendingBundle (h, pending) fields =
         WaitingForSignatures
         ( "the journal holds bundle "
             <> T.unpack h
+            <> stagedFor
             <> ", waiting for signatures: sign it and send it with singular wallet submit,"
             <> " or let a member's deadline pass; nothing was built or submitted"
         )
         (("pendingBundle", pending) : fields)
+  where
+    -- whose bundle it is: an address of the same key but another stake
+    -- part reaches the same journal
+    stagedFor = case pending of
+        Aeson.Object o
+            | Just (Aeson.Array found) <- KeyMap.lookup "signers" o
+            , addresses@(_ : _) <-
+                [T.unpack a | Aeson.String a <- toList found] ->
+                ", staged for " <> intercalate " and " addresses
+        _ -> ""
 
 -- | The stop on the first transaction reconciliation left unresolved.
 refuseRemaining :: Reconciliation -> IO ()
@@ -901,16 +921,28 @@ reconcileBundles command dir view = do
                            | Just upper <- [upperOf body]
                            ]
                     )
+        let saved = bodiesDir dir </> ("bundle-" <> T.unpack h <> ".bundle")
+        signers <- savedSigners saved
         pure
             ( h
             , object
-                [ "hash" .= h
-                , "saved" .= (bodiesDir dir </> ("bundle-" <> T.unpack h <> ".bundle"))
-                , "awaited" .= members
-                ]
+                ( [ "hash" .= h
+                  , "saved" .= saved
+                  , "awaited" .= members
+                  ]
+                    <> ["signers" .= found | Just found <- [signers]]
+                )
             )
     pure (states, reports)
   where
+    -- the addresses the saved bundle names; a file that cannot be read
+    -- leaves the stop naming the path alone
+    savedSigners path =
+        try @IOException (BS.readFile path) <&> \case
+            Right bytes
+                | Right bundle <- decodeBundle bytes ->
+                    Just (toList (bundleSigners bundle))
+            _ -> Nothing
     memberBody entries m =
         waitingBody entries m
             >>= either

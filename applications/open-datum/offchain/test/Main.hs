@@ -3,6 +3,7 @@ module Main (main) where
 import Singular.Application.OpenDatum.ReaderSpec qualified (spec)
 
 import Singular.Application.OpenDatum.ActorDirectorySpec qualified
+import Singular.Application.OpenDatum.AddressPursesSpec qualified
 import Singular.Application.OpenDatum.ApplicationSpec qualified
 import Singular.Application.OpenDatum.BuildSpec qualified
 import Singular.Application.OpenDatum.BuildersSpec qualified
@@ -194,6 +195,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Application.OpenDatum.PointerBooking" [Cli])
         Singular.Application.OpenDatum.PointerBookingSpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.AddressPurses" [Cli])
+        Singular.Application.OpenDatum.AddressPursesSpec.spec
     describe
         (tagged "Singular.Application.OpenDatum.Write" [Cli, Recovery])
         Singular.Application.OpenDatum.WriteSpec.spec
