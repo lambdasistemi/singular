@@ -60,7 +60,10 @@ import Cardano.Ledger.Address
     , getNetwork
     )
 import Cardano.Ledger.BaseTypes (Network (..))
-import Cardano.Ledger.Credential (Credential (..))
+import Cardano.Ledger.Credential
+    ( Credential (..)
+    , StakeReference (..)
+    )
 import Cardano.Wallet.Tools.Wallet.Passphrase (passphraseVariable)
 import Codec.Binary.Bech32 qualified as Bech32
 
@@ -138,7 +141,7 @@ instance Eq OpenedVault where
 
 {- | An address of any kind on the network of the magic, as the ledger reads
 it: bech32, decoded. A word that is not an address is refused naming it, and
-so is an address that names another network. Pure.
+so are an address that names another network and a pointer address. Pure.
 -}
 anyAddress :: Word32 -> Text -> Either String Addr
 anyAddress magic given = do
@@ -146,19 +149,24 @@ anyAddress magic given = do
     bytes <-
         maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
     address <- first (const notBech32) (decodeAddrEither bytes)
+    onNetworkOf
+        magic
+        "name an address on that network"
+        given
+        (getNetwork address)
     address
-        <$ onNetworkOf
-            magic
-            "name an address on that network"
+        <$ notAPointer
+            "name an address with a stake key, a stake script or no stake part"
             given
-            (getNetwork address)
+            address
   where
     notBech32 = shownWord (Text.unpack given) <> " is not a bech32 address"
 
 {- | The address of an external signer for a run on the network of the given
 magic: bech32, decoded, and refused unless its payment part is a payment key
 — an address that pays a script, or a bootstrap address, cannot sign a
-bundle — and unless the address names that network. Pure.
+bundle — and unless the address names that network and is not a pointer
+address. Pure.
 -}
 signerAddress :: Word32 -> Text -> Either String Addr
 signerAddress magic given = do
@@ -167,13 +175,17 @@ signerAddress magic given = do
         maybe (Left notBech32) Right (Bech32.dataPartToBytes dataPart)
     address <- first (const notBech32) (decodeAddrEither bytes)
     case address of
-        Addr network (KeyHashObj _) _ ->
+        Addr network (KeyHashObj _) _ -> do
+            onNetworkOf
+                magic
+                "name the signer's address on that network"
+                given
+                network
             address
-                <$ onNetworkOf
-                    magic
-                    "name the signer's address on that network"
+                <$ notAPointer
+                    "name the signer's address with a stake key, a stake script or no stake part"
                     given
-                    network
+                    address
         Addr _ (ScriptHashObj _) _ -> Left paysScript
         AddrBootstrap _ -> Left bootstrap
   where
@@ -186,6 +198,19 @@ signerAddress magic given = do
     bootstrap =
         Text.unpack given
             <> " is a bootstrap address: the bundle's signer must be a payment key"
+
+{- | Refuse a pointer address: a payment part and a pointer to a stake
+registration. The refusal names the address, and then what to give instead.
+-}
+notAPointer :: String -> Text -> Addr -> Either String ()
+notAPointer remedy given = \case
+    Addr _ _ (StakeRefPtr _) ->
+        Left
+            ( Text.unpack given
+                <> " is a pointer address, which is not taken: "
+                <> remedy
+            )
+    _ -> Right ()
 
 {- | Refuse an address that names another network than the magic's: mainnet
 at magic 764824073, a test network at any other. The test networks share one
