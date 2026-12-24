@@ -3,6 +3,14 @@
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
+{- Why full laziness is off for this module: the optimised GHC 9.12.3 build
+segfaulted repeatedly when a vault signer raised. The checking runtime showed an
+invalid pointer consistent with its memory fill pattern. Full laziness off in
+this module avoided the crash in our runs; the cause remains open. To check
+again, remove this flag and run the test "lets a cancellation raised while
+signing pass untouched" of StateCommandSpec in the optimised suite.
+-}
+{-# OPTIONS_GHC -fno-full-laziness #-}
 
 {- |
 Module      : Singular.CLI.Session
