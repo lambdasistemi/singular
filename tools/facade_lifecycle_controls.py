@@ -14,14 +14,26 @@ import urllib.request
 from fixture_process import controls, find_owned_node, identity, observe, stop
 
 
-def wait_for(predicate, process, seconds=120):
+def last_words(path, most=2000):
+    """The end of what a process wrote to this file, cut at a line's start."""
+    text = path.read_text(errors="replace")
+    if len(text) <= most:
+        return text
+    end = text[-most:]
+    return end[end.find("\n") + 1 :] if "\n" in end[:-1] else end
+
+
+def wait_for(predicate, process, errors, seconds=120):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         value = predicate()
         if value:
             return value
         if process.poll() is not None:
-            raise RuntimeError(f"fixture exited early: {process.returncode}")
+            # the status alone names no cause: the fixture's own words do
+            raise RuntimeError(
+                f"fixture exited early: {process.returncode}\n{last_words(errors)}"
+            )
         time.sleep(0.02)
     raise TimeoutError("fixture startup or transition deadline")
 
@@ -72,9 +84,9 @@ def control(devnet, root, case):
             except json.JSONDecodeError:
                 return None
 
-        settings = wait_for(published, process)
+        settings = wait_for(published, process, work / "stderr")
         if case != "ordinary-unexpected-death":
-            wait_for(lambda: (markers / "ready.0").is_file(), process)
+            wait_for(lambda: (markers / "ready.0").is_file(), process, work / "stderr")
         node = find_owned_node(work, settings["privateProbeSocket"], process.pid)
         result.update(node=node, fixture=observe(process.pid), settings=settings)
         (work / "fixture-node.json").write_text(json.dumps(node, indent=2) + "\n")
@@ -95,7 +107,7 @@ def control(devnet, root, case):
             )
         else:
             (markers / "pause.1").touch(exist_ok=False)
-            wait_for(lambda: (markers / "paused.1").is_file(), process)
+            wait_for(lambda: (markers / "paused.1").is_file(), process, work / "stderr")
             assert endpoint_refuses(settings["providerUrl"]), (
                 "paused endpoint returned an answer"
             )
