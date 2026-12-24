@@ -19,6 +19,9 @@ import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
+import Singular.CLI.RelaySpec qualified (spec)
+import Singular.CLI.ResumeSpec qualified (spec)
+import Singular.CLI.SignerNetworkSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
@@ -50,6 +53,7 @@ import Singular.Registry.Private.SmokeObserverSpec qualified (spec)
 import Singular.Registry.ProviderAddressSpec qualified (spec)
 import Singular.Registry.ProviderSpec qualified (spec)
 import Singular.Registry.ReaderSpec qualified (spec)
+import Singular.Registry.RedirectSpec qualified (spec)
 import Singular.Registry.ReferencedOutputsSpec qualified (spec)
 import Singular.Registry.SessionServicesSpec qualified (spec)
 import Singular.Registry.SessionSitesSpec qualified (spec)
@@ -238,6 +242,18 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.PrintedPayload" [Cli])
         Singular.CLI.PrintedPayloadSpec.spec
+    describe
+        (tagged "Singular.CLI.SignerNetwork" [Cli, Wallet])
+        Singular.CLI.SignerNetworkSpec.spec
+    describe
+        (tagged "Singular.Registry.Redirect" [Cli])
+        Singular.Registry.RedirectSpec.spec
+    describe
+        (tagged "Singular.CLI.Relay" [Cli, Wallet])
+        Singular.CLI.RelaySpec.spec
+    describe
+        (tagged "Singular.CLI.Resume" [Cli, Wallet])
+        Singular.CLI.ResumeSpec.spec
     describe
         (tagged "Singular.CLI.Inspect" [Cli])
         Singular.CLI.InspectSpec.spec

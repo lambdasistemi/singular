@@ -2,7 +2,7 @@
 
 Sources: the help of `singular wallet sign`, the help of `singular bundle-check`, the help of `singular wallet submit`, `docs/wallet.md`, `docs/singular-node.md` "Signing a write elsewhere, or from your vault".
 
-A write command given `--wallet-address ADDR --bundle FILE` instead of a vault (`--signing-key-vault`) stages its unsigned transactions into the bundle file and sends nothing; the receipt's outcome is `waiting-for-signatures` and the exit status is 19 (expected). `FILE` must not exist.
+A write command given `--wallet-address ADDR --bundle FILE` instead of a vault (`--signing-key-vault`) stages its unsigned transactions into the bundle file and sends nothing; the receipt's outcome is `waiting-for-signatures` and the exit status is 19 (expected). `FILE` must not exist. `ADDR` must be of the network that `--network-magic` names.
 
 ## 1. Read the bundle (an asset)
 

@@ -55,8 +55,9 @@ boundedAnswers (Submitter send) = Submitter $ \transaction ->
         Right accepted -> pure accepted
 
 {- | What is said of a submission whose outcome is not known: that the service
-gave no answer, or the status it answered with. The library's reason can carry
-the transport's words, and none of them is repeated.
+gave no answer, or the status it answered with, named as a redirect when it is
+one. The library's reason can carry the transport's words, and none of them is
+repeated.
 -}
 unknownText :: Text -> Text
 unknownText reason
@@ -65,7 +66,11 @@ unknownText reason
         ["no answer", "the transport failed"] =
         "the service gave no answer"
     | Just status <- statusAfter "status " = answered status
-    | Just status <- statusAfter "a redirect (status " = answered status
+    | Just status <- statusAfter "a redirect (status " =
+        "the service answered with a redirect (status "
+            <> status
+            <> "), which is not followed and says nothing about the \
+               \transaction"
     | otherwise =
         "the service's answer names no outcome for this transaction"
   where

@@ -1,6 +1,6 @@
 cabal-version: 3.4
 name:          singular-registry
-version:       3.2.0.0
+version:       4.0.0.0
 synopsis:      Registry validator types, tx builders, and E2E tests
 description:
   PlutusData types matching the Aiken cage validator,
@@ -426,6 +426,10 @@ test-suite cage-tests
     Singular.CLI.PayloadSpec
     Singular.CLI.PinGateSpec
     Singular.CLI.PrintedPayloadSpec
+    Singular.CLI.RelaySpec
+    Singular.CLI.ResumeSpec
+    Singular.Registry.RedirectSpec
+    Singular.CLI.SignerNetworkSpec
     Singular.CLI.FailureSentenceSpec
     Singular.CLI.FinishSpec
     Singular.CLI.FlagGroupSpec
@@ -504,6 +508,7 @@ test-suite cage-tests
     Singular.Registry.TypesSpec
     Singular.Registry.WaitSpec
     Singular.Testing.RecordedSpec
+    Singular.Testing.ResumeService
     Singular.Testing.Transactions
     Singular.State.PreimageSpec
     Singular.State.StateFoldSpec
@@ -551,6 +556,7 @@ test-suite cage-tests
     , directory
     , filepath
     , hspec
+    , http-client
     , http-types
     , memory
     , microlens
