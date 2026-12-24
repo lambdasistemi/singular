@@ -26,6 +26,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -625,6 +626,38 @@ spec = do
                                             _ -> NotAcceptedByApplication
                                         )
                                    ]
+
+        forM_ ["key address", "another registry", "undecodable"] $ \shape ->
+            it ("names a lone holder only when it cannot be read: " <> shape) $ do
+                rg <- newRegistered
+                let booked = bookedKey "one" processingDeadline
+                    RegistryIdentity policy _ = rgRegistry rg
+                    elsewhere =
+                        RegistryIdentity
+                            policy
+                            (snd' (registryOf (rgScript rg) (txInOf 'x' 0)))
+                    correct = pendingOutput (rgRegistry rg) booked
+                    holder = case shape of
+                        "key address" -> correct & addrTxOutL .~ rgBooker rg
+                        "another registry" -> pendingOutput elsewhere booked
+                        _ -> correct & datumTxOutL .~ mkInlineDatum (PLC.I 0)
+                    lone = txInOf 's' 0
+                addLive (rgWorld rg) [(lone, holder)]
+                outcome <- withSession (rgWorld rg) $ \session ->
+                    attemptFold
+                        session
+                        (rgScript rg)
+                        standInApplication
+                        (rgRegistry rg)
+                        []
+                        (rgFolder rg)
+                        Nothing
+                either (Just . foldFailureReason) (const Nothing) outcome
+                    `shouldBe` Just
+                        ( if shape == "undecodable"
+                            then NothingReadable (lone :| [])
+                            else NothingToFold
+                        )
 
         describe "the configuration output the description names" $ do
             let

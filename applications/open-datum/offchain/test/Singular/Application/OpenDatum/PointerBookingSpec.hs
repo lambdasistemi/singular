@@ -26,7 +26,7 @@ import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Api.Scripts (Script)
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
-import Cardano.Ledger.Api.Tx.Out (TxOut, coinTxOutL)
+import Cardano.Ledger.Api.Tx.Out (TxOut, coinTxOutL, datumTxOutL)
 import Cardano.Ledger.BaseTypes
     ( CertIx (..)
     , Network (..)
@@ -49,10 +49,11 @@ import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Foldable (toList)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe)
 import Data.Text qualified as T
 import Data.Word (Word16, Word32)
-import Lens.Micro ((^.))
+import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import Singular.Application.OpenDatum.CommandRunSpec
     ( Rig (..)
@@ -78,11 +79,13 @@ import Singular.Application.OpenDatum.Requests.Script
     )
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
-import Singular.Registry.Deployment (renderOutRef)
+import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Ledger (AssetName (..))
 import Singular.Registry.LedgerProvider (OutputQuery (..))
 import Singular.Registry.RawChainFixture
-    ( jumpChainTo
+    ( ChainFacts (..)
+    , advanceChain
+    , jumpChainTo
     , rawChainProvider
     )
 import Singular.Registry.SessionIO qualified as SessionIO
@@ -93,7 +96,8 @@ import Singular.Registry.TrieState
     , StatePolicyId (..)
     )
 import Singular.Registry.TxBuilder.Internal
-    ( scriptHashBytes
+    ( mkInlineDatum
+    , scriptHashBytes
     )
 import Singular.Registry.Wallet (Wallet (..), walletFromSignKey)
 import Singular.State.Assemble (inlineDatumOf, readOutputs)
@@ -141,32 +145,36 @@ theRecord = describe "read from its datum" $ do
 numbers in its pointer.
 -}
 withPointer :: (Integer, Integer, Integer) -> PLC.Data
-withPointer (slot, tx, cert) =
+withPointer numbers =
     case registrationDatum (registrationTo (pointerAddress 1 2 3)) of
-        Just
-            ( PLC.Constr
-                    1
-                    [PLC.Constr 0 (registry : key : controller : refund : rest)]
-                ) ->
-                PLC.Constr
-                    1
-                    [ PLC.Constr
-                        0
-                        (registry : key : controller : renumbered refund : rest)
-                    ]
-        other -> error ("not a registration datum: " <> show other)
+        Just datum -> renumbered numbers datum
+        Nothing -> error "the address has no Plutus form"
+
+{- | A pending registration's datum with its refund address's pointer given
+these numbers, whether or not a ledger pointer can hold them.
+-}
+renumbered :: (Integer, Integer, Integer) -> PLC.Data -> PLC.Data
+renumbered (slot, tx, cert) = \case
+    PLC.Constr
+        1
+        [PLC.Constr 0 (registry : key : controller : refund : rest)] ->
+            PLC.Constr
+                1
+                [ PLC.Constr
+                    0
+                    (registry : key : controller : pointed refund : rest)
+                ]
+    other -> error ("not a registration datum: " <> show other)
   where
-    renumbered = \case
-        PLC.Constr
-            c
-            [payment, PLC.Constr 0 [PLC.Constr 1 _]] ->
-                PLC.Constr
-                    c
-                    [ payment
-                    , PLC.Constr
-                        0
-                        [PLC.Constr 1 [PLC.I slot, PLC.I tx, PLC.I cert]]
-                    ]
+    pointed = \case
+        PLC.Constr c [payment, PLC.Constr 0 [PLC.Constr 1 _]] ->
+            PLC.Constr
+                c
+                [ payment
+                , PLC.Constr
+                    0
+                    [PLC.Constr 1 [PLC.I slot, PLC.I tx, PLC.I cert]]
+                ]
         other -> error ("not a pointer address: " <> show other)
 
 registrationTo :: Addr -> RegistrationData
@@ -255,6 +263,41 @@ theCommands = describe "waiting from an earlier release" $ do
                     _ <- command booked "cleanup" []
                     heldAt booked (pointerTo payment)
                         `shouldReturn` [Coin deposit]
+    it "is named by fold, and not waited for, when it cannot be read" $
+        withBooking (pointerTo (paymentKeyOf 'w')) $ \booked -> do
+            spoil booked
+            ran <-
+                runAt
+                    (bookedRig booked)
+                    "pointer"
+                    "fold"
+                    ["fold", "--state-token", bookedToken booked]
+            textAt "outcome" (runReceipt ran)
+                `shouldBe` Just "client-refusal"
+            textAt "reason" (runReceipt ran)
+                `shouldBe` Just
+                    ( T.pack
+                        ( "there is nothing to fold: the pending registration "
+                            <> bookedRef booked
+                            <> " cannot be read, so it cannot be folded; "
+                            <> "a request that is not listed yet is folded "
+                            <> "by naming it with --pending"
+                        )
+                    )
+
+-- | Give the booking's pointer a slot no ledger pointer can hold.
+spoil :: Booked -> IO ()
+spoil booked = do
+    ref <- either fail pure (parseOutRef (T.pack (bookedRef booked)))
+    advanceChain (rigChain (bookedRig booked)) $ \facts ->
+        facts{csUTxO = Map.adjust unreadable ref (csUTxO facts)}
+  where
+    unreadable output = case inlineDatumOf output of
+        Just datum ->
+            output
+                & datumTxOutL
+                    .~ mkInlineDatum (renumbered (2 ^ (32 :: Int), 0, 0) datum)
+        Nothing -> error "the booking carries no datum"
 
 deposit :: Integer
 deposit = 5_000_000

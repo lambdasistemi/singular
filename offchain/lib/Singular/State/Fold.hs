@@ -418,7 +418,11 @@ attemptFold session script application registry requests payerAddress cap = runE
                 payerAddress
     selected <-
         withExceptT
-            (\reason -> FoldFailure reason (Just (omitted, length foldable)))
+            ( \reason ->
+                FoldFailure
+                    (naming omitted reason)
+                    (Just (omitted, length foldable))
+            )
             $ if null requests
                 then
                     ExceptT
@@ -438,6 +442,20 @@ attemptFold session script application registry requests payerAddress cap = runE
             , foldLeft = requestsLeft selected
             , foldBoundary = nextCapacity selected
             }
+
+{- | An automatic fold that finds nothing while some approval sits on an
+output it cannot read names those outputs: waiting would not help them.
+-}
+naming :: [SkippedHolder] -> Refusal -> Refusal
+naming omitted = \case
+    NothingToFold
+        | Just refs <-
+            NE.nonEmpty
+                [ ref
+                | SkippedHolder ref NotAcceptedByApplication <- omitted
+                ] ->
+            NothingReadable refs
+    reason -> reason
 
 -- | Captured public state and replay, shared by all probes of one fold.
 data PublicRegistry

@@ -16,6 +16,7 @@ module Singular.State.Refusal
     ) where
 
 import Data.ByteString (ByteString)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -76,6 +77,10 @@ data Refusal
       TrieRefused TrieFailure
     | -- | There is nothing to fold.
       NothingToFold
+    | {- | There is nothing to fold, and these outputs hold an approval and cannot
+      be read as a pending request.
+      -}
+      NothingReadable (NonEmpty TxIn)
     | -- | The same pending registration is named twice.
       DuplicateRequest TxIn
     | -- | Two pending registrations name the same key.

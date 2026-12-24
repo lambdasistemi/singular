@@ -37,6 +37,8 @@ import Data.Aeson (Value)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.List (intercalate)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word16)
@@ -279,6 +281,10 @@ renderRefusal = \case
             <> show failure
     NothingToFold ->
         "there is nothing to fold yet: Koios lists a new request up to about two minutes after it is booked, so retry then or name the request with --pending"
+    NothingReadable refs ->
+        "there is nothing to fold: "
+            <> unreadable refs
+            <> "; a request that is not listed yet is folded by naming it with --pending"
     DuplicateRequest ref ->
         "the pending registration " <> showRef ref <> " is named twice"
     DuplicateKey key ->
@@ -311,6 +317,14 @@ renderRefusal = \case
     CapacityExceeded limit -> T.unpack (capacityMessage limit)
   where
     showRef = T.unpack . renderOutRef
+    unreadable (ref :| []) =
+        "the pending registration "
+            <> showRef ref
+            <> " cannot be read, so it cannot be folded"
+    unreadable (ref :| others) =
+        "the pending registrations "
+            <> intercalate ", " (map showRef (ref : others))
+            <> " cannot be read, so they cannot be folded"
     showHash = show
     showHex' :: ByteString -> String
     showHex' = BC.unpack . B16.encode
