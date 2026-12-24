@@ -255,8 +255,8 @@ renderRefusal :: Refusal -> String
 renderRefusal = \case
     PayerHasNoFunding ->
         "the wallet holds no ada-only output to pay the fee and secure "
-            <> "the transaction; only its own address was looked at, not the "
-            <> "same key's address with another stake part or with none"
+            <> "the transaction; only this address was looked at, not the "
+            <> "other addresses of the same key"
     PayerIsNotAKey ->
         "the wallet's address is not a key's: a script cannot sign"
     SeedNotAtPayer seed ->

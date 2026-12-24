@@ -42,7 +42,11 @@ import Singular.Application.OpenDatum.CommandRunSpec
 import Singular.Registry.RawChainFixture
     ( fundOutputs
     )
-import Singular.Registry.Wallet (Wallet (..), bech32Address)
+import Singular.Registry.Wallet
+    ( Wallet (..)
+    , bech32Address
+    , loadWallet
+    )
 import System.Directory (copyFile, listDirectory, removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeFileName, (</>))
@@ -50,45 +54,46 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "one payment key, with and without a stake part" $ do
-    describe "a write under an address that holds nothing" $
-        it "says that the key's other addresses are not seen" $
+    describe "a write with nothing to spend" $ do
+        it
+            "says only this address was looked at, for an address with a \
+            \stake part"
+            $ withRegistry
+            $ \rig token listed holding -> do
+                let empty = stakedAddress rig
+                    payload = ["--payload", rigDir rig </> "payload.json"]
+                said <-
+                    refusals
+                        rig
+                        (staging rig empty)
+                        ( anyoneWrites rig token listed
+                            <> [ ("reclaim", on token ["--pending", listed])
+                               ,
+                                   ( "update"
+                                   , on token (["--holding", holding] <> payload)
+                                   )
+                               , ("terminate", on token ["--holding", holding])
+                               ]
+                        )
+                said `shouldBe` []
+        it
+            "says the same for an address without a stake part"
+            $ withRegistry
+            $ \rig token listed _ -> do
+                other <- walletAddr <$> loadWallet 42 (otherKey rig)
+                refusals
+                    rig
+                    (staging rig other)
+                    (anyoneWrites rig token listed)
+                    `shouldReturn` []
+        it "says the same for a key file" $
             withRegistry $
-                \rig token listed holding -> do
-                    let empty = bech32Address (stakedAddress rig)
-                        under verb flags = do
-                            ran <-
-                                runAt
-                                    rig
-                                    "proved"
-                                    verb
-                                    ( [verb]
-                                        <> flags
-                                        <> [ "--wallet-address"
-                                           , empty
-                                           , "--bundle"
-                                           , rigDir rig </> (verb <> ".bundle")
-                                           ]
-                                    )
-                            pure (verb, textAt "reason" (runReceipt ran))
-                        on flags = ["--state-token", token] <> flags
-                        payload = ["--payload", rigDir rig </> "payload.json"]
-                    said <-
-                        sequence
-                            [ under "create" []
-                            , under "insert" (on (["--key", "beta"] <> payload))
-                            , under "fold" (on ["--pending", listed])
-                            , under "reclaim" (on ["--pending", listed])
-                            , under "cleanup" (on ["--pending", listed])
-                            , under
-                                "update"
-                                (on (["--holding", holding] <> payload))
-                            , under "terminate" (on ["--holding", holding])
-                            ]
-                    [ (verb, reason)
-                      | (verb, reason) <- said
-                      , not (saysNotSeen reason)
-                      ]
-                        `shouldBe` []
+                \rig token listed _ ->
+                    refusals
+                        rig{rigKey = otherKey rig}
+                        (const [])
+                        (anyoneWrites rig token listed)
+                        `shouldReturn` []
 
     describe "a bundle staged under one of the two" $
         do
@@ -145,11 +150,6 @@ spec = describe "one payment key, with and without a stake part" $ do
     unnamed reason =
         "the journal holds bundle " `isPrefixOf` reason
             && ", waiting for signatures: " `isInfixOf` reason
-    saysNotSeen =
-        maybe False $ \reason ->
-            "only its own address was looked at, not the same key's address \
-            \with another stake part or with none"
-                `isInfixOf` T.unpack reason
 
 {- | Stage under one address, then write under the other (the rig's key
 when none is named).
@@ -277,6 +277,7 @@ withRegistry use = withRigOf syntheticBlueprint pure $ \rig -> do
                 , "--payload"
                 , rigDir rig </> "payload.json"
                 ]
+    BS.writeFile (otherKey rig) (BS.replicate 64 0x35)
     token <- succeeds "create" [] >>= field "stateToken"
     first <- book token "alpha" >>= field "pending"
     folded <- succeeds "fold" ["--state-token", token, "--pending", first]
@@ -285,6 +286,57 @@ withRegistry use = withRigOf syntheticBlueprint pure $ \rig -> do
         [] -> fail "the fold submitted nothing"
     listed <- book token "gamma" >>= field "pending"
     use rig token listed holding
+
+-- | The commands any wallet may run here, each with its flags.
+anyoneWrites :: Rig -> String -> String -> [(String, [String])]
+anyoneWrites rig token listed =
+    [ ("create", [])
+    ,
+        ( "insert"
+        , on
+            token
+            ["--key", "beta", "--payload", rigDir rig </> "payload.json"]
+        )
+    , ("fold", on token ["--pending", listed])
+    , ("cleanup", on token ["--pending", listed])
+    ]
+
+on :: String -> [String] -> [String]
+on token flags = ["--state-token", token] <> flags
+
+-- | The flags that stage a command for a signer at this address.
+staging :: Rig -> Addr -> String -> [String]
+staging rig address verb =
+    [ "--wallet-address"
+    , bech32Address address
+    , "--bundle"
+    , rigDir rig </> (verb <> ".bundle")
+    ]
+
+{- | The commands whose refusal does not say that only the signer's own
+address was looked at, with what they said.
+-}
+refusals
+    :: Rig
+    -> (String -> [String])
+    -> [(String, [String])]
+    -> IO [(String, Maybe T.Text)]
+refusals rig signer commands = do
+    said <- mapM run commands
+    pure [(verb, reason) | (verb, reason) <- said, not (saysWhere reason)]
+  where
+    run (verb, flags) = do
+        ran <- runAt rig "proved" verb (verb : flags <> signer verb)
+        pure (verb, textAt "reason" (runReceipt ran))
+    saysWhere =
+        maybe False $ \reason ->
+            "only this address was looked at, not the other addresses of \
+            \the same key"
+                `isInfixOf` T.unpack reason
+
+-- | A second payment key, which the chain has given nothing.
+otherKey :: Rig -> FilePath
+otherKey rig = rigDir rig </> "other.skey"
 
 -- | The path of the bundle a staging saved.
 savedBundle :: Run -> IO FilePath
