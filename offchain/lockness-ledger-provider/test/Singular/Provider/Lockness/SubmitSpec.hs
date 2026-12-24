@@ -196,7 +196,7 @@ spec = describe "submission" $ do
                   \the node"
                 , answered "400"
                 )
-            , ("a redirect (status 302) is not followed", answered "302")
+            , ("a redirect (status 302) is not followed", redirected "302")
             , ("the answer names no readable transaction id", noOutcome)
             , ("MARKED-TEXT status 500", noOutcome)
             ]
@@ -270,6 +270,11 @@ spec = describe "submission" $ do
         "the service answered with status "
             <> status
             <> ", which says nothing about the transaction"
+    redirected status =
+        "the service answered with a redirect (status "
+            <> status
+            <> "), which is not followed and says nothing about the \
+               \transaction"
     noOutcome =
         "the service's answer names no outcome for this transaction"
 
