@@ -9,6 +9,9 @@ into Singular's 'LedgerProvider'. Nothing is asked of the service here.
 -}
 module Singular.Registry.LocknessKoios
     ( locknessKoios
+    , locknessKoiosBounded
+    , verbatimSubmission
+    , boundedAnswers
     , withLocknessKoios
     , withLocknessKoiosObserved
     ) where
@@ -23,13 +26,18 @@ import Lockness.Koios.Submitter (koiosSubmitter)
 import Lockness.Seam.Objects qualified as O
 import Lockness.Seam.Provider (Provider)
 import Lockness.Submit (Submitter)
-import Singular.Provider.Lockness (locknessLedgerProviderObserved)
+import Singular.Provider.Lockness
+    ( locknessLedgerProviderObserved
+    , submitVerbatim
+    )
+import Singular.Provider.Lockness.Verdict (boundedAnswers)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.LedgerProvider
     ( LedgerProvider (..)
     , Network (..)
     , ReadFailure (..)
     , Session (..)
+    , SubmitResult
     )
 import Singular.Registry.NetworkTime (validateNetworkTime)
 import Singular.Registry.ProviderAddress
@@ -38,11 +46,13 @@ import Singular.Registry.ProviderAddress
     )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.ServiceEvidence (ServiceEvent (..))
+import Singular.Registry.Signing (SignedTx)
 import Singular.Registry.TimeSource
     ( TimeSource (..)
     , loadPinnedSource
     )
 import Singular.Registry.Trace (startTimer)
+import Singular.Registry.Wait (boundedSignedSubmission)
 
 {- | The provider and the submitter for the settings. A URL that is none or
 a token file that cannot be read is the reason neither is built.
@@ -75,6 +85,24 @@ locknessKoios settings = do
         Just path@(_ : _) ->
             Text.replace (Text.pack path) "(not shown)" reason
         _ -> reason
+
+{- | 'locknessKoios' for a caller that publishes the submitter's own answer: no
+answer carries the service's words.
+-}
+locknessKoiosBounded
+    :: ProviderSettings -> IO (Either Text (Provider, Submitter))
+locknessKoiosBounded =
+    fmap (fmap (fmap boundedAnswers)) . locknessKoios
+
+{- | A submission whose refusal is the node's answer word for word, bounded in
+time as the commands' own submissions are: for a diagnostic tool that judges
+that answer, never for a receipt, a journal or a trace.
+-}
+verbatimSubmission
+    :: ProviderSettings -> IO (Either Text (SignedTx -> IO SubmitResult))
+verbatimSubmission settings =
+    fmap (boundedSignedSubmission 300 . submitVerbatim . snd)
+        <$> locknessKoios settings
 
 -- | Run an action with Singular's provider over the settings.
 withLocknessKoios

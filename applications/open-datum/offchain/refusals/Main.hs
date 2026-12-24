@@ -157,6 +157,7 @@ import Singular.Registry.LedgerProvider
     , SubmitResult (..)
     )
 import Singular.Registry.LocalEvaluation (evaluationInputs)
+import Singular.Registry.LocknessKoios (verbatimSubmission)
 import Singular.Registry.PlainJson (PayloadSchema (PlainSchema))
 import Singular.Registry.ProviderAddress
     ( notAnAddress
@@ -342,7 +343,12 @@ withEnv flags action = do
                 , envToken = token
                 , envFlags = flags
                 }
-    withReads nullTracer nullTracer settings (action . env)
+    -- this tool judges the node's answer, so it submits for that answer
+    -- word for word
+    verbatim <-
+        verbatimSubmission settings >>= either (die . T.unpack) pure
+    withReads nullTracer nullTracer settings $ \caps ->
+        action (env caps{capSubmit = verbatim})
   where
     need name = maybe (die ("missing " <> name)) pure (flagValue name flags)
 

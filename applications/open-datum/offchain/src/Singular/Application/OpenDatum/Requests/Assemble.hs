@@ -35,6 +35,7 @@ module Singular.Application.OpenDatum.Requests.Assemble
     ) where
 
 import Data.Bifunctor (first)
+import Data.Text qualified as Text
 import Data.Void (Void)
 
 import Cardano.Ledger.Address (Addr)
@@ -50,7 +51,6 @@ import Singular.State.Assemble
     ( NoQuery
     , Payer (..)
     , PayerFault (..)
-    , assemble
     , findPayer
     , holdsOnly
     , inlineDatumOf
@@ -61,6 +61,8 @@ import Singular.State.Assemble
     , validityFromTip
     , windowFromTip
     )
+import Singular.State.Assemble qualified as State
+import Singular.State.Refusal qualified as State
 
 {- | The payer at an address: refused when the address is not a key's, or when
 it holds no ADA-only output to fund and secure a transaction.
@@ -88,4 +90,17 @@ assembleTransaction
     -> Tx.TxBuild NoQuery Void ()
     -> IO (Either Refusal ConwayTx)
 assembleTransaction session spent referenced change program =
-    first BuildFailed <$> assemble session spent referenced change program
+    first lifted
+        <$> State.assembleTransaction
+            session
+            spent
+            referenced
+            change
+            program
+  where
+    -- a wallet's shortfall keeps its amounts; every other refusal its words
+    lifted = \case
+        State.WalletTooSmall short -> WalletTooSmall short
+        State.BuildFailed reason -> BuildFailed reason
+        State.CapacityExceeded limit -> BuildFailed (State.capacityMessage limit)
+        other -> BuildFailed (Text.pack (show other))

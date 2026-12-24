@@ -22,6 +22,8 @@ import Cardano.Ledger.Coin (Coin)
 import Cardano.Ledger.Hashes (ScriptHash)
 import Cardano.Ledger.TxIn (TxIn)
 
+import Singular.State.Refusal (Shortfall)
+
 -- | The operations that spend a pending registration by time.
 data Operation
     = -- | The refund address takes everything back inside its window.
@@ -88,4 +90,6 @@ data Refusal
       KeyWasTerminated Text
     | -- | The transaction builder itself failed; its message.
       BuildFailed Text
+    | -- | The wallet cannot carry the transaction.
+      WalletTooSmall Shortfall
     deriving stock (Eq, Show)

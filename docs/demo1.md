@@ -80,9 +80,9 @@ payload and the deposit and nothing more: it demonstrates the registry's
 mechanics. The receipts of a play are evidence of behaviour on a private chain
 only, and no complete conformance is claimed here. What the project does claim,
 and what it leaves open, is on the [conformance evidence](conformance-evidence.md)
-page. What is deployed on the public preprod network, and the transactions the
-project's own journeys submitted there, are recorded in
-[the preprod record](preprod.md).
+page. What the project deployed on the public preprod network on 2026-09-15, and
+the transactions its journeys submitted there, are recorded in
+[the preprod record](preprod.md); this release does not serve that registry.
 
 ## The release behind it
 

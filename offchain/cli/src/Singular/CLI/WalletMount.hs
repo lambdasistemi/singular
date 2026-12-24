@@ -28,7 +28,8 @@ module Singular.CLI.WalletMount
 
 import Cardano.Wallet.Tools.Vault.Payload (IdentitySelector (..))
 import Cardano.Wallet.Tools.Wallet
-    ( ProviderSettings (..)
+    ( ChainBackend (..)
+    , ProviderSettings (..)
     , WalletMount (..)
     , defaultWalletMount
     , runWallet
@@ -65,6 +66,7 @@ import OptEnvConf.Capability (allCapabilities)
 import OptEnvConf.EnvMap qualified as EnvMap
 import OptEnvConf.Error (renderErrors)
 import OptEnvConf.Run (runParserOn)
+import Singular.Registry.LocknessKoios (boundedAnswers)
 import Singular.Registry.ProviderAddress
     ( addressAsGiven
     , notAnAddress
@@ -116,7 +118,14 @@ runWalletTree program environment args =
                         [command "wallet" walletSummary (walletParser mount)]
                     )
             backend <- walletChainBackend wallet
-            runWallet mount backend wallet
+            -- the tree's receipts carry the submitter's answer: none of it
+            -- is the service's words
+            runWallet
+                mount
+                backend
+                    { chainSubmitter = boundedAnswers (chainSubmitter backend)
+                    }
+                wallet
   where
     mount = walletMountFor program
 

@@ -77,6 +77,7 @@ import Singular.CLI.Steps
     ( creationToken
     , loadReleaseBlueprint
     , observeOutput
+    , refusalFields
     , refuseUnserved
     , refusing
     , renderRefusal
@@ -466,16 +467,18 @@ runStateFold env host a = do
                    ]
   where
     coinOf out = let Coin c = out ^. coinTxOutL in c
-    foldRefused failure = failWithFields
-        ClientRefusal
-        (renderRefusal (Fold.foldFailureReason failure))
-        $ case Fold.foldFailureObserved failure of
-            Nothing -> []
-            Just (holders, left) ->
-                [ ("folded", toJSON ([] :: [Value]))
-                , ("skipped", skippedValue holders)
-                , ("left", toJSON left)
-                ]
+    foldRefused failure =
+        failWithFields
+            ClientRefusal
+            (renderRefusal (Fold.foldFailureReason failure))
+            $ refusalFields (Fold.foldFailureReason failure)
+                <> case Fold.foldFailureObserved failure of
+                    Nothing -> []
+                    Just (holders, left) ->
+                        [ ("folded", toJSON ([] :: [Value]))
+                        , ("skipped", skippedValue holders)
+                        , ("left", toJSON left)
+                        ]
     skippedValue holders =
         toJSON
             [ object

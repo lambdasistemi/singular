@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NumericUnderscores #-}
 
 {- |
@@ -12,8 +13,10 @@ identities are read independently from the transaction.
 -}
 module Singular.Application.OpenDatum.RequestHoldingSpec (spec, withHoldingIn) where
 
-import Control.Monad (forM_, (>=>))
+import Control.Monad (forM_, void, (>=>))
 import Data.ByteString (ByteString)
+import Data.Map.Strict qualified as Map
+import Data.Text qualified as T
 import Lens.Micro ((%~), (&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import Test.Hspec
@@ -27,7 +30,14 @@ import Test.Hspec
     )
 
 import Cardano.Ledger.Api.Tx (bodyTxL)
-import Cardano.Ledger.Api.Tx.Out (coinTxOutL, valueTxOutL)
+import Cardano.Ledger.Api.Tx.Out
+    ( addrTxOutL
+    , coinTxOutL
+    , mkBasicTxOut
+    , referenceScriptTxOutL
+    , valueTxOutL
+    )
+import Cardano.Ledger.BaseTypes (Inject (..), StrictMaybe (..))
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
 import Cardano.Ledger.Mary.Value (MaryValue (..))
@@ -63,12 +73,21 @@ import Singular.Application.OpenDatum.Requests.Holding
 import Singular.Application.OpenDatum.Requests.Refusal (Refusal (..))
 import Singular.Application.OpenDatum.Requests.Script (requestPolicy)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
+import Singular.Registry.RawChainFixture
+    ( ChainFacts (..)
+    , advanceChain
+    )
 import Singular.Registry.TrieState (RegistryIdentity)
 import Singular.State.Fold (buildRegistrationFold)
 import Singular.State.Preimage
     ( activeTokenName
     , approvalName
     , terminationPreimage
+    )
+import Singular.State.Refusal
+    ( Missing (..)
+    , Shortfall (..)
+    , shortfallMessage
     )
 import Singular.State.Script (statePolicy)
 
@@ -124,6 +143,24 @@ withHoldingIn makeWorld action = do
         maybe (fail "no live holding") pure (outputAtIndex foldTx index)
     applyTx world foldTx
     action world registry (outputRef foldTx index) holding
+
+{- | Leave the booker one ada-only output of this much, beside the outputs
+carrying reference scripts.
+-}
+fundBooker :: Creation -> Integer -> IO ()
+fundBooker world lovelace =
+    advanceChain (crChain world) $ \facts ->
+        facts
+            { csUTxO =
+                Map.insert
+                    (txInOf 'f' 1)
+                    (mkBasicTxOut (crBooker world) (inject (Coin lovelace)))
+                    (Map.filter (not . spendable) (csUTxO facts))
+            }
+  where
+    spendable out =
+        out ^. addrTxOutL == crBooker world
+            && out ^. referenceScriptTxOutL == SNothing
 
 update :: Creation -> TxIn -> PLC.Data -> IO (Either Refusal ConwayTx)
 update world ref payload = withSession world $ \session ->
@@ -239,6 +276,44 @@ spec = do
                         buildUpdate session (crRequest world) ref (PLC.I 7) (crFolder world)
                     )
                     `shouldReturn` Left PayerIsNotController
+
+    describe "a controller's wallet too small for the transaction" $ do
+        let tooSmall = \case
+                Left (WalletTooSmall short) -> pure short
+                other -> fail (show (void other))
+            aLittleMore = "; the fee and the change may ask for a little more"
+        it
+            "an update says what its change lacks and builds once that is \
+            \added, not one lovelace below"
+            $ withHolding
+            $ \world _ ref _ -> do
+                fundBooker world 1_000_000
+                short <- tooSmall =<< update world ref (PLC.I 7)
+                shortFunding short `shouldBe` [Coin 1_000_000]
+                shortMissing short
+                    `shouldBe` ChangeShort (Coin 621_187) (Coin 849_070)
+                shortfallMessage short
+                    `shouldSatisfy` T.isSuffixOf aLittleMore
+                let enough = 1_000_000 + 849_070 - 621_187
+                fundBooker world (enough - 1)
+                _ <- tooSmall =<< update world ref (PLC.I 7)
+                fundBooker world enough
+                void (expectBuilt =<< update world ref (PLC.I 7))
+        it
+            "a termination booking says what its payment lacks, still builds \
+            \nothing with exactly that added and builds with 2 ada more"
+            $ withHolding
+            $ \world _ ref _ -> do
+                fundBooker world 1_000_000
+                short <- tooSmall =<< terminate world ref
+                shortFunding short `shouldBe` [Coin 1_000_000]
+                shortMissing short `shouldBe` PaymentShort (Coin 880_411)
+                shortfallMessage short
+                    `shouldSatisfy` T.isSuffixOf aLittleMore
+                fundBooker world (1_000_000 + 880_411)
+                _ <- tooSmall =<< terminate world ref
+                fundBooker world (1_000_000 + 880_411 + 2_000_000)
+                void (expectBuilt =<< terminate world ref)
 
     describe "a controller books permanent termination" $ do
         it

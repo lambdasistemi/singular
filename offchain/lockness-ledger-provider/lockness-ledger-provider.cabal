@@ -43,6 +43,7 @@ library
   exposed-modules:
     Singular.Provider.Lockness
     Singular.Provider.Lockness.Operations
+    Singular.Provider.Lockness.Verdict
   other-modules:
     Singular.Provider.Lockness.Convert
     Singular.Provider.Lockness.Material
@@ -52,6 +53,7 @@ library
     Singular.Provider.Lockness.Walk
 
   build-depends:
+    , aeson
     , base                      >=4.18 && <5
     , base16-bytestring
     , bytestring
