@@ -110,6 +110,7 @@ import Data.Word (Word64)
 import System.IO (Handle, hFlush)
 import Text.Printf (printf)
 
+import Singular.CLI.Budget (adaText)
 import Singular.Registry.Trace
     ( BackendEvent (..)
     , BodyBuild (..)
@@ -310,6 +311,8 @@ data TxEvent
         , submitTip :: TipAt
         , submitElapsed :: Double
         , submitVerdict :: SubmitVerdict
+        , submitFee :: Maybe Integer
+        -- ^ the fee the transaction pays, in lovelace
         }
     | TxConfirmed Text Text Double ConfirmVerdict
     | -- | Step, transaction id, and the milliseconds from its confirmation to its readback
@@ -881,6 +884,7 @@ howJson = \case
                 , "elapsedMs" .= submitElapsed
                 ]
                     <> plannedSlot submitTip
+                    <> ["fee" .= fee | Just fee <- [submitFee]]
                     <> case submitVerdict of
                         Accepted -> verdict "accepted"
                         LedgerRefusedIt -> verdict "ledger-refused"
@@ -1123,6 +1127,7 @@ howParser name o = case name of
                     )
                 <*> o .: "elapsedMs"
                 <*> pure submitted
+                <*> o .:? "fee"
     "tx-confirmed" -> do
         v <- o .: "verdict"
         confirmed <- case v :: Text of
@@ -1336,12 +1341,21 @@ sentLines errors = Tracer $ \case
         _
         ( How
                 ( Tx
-                        TxSubmitted{submitVerdict = Accepted, submitTxId = sent}
+                        TxSubmitted
+                            { submitVerdict = Accepted
+                            , submitTxId = sent
+                            , submitFee = paid
+                            }
                     )
             ) ->
             sayLine
                 errors
-                ("transaction " <> sent <> " sent; waiting until it is on the chain")
+                ( "transaction "
+                    <> sent
+                    <> " sent"
+                    <> maybe "" ((", fee " <>) . adaText) paid
+                    <> "; waiting until it is on the chain"
+                )
     _ -> pure ()
 
 -- | A line for the person at the terminal, when it can be written.
@@ -1359,14 +1373,16 @@ plainTerminal terminal request = terminal && request == noTraceRequest
 
 {- | Say these lines on the command's standard error to a person at a plain
 terminal, under the rule of 'sentLines': whether it is a terminal, and what
-was asked of the trace. A terminal that cannot be written to does not stop
-the command.
+was asked of the trace. The action making the lines runs only when there is
+such a person, so a read it needs is not made otherwise. A terminal that
+cannot be written to does not stop the command.
 -}
-tellPerson :: Maybe Handle -> Bool -> TraceRequest -> [Text] -> IO ()
+tellPerson
+    :: Maybe Handle -> Bool -> TraceRequest -> IO [Text] -> IO ()
 tellPerson errors terminal request said =
     when (plainTerminal terminal request) $
-        forM_ errors $
-            \h -> mapM_ (sayLine h . onItsLine) said
+        forM_ errors $ \h ->
+            said >>= mapM_ (sayLine h . onItsLine)
 
 -- | The tracer appending the @SINGULAR_LOG@ phase log to a file.
 phaseLogSink :: FilePath -> Tracer IO Trace

@@ -71,6 +71,7 @@ module Singular.CLI.Session
     , signerWallet
     , refuseTakenBundle
     , stageRegistry
+    , stageSeedChoice
     , signingWallet
     , readsIn
     , readOnce
@@ -114,7 +115,7 @@ import Control.Exception
     , try
     , tryJust
     )
-import Control.Monad (forM_, unless, void, when, (>=>))
+import Control.Monad (forM_, join, unless, void, when, (>=>))
 import Control.Tracer (Tracer (..), traceWith)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
@@ -225,6 +226,7 @@ import Singular.CLI.Budget
     , budgetSummary
     , budgetValue
     , runBudget
+    , shownClock
     )
 import Singular.CLI.BundleProducers
     ( ProducerRefusal (..)
@@ -273,6 +275,13 @@ import Singular.CLI.Receipt
     , submissionCase
     )
 import Singular.CLI.Reconcile (reconcileBundles, renderPoint)
+import Singular.CLI.Stop
+    ( Doubt (..)
+    , StopFacts (..)
+    , StopMember (..)
+    , stopFacts
+    , stopLines
+    )
 import Singular.CLI.Trace
     ( ConfirmVerdict (..)
     , Ended (..)
@@ -451,6 +460,8 @@ data StagedRun = StagedRun
     {- ^ what the readbacks would narrate as seen on chain, held back: a
     staged body was never there; told once the bundle has landed
     -}
+    , srTakesSeed :: IORef Bool
+    -- ^ whether the command can be run again with @--seed@
     }
 
 {- | How a staged run ends: the bundle file written for a signer
@@ -674,6 +685,14 @@ stageRegistry :: WriteContext -> Text -> IO ()
 stageRegistry wc token =
     forM_ (wcStaged wc) $ \staged -> writeIORef (srToken staged) (Just token)
 
+{- | Say that a staged run belongs to a command that creates a registry from a
+seed its caller may name with @--seed@: what a stop advises. Nothing in the
+key-file path.
+-}
+stageSeedChoice :: WriteContext -> IO ()
+stageSeedChoice wc =
+    forM_ (wcStaged wc) $ \staged -> writeIORef (srTakesSeed staged) True
+
 {- | The key-file wallet a command that signs for itself needs: refused as
 a client refusal when the write runs with an external signer, which holds
 no key at all.
@@ -725,6 +744,7 @@ newStagedRun dir signer end = do
     effects <- newIORef []
     token <- newIORef Nothing
     seen <- newIORef []
+    takesSeed <- newIORef False
     pure
         StagedRun
             { srDir = dir
@@ -734,6 +754,7 @@ newStagedRun dir signer end = do
             , srEnd = end
             , srToken = token
             , srSeen = seen
+            , srTakesSeed = takesSeed
             }
 
 {- | The wallet a key of the wallet library signs for: its enterprise address on
@@ -1503,6 +1524,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                 , submitUpper = upper
                                 , submitTip = tip
                                 , submitElapsed = ms
+                                , submitFee = Just fee
                                 , submitVerdict = case end of
                                     Right (Cage.SubmitAccepted _) -> Accepted
                                     Right (Cage.SubmitRefused _) -> LedgerRefusedIt
@@ -1849,9 +1871,8 @@ endStagedRun env settings caps magic fields staged = do
         timeOf slot = lookup slot times
         cost = budgetValue timeOf budget
     traceWith (how (envTracer env)) (Costed (budgetSummary budget) cost)
-    envSigningNotice
-        env
-        (budgetLines timeOf budget <> ["saved unsigned: " <> T.pack saved])
+    envSigningNotice env . pure $
+        budgetLines timeOf budget <> ["saved unsigned: " <> T.pack saved]
     let summaryWith extra =
             object
                 ( [ "hash" .= bundleHash
@@ -1876,6 +1897,27 @@ endStagedRun env settings caps magic fields staged = do
                     <> extra
                 )
         reconciled = [("reconciled", r) | Just r <- [KeyMap.lookup "reconciled" fields]]
+    takesSeed <- readIORef (srTakesSeed staged)
+    -- the tip only decides whether signing by hand is offered: it is read
+    -- when a person is told and nothing is of unknown outcome
+    let stopping doubt coreFields =
+            envSigningNotice env $ do
+                let facts =
+                        stopFacts
+                            saved
+                            (fmap shownClock . timeOf)
+                            takesSeed
+                            members
+                            coreFields
+                    unknown =
+                        any
+                            ((== "sent-unknown") . memberHow)
+                            (stopMembers facts)
+                at <-
+                    if isJust doubt || unknown
+                        then pure Nothing
+                        else tipSlot env caps
+                pure $ stopLines facts{stopTip = at, stopDoubt = doubt}
     case srEnd staged of
         WriteBundleFile bundlePath -> do
             created <- writeBundleExclusively bundlePath bytes
@@ -1917,6 +1959,19 @@ endStagedRun env settings caps magic fields staged = do
                 (KeyMap.toList own)
                 (summaryWith [])
                 reconciled
+                stopping
+
+-- | The slot the chain is at, when the provider says within ten seconds.
+tipSlot :: Env -> Capabilities Cage.NoWitness IO -> IO (Maybe Word64)
+tipSlot env caps =
+    handle unread . fmap join . timeout (10 * 1000000) $
+        Cage.withLatest (readsIn (envSource env) (envTracer env) caps) $
+            fmap (Just . unSlotNo . Cage.observedSlot) . Cage.tip
+  where
+    unread (failure :: SomeException)
+        | Just (_ :: SomeAsyncException) <- fromException failure =
+            throwIO failure
+        | otherwise = pure Nothing
 
 {- | Sign every member of the bundle from the opened vault and send them in
 order with the wallet library's submitter, then journal the outcome by
@@ -1954,8 +2009,9 @@ endFromVault
     -> [(Key.Key, Value)]
     -> Value
     -> [(Key.Key, Value)]
+    -> (Maybe Doubt -> [(Text, Value)] -> IO ())
     -> IO Value
-endFromVault env settings caps staged members command bundle bytes bundleHash wallet own summary reconciled = do
+endFromVault env settings caps staged members command bundle bytes bundleHash wallet own summary reconciled stopping = do
     witnesses <-
         signBundleWith
             traced
@@ -2000,24 +2056,30 @@ endFromVault env settings caps staged members command bundle bytes bundleHash wa
                             CommandFailure
                                 outcome
                                 ( why
-                                    <> "; journalling the outcome failed, and the next run settles bundle "
+                                    <> "; journalling the outcome failed, and the state of bundle "
                                     <> T.unpack bundleHash
-                                    <> " by identity: "
+                                    <> " must be checked: "
                                     <> show failure
                                 )
                                 (fields <> [("bookkeeping", toJSON (show failure))])
     case sent of
         Right core -> do
             let sentFields = submissionsOf' core <> framing
-            states <-
-                bookkept
-                    Partial
-                    ( "every member of bundle "
-                        <> T.unpack bundleHash
-                        <> " was sent and confirmed"
-                    )
-                    sentFields
-                    (settle (const (pure ())))
+            booked <-
+                try @CommandFailure $
+                    bookkept
+                        Partial
+                        ( "the submitter reported every member of bundle "
+                            <> T.unpack bundleHash
+                            <> " on the chain"
+                        )
+                        sentFields
+                        (settle (const (pure ())))
+            states <- case booked of
+                Right states -> pure states
+                Left failure -> do
+                    stopping (Just BookkeepingFailed) sentFields
+                    throwIO failure
             case lookup bundleHash states of
                 Just BundleLanded -> do
                     sequence_ =<< readIORef (srSeen staged)
@@ -2029,12 +2091,15 @@ endFromVault env settings caps staged members command bundle bytes bundleHash wa
                             <> own
                             <> bundleField
                             <> [(Key.fromText k, v) | (k, v) <- core, k == "submissions"]
-                _ ->
+                _ -> do
+                    -- the submitter saw them all and the journal's view
+                    -- does not: both are told
+                    stopping (Just CheckDidNotConfirm) sentFields
                     failWithFields
                         Partial
-                        ( "every member of bundle "
+                        ( "the submitter reported every member of bundle "
                             <> T.unpack bundleHash
-                            <> " was sent, but not all are found on chain yet; the next run settles the bundle by identity"
+                            <> " on the chain; the journal could not confirm that result"
                         )
                         sentFields
         Left (CommandFailure LedgerRefusal why coreFields)
@@ -2043,22 +2108,28 @@ endFromVault env settings caps staged members command bundle bytes bundleHash wa
                         coreFields
                             <> framing
                             <> [("wentThrough", toJSON (wentThrough coreFields))]
-                _ <- bookkept LedgerRefusal why refusalFields $
-                    settle $ \v -> do
-                        point <- Cage.tip v
-                        entries <- readJournal dir
-                        forM_
-                            [ e
-                            | e <- entries
-                            , journalTxId e == refusedId
-                            , journalEvent e == "waiting-for-signatures"
-                            ]
-                            $ \waiting ->
-                                appendJournal
-                                    dir
-                                    (deadLine waiting (renderPoint point) answer)
-                throwIO (CommandFailure LedgerRefusal why refusalFields)
-        Left (CommandFailure c why coreFields) ->
+                booked <-
+                    try @CommandFailure . bookkept LedgerRefusal why refusalFields $
+                        settle $ \v -> do
+                            point <- Cage.tip v
+                            entries <- readJournal dir
+                            forM_
+                                [ e
+                                | e <- entries
+                                , journalTxId e == refusedId
+                                , journalEvent e == "waiting-for-signatures"
+                                ]
+                                $ \waiting ->
+                                    appendJournal
+                                        dir
+                                        (deadLine waiting (renderPoint point) answer)
+                stopping Nothing coreFields
+                case booked of
+                    Left failure -> throwIO failure
+                    Right _ ->
+                        throwIO (CommandFailure LedgerRefusal why refusalFields)
+        Left (CommandFailure c why coreFields) -> do
+            stopping Nothing coreFields
             throwIO (CommandFailure c why (coreFields <> framing))
   where
     -- each signature, traced under its own step as a key-file run's is
@@ -2074,8 +2145,7 @@ endFromVault env settings caps staged members command bundle bytes bundleHash wa
                         (txUnder (within (InTransaction step) (envTracer env)))
                         (\ms end -> TxSigned step identity (Just fee) ms (ended end))
                         act
-                envSigningNotice
-                    env
+                envSigningNotice env . pure $
                     [ T.pack (show position)
                         <> "/"
                         <> T.pack (show (length members))

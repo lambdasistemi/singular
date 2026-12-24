@@ -191,9 +191,9 @@ says why a reader must make it.
 
 As a person running a program built on this library, at a terminal and with no
 trace option, I read what a run signed from a vault, or exported as a bundle,
-costs before signing for submission. A run signed with a key file says one line as
-each transaction is sent, and no total. An export sends nothing, and a vault
-run says no line for a send yet. `serviceEnv` alone says nothing to me: the program
+costs before signing for submission. A run signed with a key file says one line
+with its fee as each transaction is sent, and no total. An export sends
+nothing, and a vault run says no line for a send yet. `serviceEnv` alone says nothing to me: the program
 takes its environment through `Singular.CLI.Session.withTerminalNotice`, inside
 `Singular.CLI.Trace.withTracing`, both from `singular-registry:registry-cli`.
 

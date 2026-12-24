@@ -86,6 +86,7 @@ import Singular.CLI.Receipt
     , exitCodeOf
     , outcomeName
     )
+import Singular.CLI.Stop (factsOfReason)
 import Singular.CLI.Trace
     ( Event (..)
     , RefusalKind (..)
@@ -320,7 +321,9 @@ atATerminal program keys command outcome value ms whole target = do
             )
     TIO.putStrLn
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
-    forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> onItsLine why)
+    -- the receipt keeps the whole reason; a person is not advised twice
+    forM_ (reasonOf value) $ \why ->
+        TIO.putStrLn ("reason: " <> onItsLine (factsOfReason why))
     when (outcome == Success) $
         mapM_ TIO.putStrLn (resultsOf keys value)
     when written $ putStrLn ("receipt: " <> path)

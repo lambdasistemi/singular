@@ -22,6 +22,8 @@ module Singular.CLI.Budget
     , budgetLines
     , budgetSummary
     , budgetValue
+    , adaText
+    , shownClock
     , WalletBalance (..)
     , UnknownInput (..)
     , walletBalance
@@ -305,7 +307,7 @@ budgetLines timeOf budget =
         "  before slot "
             <> T.pack (show slot)
             <> foldMap
-                (\ms -> " (" <> utc "%H:%M UTC" ms <> ")")
+                (\ms -> " (" <> shownClock ms <> ")")
                 (timeOf slot)
 
 -- | The amount of a run in one line, as a trace shows it.
@@ -382,6 +384,10 @@ adaText lovelace =
         <> " ADA"
   where
     (whole, part) = abs lovelace `divMod` 1_000_000
+
+-- | A time of day as a person reads it, from milliseconds since 1970.
+shownClock :: Integer -> Text
+shownClock = utc "%H:%M UTC"
 
 utc :: String -> Integer -> Text
 utc form ms =

@@ -469,6 +469,7 @@ foldStory =
                     (TipSlot 135_588_101)
                     401.0
                     Accepted
+                    (Just 889_465)
                 )
             )
         )
@@ -740,6 +741,7 @@ genTx =
                 , pure WrongNetwork
                 , SubmitThrew <$> genClass
                 ]
+            <*> genMaybe (chooseInteger (0, 9_000_000))
         , TxConfirmed
             <$> genText
             <*> genHex
@@ -1408,7 +1410,8 @@ lineKinds =
         , "validity_lower"
         , "validity_upper"
         ]
-    submitted tip = TxSubmitted "fold" tx (Just 1) (Just 9) tip 1.5
+    submitted tip verdict =
+        TxSubmitted "fold" tx (Just 1) (Just 9) tip 1.5 verdict (Just 170_000)
     confirming = ["duration_ms", "outcome", "phase", "step", "ts", "tx"]
 
 phaseLogKeys :: Spec

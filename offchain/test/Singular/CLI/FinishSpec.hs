@@ -141,6 +141,30 @@ spec = describe "the receipt of a finished command" $ do
                     _ -> False
             ls `shouldNotSatisfy` any ("second" `isPrefixOf`)
     it
+        "at a terminal a timeout's reason gives no advice to run submit, and the receipt keeps the whole reason"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+                seen =
+                    "the transaction aa was accepted and not seen on the chain \
+                    \within 600 seconds; it is not sent again in this run"
+                advice = "to check it, run submit on the bundle again"
+            (code, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        ( throwIO
+                            (CommandFailure Timeout (seen <> "; " <> advice) [])
+                        )
+                    )
+            code `shouldBe` exitCodeOf Timeout
+            lines shown `shouldSatisfy` elem ("reason: " <> seen)
+            shown `shouldSatisfy` (not . isInfixOf advice)
+            held <- BS.readFile file
+            held `shouldSatisfy` BS.isInfixOf (BC.pack advice)
+    it
         "at a terminal with no file asked for: the whole receipt is in a file under the state directory, and the line names it"
         $ withSystemTempDirectory "finish"
         $ \dir ->
@@ -370,7 +394,7 @@ spec = describe "the receipt of a finished command" $ do
         \is one line as it is sent; a trace option or a pipe adds none"
         $ withSystemTempDirectory "sent"
         $ \dir -> do
-            let submitted identity =
+            let submitted identity verdict =
                     TxSubmitted
                         "book"
                         identity
@@ -378,6 +402,8 @@ spec = describe "the receipt of a finished command" $ do
                         Nothing
                         (TipSlot 7)
                         20
+                        verdict
+                        (Just 400000)
                 events =
                     [ submitted "aa11" Accepted
                     , TxConfirmed "book" "aa11" 12300 Confirmed
@@ -394,7 +420,8 @@ spec = describe "the receipt of a finished command" $ do
                             (\tracer -> mapM_ (traceWith (txUnder tracer)) events)
                     BC.unpack <$> BS.readFile path
                 line =
-                    "transaction aa11 sent; waiting until it is on the chain\n"
+                    "transaction aa11 sent, fee 0.400000 ADA; waiting until it \
+                    \is on the chain\n"
             narrated "plain" True noTraceRequest `shouldReturn` line
             narrated
                 "level"
@@ -415,9 +442,19 @@ spec = describe "the receipt of a finished command" $ do
                     (Just handle)
                     True
                     noTraceRequest
-                    ["saved unsigned: /a\nb/bundle"]
+                    (pure ["saved unsigned: /a\nb/bundle"])
             BS.readFile file
                 `shouldReturn` "saved unsigned: /a\\nb/bundle\n"
+    it "makes no line when there is no person to tell" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            let file = dir </> "said"
+            withFile file WriteMode $ \handle ->
+                tellPerson
+                    (Just handle)
+                    False
+                    noTraceRequest
+                    (fail "the lines were made on a pipe")
+            BS.readFile file `shouldReturn` ""
     it "a terminal that cannot be written to does not stop the command" $
         withSystemTempDirectory "sent" $ \dir -> do
             handle <- openFile (dir </> "closed") WriteMode
@@ -432,12 +469,13 @@ spec = describe "the receipt of a finished command" $ do
                     (TipSlot 7)
                     20
                     Accepted
+                    Nothing
                 )
             tellPerson
                 (Just handle)
                 True
                 noTraceRequest
-                ["fees 1.000000 ADA"]
+                (pure ["fees 1.000000 ADA"])
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-

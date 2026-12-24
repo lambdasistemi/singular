@@ -115,12 +115,13 @@ offchain/cli/src/Singular/CLI/Inspect.hs runReader readIORef 1
 offchain/cli/src/Singular/CLI/Inspect.hs runReader writeIORef 1
 offchain/cli/src/Singular/CLI/Options.hs readLine unsafePerformIO 1
 offchain/cli/src/Singular/CLI/Root.hs containFailure async 2
-offchain/cli/src/Singular/CLI/Session.hs <decl> IORef 7
+offchain/cli/src/Singular/CLI/Session.hs <decl> IORef 8
 offchain/cli/src/Singular/CLI/Session.hs endFromVault readIORef 1
-offchain/cli/src/Singular/CLI/Session.hs endStagedRun readIORef 3
-offchain/cli/src/Singular/CLI/Session.hs newStagedRun newIORef 4
+offchain/cli/src/Singular/CLI/Session.hs endStagedRun readIORef 4
+offchain/cli/src/Singular/CLI/Session.hs newStagedRun newIORef 5
 offchain/cli/src/Singular/CLI/Session.hs reportSeen modifyIORef' 1
 offchain/cli/src/Singular/CLI/Session.hs stageRegistry writeIORef 1
+offchain/cli/src/Singular/CLI/Session.hs stageSeedChoice writeIORef 1
 offchain/cli/src/Singular/CLI/Session.hs stagedCapabilities readIORef 1
 offchain/cli/src/Singular/CLI/Session.hs submitBuiltIn modifyIORef' 2
 offchain/cli/src/Singular/CLI/Session.hs submitBuiltIn newIORef 3

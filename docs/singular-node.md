@@ -535,11 +535,11 @@ either result.
 On a terminal a command narrates `what` to standard error unless told otherwise.
 With no trace option at all, neither level, destination nor format, a command
 that signs with a key file also says one line for each transaction the node
-accepts, as it is sent. It gives no total. A run signed from a vault says no
-line for a send yet, and an exported bundle is not sent.
+accepts, as it is sent, with its fee. It gives no total. A run signed from a
+vault says no line for a send yet, and an exported bundle is not sent.
 
 ```text
-transaction <id> sent; waiting until it is on the chain
+transaction <id> sent, fee <amount> ADA; waiting until it is on the chain
 ```
 
 A command that builds everything before it sends, because it signs from a vault
@@ -568,6 +568,20 @@ An amount or a collateral that cannot be known is said to be unknown, under the
 transaction concerned; the fees are still given. An output the run spends that
 the chain view does not hold refuses the run as
 it builds, before any cost is said or anything is signed.
+
+When a run that signs from a vault stops after signing, a plain terminal also
+says what may still land, in which case the command is not to be run again;
+what the ledger refused; what this run did not send; and what is on the chain,
+with the fees taken if the scripts passed. It names the end of the last
+validity window, or of the last finite one when some transactions have no end,
+and says that running the command again is a new job. When nothing is of
+unknown outcome, the chain's slot can be read and no known end has passed for a
+transaction still to send, it also gives the commands that sign and send the
+saved bundle. For a partly landed creation it names the seed. When the
+submitter reported every transaction on the chain and the journal could not
+confirm it, or bookkeeping failed, it says instead not to run the command
+again, what the submitter reported and what became of the journal's check.
+No moment is called safe.
 
 Indentation reflects the event's scope. Transaction mechanics retain their
 identifiers and elapsed times. A failure says

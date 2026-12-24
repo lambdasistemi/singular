@@ -1835,7 +1835,8 @@ probeRun rig name signer builds = do
     pure (ended, filter (not . BS.null) (BS.split 10 held))
   where
     -- of what a person is told, each signature
-    told path said =
+    told path make = do
+        said <- make
         forM_ said $ \line ->
             when (": signed" `T.isSuffixOf` line) $
                 BS.appendFile path "told signed\n"
@@ -1975,6 +1976,12 @@ vaultNoticeRows = describe "a run that signs from a vault" $ do
             built `shouldBe` True
             said `shouldSatisfy` BS.isInfixOf notice
             said `shouldNotSatisfy` BS.isInfixOf ": signed"
+    it "says what is left when the send does not go through" $
+        withStateRig $ \rig -> do
+            (said, _) <- vaultRunAtTerminal rig []
+            said
+                `shouldSatisfy` BS.isInfixOf
+                    "Running the command again is a new job"
     forM_
         [ ("--trace off", const ["--trace", "off"])
         , ("--trace-format json", const ["--trace-format", "json"])
@@ -1991,6 +1998,9 @@ vaultNoticeRows = describe "a run that signs from a vault" $ do
                     said
                         `shouldNotSatisfy` BS.isInfixOf "nothing is sent yet"
                     said `shouldNotSatisfy` BS.isInfixOf ": signed"
+                    said
+                        `shouldNotSatisfy` BS.isInfixOf
+                            "Running the command again"
 
 {- | A packaged command that builds one transaction and signs it from the
 rig's vault wallet, run through the entry point with these trace options and a
