@@ -1,6 +1,6 @@
 cabal-version: 3.4
 name:          open-datum
-version:       3.2.0.0
+version:       4.0.0.0
 synopsis:      Open-datum application against the Singular registry library
 description:
   The open-datum application: envelope, booking, release rules, script,
@@ -170,6 +170,7 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.HelpSnapshotSpec
     Singular.Application.OpenDatum.ManagedStateSpec
     Singular.Application.OpenDatum.RecoverySpec
+    Singular.Application.OpenDatum.RefundNetworkSpec
     Singular.Application.OpenDatum.StateTokenSpec
     Singular.Application.OpenDatum.TraceSpec
     Singular.Application.OpenDatum.WriteSpec

@@ -49,6 +49,7 @@ module Singular.Application.OpenDatum.CommandRunSpec
     , runWithKey
     , shouldCarryEvidence
     , submissionsOf
+    , syntheticBlueprint
     , textAt
     , withRigOf
     ) where

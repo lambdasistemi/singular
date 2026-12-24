@@ -93,7 +93,7 @@ spec = describe "external signer admission at the library boundary" $ do
             ( either
                 (error . ("partitionOf: " <>))
                 addressPartition
-                (signerAddress (T.pack addr))
+                (signerAddress 42 (T.pack addr))
             )
     withExternalDir use = withSystemTempDirectory "external-write" $ \root -> do
         let path = root </> "payment.skey"

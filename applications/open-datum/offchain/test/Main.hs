@@ -20,6 +20,7 @@ import Singular.Application.OpenDatum.ParserCorpusSpec qualified
 import Singular.Application.OpenDatum.PartitionLibrarySpec qualified
 import Singular.Application.OpenDatum.PinGateSpec qualified
 import Singular.Application.OpenDatum.RecoverySpec qualified
+import Singular.Application.OpenDatum.RefundNetworkSpec qualified
 import Singular.Application.OpenDatum.RegistryAddressSpec qualified
 import Singular.Application.OpenDatum.RegistryStateTokenSpec qualified
 import Singular.Application.OpenDatum.RequestBookingSpec qualified
@@ -186,6 +187,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Application.OpenDatum.Recovery" [Cli, Recovery])
         Singular.Application.OpenDatum.RecoverySpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.RefundNetwork" [Cli])
+        Singular.Application.OpenDatum.RefundNetworkSpec.spec
     describe
         (tagged "Singular.Application.OpenDatum.Write" [Cli, Recovery])
         Singular.Application.OpenDatum.WriteSpec.spec

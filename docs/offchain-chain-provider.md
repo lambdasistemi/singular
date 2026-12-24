@@ -12,7 +12,9 @@ failure says.
 As a user, I give a command the address of a Koios service with
 `--koios-url`, the network with `--network-magic` and, if I have one, a
 file holding my bearer token with `--koios-token-file`. Every read and
-every submission of the command goes to that service. A token file that
+every submission of the command goes to that service and no other: a
+redirect is not followed, so I give the address the service itself
+answers at. A token file that
 cannot be read, is empty or, once the whitespace around the token is trimmed
 (so one trailing newline is accepted), holds a character that is not visible
 ASCII is refused before any request, and the refusal never prints the token.
