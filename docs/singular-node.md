@@ -459,16 +459,19 @@ The registry commands cannot spend from a pointer address. `singular wallet send
 can, through a bundle that the address's payment key signs:
 
 ```sh
-singular wallet send --from "$pointer_address" --to "$address 3 ada" \
+singular wallet send --from "$pointer_address" --to "$address $amount lovelace" \
   --bundle spend.bundle --koios-url https://preprod.koios.rest/api/v1 --network-magic 1
 singular wallet sign spend.bundle --signing-key-vault alice.vault --out spend-witnesses
 singular wallet submit spend.bundle --witnesses spend-witnesses \
   --koios-url https://preprod.koios.rest/api/v1 --network-magic 1
 ```
 
-`$address` is where the ada goes. Change returns to the pointer address, and ada
-left over that is too small to be change is added to the fee; `send` prints both
-figures before it goes on.
+`$address` is where the ada goes. `$amount` is what the pointer address holds, less
+the fee, which is about 0.2 ada when one output is spent; `send` has no option
+that empties an address. Change returns to the pointer address, and ada left over
+that is too small to be change is added to the fee: `send` prints both figures
+before it goes on, so an amount far below what the address holds can cost the
+difference.
 
 ## Reading a key
 
