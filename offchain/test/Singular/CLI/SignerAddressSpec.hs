@@ -4,18 +4,19 @@
 {-# LANGUAGE RankNTypes #-}
 
 {- |
-Module      : Singular.CLI.SignerNetworkSpec
-Description : An external signer's address is of the network the run is for
+Module      : Singular.CLI.SignerAddressSpec
+Description : Which addresses a signer elsewhere and a refund may name
 License     : Apache-2.0
 
-An address given for a signer elsewhere pays to the network its own bytes
-name. A run whose network magic is for the other network is refused before the
-signer is accepted, by every way a signer is taken: the flag reader, the state
-directory, the opened signer, the loaded signer, the write a program reaches
-with a signer it built, and the check of a bundle. The accepted rows use the
-same payment key, so a refusal is about the network and nothing else.
+An address given for a signer elsewhere is refused before the signer is
+accepted when it pays to another network than the run's magic is for, or when
+it is a pointer address, by every way a signer is taken: the flag reader, the
+state directory, the opened signer, the loaded signer, the write a program
+reaches with a signer it built, and the check of a bundle. The accepted rows
+use the same payment key, so a refusal is about the address and nothing else.
+The reader of any other address refuses a pointer address too.
 -}
-module Singular.CLI.SignerNetworkSpec (spec) where
+module Singular.CLI.SignerAddressSpec (spec) where
 
 import Cardano.Crypto.DSIGN
     ( Ed25519DSIGN
@@ -23,10 +24,22 @@ import Cardano.Crypto.DSIGN
     , rawDeserialiseSignKeyDSIGN
     )
 import Cardano.Crypto.Hash.Class (hashFromBytes)
-import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Api.Tx (mkBasicTx)
 import Cardano.Ledger.Api.Tx.Body (mkBasicTxBody)
-import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.BaseTypes
+    ( CertIx (..)
+    , Network (..)
+    , TxIx (..)
+    )
+import Cardano.Ledger.Credential
+    ( Credential (..)
+    , Ptr (..)
+    , SlotNo32 (..)
+    , StakeReference (..)
+    )
+import Cardano.Ledger.Hashes (KeyHash, ScriptHash (..))
+import Cardano.Ledger.Keys (KeyRole (..))
 import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Wallet.Tools.Ledger.Bundle
 import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
@@ -47,6 +60,7 @@ import Singular.CLI.BundleCheck (bundleCheck)
 import Singular.CLI.Command (WriteSettings (..))
 import Singular.CLI.FlagGroup
     ( Signer (..)
+    , anyAddress
     , parseFlagGroup
     )
 import Singular.CLI.ManagedState (resolveSignerDir)
@@ -83,23 +97,27 @@ import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 spec :: Spec
-spec = describe "an external signer's address and the network magic" $ do
+spec = describe "an external signer's address" $ do
     theFlagReader
     theStateDirectory
     theOpenedSigner
     theLoadedSigner
     theWriteOfAProgram
     theBundleCheck
+    theReaderOfAnyAddress
 
 -- ---------------------------------------------------------
 -- The addresses
 -- ---------------------------------------------------------
 
--- | An address and the magic of the run it is offered to.
+{- | An address, the magic of the run it is offered to, and what a person is
+told when it is refused.
+-}
 data Offer = Offer
     { offerName :: String
     , offerMagic :: Word32
     , offerAddress :: Addr
+    , offerSentence :: String
     }
 
 testMagic, mainnetMagic :: Word32
@@ -115,45 +133,79 @@ paymentKey =
 enterpriseOn :: Word32 -> Addr
 enterpriseOn magic = walletAddr (walletFromSignKey magic paymentKey)
 
+-- | The payment key's hash.
+paymentHash :: KeyHash Payment
+paymentHash = case enterpriseOn testMagic of
+    Addr _ (KeyHashObj h) _ -> h
+    other -> error ("not a payment key address: " <> show other)
+
+-- | A pointer address: a payment part and a pointer to a registration.
+pointerOn :: Network -> Credential Payment -> Addr
+pointerOn network payment =
+    Addr
+        network
+        payment
+        (StakeRefPtr (Ptr (SlotNo32 2_498_243) (TxIx 27) (CertIx 3)))
+
+-- | An offer whose sentence starts with the address as it is spelled.
+offerOf :: String -> Word32 -> Addr -> String -> Offer
+offerOf name magic address rest =
+    Offer name magic address (bech32Address address <> rest)
+
+-- | What a person is told of another network: the address and the magic.
+otherNetwork :: String -> Word32 -> Addr -> Offer
+otherNetwork name magic address =
+    offerOf name magic address $
+        ( if magic == mainnetMagic
+            then
+                " is a test network address, but network magic "
+                    <> show magic
+                    <> " is mainnet"
+            else
+                " is a mainnet address, but network magic "
+                    <> show magic
+                    <> " is for a test network"
+        )
+            <> ": name the signer's address on that network"
+
 refused :: [Offer]
 refused =
-    [ Offer
+    [ otherNetwork
         "a mainnet address, on a test magic"
         testMagic
         (enterpriseOn mainnetMagic)
-    , Offer
+    , otherNetwork
         "a test address, on the mainnet magic"
         mainnetMagic
         (enterpriseOn testMagic)
+    , pointer "a pointer address, on a test magic" testMagic Testnet
+    , pointer
+        "a pointer address, on the mainnet magic"
+        mainnetMagic
+        Mainnet
     ]
+  where
+    pointer name magic network =
+        offerOf
+            name
+            magic
+            (pointerOn network (KeyHashObj paymentHash))
+            " is a pointer address, which is not taken: name the signer's \
+            \address with a stake key, a stake script or no stake part"
 
 accepted :: [Offer]
 accepted =
-    [ Offer
+    [ offerOf
         "a test address, on a test magic"
         testMagic
         (enterpriseOn testMagic)
-    , Offer
+        ""
+    , offerOf
         "a mainnet address, on the mainnet magic"
         mainnetMagic
         (enterpriseOn mainnetMagic)
+        ""
     ]
-
--- | What a person is told: the address, its network and the magic.
-sentence :: Offer -> String
-sentence offer =
-    bech32Address (offerAddress offer)
-        <> ( if offerMagic offer == mainnetMagic
-                then
-                    " is a test network address, but network magic "
-                        <> show (offerMagic offer)
-                        <> " is mainnet"
-                else
-                    " is a mainnet address, but network magic "
-                        <> show (offerMagic offer)
-                        <> " is for a test network"
-           )
-        <> ": name the signer's address on that network"
 
 spelled :: Offer -> String
 spelled = bech32Address . offerAddress
@@ -187,7 +239,7 @@ theFlagReader = describe "read from the command line" $ do
     forM_ (filter onTest refused) $ \offer ->
         it ("refuses " <> offerName offer) $
             readFlags offer
-                `shouldBe` Left ("--wallet-address: " <> sentence offer)
+                `shouldBe` Left ("--wallet-address: " <> offerSentence offer)
     forM_ (filter onTest accepted) $ \offer ->
         it ("accepts " <> offerName offer) $
             readFlags offer `shouldBe` Right (external offer "run.bundle")
@@ -213,7 +265,7 @@ theStateDirectory = describe "resolving the state directory" $ do
             withSystemTempDirectory "signer-network" $ \root -> do
                 stopped <- try (resolve root offer)
                 refusalOf stopped
-                    `shouldBe` Just (ClientRefusal, sentence offer)
+                    `shouldBe` Just (ClientRefusal, offerSentence offer)
                 listDirectory root `shouldReturn` []
     forM_ accepted $ \offer ->
         it ("accepts " <> offerName offer) $
@@ -240,7 +292,7 @@ theOpenedSigner = describe "opening the signer" $ do
     forM_ refused $ \offer ->
         it ("refuses " <> offerName offer) $ do
             opened <- openSigner (offerMagic offer) (external offer "b")
-            opened `shouldBe` Left (sentence offer)
+            opened `shouldBe` Left (offerSentence offer)
     forM_ accepted $ \offer ->
         it ("accepts " <> offerName offer) $ do
             opened <- openSigner (offerMagic offer) (external offer "b")
@@ -251,7 +303,7 @@ theLoadedSigner = describe "loading the signer's wallet" $ do
     forM_ refused $ \offer ->
         it ("refuses " <> offerName offer) $ do
             stopped <- try (load offer)
-            refusalOf stopped `shouldBe` Just (ClientRefusal, sentence offer)
+            refusalOf stopped `shouldBe` Just (ClientRefusal, offerSentence offer)
     forM_ accepted $ \offer ->
         it ("accepts " <> offerName offer) $ do
             (address, _) <- load offer
@@ -269,7 +321,7 @@ theWriteOfAProgram = describe "a write with a signer built by a program" $ do
     forM_ refused $ \offer ->
         it ("refuses " <> offerName offer <> ", before the chain") $ do
             (stopped, reached) <- write offer
-            refusalOf stopped `shouldBe` Just (ClientRefusal, sentence offer)
+            refusalOf stopped `shouldBe` Just (ClientRefusal, offerSentence offer)
             reached `shouldBe` False
     forM_ accepted $ \offer ->
         it ("accepts " <> offerName offer) $ do
@@ -302,7 +354,7 @@ theBundleCheck = describe "checking a bundle for its signer" $ do
             (status, said, reached) <- check offer
             said
                 `shouldBe` "the bundle's signers cannot be read: "
-                    <> sentence offer
+                    <> offerSentence offer
                     <> "\n"
             status `shouldBe` ExitFailure 2
             reached `shouldBe` False
@@ -376,3 +428,36 @@ capturingErrors path action = do
                             >> hClose saved
                       )
     (,) result . BC.unpack <$> BS.readFile path
+
+-- | The reader of an address that is not the signer's: a refund address.
+theReaderOfAnyAddress :: Spec
+theReaderOfAnyAddress = describe "read as any other address" $ do
+    forM_ pointers $ \(name, address) ->
+        it ("refuses " <> name) $
+            anyAddress testMagic (T.pack (bech32Address address))
+                `shouldBe` Left
+                    ( bech32Address address
+                        <> " is a pointer address, which is not taken: name \
+                           \an address with a stake key, a stake script or \
+                           \no stake part"
+                    )
+    it "accepts an address with no stake part" $
+        anyAddress testMagic (T.pack (bech32Address (enterpriseOn testMagic)))
+            `shouldBe` Right (enterpriseOn testMagic)
+  where
+    pointers =
+        [
+            ( "a pointer address of a payment key"
+            , pointerOn Testnet (KeyHashObj paymentHash)
+            )
+        ,
+            ( "a pointer address of a script"
+            , pointerOn
+                Testnet
+                ( ScriptHashObj
+                    ( ScriptHash
+                        (fromJust (hashFromBytes (BS.replicate 28 0x22)))
+                    )
+                )
+            )
+        ]

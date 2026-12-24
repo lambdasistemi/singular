@@ -2,18 +2,18 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
-Module      : Singular.Application.OpenDatum.RefundNetworkSpec
-Description : A booking's refund address is of the network of its write
+Module      : Singular.Application.OpenDatum.RefundAddressSpec
+Description : Which addresses a booking's refund may name
 License     : Apache-2.0
 
 The refund address of a booking is where a reclaim or a cleanup pays back. An
-address of another network than the write's magic is refused: by the flag
-reader, and where the booking uses the argument, so that a program that builds
-the arguments itself cannot book one either, and nothing is read from the
-chain, written or sent. The accepting rows offer the right network, of a
-payment key and of a script.
+address of another network than the write's magic is refused, and so is a
+pointer address: by the flag reader, and where the booking uses the argument,
+so that a program that builds the arguments itself cannot book one either, and
+nothing is read from the chain, written or sent. The accepting rows offer the
+right network, of a payment key and of a script.
 -}
-module Singular.Application.OpenDatum.RefundNetworkSpec (spec) where
+module Singular.Application.OpenDatum.RefundAddressSpec (spec) where
 
 import Cardano.Crypto.DSIGN
     ( Ed25519DSIGN
@@ -22,12 +22,19 @@ import Cardano.Crypto.DSIGN
     )
 import Cardano.Crypto.Hash.Class (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.BaseTypes (Network (..))
+import Cardano.Ledger.BaseTypes
+    ( CertIx (..)
+    , Network (..)
+    , TxIx (..)
+    )
 import Cardano.Ledger.Credential
     ( Credential (..)
+    , Ptr (..)
+    , SlotNo32 (..)
     , StakeReference (..)
     )
 import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.Keys (KeyRole (..))
 import Control.Exception (try)
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
@@ -68,7 +75,7 @@ import System.FilePath ((</>))
 import Test.Hspec
 
 spec :: Spec
-spec = describe "a booking's refund address and the network magic" $ do
+spec = describe "a booking's refund address" $ do
     theFlagReader
     theBookingOfAProgram
 
@@ -76,11 +83,14 @@ spec = describe "a booking's refund address and the network magic" $ do
 -- The addresses
 -- ---------------------------------------------------------
 
--- | A refund address and the magic of the write it is offered to.
+{- | A refund address, the magic of the write it is offered to, and what a
+person is told when it is refused.
+-}
 data Offer = Offer
     { offerName :: String
     , offerMagic :: Word32
     , offerAddress :: String
+    , offerSentence :: String
     }
 
 testMagic, mainnetMagic :: Word32
@@ -97,39 +107,91 @@ ofKey :: Word32 -> String
 ofKey magic =
     bech32Address (walletAddr (walletFromSignKey magic refundKey))
 
+aScript :: Credential r
+aScript =
+    ScriptHashObj
+        (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 0x22))))
+
 ofScript :: Network -> String
 ofScript network =
+    bech32Address (Addr network aScript StakeRefNull)
+
+-- | The refund key's payment credential.
+refundCredential :: Credential Payment
+refundCredential =
+    case walletAddr (walletFromSignKey testMagic refundKey) of
+        Addr _ payment _ -> payment
+        other -> error ("not a payment address: " <> show other)
+
+-- | A pointer address: a payment part and a pointer to a registration.
+pointerOn :: Network -> Credential Payment -> String
+pointerOn network payment =
     bech32Address $
         Addr
             network
-            ( ScriptHashObj
-                (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 0x22))))
-            )
-            StakeRefNull
+            payment
+            (StakeRefPtr (Ptr (SlotNo32 2_498_243) (TxIx 27) (CertIx 3)))
+
+-- | What a person is told of another network: the address and the magic.
+otherNetwork :: String -> Word32 -> String -> Offer
+otherNetwork name magic address =
+    Offer name magic address $
+        address
+            <> ( if magic == mainnetMagic
+                    then
+                        " is a test network address, but network magic "
+                            <> show magic
+                            <> " is mainnet"
+                    else
+                        " is a mainnet address, but network magic "
+                            <> show magic
+                            <> " is for a test network"
+               )
+            <> ": name an address on that network"
+
+-- | What a person is told of a pointer address.
+pointer :: String -> Word32 -> String -> Offer
+pointer name magic address =
+    Offer name magic address $
+        address
+            <> " is a pointer address, which is not taken: name an address \
+               \with a stake key, a stake script or no stake part"
 
 -- | Refused on the test magic: the only magic the flag reader admits.
-mainnetOnTest :: [Offer]
-mainnetOnTest =
-    [ Offer
+refusedOnTest :: [Offer]
+refusedOnTest =
+    [ otherNetwork
         "a mainnet address of a payment key, on a test magic"
         testMagic
         (ofKey mainnetMagic)
-    , Offer
+    , otherNetwork
         "a mainnet address of a script, on a test magic"
         testMagic
         (ofScript Mainnet)
+    , pointer
+        "a pointer address of a payment key, on a test magic"
+        testMagic
+        (pointerOn Testnet refundCredential)
+    , pointer
+        "a pointer address of a script, on a test magic"
+        testMagic
+        (pointerOn Testnet aScript)
     ]
 
-testOnMainnet :: [Offer]
-testOnMainnet =
-    [ Offer
+refusedOnMainnet :: [Offer]
+refusedOnMainnet =
+    [ otherNetwork
         "a test address of a payment key, on the mainnet magic"
         mainnetMagic
         (ofKey testMagic)
-    , Offer
+    , otherNetwork
         "a test address of a script, on the mainnet magic"
         mainnetMagic
         (ofScript Testnet)
+    , pointer
+        "a pointer address of a payment key, on the mainnet magic"
+        mainnetMagic
+        (pointerOn Mainnet refundCredential)
     ]
 
 accepted :: [Offer]
@@ -138,27 +200,13 @@ accepted =
         "a test address of a payment key, on a test magic"
         testMagic
         (ofKey testMagic)
+        ""
     , Offer
         "a test address of a script, on a test magic"
         testMagic
         (ofScript Testnet)
+        ""
     ]
-
--- | What a person is told: the address, its network and the magic.
-sentence :: Offer -> String
-sentence offer =
-    offerAddress offer
-        <> ( if offerMagic offer == mainnetMagic
-                then
-                    " is a test network address, but network magic "
-                        <> show (offerMagic offer)
-                        <> " is mainnet"
-                else
-                    " is a mainnet address, but network magic "
-                        <> show (offerMagic offer)
-                        <> " is for a test network"
-           )
-        <> ": name an address on that network"
 
 -- ---------------------------------------------------------
 -- The flag reader
@@ -166,11 +214,11 @@ sentence offer =
 
 theFlagReader :: Spec
 theFlagReader = describe "read from the command line" $ do
-    forM_ mainnetOnTest $ \offer ->
+    forM_ refusedOnTest $ \offer ->
         it ("refuses " <> offerName offer) $
             parseOpenDatumCommand (line "r" "s" "k" "p" "t" offer)
                 `shouldBe` Left
-                    (BadValue "--refund-address" (sentence offer))
+                    (BadValue "--refund-address" (offerSentence offer))
     forM_ accepted $ \offer ->
         it ("accepts " <> offerName offer) $
             case parseOpenDatumCommand (line "r" "s" "k" "p" "t" offer) of
@@ -222,7 +270,7 @@ line stateDir blueprint key payload token offer =
 
 theBookingOfAProgram :: Spec
 theBookingOfAProgram = describe "used by a booking a program built" $ do
-    forM_ (mainnetOnTest <> testOnMainnet) $ \offer ->
+    forM_ (refusedOnTest <> refusedOnMainnet) $ \offer ->
         it ("refuses " <> offerName offer <> ", before the chain") $
             withRegistry $ \rig args -> do
                 earlier <- length <$> readIORef (rigSubmitted rig)
@@ -236,7 +284,7 @@ theBookingOfAProgram = describe "used by a booking a program built" $ do
                 case stopped of
                     Left (CommandFailure outcome why _) ->
                         (outcome, why)
-                            `shouldBe` (ClientRefusal, sentence offer)
+                            `shouldBe` (ClientRefusal, offerSentence offer)
                     Right receipt ->
                         expectationFailure ("booked: " <> show receipt)
                 readIORef reached `shouldReturn` False
@@ -282,7 +330,7 @@ withRegistry use = withRigOf syntheticBlueprint pure $ \rig -> do
             pure
             (textAt "stateToken" (runReceipt created))
     let right =
-            Offer "of the refund key" testMagic (ofKey testMagic)
+            Offer "of the refund key" testMagic (ofKey testMagic) ""
     case parseOpenDatumCommand
         ( line
             (rigDir rig </> "refund")

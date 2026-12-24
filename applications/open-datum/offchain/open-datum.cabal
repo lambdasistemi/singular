@@ -170,7 +170,7 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.HelpSnapshotSpec
     Singular.Application.OpenDatum.ManagedStateSpec
     Singular.Application.OpenDatum.RecoverySpec
-    Singular.Application.OpenDatum.RefundNetworkSpec
+    Singular.Application.OpenDatum.RefundAddressSpec
     Singular.Application.OpenDatum.StateTokenSpec
     Singular.Application.OpenDatum.TraceSpec
     Singular.Application.OpenDatum.WriteSpec
