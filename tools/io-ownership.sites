@@ -291,9 +291,9 @@ offchain/test/Singular/CLI/SignerAddressSpec.hs theBundleCheck newIORef 1
 offchain/test/Singular/CLI/SignerAddressSpec.hs theBundleCheck readIORef 1
 offchain/test/Singular/CLI/SignerAddressSpec.hs theWriteOfAProgram newIORef 1
 offchain/test/Singular/CLI/SignerAddressSpec.hs theWriteOfAProgram readIORef 1
-offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs modifyIORef' 1
-offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs newIORef 1
-offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondAs readIORef 2
+offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondBy modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondBy newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondBy readIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith modifyIORef' 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith newIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith readIORef 2

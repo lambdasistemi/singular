@@ -15,7 +15,7 @@ module Singular.Application.OpenDatum.RequestBookingSpec
     ( spec
     ) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Maybe (listToMaybe)
@@ -24,7 +24,12 @@ import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import Test.Hspec
 
-import Cardano.Ledger.Api.Tx.Out (addrTxOutL, coinTxOutL, valueTxOutL)
+import Cardano.Ledger.Api.Tx.Out
+    ( addrTxOutL
+    , coinTxOutL
+    , mkBasicTxOut
+    , valueTxOutL
+    )
 import Cardano.Ledger.BaseTypes (Inject (..))
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Mary.Value (AssetName, PolicyID (..))
@@ -34,6 +39,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Singular.Application.OpenDatum.RequestWorld
     ( Purpose (..)
     , Scenario (..)
+    , ada
     , addOutputs
     , adjustRegistrationField
     , approvalNameFor
@@ -81,6 +87,11 @@ import Singular.Application.OpenDatum.Requests.Booking
     )
 import Singular.Application.OpenDatum.Requests.Refusal (Refusal (..))
 import Singular.Registry.Ledger (ConwayEra, TxOut)
+import Singular.State.Refusal
+    ( Missing (..)
+    , Shortfall (..)
+    , shortfallMessage
+    )
 
 -- | The bookings the rows are made of: they differ in every field the booker chooses.
 bookings :: [(String, Booking)]
@@ -345,6 +356,31 @@ spec = do
             sc <- newScenario tipSlot
             removeOutputs (scChain sc) [scFunding sc, txInOf '4' 0]
             book sc first `shouldReturn` Left PayerHasNoFunding
+        it
+            "when the payer's funding output is too small, with what it holds \
+            \and what the collateral of the booking lacks"
+            $ do
+                sc <- newScenario tipSlot
+                removeOutputs (scChain sc) [txInOf '4' 0]
+                addOutputs
+                    (scChain sc)
+                    [(scFunding sc, mkBasicTxOut (scPayer sc) (inject (ada 1)))]
+                book sc first >>= \case
+                    Left (WalletTooSmall short) -> do
+                        shortFunding short `shouldBe` [Coin 1_000_000]
+                        shortMissing short
+                            `shouldBe` CollateralShort
+                                (Coin 1_000_000)
+                                (Coin 1_076_255)
+                        -- the payment was not looked at, and the sentence
+                        -- says so
+                        shortfallMessage short
+                            `shouldSatisfy` T.isSuffixOf
+                                "; this is for the collateral alone: the \
+                                \payment, its deposits and the fee may need \
+                                \more"
+                    other ->
+                        expectationFailure (show (void other))
         it "when the payer is a script" $ do
             sc <- newScenario tipSlot
             buildBookRegistration

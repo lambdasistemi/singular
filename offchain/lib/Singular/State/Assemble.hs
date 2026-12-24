@@ -39,18 +39,21 @@ module Singular.State.Assemble
       -- * Assembly
     , assemble
     , assembleTransaction
+    , assembleReserving
     ) where
 
 import Control.Exception (Exception, throwIO, try)
+import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Either (lefts)
+import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void)
-import Lens.Micro ((^.))
+import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import PlutusCore.Evaluation.Machine.ExBudget
     ( ExRestrictingBudget (..)
@@ -75,12 +78,21 @@ import Cardano.Ledger.Api.Tx (bodyTxL, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
     , inputsTxBodyL
+    , outputsTxBodyL
     )
-import Cardano.Ledger.Api.Tx.Out (datumTxOutL, valueTxOutL)
+import Cardano.Ledger.Api.Tx.Out
+    ( addrTxOutL
+    , coinTxOutL
+    , datumTxOutL
+    , getMinCoinTxOut
+    , valueTxOutL
+    )
 import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
 import Cardano.Ledger.BaseTypes (Network)
 import Cardano.Ledger.Binary (serialize)
+import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose)
+import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
 import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Ledger.Keys (KeyHash (..), KeyRole (Guard))
@@ -94,7 +106,9 @@ import Cardano.Ledger.Plutus.ExUnits (ExUnits (..))
 import Cardano.Ledger.Tools (addDummyWitsTx)
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
+import Cardano.Tx.Balance (BalanceError (..))
 import Cardano.Tx.Build qualified as Tx
+import Cardano.Tx.Deposits (bodyDepositDelta)
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Tx.Witnesses (estimatedKeyWitnessCount)
 
@@ -114,11 +128,18 @@ import Singular.Registry.SessionIO
     , validityUpper
     )
 import Singular.Registry.SessionIO qualified as Services
-import Singular.Registry.TxBuilder.Publication (selectFunding)
+import Singular.Registry.TxBuilder.Publication
+    ( adaOnlyOut
+    , selectFunding
+    )
+import Singular.Registry.Wallet (bech32Address)
 import Singular.State.Refusal
     ( CapacityLimit (..)
+    , Missing (..)
     , Refusal (..)
+    , Shortfall (..)
     , capacityMessage
+    , shortfallMessage
     )
 
 {- | No queries. A state transaction reads the chain before it is built,
@@ -273,6 +294,7 @@ assemble session spent referenced change program =
   where
     message (BuildFailed reason) = reason
     message (CapacityExceeded limit) = capacityMessage limit
+    message (WalletTooSmall short) = shortfallMessage short
     message other = Text.pack (show other)
 
 -- The builder's evaluator callback carries strings. A private, narrowly caught
@@ -337,29 +359,109 @@ assembleTransaction
     -> Addr
     -> Program ()
     -> IO (Either Refusal ConwayTx)
-assembleTransaction session spent referenced change program = do
+assembleTransaction = assembleReserving []
+
+{- | 'assembleTransaction' for a step that must leave these outputs unspent:
+a refusal for a wallet too small counts only what the step may spend.
+-}
+assembleReserving
+    :: [TxIn]
+    -> Session NoWitness IO
+    -> [(TxIn, TxOut ConwayEra)]
+    -> [(TxIn, TxOut ConwayEra)]
+    -> Addr
+    -> Program ()
+    -> IO (Either Refusal ConwayTx)
+assembleReserving reserved session spent referenced change program = do
     protocol <- parameters session
-    built <-
-        try $
-            Tx.build
-                (Tx.mkPParamsBound protocol)
-                (Tx.InterpretIO noQuery)
-                (evaluate protocol session)
-                spent
-                referenced
-                change
-                program
-    pure $ case built of
-        Left (ProbeCapacity limit) -> Left (CapacityExceeded limit)
-        Right (Left failure) -> Left (BuildFailed (Text.pack (show failure)))
-        Right (Right tx) ->
-            maybe
-                (Right tx)
-                (Left . CapacityExceeded)
-                (capacityOf protocol (spent <> referenced) tx)
+    let run
+            :: [(TxIn, TxOut ConwayEra)]
+            -> IO
+                (Either ProbeCapacity (Either (Tx.BuildError Void) ConwayTx))
+        run inputs =
+            try $
+                Tx.build
+                    (Tx.mkPParamsBound protocol)
+                    (Tx.InterpretIO noQuery)
+                    (evaluate protocol session)
+                    inputs
+                    referenced
+                    change
+                    program
+    built <- run spent
+    case built of
+        Left (ProbeCapacity limit) -> pure (Left (CapacityExceeded limit))
+        Right (Left failure@(Tx.BalanceFailed lacking))
+            | Just missing <- missingFrom protocol lacking ->
+                Left . WalletTooSmall <$> tooSmall missing
+            | otherwise -> pure (Left (builderFailed failure))
+        Right (Left failure) -> pure (Left (builderFailed failure))
+        Right (Right tx)
+            | Just limit <-
+                capacityOf protocol (spent <> referenced) tx ->
+                pure (Left (CapacityExceeded limit))
+            -- the builder takes a change below its minimum; the ledger does
+            -- not, so it is never signed
+            | Just (held, least) <- changeBelowLeast protocol tx ->
+                Left . WalletTooSmall <$> tooSmall (ChangeShort held least)
+            | otherwise -> pure (Right tx)
   where
     noQuery :: NoQuery a -> IO b
     noQuery query = case query of {}
+    builderFailed = BuildFailed . Text.pack . show
+    lovelaceOf :: TxOut ConwayEra -> Integer
+    lovelaceOf out = let Coin c = out ^. coinTxOutL in c
+    {- What the failed build says is missing. For the collateral it names
+    both figures. For the payment it names the fee and what the spent
+    outputs hold, so the rest of what they must pay for is read from the
+    program itself, summed as the builder sums it.
+    -}
+    missingFrom protocol = \case
+        CollateralShortfall needed held ->
+            Just (CollateralShort held needed)
+        InsufficientFee (Coin fee) (Coin available) -> do
+            let body = Tx.draft protocol program ^. bodyTxL
+                Coin donated = body ^. treasuryDonationTxBodyL
+                deposited = bodyDepositDelta protocol body
+                paid =
+                    sum (map lovelaceOf (toList (body ^. outputsTxBodyL)))
+                short = fee + paid + deposited + donated - available
+            guard (short > 0)
+            Just (PaymentShort (Coin short))
+        FeeNotConverged -> Nothing
+    -- the change is the last output
+    changeBelowLeast protocol tx =
+        case reverse (toList (tx ^. bodyTxL . outputsTxBodyL)) of
+            out : _
+                | out ^. addrTxOutL == change
+                , held <- out ^. coinTxOutL
+                , least <- leastFor protocol out (Coin 0)
+                , held < least ->
+                    Just (held, least)
+            _ -> Nothing
+    -- the least of the output as it would be holding it
+    leastFor :: PParams ConwayEra -> TxOut ConwayEra -> Coin -> Coin
+    leastFor protocol out at =
+        let wanted = getMinCoinTxOut protocol (out & coinTxOutL .~ at)
+        in  if wanted <= at then at else leastFor protocol out wanted
+    tooSmall missing = do
+        atAddress <- outputsAt session change
+        pure
+            Shortfall
+                { shortWallet = Text.pack (bech32Address change)
+                , shortOutputs =
+                    [ out ^. coinTxOutL
+                    | (ref, out) <- atAddress
+                    , ref `notElem` reserved
+                    , adaOnlyOut out
+                    ]
+                , shortFunding =
+                    [ out ^. coinTxOutL
+                    | (_, out) <- spent
+                    , out ^. addrTxOutL == change
+                    ]
+                , shortMissing = missing
+                }
 
 {- | Compare bytes including the required key witnesses, and declared execution
 units, with the session's parameters. No builder message is interpreted as a

@@ -30,6 +30,7 @@ module Singular.CLI.Steps
       -- * Reading what a command is given
     , loadReleaseBlueprint
     , renderRefusal
+    , refusalFields
     , scriptSource
     ) where
 
@@ -73,6 +74,7 @@ import Singular.CLI.Session
     , confirmedTx
     , expecting
     , failWith
+    , failWithFields
     , journalObserved
     , readStep
     , submitBuiltIn
@@ -102,7 +104,12 @@ import Singular.Registry.StateToken
     )
 import Singular.Registry.TxBuilder.Internal (scriptHashBytes)
 import Singular.State.Assemble (readOutputs)
-import Singular.State.Refusal (Refusal (..), capacityMessage)
+import Singular.State.Refusal
+    ( Refusal (..)
+    , capacityMessage
+    , shortfallFields
+    , shortfallMessage
+    )
 import Singular.State.Script (ScriptSource (..))
 
 {- | Run the body of a write of the state line. The journal of the registry
@@ -228,7 +235,21 @@ observeOutput wc step confirmed index promise = do
 
 -- | Stop a command with a builder's refusal as a refusal of the client.
 refusing :: Either Refusal a -> IO a
-refusing = either (failWith ClientRefusal . renderRefusal) pure
+refusing =
+    either
+        ( \refusal ->
+            failWithFields
+                ClientRefusal
+                (renderRefusal refusal)
+                (refusalFields refusal)
+        )
+        pure
+
+-- | The fields a refusal adds to the receipt.
+refusalFields :: Refusal -> [(Text, Value)]
+refusalFields = \case
+    WalletTooSmall short -> shortfallFields short
+    _ -> []
 
 {- | The compiled validators of the release the command was given, or the
 refusal that says why they cannot be read.
@@ -317,6 +338,7 @@ renderRefusal = \case
         "no validity interval at the tip ends before every processing deadline: the window to fold has closed"
     BuildFailed message -> T.unpack message
     CapacityExceeded limit -> T.unpack (capacityMessage limit)
+    WalletTooSmall short -> T.unpack (shortfallMessage short)
   where
     showRef = T.unpack . renderOutRef
     unreadable (ref :| []) =

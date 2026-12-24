@@ -17,15 +17,21 @@ module Singular.Application.OpenDatum.RequestPendingSpec
     ( spec
     ) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, void)
 import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Text qualified as T
 import Lens.Micro ((&), (.~))
 import PlutusCore.Data qualified as PLC
 import Test.Hspec
 
 import Cardano.Ledger.Address (Addr)
-import Cardano.Ledger.Api.Tx.Out (addrTxOutL, coinTxOutL)
+import Cardano.Ledger.Api.Tx.Out
+    ( addrTxOutL
+    , coinTxOutL
+    , mkBasicTxOut
+    )
+import Cardano.Ledger.BaseTypes (Inject (..))
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Mary.Value (MultiAsset (..), PolicyID (..))
 import Cardano.Ledger.TxIn (TxIn)
@@ -88,6 +94,11 @@ import Singular.Application.OpenDatum.Requests.Refusal
 import Singular.Application.OpenDatum.Requests.Script (RequestScript)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.LedgerProvider (Session)
+import Singular.State.Refusal
+    ( Missing (..)
+    , Shortfall (..)
+    , shortfallMessage
+    )
 
 -- | Pending registrations that differ in what they hold and where they return it.
 pendings :: [(String, Pending)]
@@ -345,6 +356,53 @@ spec = do
             withPending plain insideWindow $ \sc ref -> do
                 removeOutputs (scChain sc) [scFunding sc, txInOf '4' 0]
                 build buildReclaim sc ref `shouldReturn` Left PayerHasNoFunding
+        it
+            "says what the collateral lacks, twice, then what the change \
+            \lacks, builds once that is added and not one lovelace below"
+            $ withPending plain insideWindow
+            $ \sc ref -> do
+                let fund lovelace = do
+                        removeOutputs (scChain sc) [txInOf '4' 0]
+                        addOutputs
+                            (scChain sc)
+                            [
+                                ( scFunding sc
+                                , mkBasicTxOut (scPayer sc) (inject (Coin lovelace))
+                                )
+                            ]
+                    tooSmall =
+                        build buildReclaim sc ref >>= \case
+                            Left (WalletTooSmall short) -> pure short
+                            other -> fail (show (void other))
+                fund 1_000_000
+                atCollateral <- tooSmall
+                shortFunding atCollateral `shouldBe` [Coin 1_000_000]
+                shortMissing atCollateral
+                    `shouldBe` CollateralShort (Coin 1_000_000) (Coin 1_080_560)
+                shortfallMessage atCollateral
+                    `shouldSatisfy` T.isSuffixOf
+                        "; this is for the collateral alone: the payment, its \
+                        \deposits and the fee may need more"
+                -- the named amount added: the fee of the larger transaction
+                -- now asks for a little more collateral
+                fund 1_080_560
+                again <- tooSmall
+                shortMissing again
+                    `shouldBe` CollateralShort (Coin 1_080_560) (Coin 1_081_217)
+                -- with the collateral covered the payment is looked at
+                fund 1_081_217
+                atChange <- tooSmall
+                shortfallMessage atChange
+                    `shouldSatisfy` T.isSuffixOf
+                        "; the fee and the change may ask for a little more"
+                case shortMissing atChange of
+                    ChangeShort (Coin held) (Coin least) -> do
+                        let enough = 1_081_217 + least - held
+                        fund (enough - 1)
+                        _ <- tooSmall
+                        fund enough
+                        void (expectBuilt =<< build buildReclaim sc ref)
+                    other -> expectationFailure (show other)
 
     forM_ cleanable $ \(label, p) ->
         describe ("cleaning up a pending registration with " <> label) $ do

@@ -52,10 +52,13 @@ import Data.Aeson qualified as Aeson
 import Data.Aeson.Encode.Pretty (encodePretty)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.Char (isControl, ord)
 import Data.Either (fromRight)
-import Data.Maybe (mapMaybe)
+import Data.Foldable (toList)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
@@ -76,6 +79,7 @@ import System.Posix.Files
     , unionFileModes
     )
 import System.Posix.IO (closeFd, createFile)
+import Text.Printf (printf)
 
 import Singular.CLI.Failure (CommandFailure (..), reportedOf)
 import Singular.CLI.Live (receipt)
@@ -319,8 +323,7 @@ atATerminal program keys command outcome value ms whole target = do
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
     forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> why)
     when (outcome == Success) $
-        forM_ (resultsOf keys value) $
-            \(key, shown) -> TIO.putStrLn (key <> ": " <> shown)
+        mapM_ TIO.putStrLn (resultsOf keys value)
     when written $ putStrLn ("receipt: " <> path)
 
 -- | A receipt file written, and whether it was: a failure is one line on standard error and never an exception.
@@ -389,15 +392,49 @@ reasonOf = \case
     Object o | Just (String why) <- KeyMap.lookup "reason" o -> Just why
     _ -> Nothing
 
--- | The named values a receipt has, as they are shown: text as it is, anything else as compact JSON.
-resultsOf :: [T.Text] -> Value -> [(T.Text, T.Text)]
+{- | The lines showing the named values a receipt has: a text as it is; a
+list one item per line under its name, an item's fields on its line;
+anything else as compact JSON. Every value and field name is 'onItsLine' so
+that it stays on its line.
+-}
+resultsOf :: [T.Text] -> Value -> [T.Text]
 resultsOf keys = \case
     Object o ->
-        mapMaybe
-            (\key -> (,) key . shown <$> KeyMap.lookup (Key.fromText key) o)
+        concatMap
+            (\key -> maybe [] (entry key) (KeyMap.lookup (Key.fromText key) o))
             keys
     _ -> []
   where
+    entry key = \case
+        Array items
+            | null items -> [key <> ": none"]
+            | otherwise ->
+                (key <> ":") : map (("  " <>) . item) (toList items)
+        other -> [key <> ": " <> shown other]
+    item = \case
+        Object fields ->
+            T.intercalate
+                "  "
+                [ onItsLine (Key.toText name) <> " " <> shown v
+                | (name, v) <- KeyMap.toAscList fields
+                ]
+        other -> shown other
     shown = \case
-        String s -> s
-        other -> T.pack (BLC.unpack (Aeson.encode other))
+        String s -> onItsLine s
+        other ->
+            onItsLine
+                (TE.decodeUtf8Lenient (LBS.toStrict (Aeson.encode other)))
+
+{- | Text that stays on its line and steers no terminal: line breaks, other
+control characters (an escape sequence starts with one) and the separators of
+lines and paragraphs are written out.
+-}
+onItsLine :: T.Text -> T.Text
+onItsLine = T.concatMap $ \case
+    '\n' -> "\\n"
+    '\r' -> "\\r"
+    '\t' -> "\\t"
+    c
+        | isControl c || c == '\x2028' || c == '\x2029' ->
+            T.pack (printf "\\u%04x" (ord c))
+        | otherwise -> T.singleton c

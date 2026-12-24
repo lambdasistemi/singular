@@ -52,7 +52,7 @@ import System.Exit (ExitCode (..))
 
 import Singular.CLI.Failure (failWith, failWithFields)
 import Singular.CLI.Receipt (OutcomeClass (..))
-import Singular.Registry.LocknessKoios (locknessKoios)
+import Singular.Registry.LocknessKoios (locknessKoiosBounded)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Wallet (Wallet (..))
 
@@ -88,7 +88,7 @@ submitSigned settings _bundle bytes witnesses = do
     -- backend, as the library's own construction answers it
     backend <-
         either Lib.unavailableChainBackend (uncurry Lib.ChainBackend)
-            <$> locknessKoios settings
+            <$> locknessKoiosBounded settings
     submitBundle backend terms bytes witnesses >>= \case
         Left why ->
             failWithFields

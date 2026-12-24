@@ -56,9 +56,10 @@ import Singular.State.Publication
     ( Publication (..)
     , ReferenceDiscovery (..)
     , References (..)
+    , planNextReference
     , planReferences
     )
-import Singular.State.Refusal (Refusal (..))
+import Singular.State.Refusal (Refusal (..), Shortfall (..))
 import Singular.State.Script
     ( ScriptSource (..)
     , StateScript (..)
@@ -120,6 +121,23 @@ spec = do
                             >>= expectBuilt
                 Publication _ located <- expectPublication publication
                 sort (map fst located) `shouldBe` sort (wanted sc)
+
+        it "counts a wallet too small without the output reserved for later" $ do
+            script <- stateScriptFor
+            let payer = keyAddress 0x41
+                reserved = txInOf '1' 0
+            world <-
+                newWorld
+                    [ (reserved, mkBasicTxOut payer (inject (ada 100)))
+                    , (txInOf '2' 0, mkBasicTxOut payer (inject (ada 1)))
+                    ]
+            planned' <- withSession world $ \session ->
+                planNextReference [reserved] session payer [ssScript script]
+            case planned' of
+                Left (WalletTooSmall shortfall) ->
+                    shortOutputs shortfall `shouldBe` [ada 1]
+                Left other -> expectationFailure (show other)
+                Right _ -> expectationFailure "nothing paid for this publication"
 
     describe "a later registry of the same application" $ do
         it "finds the live copies and publishes none" $ do

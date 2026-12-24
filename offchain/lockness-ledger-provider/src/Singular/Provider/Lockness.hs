@@ -24,6 +24,7 @@ module Singular.Provider.Lockness
     ( locknessLedgerProvider
     , locknessLedgerProviderObserved
     , Singular.Provider.Lockness.tokenPath
+    , submitVerbatim
     ) where
 
 import Cardano.Ledger.Api.Tx (txIdTx)
@@ -94,6 +95,11 @@ import Singular.Provider.Lockness.Operations
 import Singular.Provider.Lockness.Parameters (ledgerParameters)
 import Singular.Provider.Lockness.Refusal
 import Singular.Provider.Lockness.Stand (standing)
+import Singular.Provider.Lockness.Verdict
+    ( refusalText
+    , unknownText
+    , unreadText
+    )
 import Singular.Provider.Lockness.Walk (walkPath)
 import Singular.Registry.Evidence
     ( Evidenced (..)
@@ -534,7 +540,37 @@ networkContext (Network magic) loaded = do
 leaves the outcome unknown, never refused.
 -}
 submit :: Submitter -> SignedTx -> IO SubmitResult
-submit submitter signed = do
+submit =
+    submitSaying
+        Words
+            { saidRefused = refusalText
+            , saidUnknown = unknownText
+            , saidUnread = const unreadText
+            }
+
+{- | Submit signed bytes and keep the service's answer in its own words, for a
+diagnostic tool that judges the node's answer. Never for a receipt, a journal
+or a trace.
+-}
+submitVerbatim :: Submitter -> SignedTx -> IO SubmitResult
+submitVerbatim =
+    submitSaying
+        Words
+            { saidRefused = decodeUtf8With lenientDecode
+            , saidUnknown = id
+            , saidUnread = \e ->
+                "the submission failed: " <> Text.pack (show e)
+            }
+
+-- | How a submission's answers are said.
+data Words = Words
+    { saidRefused :: ByteString -> Text
+    , saidUnknown :: Text -> Text
+    , saidUnread :: SomeException -> Text
+    }
+
+submitSaying :: Words -> Submitter -> SignedTx -> IO SubmitResult
+submitSaying Words{..} submitter signed = do
     let transaction = signedTx signed
         own = txIdTx transaction
         bytes = serialize' (eraProtVerHigh @ConwayEra) transaction
@@ -543,17 +579,16 @@ submit submitter signed = do
     case sent of
         Left (e :: SomeException)
             | Just (SomeAsyncException _) <- fromException e -> throwIO e
-            | otherwise ->
-                pure . SubmitUncertain $
-                    "the submission failed: " <> Text.pack (show e)
+            | otherwise -> pure (SubmitUncertain (saidUnread e))
         Right (L.Submitted named)
             | named == toTxId own -> pure (SubmitAccepted own)
             | otherwise ->
                 pure . SubmitUncertain $
                     "the provider named another transaction than the one sent"
         Right (L.Rejected verdict) ->
-            pure (SubmitRefused (decodeUtf8With lenientDecode verdict))
-        Right (L.NotKnown reason) -> pure (SubmitUncertain reason)
+            pure (SubmitRefused (saidRefused verdict))
+        Right (L.NotKnown reason) ->
+            pure (SubmitUncertain (saidUnknown reason))
 
 {- | The walk of the token from its live output, at the tip, back to the
 newest of the checkpoints on its path or to its mint, each step's outputs

@@ -1,34 +1,44 @@
 # The preprod record
 
 As a reviewer who will never hold this repository's keys, I want one page
-that names exactly what is deployed on the public preprod network, what a
-verifier observes about it, and which transactions the acceptance journeys
-submitted — so I can check every claim against the chain myself, and so
-the deployment's limits are stated where the values are.
+that names exactly what the project deployed on the public preprod network
+on 2026-09-15, what a verifier observed about it then, and which
+transactions the acceptance journeys submitted — so I can check those
+claims against the chain myself, and so the deployment's limits are stated
+where the values are.
 
-Everything on this page is read back from the live node or copied from the
-files it produced. The manifest this page records is
-[docs/preprod.json](preprod.json); the proof mirror that travels with it is
-[docs/preprod.mirror.json](preprod.mirror.json).
+!!! warning "A past deployment, which this release does not serve"
+    The registry on this page was made at revision
+    [c27c3dd8](https://github.com/lambdasistemi/singular/tree/c27c3dd8ba5aac84732067deb996abd633c88202).
+    Its state contract is `8ac9562f…`, and the commands of this release
+    that would change it refuse. [Which release serves my registry](compatibility.md)
+    names the release that serves that contract. No registry of the current
+    release is recorded on this page, or claimed to be deployed.
+
+Everything on this page was read back from a live node on that day or
+copied from the files the deployment produced. The manifest it records is
+[preprod-2.json](preprod-history/preprod-2.json); the proof mirror that
+travels with it is
+[preprod-2.mirror.json](preprod-history/preprod-2.mirror.json).
 
 ```mermaid
 flowchart LR
     J[joiner wallet] -->|boot, credentials, 5 references| D[deployment 2]
-    D -->|manifest| M[docs/preprod.json]
-    D -->|trie mirror| P[docs/preprod.mirror.json]
+    D -->|manifest| M[preprod-2.json]
+    D -->|trie mirror| P[preprod-2.mirror.json]
     R1[register] --> D
     R2[recovery] --> D
     R3[retirement] --> D
     R1 -->|fold alice| D
 ```
 
-## What is deployed
+## What was deployed
 
 One registry on the **preprod** network (network magic `1`), booted from
-the joiner wallet by `deployment deploy --process-time 600000
---retract-time 300000` — ten-minute processing and five-minute retract
-windows, sized for a network that makes a block about every twenty
-seconds. The registry token is
+the joiner wallet. Its settings that day were a processing window of
+600000 ms and a retract window of 300000 ms, ten minutes and five, sized for
+a network that makes a block about every twenty seconds. The registry token
+is
 `0xbb41081f54d9c2cad883dbefe690affb0db49cff800e7574822fd1f57d76e778`,
 booted in transaction
 `6222eea4cbfc7b7a4882d13caba5d12a1963c32b08a2220b81526882ab1f1920`.
@@ -45,8 +55,8 @@ manifest:
 | representative policy (applied) | `0x64adbd9cd944738680f670cbd0456294951b20ac12eb1f3ebeb0dc88` |
 | consumer pin | `0xbbe166ffb706d3f7e05b941ddc7615de39575af2ab2b3cca2a25bc70` |
 
-Five reference scripts are published by the deployment and consumed by
-reference in every journey transaction:
+Five reference scripts were published by the deployment, and the verifier
+found each at its output:
 
 | role | output reference |
 |---|---|
@@ -65,10 +75,10 @@ then `97361e8c60a37465fc824c05742d4033e93e334b87b87b8eff49de40163ef6ae`,
 `1fed8a48deafe88743c9cee64eb5e6b7ad6422a5b3a02dd132c1b6885a86377e`
 (credential registrations and reference publications).
 
-## What the verifier checks
+## What the verifier observed
 
-`deployment verify` reconnects to the node and checks the manifest claim
-by claim. On 2026-09-15 it printed, verbatim:
+The `deployment verify` tool of that revision connected to the node and
+checked the manifest claim by claim. On 2026-09-15 it printed, verbatim:
 
 ```
 deployment verified: release main-c27c3dd8ba5aac84732067deb996abd633c88202 compiles the state validator to the recorded 0x8ac9562f5fb6be9b9b913ae2ad2cc1d9e038f7f7039256f1ac9f7a62
@@ -89,8 +99,8 @@ deployment complete: 14 claim(s) hold against this node
 ```
 
 The window claim is the one that matters for the story below: the
-registry's `process_time` is 600000 ms and its `retract_time` 300000 ms,
-and the verifier reads both back from the live state datum rather than
+registry's `process_time` was 600000 ms and its `retract_time` 300000 ms,
+and the verifier read both back from the live state datum rather than
 trusting the manifest.
 
 ## The three journeys
@@ -136,7 +146,8 @@ printf %s alice | b2sum -l 256
 # e11d814979372c883b50bdb0ffadb1eaf0898bf54fd4fbf298af126fbabbda4c
 ```
 
-Find the live UTxO on preprod with the [Koios Asset
+On 2026-09-15 alice was Active. What holds that asset at another time is
+asked with the [Koios Asset
 UTxOs](https://api.koios.rest/#post-/asset_utxos) query from the [naming
 walkthrough (historical)](https://github.com/lambdasistemi/singular/blob/44de14203a67df7c993f50b05fd26c82dbf5a9e6/docs/naming-demo.md#finding-alice):
 
@@ -149,59 +160,31 @@ jq -n --arg p "$policy_id" --arg n "$asset_name" \
     -H 'Content-Type: application/json' --data-binary @-
 ```
 
-## Reproduce it yourself
+## What can still be checked
 
-The record above describes the historical node-backed tools. The current
-`deployment verify` uses a Koios API and your local wallet, with the settings the
-[command reference](singular-node.md) describes. From the repository root:
-
-```sh
-nix run ./offchain#deployment -- verify \
-  --koios-url "$koios_url" --network-magic 1 \
-  --signing-key ./joiner.skey \
-  --deployment docs/preprod.json
-
-# Historical invocation only; the current source no longer exports register-rows.
-nix run .#register-rows -- \
-  --node-socket /run/cardano-node/node.socket --network-magic 1 \
-  --signing-key ./joiner.skey \
-  --deployment docs/preprod.json --spelling <your-name>
-```
-
-Two availability facts to read this reproduction with. The `deployment`
-tool builds from the current source, but no required workflow exercises
-it on every candidate — the verifier output above is a historical run of
-2026-09-15 against release `main-c27c3dd8…`, and the manifest's own
-claims are what you would re-check. The attached claim command names `register-rows`, which has been removed from the current source along with its flake export. The attached claim remains part of this record's history; it is not a runnable instruction for this source.
-
-`verify` re-runs the manifest checks against facts returned by the selected
-API. Those facts remain Unbound and Unverified; a successful verifier run
-would not establish a coherent snapshot or a trust witness. The attached run folds your own spelling instead of alice —
-alice is already Active here, and an attached rerun that asks for a held
-spelling is refused by design, naming the refusal. The mirror file
-travels with the manifest: a fold needs the trie it records, and a run
-whose mirror root disagrees with the chain stops and says so.
+The transactions above are on the preprod chain, and the manifest and mirror
+are kept with this page. The tools that wrote and verified them are not part
+of the current source, so this page gives no command that repeats the run;
+the verifier output above is that of 2026-09-15 and nothing later.
 
 ## The first deployment and its stranded name
 
-This is the second deployment on preprod. The first (registry
+This was the second deployment on preprod. The first (registry
 `0xe82f5e34833d7a74ad0359788dfa31d7879d851d2af6c5d4f0f88518f11433b9`,
 120-second process window, [manifest and mirror kept as
 history](preprod-history/preprod-1.json)) stranded a name: its retirement
 fixture `rt-over` reached custody, but the completion fold was built
 after the 120-second request window had closed, and the validator
-rejects an aged request instead of folding it — so `rt-over` sits at
-custody with no way to complete. That reproduction is recorded as
+rejects an aged request instead of folding it — so `rt-over` stayed at
+custody, and that fold could not complete it. That reproduction is recorded as
 [issue #130](https://github.com/lambdasistemi/singular/issues/130) and is
 the evidence behind the deployment window parameters this deployment
-boots with; the first registry is untouched and its remaining funds stay
-where they are.
+booted with; the first registry was left as it was.
 
 ## What this record does not cover
 
-The record is a photograph of one deployment, not a promise about the
-next one: future deployments boot new registries with new tokens and
-policies, and this page names only what exists today. Refusal behaviour,
-the naming walkthrough and the operator onboarding stay on their own
-pages; the raw run logs behind the transaction lists above live in the
+The record is a photograph of one deployment on one day, not a statement of
+what is deployed now. Refusal behaviour, the naming walkthrough and the
+operator onboarding stay on their own pages; the
+raw run logs behind the transaction lists above live in the
 milestone acceptance evidence, not in this repository.
