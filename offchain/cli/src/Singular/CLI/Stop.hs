@@ -43,7 +43,6 @@ import Cardano.Wallet.Tools.Ledger.Bundle (bodyDeadline, bodyIdentity)
 import Data.Aeson (Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Base16 qualified as B16
-import Data.Char (isControl)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -54,6 +53,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Word (Word64)
 import Lens.Micro ((^.))
 import Singular.CLI.Budget (adaText)
+import Singular.CLI.Trace (onItsLine)
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.State.Preimage (stateTokenName)
 import Singular.State.Records (decodeGenesisRedeemer)
@@ -355,28 +355,32 @@ stopLines facts = case stopDoubt facts of
             "and only once you have looked up the transactions that may still \
             \land, "
 
-    -- one word to a shell; a line break or a tab would be shown as other
-    -- characters and name another file
-    unshowable = any isControl (stopBundle facts)
+    -- one word to a shell: a character a line cannot show would be printed as
+    -- other characters and name another file
+    unshowable = onItsLine path /= path
+    path = T.pack (stopBundle facts)
     savedPath
         | unshowable = "<bundle.saved>"
         | otherwise =
-            "'" <> T.replace "'" "'\\''" (T.pack (stopBundle facts)) <> "'"
+            "'" <> T.replace "'" "'\\''" path <> "'"
 
-{- | A reason as a person at the terminal reads it. The submitter's reason for
-a transaction it did not see land ends by advising submit again, which the
-command does not ask of a person: that advice alone is left out, and every
-other text is as given. The receipt keeps the whole reason.
+{- | A reason as a person at the terminal reads it. The wallet's reason for a
+transaction accepted and not seen on the chain in time ends by advising submit
+again, which the command does not ask of a person: that ending of that reason
+is left out, and every other text is as given. The receipt keeps the whole
+reason.
 -}
 factsOfReason :: Text -> Text
-factsOfReason why =
-    case T.breakOn (kept <> advice) why of
-        (facts, rest)
-            | not (T.null rest) -> facts <> kept
-        _ -> why
+factsOfReason why
+    | " was accepted and not seen on the chain within " `T.isInfixOf` why
+    , Just facts <- T.stripSuffix advice why =
+        facts
+    | otherwise = why
   where
-    kept = "; it is not sent again in this run"
-    advice = "; to check it, run submit on the bundle again"
+    advice =
+        "; to check it, run submit on the bundle again: it finds the \
+        \transaction if it has landed, and otherwise submits the same \
+        \transaction again, which cannot pay twice"
 
 -- | A text cut after this many characters.
 bounded :: Int -> Text -> Text

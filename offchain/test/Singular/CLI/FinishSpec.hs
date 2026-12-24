@@ -24,7 +24,7 @@ import Cardano.Ledger.Api.Tx (txIdTx)
 import Control.Exception (IOException, finally, throwIO, try)
 import Control.Monad (forM_)
 import Control.Tracer (nullTracer, traceWith)
-import Data.Aeson (Value, object, toJSON, (.=))
+import Data.Aeson (Value (..), decodeStrict, object, toJSON, (.=))
 import Data.Aeson.Encode.Pretty (encodePretty)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -75,6 +75,7 @@ import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.Finish (finish, finishNaming, waitEnding)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..), exitCodeOf)
+import Singular.CLI.Session (refuseTakenBundle)
 import Singular.CLI.Trace
     ( ConfirmVerdict (..)
     , SubmitVerdict (..)
@@ -148,7 +149,10 @@ spec = describe "the receipt of a finished command" $ do
                 seen =
                     "the transaction aa was accepted and not seen on the chain \
                     \within 600 seconds; it is not sent again in this run"
-                advice = "to check it, run submit on the bundle again"
+                advice =
+                    "to check it, run submit on the bundle again: it finds the \
+                    \transaction if it has landed, and otherwise submits the \
+                    \same transaction again, which cannot pay twice"
             (code, shown, _) <-
                 atATerminal
                     ( finish
@@ -164,6 +168,33 @@ spec = describe "the receipt of a finished command" $ do
             shown `shouldSatisfy` (not . isInfixOf advice)
             held <- BS.readFile file
             held `shouldSatisfy` BS.isInfixOf (BC.pack advice)
+    it
+        "at a terminal keeps whole a refusal of a path that holds the words of \
+        \that advice"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+                taken =
+                    dir
+                        </> "a; it is not sent again in this run; to check it, \
+                            \run submit on the bundle again.bundle"
+            BS.writeFile taken ""
+            (_, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        (refuseTakenBundle taken >> pure sample)
+                    )
+            held <- BS.readFile file
+            reason <- case decodeStrict held of
+                Just (Object written)
+                    | Just (String why) <- KeyMap.lookup "reason" written ->
+                        pure (T.unpack why)
+                _ -> fail "the receipt gives no reason"
+            reason `shouldSatisfy` isInfixOf taken
+            lines shown `shouldSatisfy` elem ("reason: " <> reason)
     it
         "at a terminal with no file asked for: the whole receipt is in a file under the state directory, and the line names it"
         $ withSystemTempDirectory "finish"

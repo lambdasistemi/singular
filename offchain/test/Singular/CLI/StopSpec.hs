@@ -36,6 +36,7 @@ import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle (bodyIdentity)
+import Control.Monad (forM_)
 import Data.Aeson (object, toJSON, (.=))
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
@@ -56,10 +57,14 @@ import Singular.CLI.Stop
     , stopFacts
     , stopLines
     )
+import Singular.CLI.Trace (noTraceRequest, tellPerson)
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.State.Preimage (stateTokenName)
 import Singular.State.Records (genesisRedeemer)
 import Singular.Testing.Transactions (txIdOfByte)
+import System.FilePath ((</>))
+import System.IO (IOMode (WriteMode), withFile)
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -178,6 +183,26 @@ spec = describe "Singular.CLI.Stop: what a stop says" $ do
                 "The saved bundle's path holds a character a line cannot show: \
                 \take <bundle.saved> from the receipt."
         said `shouldSatisfy` (not . any (T.isInfixOf "name.bundle"))
+    it
+        "a path with a line separator is not written into a command a person \
+        \is shown"
+        $ forM_ ['\x2028', '\x2029']
+        $ \separator -> withSystemTempDirectory "stop" $ \dir -> do
+            let said =
+                    stopLines
+                        (facts "not-sent" "not-sent")
+                            { stopTip = Just 7000
+                            , stopBundle = "/s/a" <> [separator] <> "b.bundle"
+                            }
+                file = dir </> "said"
+            withFile file WriteMode $ \handle ->
+                tellPerson (Just handle) True noTraceRequest (pure said)
+            shown <- T.lines . TE.decodeUtf8 <$> BS.readFile file
+            shown
+                `shouldSatisfy` elem
+                    "  singular wallet sign <bundle.saved> --signing-key-vault \
+                    \<vault> --out <new folder>"
+            shown `shouldSatisfy` (not . any (T.isInfixOf "b.bundle"))
     it "a refusal is named with the ledger's answer" $ do
         let refused = facts "sent" "submission-refused"
             members = case stopMembers refused of
