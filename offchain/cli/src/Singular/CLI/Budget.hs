@@ -17,6 +17,7 @@ counted.
 module Singular.CLI.Budget
     ( Budget (..)
     , TransactionCost (..)
+    , Collateral (..)
     , runBudget
     , budgetLines
     , budgetSummary
@@ -68,6 +69,7 @@ import Data.ByteString.Base16 qualified as B16
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -151,12 +153,22 @@ walletBalance payer run = do
     carriesTokens output = case output ^. valueTxOutL of
         MaryValue _ (MultiAsset assets) -> not (Map.null assets)
 
+-- | What a transaction loses if its script fails.
+data Collateral
+    = -- | it puts up none
+      NoCollateral
+    | -- | this much, in lovelace
+      AtRisk Integer
+    | -- | it puts some up and what that holds is not known
+      CollateralUnknown
+    deriving stock (Eq, Show)
+
 -- | One transaction's part of the cost, in submission order.
 data TransactionCost = TransactionCost
     { costStep :: Text
     , costIdentity :: Text
     , costFee :: Integer
-    , costCollateral :: Maybe Integer
+    , costCollateral :: Collateral
     , costUntilSlot :: Maybe Word64
     }
     deriving stock (Eq, Show)
@@ -210,12 +222,25 @@ runBudget payer bundle run =
                 walletBalance payer [(tx, inputs) | (_, tx, inputs) <- members]
         _ ->
             Left . T.intercalate "; " $
-                map (T.pack . renderBundleRefusal) refusals
+                unresolved <> map (T.pack . renderBundleRefusal) refusals
 
-    unknown (UnknownInput position ref) =
+    -- the inputs no output is known for, each under its transaction
+    unresolved =
+        [ named position ref
+        | (position, (_, tx, inputs)) <- zip [1 ..] members
+        , ref <- Set.toList (tx ^. bodyTxL . inputsTxBodyL)
+        , ref `Map.notMember` inputs
+        ]
+
+    unknown (UnknownInput position ref) = named position ref
+
+    named position ref =
         T.pack (show position)
             <> "/"
             <> T.pack (show (length run))
+            <> foldMap
+                (\(step, _) -> " " <> step)
+                (listToMaybe (drop (position - 1) run))
             <> ": input "
             <> renderOutRef ref
             <> " unknown"
@@ -224,15 +249,17 @@ runBudget payer bundle run =
 what its collateral inputs hold less what comes back.
 -}
 collateralAtRisk
-    :: Map TxIn (TxOut ConwayEra) -> ConwayTx -> Maybe Integer
+    :: Map TxIn (TxOut ConwayEra) -> ConwayTx -> Collateral
 collateralAtRisk resolved tx =
     case tx ^. bodyTxL . totalCollateralTxBodyL of
-        SJust (Coin total) -> Just total
+        SJust (Coin total) -> AtRisk total
         SNothing
-            | Set.null inputs -> Nothing
-            | otherwise -> do
-                put <- traverse (`Map.lookup` resolved) (Set.toList inputs)
-                pure (sum (map coinOf put) - back)
+            | Set.null inputs -> NoCollateral
+            | otherwise ->
+                maybe
+                    CollateralUnknown
+                    (\put -> AtRisk (sum (map coinOf put) - back))
+                    (traverse (`Map.lookup` resolved) (Set.toList inputs))
   where
     inputs = tx ^. bodyTxL . collateralInputsTxBodyL
     back = case tx ^. bodyTxL . collateralReturnTxBodyL of
@@ -266,15 +293,16 @@ budgetLines timeOf budget =
             <> costStep cost
             <> "  fee "
             <> adaText (costFee cost)
-            <> foldMap
-                ( \lost ->
+            <> case costCollateral cost of
+                NoCollateral -> ""
+                AtRisk lost ->
                     "  collateral " <> adaText lost <> " if its script fails"
-                )
-                (costCollateral cost)
+                CollateralUnknown -> "  collateral unknown"
             <> foldMap until_ (costUntilSlot cost)
 
+    -- the slot is the first at which the transaction is no longer valid
     until_ slot =
-        "  until slot "
+        "  before slot "
             <> T.pack (show slot)
             <> foldMap
                 (\ms -> " (" <> utc "%H:%M UTC" ms <> ")")
@@ -330,7 +358,11 @@ budgetValue timeOf budget =
             , "identity" .= costIdentity cost
             , "fee" .= costFee cost
             ]
-                <> ["collateral" .= lost | Just lost <- [costCollateral cost]]
+                <> ( case costCollateral cost of
+                        NoCollateral -> []
+                        AtRisk lost -> ["collateral" .= lost]
+                        CollateralUnknown -> ["collateralUnknown" .= True]
+                   )
                 <> ["untilSlot" .= slot | Just slot <- [costUntilSlot cost]]
                 <> [ "until" .= utc "%Y-%m-%dT%H:%M:%SZ" ms
                    | Just slot <- [costUntilSlot cost]

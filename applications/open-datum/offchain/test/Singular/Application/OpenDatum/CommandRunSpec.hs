@@ -70,7 +70,17 @@ import Cardano.Ledger.Mary.Value
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
-import Control.Exception (bracket, throwIO)
+import Cardano.Wallet.Tools.Vault.File (createVaultFile)
+import Cardano.Wallet.Tools.Vault.Passphrase (mkPassphrase)
+import Cardano.Wallet.Tools.Vault.Payload
+    ( OpenedKey (..)
+    , generatePaymentSigningKey
+    )
+import Cardano.Wallet.Tools.Vault.Scrypt
+    ( sealVault
+    , vaultWorkFactorCap
+    )
+import Control.Exception (IOException, bracket, throwIO, try)
 import Control.Tracer (Tracer (..))
 import Data.Aeson (KeyValue ((.=)))
 import Data.Aeson qualified as Aeson
@@ -90,6 +100,10 @@ import Data.Aeson.KeyMap qualified as KeyMap
     )
 import Data.ByteString qualified as BS
     ( ByteString
+    , breakSubstring
+    , hGetSome
+    , isInfixOf
+    , null
     , readFile
     , writeFile
     )
@@ -162,7 +176,7 @@ import Singular.Application.OpenDatum.Run (runOpenDatum)
 import Singular.Application.OpenDatum.Value
     ( openDatumApplication
     )
-import Singular.CLI.Session (Env (..))
+import Singular.CLI.Session (Env (..), walletOfOpenedKey)
 import Singular.CLI.Trace
     ( ConfirmVerdict
         ( ConfirmFailed
@@ -255,6 +269,7 @@ import Singular.Registry.TxBuilder.Internal
     )
 import Singular.Registry.Wallet
     ( Wallet (walletAddr)
+    , bech32Address
     , loadWallet
     , parseSignKey
     , walletFromSignKey
@@ -263,6 +278,7 @@ import Singular.State.Assemble (readOutputs)
 import Singular.State.Fold qualified as StateFold
     ( foldedRequests
     )
+import Singular.Testing.FakeService (respond, withFakeService)
 import System.Directory
     ( createDirectory
     , doesDirectoryExist
@@ -291,11 +307,14 @@ import System.Posix.IO
     , defaultFileFlags
     , dup
     , dupTo
+    , fdToHandle
     , openFd
     , stdError
     , stdOutput
     )
+import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (Fd (..))
+import System.Timeout (timeout)
 import Test.Hspec
     ( Expectation
     , Spec
@@ -305,6 +324,7 @@ import Test.Hspec
     , shouldBe
     , shouldContain
     , shouldNotBe
+    , shouldNotSatisfy
     , shouldReturn
     , shouldSatisfy
     )
@@ -316,6 +336,139 @@ spec =
         >> setupRecut
         >> batchDiscoveryRows
         >> foreignRegistryRows
+        >> costNoticeRows
+
+{- | What the packaged command says before it signs: at a plain terminal, and
+with standard error redirected.
+-}
+costNoticeRows :: Spec
+costNoticeRows = describe "the cost, said by the packaged command" $ do
+    let notice = "nothing is sent yet; the saved bundle is unsigned"
+    it "says it at a terminal before the first signature of a vault run" $
+        withRig $ \rig -> do
+            (code, said, asked) <- vaultCreate rig True
+            let (before, after) = BS.breakSubstring ": signed" said
+            before `shouldSatisfy` BS.isInfixOf notice
+            after `shouldSatisfy` (not . BS.null)
+            -- the run went on to ask the service, which answers nothing
+            code `shouldBe` Just (ExitFailure 12)
+            asked `shouldSatisfy` (> 0)
+    it "says none of it when a vault run's standard error is redirected" $
+        withRig $ \rig -> do
+            (code, said, asked) <- vaultCreate rig False
+            said `shouldNotSatisfy` BS.isInfixOf notice
+            said `shouldNotSatisfy` BS.isInfixOf ": signed"
+            code `shouldBe` Just (ExitFailure 12)
+            asked `shouldSatisfy` (> 0)
+    it "on an export at a terminal, says the cost and no signature" $
+        withRig $ \rig -> do
+            (code, said) <- exportedCreate rig True
+            said `shouldSatisfy` BS.isInfixOf notice
+            said `shouldNotSatisfy` BS.isInfixOf ": signed"
+            code `shouldBe` Just (ExitFailure 19)
+            doesFileExist (exportPath rig) `shouldReturn` True
+    it "says none of it when an export's standard error is redirected" $
+        withRig $ \rig -> do
+            (code, said) <- exportedCreate rig False
+            said `shouldNotSatisfy` BS.isInfixOf notice
+            code `shouldBe` Just (ExitFailure 19)
+            doesFileExist (exportPath rig) `shouldReturn` True
+
+{- | A creation signed from a vault whose key holds outputs on the rig's
+chain, sent to a local service that answers every request with 503: the
+exit, what standard error received and how many requests reached it.
+-}
+vaultCreate
+    :: Rig -> Bool -> IO (Maybe ExitCode, BS.ByteString, Int)
+vaultCreate rig terminal = do
+    key <- generatePaymentSigningKey
+    passphrase <-
+        either (fail . show) pure (mkPassphrase "the right passphrase")
+    sealed <-
+        sealVault vaultWorkFactorCap passphrase key
+            >>= either (fail . show) pure
+    let vault = rigDir rig </> "alice.vault"
+        holder =
+            walletAddr
+                (walletOfOpenedKey (fromIntegral magic) (OpenedPlain key))
+    createVaultFile vault sealed >>= either (fail . show) pure
+    _ <- fundOutputs (rigChain rig) 7 (fundingOutputs holder)
+    withFakeService (\_ _ -> respond 503 [] "") $ \url requests -> do
+        let served arg =
+                if arg == "http://fixture.invalid" then T.unpack url else arg
+        (code, said) <-
+            saidBy
+                rig
+                terminal
+                ( map served $
+                    commandLine
+                        rig
+                        "registry"
+                        ["create", "--signing-key-vault", vault]
+                )
+                [("CWT_PASSPHRASE", "the right passphrase")]
+        asked <- length <$> requests
+        pure (code, said, asked)
+
+exportPath :: Rig -> FilePath
+exportPath rig = rigDir rig </> "exported.bundle"
+
+-- | A creation written as a bundle for the rig's address to sign elsewhere.
+exportedCreate :: Rig -> Bool -> IO (Maybe ExitCode, BS.ByteString)
+exportedCreate rig terminal =
+    saidBy
+        rig
+        terminal
+        ( commandLine
+            rig
+            "registry"
+            [ "create"
+            , "--wallet-address"
+            , bech32Address (walletAddr (rigWallet rig))
+            , "--bundle"
+            , exportPath rig
+            ]
+        )
+        []
+
+{- | Run the packaged command with a terminal or a file as its standard error:
+its exit, unless it was still running after a minute, and what standard
+error received.
+-}
+saidBy
+    :: Rig
+    -> Bool
+    -> [String]
+    -> [(String, String)]
+    -> IO (Maybe ExitCode, BS.ByteString)
+saidBy rig terminal args environment = do
+    let path = rigDir rig </> "said"
+    (far, errors) <-
+        if terminal
+            then do
+                (master, slave) <- openPseudoTerminal
+                (,) . Just <$> fdToHandle master <*> fdToHandle slave
+            else (,) Nothing <$> openFile path WriteMode
+    (code, _, _) <-
+        captured . timeout 60_000_000 $
+            runPackagedOpenDatumVia
+                (\tracer -> (envOf rig){envTracer = tracer})
+                openDatumApplication
+                (pure (Just errors))
+                args
+                environment
+    hClose errors
+    case far of
+        Nothing -> (,) code <$> BS.readFile path
+        Just master -> do
+            let drain seen =
+                    try @IOException (BS.hGetSome master 4096) >>= \case
+                        Right chunk
+                            | not (BS.null chunk) -> drain (seen <> chunk)
+                        _ -> pure seen
+            said <- drain mempty
+            hClose master
+            pure (code, said)
 
 {- | Every write that takes an existing registry, given a registry of a contract
 the installed release does not serve: the refusal keeps its name, says which

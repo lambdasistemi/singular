@@ -101,10 +101,7 @@ data Env = Env
     {- ^ lines for a person at a plain terminal about a run that builds
     everything before it sends: what it costs, then each signature
     -}
-    , -- \^ Say that a run signing from a vault is about to sign and send this
-      --    many transactions; the entry point gives it the person's terminal
-      --
-      envSource :: Text
+    , envSource :: Text
     -- ^ The name the provider's reads report as
     , envReads
         :: forall a

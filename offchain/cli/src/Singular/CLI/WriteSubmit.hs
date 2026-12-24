@@ -45,6 +45,7 @@ import Cardano.Wallet.Tools.Wallet.Receipt
     , Point (..)
     , Receipt (..)
     )
+import Control.Exception (evaluate)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
@@ -87,8 +88,10 @@ signBundleWith around refused wallet bundle =
     signer =
         Signer $ \(TxBodyBytes body) ->
             around (hex (hashToBytes (hashWith @Blake2b_256 id body))) $ do
+                -- forced here: a signature that raises does so before the
+                -- caller takes it as made
                 let (key, signature) = walletSignBody wallet body
-                pure (DetachedWitness key signature)
+                evaluate (DetachedWitness key signature)
 
 {- | Send the signed bundle with the library's submitter, in the order of the
 bundle, each member seen on the chain before the next. The fields the write's

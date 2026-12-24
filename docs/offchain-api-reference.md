@@ -187,6 +187,29 @@ same run, because every fold preserves the pinned policies on chain; the
 [protocol page](../specs/protocol/spec.md#reading-a-registry-what-each-layer-guarantees)
 says why a reader must make it.
 
+## What a person at the terminal is told
+
+As a person running a program built on this library, at a terminal and with no
+trace option, I read what a run signed from a vault, or exported as a bundle,
+costs before signing for submission. A run signed with a key file says one line as
+each transaction is sent, and no total. An export sends nothing, and a vault
+run says no line for a send yet. `serviceEnv` alone says nothing to me: the program
+takes its environment through `Singular.CLI.Session.withTerminalNotice`, inside
+`Singular.CLI.Trace.withTracing`, both from `singular-registry:registry-cli`.
+
+```haskell
+withPersonTerminal :: (Env -> IO a) -> IO a
+withPersonTerminal run = do
+    terminal <- hIsTerminalDevice stderr
+    let ask = noTraceRequest
+    withTracing (Just stderr) terminal Nothing ask $ \tracer ->
+        run (withTerminalNotice (Just stderr) terminal ask (serviceEnv tracer))
+```
+
+A program that takes trace options passes what was asked in place of
+`noTraceRequest`; the lines are then left to the trace. When standard error is
+not a terminal, neither is said.
+
 ## Interruptible confirmation
 
 An application author supplying registry capabilities wants a cancelled or

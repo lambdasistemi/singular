@@ -533,8 +533,10 @@ Standard output carries only the result: inspect prints human text unless
 either result.
 
 On a terminal a command narrates `what` to standard error unless told otherwise.
-With no trace option at all, neither level, destination nor format, it also
-says one line for each transaction the node accepts, as it is sent:
+With no trace option at all, neither level, destination nor format, a command
+that signs with a key file also says one line for each transaction the node
+accepts, as it is sent. It gives no total. A run signed from a vault says no
+line for a send yet, and an exported bundle is not sent.
 
 ```text
 transaction <id> sent; waiting until it is on the chain
@@ -542,24 +544,29 @@ transaction <id> sent; waiting until it is on the chain
 
 A command that builds everything before it sends, because it signs from a vault
 or writes a bundle, says under the same condition what the run costs before
-anything is signed: each transaction with its fee, the collateral taken if its
-script fails and its last valid slot; then the fees of the run and what leaves
+signing for submission: each transaction with its fee, the collateral taken if its
+script fails and the slot at which its validity ends (it is no longer valid at
+that slot); then the fees of the run and what leaves
 the wallet if every transaction succeeds; then where the unsigned bundle is
 saved. A vault run then says each signature.
 
 ```text
 3 transactions, 3 signatures; nothing is sent yet; the saved bundle is unsigned
-  1/3 publish-state-script  fee 0.410000 ADA  until slot 8120 (14:05 UTC)
+  1/3 publish-state-script  fee 0.410000 ADA  before slot 8120 (14:05 UTC)
   2/3 ...
-  3/3 create  fee 0.410000 ADA  collateral 0.620000 ADA if its script fails  until slot 8120 (14:05 UTC)
+  3/3 create  fee 0.410000 ADA  collateral 0.620000 ADA if its script fails  before slot 8120 (14:05 UTC)
 fees 1.230000 ADA; 45.100000 ADA leaves your wallet if every transaction succeeds (held by scripts, deposits, or paid to others)
 saved unsigned: <state>/submissions/bundle-<hash>.bundle
 1/3 publish-state-script <id>: signed
 ```
 
-The figures above are made up. The receipt carries the same facts in
-`bundle.budget`, amounts in lovelace, and a trace shows them as `run-cost`.
-An output the run spends that the chain view does not hold refuses the run as
+The figures above are made up. The receipt carries the amounts in
+`bundle.budget`, in lovelace, and the saved file in `bundle.saved`. The trace
+of this step is a one-line summary; only the `how` JSON names it `run-cost` and
+carries the amounts.
+An amount or a collateral that cannot be known is said to be unknown, under the
+transaction concerned; the fees are still given. An output the run spends that
+the chain view does not hold refuses the run as
 it builds, before any cost is said or anything is signed.
 
 Indentation reflects the event's scope. Transaction mechanics retain their

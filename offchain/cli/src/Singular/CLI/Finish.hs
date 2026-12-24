@@ -54,7 +54,6 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as BLC
-import Data.Char (isControl, ord)
 import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.Text qualified as T
@@ -79,7 +78,6 @@ import System.Posix.Files
     , unionFileModes
     )
 import System.Posix.IO (closeFd, createFile)
-import Text.Printf (printf)
 
 import Singular.CLI.Failure (CommandFailure (..), reportedOf)
 import Singular.CLI.Live (receipt)
@@ -93,6 +91,7 @@ import Singular.CLI.Trace
     , RefusalKind (..)
     , Trace (..)
     , What (..)
+    , onItsLine
     )
 import Singular.Registry.Trace (startTimer)
 import Singular.Registry.WaitTypes
@@ -424,17 +423,3 @@ resultsOf keys = \case
         other ->
             onItsLine
                 (TE.decodeUtf8Lenient (LBS.toStrict (Aeson.encode other)))
-
-{- | Text that stays on its line and steers no terminal: line breaks, other
-control characters (an escape sequence starts with one) and the separators of
-lines and paragraphs are written out.
--}
-onItsLine :: T.Text -> T.Text
-onItsLine = T.concatMap $ \case
-    '\n' -> "\\n"
-    '\r' -> "\\r"
-    '\t' -> "\\t"
-    c
-        | isControl c || c == '\x2028' || c == '\x2029' ->
-            T.pack (printf "\\u%04x" (ord c))
-        | otherwise -> T.singleton c

@@ -389,6 +389,17 @@ spec = describe "the receipt of a finished command" $ do
                 noTraceRequest{requestSinks = [ToStderr]}
                 >>= (`shouldSatisfy` (not . isInfixOf "waiting until"))
             narrated "piped" False noTraceRequest `shouldReturn` ""
+    it "keeps a line break in what a person is told on its line" $
+        withSystemTempDirectory "said" $ \dir -> do
+            let file = dir </> "said"
+            withFile file WriteMode $ \handle ->
+                tellPerson
+                    (Just handle)
+                    True
+                    noTraceRequest
+                    ["saved unsigned: /a\nb/bundle"]
+            BS.readFile file
+                `shouldReturn` "saved unsigned: /a\\nb/bundle\n"
     it "a terminal that cannot be written to does not stop the command" $
         withSystemTempDirectory "sent" $ \dir -> do
             handle <- openFile (dir </> "closed") WriteMode

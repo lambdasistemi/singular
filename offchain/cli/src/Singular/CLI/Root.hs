@@ -58,8 +58,8 @@ import Singular.CLI.Packaged
     , readPackaged
     , runInvocation
     )
-import Singular.CLI.Session (Env (..), serviceEnv)
-import Singular.CLI.Trace (Trace, tellPerson, withTracing)
+import Singular.CLI.Session (Env, serviceEnv, withTerminalNotice)
+import Singular.CLI.Trace (Trace, withTracing)
 import Singular.CLI.WalletMount (runWalletTree)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, hIsTerminalDevice, hPutStrLn, stderr)
@@ -128,10 +128,12 @@ runSingularVia provider packaged errors environment args =
                                         ( \tracer ->
                                             runInvocation
                                                 packaged
-                                                (provider tracer)
-                                                    { envSigningNotice =
-                                                        tellPerson errors terminal request
-                                                    }
+                                                ( withTerminalNotice
+                                                    errors
+                                                    terminal
+                                                    request
+                                                    (provider tracer)
+                                                )
                                                 invocation
                                         )
   where

@@ -109,6 +109,7 @@ import Data.ByteArray.Encoding qualified as Encoding
 import Data.ByteString qualified as BS
     ( ByteString
     , appendFile
+    , breakSubstring
     , concat
     , drop
     , hGetSome
@@ -300,7 +301,14 @@ import System.Directory
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO (hClose, hFlush, stderr, stdout)
+import System.IO
+    ( IOMode (WriteMode)
+    , hClose
+    , hFlush
+    , openFile
+    , stderr
+    , stdout
+    )
 import System.Posix.IO
     ( OpenFileFlags (..)
     , OpenMode (WriteOnly)
@@ -1591,6 +1599,31 @@ costRows = describe "the cost, said before anything is sent" $ do
             (budget >>= valueAt "fees") `shouldBe` Just (Aeson.toJSON fees)
             (budget >>= valueAt "leavesWallet")
                 `shouldBe` Just (Aeson.toJSON leaves)
+    it
+        "keeps the saved bundle and its cost when the file was taken meanwhile"
+        $ withStateRig
+        $ \rig -> do
+            seed : _ <- spareSeeds rig
+            (env, _) <- recordingEnv rig
+            let bundlePath = rigDir rig </> "taken.bundle"
+                -- another writer takes the path while the cost is said
+                taking =
+                    env{envSigningNotice = \_ -> BS.writeFile bundlePath "taken"}
+            r <-
+                runState
+                    rig
+                    taking
+                    "bob"
+                    "taken"
+                    ( ["--seed", T.unpack (renderOutRef seed)]
+                        <> externalArgs rig bundlePath
+                    )
+            outcomeOf (runReceipt r) `shouldBe` Just "client-refusal"
+            BS.readFile bundlePath `shouldReturn` "taken"
+            let summary = valueAt "bundle" (runReceipt r)
+            (summary >>= valueAt "budget") `shouldSatisfy` isJust
+            (summary >>= valueAt "saved") `shouldSatisfy` isJust
+            (summary >>= valueAt "written") `shouldBe` Nothing
     it "traces the cost before it signs or asks the provider" $
         withStateRig $ \rig -> do
             body <- payingItself rig
@@ -1598,6 +1631,7 @@ costRows = describe "the cost, said before anything is sent" $ do
                 probeRun rig "ordered" (vaultOf rig) [pure body]
             map (BS.takeWhile (/= 32)) (take 2 events)
                 `shouldBe` ["cost", "signed"]
+            events `shouldSatisfy` elem "told signed"
             traced <- tracedCost (rigDir rig </> "ordered.events")
             case ended of
                 Left why
@@ -1657,6 +1691,24 @@ costRows = describe "the cost, said before anything is sent" $ do
                     [pure body, throwIO (userError "no second body")]
             ended `shouldSatisfy` isLeft
             events `shouldBe` []
+    it "says no signature it did not make" $
+        withStateRig $ \rig -> do
+            body <- payingItself rig
+            let broken =
+                    (rigWallet rig)
+                        { walletSignBody = \_ -> error "no signature"
+                        }
+            (ended, events) <-
+                probeRun
+                    rig
+                    "broken"
+                    (SignerVaultOpened (OpenedVault broken))
+                    [pure body]
+            ended `shouldSatisfy` isLeft
+            filter ("signed" `BS.isPrefixOf`) events `shouldBe` []
+            events `shouldSatisfy` elem "not signed"
+            events `shouldSatisfy` notElem "told signed"
+            filter ("asked " `BS.isPrefixOf`) events `shouldBe` []
     it
         "refuses a run that spends an output the view does not hold, as it \
         \builds, before any cost is said"
@@ -1713,7 +1765,10 @@ eventsTo :: FilePath -> Tracer IO Trace.Trace
 eventsTo path = Tracer $ \case
     Trace.Trace _ (Trace.How (Trace.Costed _ cost)) ->
         said ("cost " <> LBS.toStrict (Aeson.encode cost))
-    Trace.Trace _ (Trace.How (Trace.Tx Trace.TxSigned{})) -> said "signed"
+    Trace.Trace _ (Trace.How (Trace.Tx (Trace.TxSigned _ _ _ _ ended))) ->
+        said $ case ended of
+            Trace.Done -> "signed"
+            Trace.FailedWith _ -> "not signed"
     _ -> pure ()
   where
     said line = BS.appendFile path (line <> "\n")
@@ -1749,7 +1804,10 @@ probeRun rig name signer builds = do
         testWithApplication (pure endpoint) $ \port ->
             try
                 $ withWrite
-                    env{envTracer = eventsTo logPath}
+                    env
+                        { envTracer = eventsTo logPath
+                        , envSigningNotice = told logPath
+                        }
                     dir
                     "probe"
                     WriteSettings
@@ -1771,6 +1829,12 @@ probeRun rig name signer builds = do
                     pure (Aeson.object [])
     held <- BS.readFile logPath
     pure (ended, filter (not . BS.null) (BS.split 10 held))
+  where
+    -- of what a person is told, each signature
+    told path said =
+        forM_ said $ \line ->
+            when (": signed" `T.isSuffixOf` line) $
+                BS.appendFile path "told signed\n"
 
 vaultNoticeRows :: Spec
 vaultNoticeRows = describe "a run that signs from a vault" $ do
@@ -1820,7 +1884,25 @@ vaultNoticeRows = describe "a run that signs from a vault" $ do
                 `shouldSatisfy` BS.isInfixOf
                     "fees 1.000000 ADA; 0.000000 ADA leaves your wallet"
             said `shouldSatisfy` BS.isInfixOf "1/1 probe "
-            said `shouldSatisfy` BS.isInfixOf ": signed"
+            let (before, after) = BS.breakSubstring ": signed" said
+            before `shouldSatisfy` BS.isInfixOf notice
+            after `shouldSatisfy` (not . BS.null)
+    it "says none of it when standard error is redirected" $
+        withStateRig $ \rig -> do
+            (said, built) <- signingRun rig (vaultOf rig) False []
+            built `shouldBe` True
+            said `shouldNotSatisfy` BS.isInfixOf "nothing is sent yet"
+            said `shouldNotSatisfy` BS.isInfixOf ": signed"
+    it "on an export at a terminal, says the cost and no signature" $
+        withStateRig $ \rig -> do
+            let elsewhere' =
+                    SignerExternal
+                        (T.pack (bech32Address (walletAddr (rigWallet rig))))
+                        (rigDir rig </> "exported.bundle")
+            (said, built) <- signingRun rig elsewhere' True []
+            built `shouldBe` True
+            said `shouldSatisfy` BS.isInfixOf notice
+            said `shouldNotSatisfy` BS.isInfixOf ": signed"
     forM_
         [ ("--trace off", const ["--trace", "off"])
         , ("--trace-format json", const ["--trace-format", "json"])
@@ -1844,7 +1926,14 @@ pseudo-terminal as its standard error: what the terminal received, and whether
 the run saved its bundle, the step before it signs.
 -}
 vaultRunAtTerminal :: Rig -> [String] -> IO (BS.ByteString, Bool)
-vaultRunAtTerminal rig options = do
+vaultRunAtTerminal rig = signingRun rig (vaultOf rig) True
+
+{- | The same run for this signer, with a terminal or a file as its standard
+error: what that received, and whether the run saved its bundle.
+-}
+signingRun
+    :: Rig -> Signer -> Bool -> [String] -> IO (BS.ByteString, Bool)
+signingRun rig signer atTerminal' options = do
     (input, held) : _ <- readWallet rig
     let dir = rigDir rig </> "notice"
         fee = Coin 1_000_000
@@ -1860,8 +1949,13 @@ vaultRunAtTerminal rig options = do
                 & feeTxBodyL .~ fee
         endpoint _ answer = answer (responseLBS status500 [] "")
         absent = HoldsToken applicationPolicy (AssetName "absent")
-    (master, slave) <- openPseudoTerminal
-    errors <- fdToHandle slave
+    let saidPath = rigDir rig </> "said"
+    (far, errors) <-
+        if atTerminal'
+            then do
+                (master, slave) <- openPseudoTerminal
+                (,) . Just <$> fdToHandle master <*> fdToHandle slave
+            else (,) Nothing <$> openFile saidPath WriteMode
     testWithApplication (pure endpoint) $ \port -> do
         let settings =
                 WriteSettings
@@ -1873,8 +1967,7 @@ vaultRunAtTerminal rig options = do
                             42
                             Nothing
                             Nothing
-                    , writeSigner =
-                        SignerVaultOpened (OpenedVault (rigWallet rig))
+                    , writeSigner = signer
                     , writeConfirmTimeout = Nothing
                     }
             -- the send is bounded: what is read here is said before it
@@ -1898,14 +1991,17 @@ vaultRunAtTerminal rig options = do
                 (["stand", "sign"] <> options)
         pure ()
     hClose errors
-    terminal <- fdToHandle master
-    let drain seen =
-            try @IOException (BS.hGetSome terminal 4096) >>= \case
-                Right chunk
-                    | not (BS.null chunk) -> drain (seen <> chunk)
-                _ -> pure seen
-    said <- drain mempty
-    hClose terminal
+    said <- case far of
+        Nothing -> BS.readFile saidPath
+        Just terminal -> do
+            let drain seen =
+                    try @IOException (BS.hGetSome terminal 4096) >>= \case
+                        Right chunk
+                            | not (BS.null chunk) -> drain (seen <> chunk)
+                        _ -> pure seen
+            seen <- drain mempty
+            hClose terminal
+            pure seen
     wrote <- doesDirectoryExist (bodiesDir dir)
     saved <-
         if wrote

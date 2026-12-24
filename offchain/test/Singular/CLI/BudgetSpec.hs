@@ -26,6 +26,7 @@ import Cardano.Ledger.Api.Tx.Body
     , inputsTxBodyL
     , outputsTxBodyL
     , referenceInputsTxBodyL
+    , totalCollateralTxBodyL
     , treasuryDonationTxBodyL
     , vldtTxBodyL
     )
@@ -57,7 +58,6 @@ import Cardano.Wallet.Tools.Ledger.Bundle
 import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
-import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
@@ -71,6 +71,7 @@ import Data.Word (Word64)
 import Lens.Micro ((&), (.~))
 import Singular.CLI.Budget
     ( Budget (..)
+    , Collateral (..)
     , TransactionCost (..)
     , UnknownInput (..)
     , WalletBalance (..)
@@ -83,7 +84,14 @@ import Singular.Registry.Wallet
     , parseSignKey
     , walletFromSignKey
     )
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec
+    ( Spec
+    , describe
+    , expectationFailure
+    , it
+    , shouldBe
+    , shouldSatisfy
+    )
 
 spec :: Spec
 spec = do
@@ -321,13 +329,13 @@ costSpec =
                         "publish"
                         (shownIdentity first)
                         2_000_000
-                        Nothing
+                        NoCollateral
                         (Just 8120)
                     , TransactionCost
                         "create"
                         (shownIdentity second)
                         1_000_000
-                        (Just 620_000)
+                        (AtRisk 620_000)
                         Nothing
                     ]
                     2
@@ -337,7 +345,7 @@ costSpec =
             budgetLines clock (costOf first second)
                 `shouldBe` [ "2 transactions, 2 signatures; nothing is sent yet; \
                              \the saved bundle is unsigned"
-                           , "  1/2 publish  fee 2.000000 ADA  until slot 8120 \
+                           , "  1/2 publish  fee 2.000000 ADA  before slot 8120 \
                              \(22:13 UTC)"
                            , "  2/2 create  fee 1.000000 ADA  collateral \
                              \0.620000 ADA if its script fails"
@@ -350,11 +358,25 @@ costSpec =
             \amount, and the fees are still shown"
             $ do
                 let cost = costOf first (secondSpending (madeBy first 7))
-                budgetWallet cost `shouldSatisfy` isLeft
+                case budgetWallet cost of
+                    Left why ->
+                        why `shouldSatisfy` T.isPrefixOf "2/2 create: input "
+                    Right amount -> expectationFailure (show amount)
                 budgetFees cost `shouldBe` 3_000_000
                 last (budgetLines clock cost)
                     `shouldSatisfy` T.isPrefixOf
                         "fees 3.000000 ADA; no amount is shown: "
+        it "says a collateral that cannot be known, not that there is none" $ do
+            let second' =
+                    secondSpending (madeBy first 1)
+                        & bodyTxL . collateralInputsTxBodyL
+                            .~ Set.singleton (madeBy first 7)
+                        & bodyTxL . totalCollateralTxBodyL .~ SNothing
+                cost = costOf first second'
+            (costCollateral <$> budgetTransactions cost)
+                `shouldBe` [NoCollateral, CollateralUnknown]
+            budgetLines clock cost
+                `shouldSatisfy` any (T.isSuffixOf "  collateral unknown")
         it "what comes back to the wallet is said as coming back" $ do
             let back = Right (WalletBalance (-2_000_000) 1_000_000 True)
             last (budgetLines clock (Budget [] 1 1_000_000 back))

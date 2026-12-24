@@ -24,6 +24,7 @@ import Data.Aeson qualified as Aeson
     ( Object
     , Value (Object)
     , decodeStrict
+    , toJSON
     )
 import Data.Aeson.Key qualified as Key (toText)
 import Data.Aeson.KeyMap qualified as KeyMap (keys)
@@ -662,6 +663,7 @@ genHow =
         , Backend <$> genBackend
         , Tx <$> genTx
         , Staged <$> genText <*> genHex
+        , Costed <$> genText <*> (Aeson.toJSON <$> chooseInteger (0, 1_000_000))
         ]
 
 genQuery :: Gen Query
@@ -1365,6 +1367,10 @@ lineKinds =
     , line (Staged "fold" tx) ["phase", "step", "ts", "tx"]
     , (how' (Tx (TxObserved "fold" tx 1.5)), Nothing)
     , (how' (Fetched (Fetch ["state"] "Chain" 1.5 Done)), Nothing)
+    ,
+        ( how' (Costed "cost of 1 transaction" (Aeson.toJSON (1 :: Int)))
+        , Nothing
+        )
     ]
   where
     how' = Trace [] . How

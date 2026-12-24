@@ -48,6 +48,7 @@ module Singular.CLI.Session
       -- * The environment
     , Env (..)
     , serviceEnv
+    , withTerminalNotice
 
       -- * Writes
     , WriteContext (..)
@@ -143,7 +144,7 @@ import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.FilePath ((</>))
-import System.IO (SeekMode (..))
+import System.IO (Handle, SeekMode (..))
 import System.Posix.IO
     ( LockRequest (..)
     , OpenFileFlags (..)
@@ -282,6 +283,7 @@ import Singular.CLI.Trace
     , SubmitVerdict (..)
     , TipAt (..)
     , Trace (..)
+    , TraceRequest
     , TxEvent (..)
     , What (..)
     , backendUnder
@@ -289,6 +291,7 @@ import Singular.CLI.Trace
     , how
     , readsUnder
     , report
+    , tellPerson
     , txUnder
     , what
     , within
@@ -332,6 +335,16 @@ import Singular.Registry.Wallet
     , bech32Address
     , parseSignKey
     )
+
+{- | An environment for a command a person runs: what a run says before and as
+it signs goes to their standard error, when that is a terminal and they asked
+for no trace. Every entry point of a program a person runs builds its
+environment with this; without it those lines are dropped.
+-}
+withTerminalNotice
+    :: Maybe Handle -> Bool -> TraceRequest -> Env -> Env
+withTerminalNotice errors terminal request env =
+    env{envSigningNotice = tellPerson errors terminal request}
 
 -- | The environment over the chain service, its mechanics and reads traced into this tracer.
 serviceEnv :: Tracer IO Trace -> Env
@@ -1867,13 +1880,19 @@ endStagedRun env settings caps magic fields staged = do
         WriteBundleFile bundlePath -> do
             created <- writeBundleExclusively bundlePath bytes
             unless created $
-                failWith
+                failWithFields
                     ClientRefusal
                     ( "the bundle file "
                         <> bundlePath
                         <> " cannot be written: it already exists; the bundle "
                         <> T.unpack bundleHash
                         <> " is saved beside the journal and journalled waiting for signatures"
+                    )
+                    -- the saved bundle and its cost, with no file claimed
+                    ( [ ("expected", Object own)
+                      , ("bundle", summaryWith [])
+                      ]
+                        <> [(Key.toText k, v) | (k, v) <- reconciled]
                     )
             pure . Object . KeyMap.fromList $
                 [ ("command", String command)

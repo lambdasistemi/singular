@@ -62,6 +62,7 @@ module Singular.CLI.Trace
     , renderJsonLine
     , decodeJsonLine
     , renderPhaseLog
+    , onItsLine
 
       -- * Sinks
     , fanOut
@@ -96,7 +97,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as BL
-import Data.Char (isPrint)
+import Data.Char (isControl, isPrint, ord)
 import Data.Data (Data)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
@@ -587,7 +588,7 @@ howLine = \case
         _ -> Nothing
     Backend _ -> Nothing
     Staged step tx -> Just ("stage " <> step <> " " <> short tx, Nothing)
-    Costed said _ -> Just (said, Nothing)
+    Costed said _ -> Just (onItsLine said, Nothing)
     Tx t -> case t of
         TxBuilt step ms end -> timed ("build " <> step <> endText end) ms
         TxSigned _ tx fee ms end ->
@@ -1190,6 +1191,9 @@ renderPhaseLog (Trace _ event) = case event of
     How (Backend e) -> backendPhase e
     How (Tx e) -> txPhase e
     How (Staged step tx) -> Just ("stage", ["step" .= step, "tx" .= tx])
+    -- the cost of a run is left out on purpose: it is what a person is told
+    -- before signing, not a phase of the run
+    How (Costed _ _) -> Nothing
     _ -> Nothing
 
 -- | The phase-log line of a transaction mechanic.
@@ -1308,6 +1312,20 @@ outputSink errors level (Output sink format) = case (sink, errors) of
         TextFormat -> (\l -> TE.encodeUtf8 (l <> "\n")) <$> renderText t
         JsonFormat -> Just (renderJsonLine t)
 
+{- | Text that stays on its line and steers no terminal: line breaks, other
+control characters (an escape sequence starts with one) and the separators of
+lines and paragraphs are written out.
+-}
+onItsLine :: T.Text -> T.Text
+onItsLine = T.concatMap $ \case
+    '\n' -> "\\n"
+    '\r' -> "\\r"
+    '\t' -> "\\t"
+    c
+        | isControl c || c == '\x2028' || c == '\x2029' ->
+            T.pack (printf "\\u%04x" (ord c))
+        | otherwise -> T.singleton c
+
 {- | What a terminal also says when no trace option is given: one line for
 each transaction the node accepted, as it is sent, with its whole identity.
 A terminal that cannot be written to does not stop the command.
@@ -1348,7 +1366,7 @@ tellPerson :: Maybe Handle -> Bool -> TraceRequest -> [Text] -> IO ()
 tellPerson errors terminal request said =
     when (plainTerminal terminal request) $
         forM_ errors $
-            \h -> mapM_ (sayLine h) said
+            \h -> mapM_ (sayLine h . onItsLine) said
 
 -- | The tracer appending the @SINGULAR_LOG@ phase log to a file.
 phaseLogSink :: FilePath -> Tracer IO Trace
