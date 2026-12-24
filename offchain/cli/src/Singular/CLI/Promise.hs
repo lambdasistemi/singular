@@ -22,6 +22,7 @@ module Singular.CLI.Promise
     , parsePromise
     , promiseKept
     , describePromise
+    , describeAwaited
     ) where
 
 import Data.ByteString (ByteString)
@@ -126,6 +127,18 @@ promiseKept promise out = case promise of
     PaidTo address ->
         T.pack (bech32Address (out ^. addrTxOutL)) == address
             && adaOnlyOut out
+
+{- | What a transaction only built says of its first output: nothing is on
+the chain, so it is what the output should be once there.
+-}
+describeAwaited :: Promise -> Text
+describeAwaited promise =
+    "once on the chain, its first output should " <> case promise of
+        CarriesScript _ -> "carry its reference script"
+        HoldsToken{} -> "hold the token alone"
+        MatchesOutput _ ->
+            "match the complete output prepared by the command"
+        PaidTo _ -> "hold only ada, at the address it was paid to"
 
 -- | What a kept promise says, for a journal line.
 describePromise :: Promise -> Text

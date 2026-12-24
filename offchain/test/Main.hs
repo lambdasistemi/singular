@@ -1,5 +1,6 @@
 module Main (main) where
 
+import Singular.CLI.BudgetSpec qualified (spec)
 import Singular.CLI.BundleCheckSpec qualified (spec)
 import Singular.CLI.BundleProducersSpec qualified (spec)
 import Singular.CLI.CommandRunSpec qualified (spec)
@@ -23,6 +24,7 @@ import Singular.CLI.ResumeSpec qualified (spec)
 import Singular.CLI.SignerAddressSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
+import Singular.CLI.StopSpec qualified (spec)
 import Singular.CLI.TrieRefusalSpec qualified (spec)
 import Singular.CLI.VersionSpec qualified (spec)
 import Singular.CLI.WalletMountSpec qualified (spec)
@@ -280,6 +282,12 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.BundleCheck" [Cli, Submit])
         Singular.CLI.BundleCheckSpec.spec
+    describe
+        (tagged "Singular.CLI.Budget" [Cli, Submit])
+        Singular.CLI.BudgetSpec.spec
+    describe
+        (tagged "Singular.CLI.Stop" [Cli, Submit])
+        Singular.CLI.StopSpec.spec
     describe
         (tagged "Singular.CLI.BundleProducers" [Cli, Submit])
         Singular.CLI.BundleProducersSpec.spec

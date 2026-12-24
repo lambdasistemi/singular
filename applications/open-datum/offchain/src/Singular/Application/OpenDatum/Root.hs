@@ -43,7 +43,7 @@ import Singular.Application.OpenDatum.Help (openDatumProgram)
 import Singular.Application.OpenDatum.Run (runOpenDatum)
 import Singular.CLI.Options (builtinCommand)
 import Singular.CLI.Root (containFailure, standardError)
-import Singular.CLI.Session (Env, serviceEnv)
+import Singular.CLI.Session (Env, serviceEnv, withTerminalNotice)
 import Singular.CLI.Trace (Trace, withTracing)
 import Singular.Registry.Application (Application, neutralApplication)
 import System.Exit (ExitCode (..))
@@ -90,7 +90,16 @@ runOpenDatumSingularVia provider _app errors environment args =
                         terminal
                         (phaseLog environment)
                         request
-                        (\tracer -> runOpenDatum (provider tracer) command)
+                        ( \tracer ->
+                            runOpenDatum
+                                ( withTerminalNotice
+                                    errors
+                                    terminal
+                                    request
+                                    (provider tracer)
+                                )
+                                command
+                        )
   where
     phaseLog env = case lookup "SINGULAR_LOG" env of
         Just path | not (null path) -> Just path

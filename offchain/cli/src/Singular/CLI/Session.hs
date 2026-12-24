@@ -3,6 +3,14 @@
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
+{- Why full laziness is off for this module: the optimised GHC 9.12.3 build
+segfaulted repeatedly when a vault signer raised. The checking runtime showed an
+invalid pointer consistent with its memory fill pattern. Full laziness off in
+this module avoided the crash in our runs; the cause remains open. To check
+again, remove this flag and run the test "lets a cancellation raised while
+signing pass untouched" of StateCommandSpec in the optimised suite.
+-}
+{-# OPTIONS_GHC -fno-full-laziness #-}
 
 {- |
 Module      : Singular.CLI.Session
@@ -40,6 +48,7 @@ module Singular.CLI.Session
       -- * The environment
     , Env (..)
     , serviceEnv
+    , withTerminalNotice
 
       -- * Writes
     , WriteContext (..)
@@ -62,6 +71,7 @@ module Singular.CLI.Session
     , signerWallet
     , refuseTakenBundle
     , stageRegistry
+    , stageSeedChoice
     , signingWallet
     , readsIn
     , readOnce
@@ -99,12 +109,13 @@ import Control.Exception
     , catchJust
     , evaluate
     , fromException
+    , handle
     , throwIO
     , toException
     , try
     , tryJust
     )
-import Control.Monad (forM_, unless, void, when, (>=>))
+import Control.Monad (forM_, join, unless, void, when, (>=>))
 import Control.Tracer (Tracer (..), traceWith)
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
@@ -126,7 +137,7 @@ import Data.IORef
     )
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -134,7 +145,7 @@ import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.FilePath ((</>))
-import System.IO (SeekMode (..))
+import System.IO (Handle, SeekMode (..))
 import System.Posix.IO
     ( LockRequest (..)
     , OpenFileFlags (..)
@@ -210,6 +221,13 @@ import Cardano.Wallet.Tools.Ledger.Bundle
     , encodeBundle
     )
 import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
+import Singular.CLI.Budget
+    ( budgetLines
+    , budgetSummary
+    , budgetValue
+    , runBudget
+    , shownClock
+    )
 import Singular.CLI.BundleProducers
     ( ProducerRefusal (..)
     , producerIdsOf
@@ -257,6 +275,13 @@ import Singular.CLI.Receipt
     , submissionCase
     )
 import Singular.CLI.Reconcile (reconcileBundles, renderPoint)
+import Singular.CLI.Stop
+    ( Doubt (..)
+    , StopFacts (..)
+    , StopMember (..)
+    , stopFacts
+    , stopLines
+    )
 import Singular.CLI.Trace
     ( ConfirmVerdict (..)
     , Ended (..)
@@ -267,6 +292,7 @@ import Singular.CLI.Trace
     , SubmitVerdict (..)
     , TipAt (..)
     , Trace (..)
+    , TraceRequest
     , TxEvent (..)
     , What (..)
     , backendUnder
@@ -274,11 +300,12 @@ import Singular.CLI.Trace
     , how
     , readsUnder
     , report
+    , tellPerson
     , txUnder
     , what
     , within
     )
-import Singular.CLI.WriteSubmit (signBundle, submitSigned)
+import Singular.CLI.WriteSubmit (signBundleWith, submitSigned)
 import Singular.Registry.Capabilities
     ( sessionReceipt
     , sessionReceipts
@@ -293,6 +320,7 @@ import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.ProviderAddress (shownAddress)
 import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionIO qualified as Cage
+import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Terminal
     ( Capabilities (..)
@@ -317,11 +345,22 @@ import Singular.Registry.Wallet
     , parseSignKey
     )
 
+{- | An environment for a command a person runs: what a run says before and as
+it signs goes to their standard error, when that is a terminal and they asked
+for no trace. Every entry point of a program a person runs builds its
+environment with this; without it those lines are dropped.
+-}
+withTerminalNotice
+    :: Maybe Handle -> Bool -> TraceRequest -> Env -> Env
+withTerminalNotice errors terminal request env =
+    env{envSigningNotice = tellPerson errors terminal request}
+
 -- | The environment over the chain service, its mechanics and reads traced into this tracer.
 serviceEnv :: Tracer IO Trace -> Env
 serviceEnv tracer =
     Env
         { envTracer = tracer
+        , envSigningNotice = \_ -> pure ()
         , envSource = serviceSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)
@@ -421,6 +460,8 @@ data StagedRun = StagedRun
     {- ^ what the readbacks would narrate as seen on chain, held back: a
     staged body was never there; told once the bundle has landed
     -}
+    , srTakesSeed :: IORef Bool
+    -- ^ whether the command can be run again with @--seed@
     }
 
 {- | How a staged run ends: the bundle file written for a signer
@@ -651,6 +692,14 @@ stageRegistry :: WriteContext -> Text -> IO ()
 stageRegistry wc token =
     forM_ (wcStaged wc) $ \staged -> writeIORef (srToken staged) (Just token)
 
+{- | Say that a staged run belongs to a command that creates a registry from a
+seed its caller may name with @--seed@: what a stop advises. Nothing in the
+key-file path.
+-}
+stageSeedChoice :: WriteContext -> IO ()
+stageSeedChoice wc =
+    forM_ (wcStaged wc) $ \staged -> writeIORef (srTakesSeed staged) True
+
 {- | The key-file wallet a command that signs for itself needs: refused as
 a client refusal when the write runs with an external signer, which holds
 no key at all.
@@ -702,6 +751,7 @@ newStagedRun dir signer end = do
     effects <- newIORef []
     token <- newIORef Nothing
     seen <- newIORef []
+    takesSeed <- newIORef False
     pure
         StagedRun
             { srDir = dir
@@ -711,6 +761,7 @@ newStagedRun dir signer end = do
             , srEnd = end
             , srToken = token
             , srSeen = seen
+            , srTakesSeed = takesSeed
             }
 
 {- | The wallet a key of the wallet library signs for: its enterprise address on
@@ -1480,6 +1531,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                 , submitUpper = upper
                                 , submitTip = tip
                                 , submitElapsed = ms
+                                , submitFee = Just fee
                                 , submitVerdict = case end of
                                     Right (Cage.SubmitAccepted _) -> Accepted
                                     Right (Cage.SubmitRefused _) -> LedgerRefusedIt
@@ -1739,6 +1791,26 @@ producersOfRun env caps run = case producerIdsOf run of
         ProducerNotHeld _ -> ClientRefusal
         ProducerUnusable _ _ -> ClientRefusal
 
+{- | The clock time of each of these slots the provider gives one for. A time
+is only said: a provider that cannot give it does not stop the run.
+-}
+slotTimes
+    :: Env
+    -> Capabilities Cage.NoWitness IO
+    -> [Word64]
+    -> IO [(Word64, Integer)]
+slotTimes env caps slots =
+    handle unread
+        . readStep (envTracer env) (envSource env) ["deadline times"] caps
+        $ \session -> catMaybes <$> mapM (timed session) slots
+  where
+    timed session slot =
+        either (const Nothing) (Just . (slot,))
+            <$> Services.slotStart session (SlotNo slot)
+    unread (e :: SomeException)
+        | Just (_ :: SomeAsyncException) <- fromException e = throwIO e
+        | otherwise = pure []
+
 {- | End a staged run: assemble the bundle from what the run collected in
 build order, save its bytes and every body beside the journal with one
 waiting line per transaction, then end it as the signer says: create the
@@ -1786,15 +1858,34 @@ endStagedRun env settings caps magic fields staged = do
     let saved =
             bodiesDir (srDir staged)
                 </> ("bundle-" <> T.unpack bundleHash <> ".bundle")
+        members = [(step, stagedBody stagedTx) | (step, stagedTx) <- inOrder]
         own =
             KeyMap.delete "command" $
                 KeyMap.delete "outcome" $
                     KeyMap.delete "reconciled" fields
-        summaryWith extra =
+    -- said before anything is signed, and kept in every receipt of the run
+    payer <-
+        either
+            (failWith ClientRefusal)
+            pure
+            (signerAddress magic (srSigner staged))
+    times <-
+        slotTimes
+            env
+            caps
+            [slot | (_, body) <- members, Just slot <- [bodyDeadline body]]
+    let budget = runBudget payer bundle members
+        timeOf slot = lookup slot times
+        cost = budgetValue timeOf budget
+    traceWith (how (envTracer env)) (Costed (budgetSummary budget) cost)
+    envSigningNotice env . pure $
+        budgetLines timeOf budget <> ["saved unsigned: " <> T.pack saved]
+    let summaryWith extra =
             object
                 ( [ "hash" .= bundleHash
                   , "saved" .= T.pack saved
                   , "signers" .= [srSigner staged]
+                  , "budget" .= cost
                   , "transactions"
                         .= [ object
                                 ( [ "step" .= step
@@ -1813,17 +1904,44 @@ endStagedRun env settings caps magic fields staged = do
                     <> extra
                 )
         reconciled = [("reconciled", r) | Just r <- [KeyMap.lookup "reconciled" fields]]
+    takesSeed <- readIORef (srTakesSeed staged)
+    -- the tip only decides whether signing by hand is offered: it is read
+    -- when a person is told and nothing is of unknown outcome
+    let stopping doubt coreFields =
+            envSigningNotice env $ do
+                let facts =
+                        stopFacts
+                            saved
+                            (fmap shownClock . timeOf)
+                            takesSeed
+                            members
+                            coreFields
+                    unknown =
+                        any
+                            ((== "sent-unknown") . memberHow)
+                            (stopMembers facts)
+                at <-
+                    if isJust doubt || unknown
+                        then pure Nothing
+                        else tipSlot env caps
+                pure $ stopLines facts{stopTip = at, stopDoubt = doubt}
     case srEnd staged of
         WriteBundleFile bundlePath -> do
             created <- writeBundleExclusively bundlePath bytes
             unless created $
-                failWith
+                failWithFields
                     ClientRefusal
                     ( "the bundle file "
                         <> bundlePath
                         <> " cannot be written: it already exists; the bundle "
                         <> T.unpack bundleHash
                         <> " is saved beside the journal and journalled waiting for signatures"
+                    )
+                    -- the saved bundle and its cost, with no file claimed
+                    ( [ ("expected", Object own)
+                      , ("bundle", summaryWith [])
+                      ]
+                        <> [(Key.toText k, v) | (k, v) <- reconciled]
                     )
             pure . Object . KeyMap.fromList $
                 [ ("command", String command)
@@ -1833,12 +1951,13 @@ endStagedRun env settings caps magic fields staged = do
                     <> [ ("expected", Object own)
                        , ("bundle", summaryWith ["written" .= T.pack bundlePath])
                        ]
-        SignFromVault wallet ->
+        SignFromVault wallet -> do
             endFromVault
                 env
                 settings
                 caps
                 staged
+                inOrder
                 command
                 bundle
                 bytes
@@ -1847,6 +1966,19 @@ endStagedRun env settings caps magic fields staged = do
                 (KeyMap.toList own)
                 (summaryWith [])
                 reconciled
+                stopping
+
+-- | The slot the chain is at, when the provider says within ten seconds.
+tipSlot :: Env -> Capabilities Cage.NoWitness IO -> IO (Maybe Word64)
+tipSlot env caps =
+    handle unread . fmap join . timeout (10 * 1000000) $
+        Cage.withLatest (readsIn (envSource env) (envTracer env) caps) $
+            fmap (Just . unSlotNo . Cage.observedSlot) . Cage.tip
+  where
+    unread (failure :: SomeException)
+        | Just (_ :: SomeAsyncException) <- fromException failure =
+            throwIO failure
+        | otherwise = pure Nothing
 
 {- | Sign every member of the bundle from the opened vault and send them in
 order with the wallet library's submitter, then journal the outcome by
@@ -1875,6 +2007,7 @@ endFromVault
     -> ProviderSettings
     -> Capabilities Cage.NoWitness IO
     -> StagedRun
+    -> [(Text, StagedTransaction)]
     -> Text
     -> Bundle
     -> BS.ByteString
@@ -1883,9 +2016,21 @@ endFromVault
     -> [(Key.Key, Value)]
     -> Value
     -> [(Key.Key, Value)]
+    -> (Maybe Doubt -> [(Text, Value)] -> IO ())
     -> IO Value
-endFromVault env settings caps staged command bundle bytes bundleHash wallet own summary reconciled = do
-    witnesses <- signBundle wallet bundle
+endFromVault env settings caps staged members command bundle bytes bundleHash wallet own summary reconciled stopping = do
+    witnesses <-
+        signBundleWith
+            traced
+            ( [ ("cause", toJSON ("signing-refused" :: Text))
+              , ("submissions", toJSON ([] :: [Value]))
+              , ("bundle", summary)
+              , ("expected", Object (KeyMap.fromList own))
+              ]
+                <> [(Key.toText k, v) | (k, v) <- reconciled]
+            )
+            wallet
+            bundle
     sent <-
         try @CommandFailure
             (submitSigned settings bundle bytes witnesses)
@@ -1918,24 +2063,30 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
                             CommandFailure
                                 outcome
                                 ( why
-                                    <> "; journalling the outcome failed, and the next run settles bundle "
+                                    <> "; journalling the outcome failed, and the state of bundle "
                                     <> T.unpack bundleHash
-                                    <> " by identity: "
+                                    <> " must be checked: "
                                     <> show failure
                                 )
                                 (fields <> [("bookkeeping", toJSON (show failure))])
     case sent of
         Right core -> do
             let sentFields = submissionsOf' core <> framing
-            states <-
-                bookkept
-                    Partial
-                    ( "every member of bundle "
-                        <> T.unpack bundleHash
-                        <> " was sent and confirmed"
-                    )
-                    sentFields
-                    (settle (const (pure ())))
+            booked <-
+                try @CommandFailure $
+                    bookkept
+                        Partial
+                        ( "the submitter reported every member of bundle "
+                            <> T.unpack bundleHash
+                            <> " on the chain"
+                        )
+                        sentFields
+                        (settle (const (pure ())))
+            states <- case booked of
+                Right states -> pure states
+                Left failure -> do
+                    stopping (Just BookkeepingFailed) sentFields
+                    throwIO failure
             case lookup bundleHash states of
                 Just BundleLanded -> do
                     sequence_ =<< readIORef (srSeen staged)
@@ -1947,12 +2098,15 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
                             <> own
                             <> bundleField
                             <> [(Key.fromText k, v) | (k, v) <- core, k == "submissions"]
-                _ ->
+                _ -> do
+                    -- the submitter saw them all and the journal's view
+                    -- does not: both are told
+                    stopping (Just CheckDidNotConfirm) sentFields
                     failWithFields
                         Partial
-                        ( "every member of bundle "
+                        ( "the submitter reported every member of bundle "
                             <> T.unpack bundleHash
-                            <> " was sent, but not all are found on chain yet; the next run settles the bundle by identity"
+                            <> " on the chain; the journal could not confirm that result"
                         )
                         sentFields
         Left (CommandFailure LedgerRefusal why coreFields)
@@ -1961,24 +2115,55 @@ endFromVault env settings caps staged command bundle bytes bundleHash wallet own
                         coreFields
                             <> framing
                             <> [("wentThrough", toJSON (wentThrough coreFields))]
-                _ <- bookkept LedgerRefusal why refusalFields $
-                    settle $ \v -> do
-                        point <- Cage.tip v
-                        entries <- readJournal dir
-                        forM_
-                            [ e
-                            | e <- entries
-                            , journalTxId e == refusedId
-                            , journalEvent e == "waiting-for-signatures"
-                            ]
-                            $ \waiting ->
-                                appendJournal
-                                    dir
-                                    (deadLine waiting (renderPoint point) answer)
-                throwIO (CommandFailure LedgerRefusal why refusalFields)
-        Left (CommandFailure c why coreFields) ->
+                booked <-
+                    try @CommandFailure . bookkept LedgerRefusal why refusalFields $
+                        settle $ \v -> do
+                            point <- Cage.tip v
+                            entries <- readJournal dir
+                            forM_
+                                [ e
+                                | e <- entries
+                                , journalTxId e == refusedId
+                                , journalEvent e == "waiting-for-signatures"
+                                ]
+                                $ \waiting ->
+                                    appendJournal
+                                        dir
+                                        (deadLine waiting (renderPoint point) answer)
+                stopping Nothing coreFields
+                case booked of
+                    Left failure -> throwIO failure
+                    Right _ ->
+                        throwIO (CommandFailure LedgerRefusal why refusalFields)
+        Left (CommandFailure c why coreFields) -> do
+            stopping Nothing coreFields
             throwIO (CommandFailure c why (coreFields <> framing))
   where
+    -- each signature, traced under its own step as a key-file run's is
+    traced identity act =
+        case [ (position, step, stagedBody stagedTx)
+             | (position, (step, stagedTx)) <- zip [1 :: Int ..] members
+             , hexT (bodyIdentity (stagedBody stagedTx)) == identity
+             ] of
+            (position, step, body) : _ -> do
+                let Coin fee = body ^. bodyTxL . feeTxBodyL
+                witness <-
+                    timedTrace
+                        (txUnder (within (InTransaction step) (envTracer env)))
+                        (\ms end -> TxSigned step identity (Just fee) ms (ended end))
+                        act
+                envSigningNotice env . pure $
+                    [ T.pack (show position)
+                        <> "/"
+                        <> T.pack (show (length members))
+                        <> " "
+                        <> step
+                        <> " "
+                        <> identity
+                        <> ": signed"
+                    ]
+                pure witness
+            [] -> act
     -- the members the core sent or found before the refusal: those went through
     wentThrough coreFields =
         [ identity

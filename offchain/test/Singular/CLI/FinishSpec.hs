@@ -23,8 +23,8 @@ module Singular.CLI.FinishSpec
 import Cardano.Ledger.Api.Tx (txIdTx)
 import Control.Exception (IOException, finally, throwIO, try)
 import Control.Monad (forM_)
-import Control.Tracer (nullTracer)
-import Data.Aeson (Value, object, toJSON, (.=))
+import Control.Tracer (nullTracer, traceWith)
+import Data.Aeson (Value (..), decodeStrict, object, toJSON, (.=))
 import Data.Aeson.Encode.Pretty (encodePretty)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -49,6 +49,7 @@ import System.IO
     , hClose
     , hFlush
     , hPutStrLn
+    , openFile
     , stderr
     , stdout
     , withFile
@@ -74,6 +75,21 @@ import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.Finish (finish, finishNaming, waitEnding)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..), exitCodeOf)
+import Singular.CLI.Session (refuseTakenBundle)
+import Singular.CLI.Trace
+    ( ConfirmVerdict (..)
+    , SubmitVerdict (..)
+    , TipAt (..)
+    , TraceLevel (..)
+    , TraceRequest (..)
+    , TraceSink (..)
+    , TxEvent (..)
+    , noTraceRequest
+    , sentLines
+    , tellPerson
+    , txUnder
+    , withTracing
+    )
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.Wait (WaitFailure (..), WaitStage (..))
 import Singular.Testing.Transactions (signedTransaction)
@@ -107,6 +123,78 @@ spec = describe "the receipt of a finished command" $ do
             -- and it is in the file, whole
             BS.readFile file
                 `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
+    it "at a terminal keeps a line break in a reason on the reason's line" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            let file = dir </> "refused.json"
+                refusal = CommandFailure ClientRefusal "first\nsecond" []
+            (_, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        (throwIO refusal)
+                    )
+            let ls = lines shown
+            filter ("reason: " `isPrefixOf`) ls
+                `shouldSatisfy` \case
+                    [only] -> "second" `isInfixOf` only
+                    _ -> False
+            ls `shouldNotSatisfy` any ("second" `isPrefixOf`)
+    it
+        "at a terminal a timeout's reason gives no advice to run submit, and the receipt keeps the whole reason"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+                seen =
+                    "the transaction aa was accepted and not seen on the chain \
+                    \within 600 seconds; it is not sent again in this run"
+                advice =
+                    "to check it, run submit on the bundle again: it finds the \
+                    \transaction if it has landed, and otherwise submits the \
+                    \same transaction again, which cannot pay twice"
+            (code, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        ( throwIO
+                            (CommandFailure Timeout (seen <> "; " <> advice) [])
+                        )
+                    )
+            code `shouldBe` exitCodeOf Timeout
+            lines shown `shouldSatisfy` elem ("reason: " <> seen)
+            shown `shouldSatisfy` (not . isInfixOf advice)
+            held <- BS.readFile file
+            held `shouldSatisfy` BS.isInfixOf (BC.pack advice)
+    it
+        "at a terminal keeps whole a refusal of a path that holds the words of \
+        \that advice"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+                taken =
+                    dir
+                        </> "a; it is not sent again in this run; to check it, \
+                            \run submit on the bundle again.bundle"
+            BS.writeFile taken ""
+            (_, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        (refuseTakenBundle taken >> pure sample)
+                    )
+            held <- BS.readFile file
+            reason <- case decodeStrict held of
+                Just (Object written)
+                    | Just (String why) <- KeyMap.lookup "reason" written ->
+                        pure (T.unpack why)
+                _ -> fail "the receipt gives no reason"
+            reason `shouldSatisfy` isInfixOf taken
+            lines shown `shouldSatisfy` elem ("reason: " <> reason)
     it
         "at a terminal with no file asked for: the whole receipt is in a file under the state directory, and the line names it"
         $ withSystemTempDirectory "finish"
@@ -332,6 +420,93 @@ spec = describe "the receipt of a finished command" $ do
                            ]
             BS.readFile file
                 `shouldReturn` BL.toStrict (encodePretty listed <> "\n")
+    it
+        "at a terminal with no trace option, a transaction the node accepted \
+        \is one line as it is sent; a trace option or a pipe adds none"
+        $ withSystemTempDirectory "sent"
+        $ \dir -> do
+            let submitted identity verdict =
+                    TxSubmitted
+                        "book"
+                        identity
+                        Nothing
+                        Nothing
+                        (TipSlot 7)
+                        20
+                        verdict
+                        (Just 400000)
+                events =
+                    [ submitted "aa11" Accepted
+                    , TxConfirmed "book" "aa11" 12300 Confirmed
+                    , submitted "bb22" LedgerRefusedIt
+                    ]
+                narrated name terminal request = do
+                    let path = dir </> name
+                    withFile path WriteMode $ \handle ->
+                        withTracing
+                            (Just handle)
+                            terminal
+                            Nothing
+                            request
+                            (\tracer -> mapM_ (traceWith (txUnder tracer)) events)
+                    BC.unpack <$> BS.readFile path
+                line =
+                    "transaction aa11 sent, fee 0.400000 ADA; waiting until it \
+                    \is on the chain\n"
+            narrated "plain" True noTraceRequest `shouldReturn` line
+            narrated
+                "level"
+                True
+                noTraceRequest{requestLevel = Just TraceWhat}
+                `shouldReturn` ""
+            narrated
+                "sink"
+                True
+                noTraceRequest{requestSinks = [ToStderr]}
+                >>= (`shouldSatisfy` (not . isInfixOf "waiting until"))
+            narrated "piped" False noTraceRequest `shouldReturn` ""
+    it "keeps a line break in what a person is told on its line" $
+        withSystemTempDirectory "said" $ \dir -> do
+            let file = dir </> "said"
+            withFile file WriteMode $ \handle ->
+                tellPerson
+                    (Just handle)
+                    True
+                    noTraceRequest
+                    (pure ["saved unsigned: /a\nb/bundle"])
+            BS.readFile file
+                `shouldReturn` "saved unsigned: /a\\nb/bundle\n"
+    it "makes no line when there is no person to tell" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            let file = dir </> "said"
+            withFile file WriteMode $ \handle ->
+                tellPerson
+                    (Just handle)
+                    False
+                    noTraceRequest
+                    (fail "the lines were made on a pipe")
+            BS.readFile file `shouldReturn` ""
+    it "a terminal that cannot be written to does not stop the command" $
+        withSystemTempDirectory "sent" $ \dir -> do
+            handle <- openFile (dir </> "closed") WriteMode
+            hClose handle
+            traceWith
+                (txUnder (sentLines handle))
+                ( TxSubmitted
+                    "book"
+                    "aa11"
+                    Nothing
+                    Nothing
+                    (TipSlot 7)
+                    20
+                    Accepted
+                    Nothing
+                )
+            tellPerson
+                (Just handle)
+                True
+                noTraceRequest
+                (pure ["fees 1.000000 ADA"])
     it "at a terminal: a refusal shows its reason" $
         withSystemTempDirectory "finish" $ \dir -> do
             (code, shown, _) <-

@@ -486,6 +486,7 @@ envReaching :: IORef Bool -> Env
 envReaching reached =
     Env
         { envTracer = nullTracer
+        , envSigningNotice = \_ -> pure ()
         , envSource = "fixture"
         , envReads = reaching reached
         , envReaderReads = reaching reached

@@ -286,14 +286,27 @@ check devnet genesis (name, arguments, expect) =
                     | otherwise ->
                         said ("it did not name " <> show needle <> ": " <> show (ranErr ran))
 
--- | Run the launcher for a case: its arguments, the temporary directory and genesis it is given.
+{- | Run the launcher for a case: its arguments, the temporary directory and genesis it is given. It must end within fifteen seconds: for an argument
+list it does not read, a longer run means that a chain started.
+-}
 run
     :: FilePath -> FilePath -> FilePath -> FilePath -> [String] -> IO Ran
-run devnet genesis directory capture arguments = do
+run = runWithin 15
+
+-- | 'run' with its own time limit, in seconds.
+runWithin
+    :: Double
+    -> FilePath
+    -> FilePath
+    -> FilePath
+    -> FilePath
+    -> [String]
+    -> IO Ran
+runWithin seconds devnet genesis directory capture arguments = do
     environment <- getEnvironment
     let overridden = ["TMPDIR", "E2E_GENESIS_DIR"]
     runCommand
-        15
+        seconds
         (proc devnet arguments)
             { env =
                 Just
@@ -313,7 +326,7 @@ data Stopped = Left' | ByTerm | ByKill | NotStopped
 residentCeiling :: Int
 residentCeiling = 2_000_000
 
-{- | Run the command, which owns a process group of its own, for at most fifteen seconds, watching the directory and the processes every 50
+{- | Run the command, which owns a process group of its own, for at most the given seconds, watching the directory and the processes every 50
 milliseconds, and the resident size of the command (a command past the ceiling is stopped as a runaway). Whatever the command started is then stopped
 by its identity (the group it leads), never by what its command line says: TERM, a bounded wait, KILL, a bounded wait, and the result checked and
 reported. The same stop runs when the run is left by an exception, so a test that is interrupted or times out leaves nothing running.
@@ -545,7 +558,15 @@ heapCeilingCases :: FilePath -> FilePath -> IO [String]
 heapCeilingCases devnet genesis =
     withSystemTempDirectory "devnet-heap" $ \directory ->
         withSystemTempDirectory "devnet-heap-capture" $ \capture -> do
-            ran <- run devnet genesis directory capture ["+RTS", "-M24m", "-RTS"]
+            -- exhausting the heap takes seconds of collecting, and far longer on a busy host: this case alone waits a minute
+            ran <-
+                runWithin
+                    60
+                    devnet
+                    genesis
+                    directory
+                    capture
+                    ["+RTS", "-M24m", "-RTS"]
             -- the ceiling it carries by default is the one it was built with, not one the caller must remember to give
             built <-
                 withSystemTempDirectory "devnet-heap-info" $ \infoDirectory ->

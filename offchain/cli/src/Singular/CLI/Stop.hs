@@ -1,0 +1,389 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+{- |
+Module      : Singular.CLI.Stop
+Description : What a run that stops after signing says
+License     : Apache-2.0
+
+The lines a person reads when a bundle signed from a vault was not all seen
+on the chain: what may still land, what was refused, what was not sent, what
+is on the chain, what can be done with the saved bundle and what running the
+command again means. When the submitter reported every transaction on the
+chain and the journal could not confirm it, or bookkeeping failed, what the
+submitter reported and what became of the journal are told apart. No moment
+is called safe.
+-}
+module Singular.CLI.Stop
+    ( StopMember (..)
+    , StopFacts (..)
+    , Doubt (..)
+    , stopFacts
+    , creationSeeds
+    , stopLines
+    , factsOfReason
+    ) where
+
+import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
+import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
+import Cardano.Ledger.Api.Scripts.Data (getPlutusData)
+import Cardano.Ledger.Api.Tx (bodyTxL, witsTxL)
+import Cardano.Ledger.Api.Tx.Body
+    ( feeTxBodyL
+    , inputsTxBodyL
+    , mintTxBodyL
+    )
+import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
+import Cardano.Ledger.Coin (Coin (..))
+import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
+import Cardano.Ledger.Mary.Value (MultiAsset (..))
+import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle (bodyDeadline, bodyIdentity)
+import Data.Aeson (Value (..))
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString.Base16 qualified as B16
+import Data.Foldable (toList)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Word (Word64)
+import Lens.Micro ((^.))
+import Singular.CLI.Budget (adaText)
+import Singular.CLI.Trace (onItsLine)
+import Singular.Registry.Deployment (renderOutRef)
+import Singular.State.Preimage (stateTokenName)
+import Singular.State.Records (decodeGenesisRedeemer)
+
+-- | One transaction of the bundle and what the run saw of it.
+data StopMember = StopMember
+    { memberStep :: Text
+    , memberIdentity :: Text
+    , memberHow :: Text
+    {- ^ the receipt's word: sent, found, sent-unknown, not-sent or
+    submission-refused
+    -}
+    , memberAnswer :: Maybe Text
+    , memberFee :: Integer
+    , memberUntil :: Maybe Word64
+    }
+    deriving stock (Eq, Show)
+
+-- | Why what the submitter reported is not what the journal says.
+data Doubt
+    = -- | the journal's check did not find every transaction
+      CheckDidNotConfirm
+    | -- | a step of the journal's bookkeeping failed
+      BookkeepingFailed
+    deriving stock (Eq, Show)
+
+data StopFacts = StopFacts
+    { stopMembers :: [StopMember]
+    , stopBundle :: FilePath
+    , stopTip :: Maybe Word64
+    -- ^ the slot of the chain at the last look, when it could be read
+    , stopSeeds :: [Text]
+    {- ^ the seeds the creations among the bodies name: one for a creation,
+    and no seed is advised for any other count
+    -}
+    , stopTakesSeed :: Bool
+    -- ^ the command can be run again with @--seed@
+    , stopDoubt :: Maybe Doubt
+    {- ^ set when the submitter reported every transaction on the chain and
+    the journal does not say the same
+    -}
+    , stopTime :: Word64 -> Maybe Text
+    }
+
+{- | What a stopping run knows of its saved bundle: each transaction with what
+the submitter reported for it, and the seed read from the creation among the
+bodies, whatever the command's own result names. No tip is read and nothing
+is in doubt until the caller says so.
+-}
+stopFacts
+    :: FilePath
+    -> (Word64 -> Maybe Text)
+    -> Bool
+    -- ^ whether the command takes @--seed@
+    -> [(Text, ConwayTx)]
+    -> [(Text, Value)]
+    -- ^ the fields of the submitter's receipt
+    -> StopFacts
+stopFacts bundle time takesSeed members reported =
+    StopFacts
+        { stopMembers = membersSeen members reported
+        , stopBundle = bundle
+        , stopTip = Nothing
+        , stopSeeds = renderOutRef <$> creationSeeds (snd <$> members)
+        , stopTakesSeed = takesSeed
+        , stopDoubt = Nothing
+        , stopTime = time
+        }
+
+{- | The seed of every creation among these bodies: the output a mint redeemer
+names as a genesis, which the same body spends and whose state token it
+mints under that redeemer's own policy. The shape alone does not say which
+policy is a registry's state policy, so a caller that finds more than one has
+no seed to name.
+-}
+creationSeeds :: [ConwayTx] -> [TxIn]
+creationSeeds bodies =
+    [ seed
+    | body <- bodies
+    , let MultiAsset minted = body ^. bodyTxL . mintTxBodyL
+          Redeemers declared = body ^. witsTxL . rdmrsTxWitsL
+    , (position, names) <- zip [0 ..] (Map.elems minted)
+    , Just (datum, _) <-
+        [Map.lookup (ConwayMinting (AsIx position)) declared]
+    , Just (seed, application) <-
+        [decodeGenesisRedeemer (getPlutusData datum)]
+    , Set.member seed (body ^. bodyTxL . inputsTxBodyL)
+    , Map.lookup (stateTokenName seed application) names == Just 1
+    ]
+
+{- | The members of a bundle, in its order, each with what the submitter
+reported for it. A transaction it reported nothing for was not sent.
+-}
+membersSeen :: [(Text, ConwayTx)] -> [(Text, Value)] -> [StopMember]
+membersSeen members fields =
+    [ member step body
+    | (step, body) <- members
+    ]
+  where
+    entries =
+        [ (identity, entry)
+        | ("submissions", Array reported) <- fields
+        , Object entry <- toList reported
+        , Just (String identity) <- [KeyMap.lookup "identity" entry]
+        ]
+    member step body =
+        let identity = TE.decodeUtf8 (B16.encode (bodyIdentity body))
+            said key =
+                listToMaybe
+                    [ text
+                    | Just entry <- [lookup identity entries]
+                    , Just (String text) <- [KeyMap.lookup key entry]
+                    ]
+            Coin fee = body ^. bodyTxL . feeTxBodyL
+        in  StopMember
+                { memberStep = step
+                , memberIdentity = identity
+                , memberHow = fromMaybe "not-sent" (said "how")
+                , memberAnswer = said "ledgerAnswer"
+                , memberFee = fee
+                , memberUntil = bodyDeadline body
+                }
+
+stopLines :: StopFacts -> [Text]
+stopLines facts = case stopDoubt facts of
+    Just doubt ->
+        concat
+            [ ["Do not run the command again."]
+            , submitted
+            , found
+            , [doubted doubt]
+            ]
+    Nothing ->
+        concat
+            [unknown, refused, unsent, onChain, found, byHand, again, seed]
+  where
+    members = stopMembers facts
+    total = T.pack (show (length members))
+    numbered = zip [1 :: Int ..] members
+    named (position, member) =
+        T.pack (show position)
+            <> "/"
+            <> total
+            <> " "
+            <> memberStep member
+            <> " "
+            <> memberIdentity member
+    listed = map (("  " <>) . named)
+    those how = [entry | entry@(_, member) <- numbered, memberHow member == how]
+    landed member = memberHow member `elem` ["sent", "found"]
+    missing = [entry | entry@(_, member) <- numbered, not (landed member)]
+
+    unknown = case those "sent-unknown" of
+        [] -> []
+        these ->
+            "Do not run the command again: these may still land, and waiting \
+            \for a slot promises nothing about sending again."
+                : listed these
+
+    refused =
+        [ "Refused by the ledger: "
+            <> named entry
+            <> foldMap ((": " <>) . bounded 400) (memberAnswer (snd entry))
+            <> ". Signing again need not cure it."
+        | entry <- those "submission-refused"
+        ]
+
+    unsent = case those "not-sent" of
+        [] -> []
+        these -> "Not sent by this run:" : listed these
+
+    paid these =
+        adaText (sum (map (memberFee . snd) these))
+            <> " if their scripts passed, otherwise collateral was taken"
+
+    onChain = case those "sent" of
+        [] -> []
+        these ->
+            ( "On the chain: "
+                <> T.pack (show (length these))
+                <> "; their fees are "
+                <> paid these
+                <> "."
+            )
+                : listed these
+
+    submitted = case those "sent" of
+        [] -> []
+        these ->
+            ( "The submitter saw these on the chain; their fees are "
+                <> paid these
+                <> ":"
+            )
+                : listed these
+
+    doubted = \case
+        CheckDidNotConfirm ->
+            "The journal could not confirm that result: look these \
+            \transactions up."
+        BookkeepingFailed ->
+            "Bookkeeping failed: look these transactions up, and look at the \
+            \journal before relying on it."
+
+    found = case those "found" of
+        [] -> []
+        these ->
+            "Found on the chain when checked, not sent by this run:"
+                : listed these
+
+    -- no known upper bound has passed for a transaction still to send
+    open = case stopTip facts of
+        Nothing -> False
+        Just tip ->
+            all (maybe True (> tip) . memberUntil . snd) missing
+
+    byHand
+        | open && not (null missing) && null (those "sent-unknown") =
+            [ "A person may sign the saved bundle and send it, from this \
+              \directory and network (add --vault-identity if you chose one):"
+            , "  singular wallet sign "
+                <> savedPath
+                <> " --signing-key-vault <vault> --out <new folder>"
+            , "  singular wallet submit "
+                <> savedPath
+                <> " --witnesses <new folder> <node settings> --receipt <new file>"
+            , "These leave signatures on disk. They send what the chain lacks \
+              \and may still fail at a missing transaction. They write neither \
+              \the command's files nor its journal."
+            ]
+                <> [ "The saved bundle's path holds a character a line cannot \
+                     \show: take <bundle.saved> from the receipt."
+                   | unshowable
+                   ]
+        | otherwise = []
+
+    -- over the whole saved bundle, a landed transaction's end included
+    again =
+        [ "Transaction " <> named entry <> " names no end."
+        | entry <- numbered
+        , Nothing <- [memberUntil (snd entry)]
+        ]
+            <> lastWindow
+            <> [ "Running the command again is a new job: look up the \
+                 \transactions above first. It may pay again"
+                    <> ( if null (stopSeeds facts)
+                            then "."
+                            else ", or make a second registry."
+                       )
+               ]
+
+    -- the ends of the whole bundle: none to speak of, all of them, or only
+    -- some of its transactions'
+    lastWindow =
+        case [slot | member <- members, Just slot <- [memberUntil member]] of
+            [] -> []
+            slots ->
+                let end = maximum slots
+                    every = length slots == length members
+                in  [ "The last "
+                        <> (if every then "validity" else "finite")
+                        <> " window ends at slot "
+                        <> T.pack (show end)
+                        <> foldMap
+                            (\at -> " (" <> at <> ")")
+                            (stopTime facts end)
+                        <> ". "
+                        <> ( if every
+                                then
+                                    "Each transaction must land before its own \
+                                    \end."
+                                else
+                                    "Each transaction with an end must land \
+                                    \before its own end."
+                           )
+                        <> " One missing expired transaction prevents \
+                           \submission of this bundle."
+                    ]
+
+    seed = case stopSeeds facts of
+        [ref]
+            | any (landed . snd) numbered && not (null missing) ->
+                ("The registry's seed is " <> ref <> ".")
+                    : [ "While the bundle is pending, a create with the same \
+                        \journal stops; after that, "
+                            <> looked
+                            <> "with the same scripts, --seed "
+                            <> ref
+                            <> " keeps the registry's name if your wallet still \
+                               \holds that output and other funds pay for what is \
+                               \missing."
+                      | stopTakesSeed facts
+                      ]
+        _ -> []
+
+    -- what may still land is looked up before anything is created again
+    looked
+        | null (those "sent-unknown") = ""
+        | otherwise =
+            "and only once you have looked up the transactions that may still \
+            \land, "
+
+    -- one word to a shell: a character a line cannot show would be printed as
+    -- other characters and name another file
+    unshowable = onItsLine path /= path
+    path = T.pack (stopBundle facts)
+    savedPath
+        | unshowable = "<bundle.saved>"
+        | otherwise =
+            "'" <> T.replace "'" "'\\''" path <> "'"
+
+{- | A reason as a person at the terminal reads it. The wallet's reason for a
+transaction accepted and not seen on the chain in time ends by advising submit
+again, which the command does not ask of a person: that ending of that reason
+is left out, and every other text is as given. The receipt keeps the whole
+reason.
+-}
+factsOfReason :: Text -> Text
+factsOfReason why
+    | " was accepted and not seen on the chain within " `T.isInfixOf` why
+    , Just facts <- T.stripSuffix advice why =
+        facts
+    | otherwise = why
+  where
+    advice =
+        "; to check it, run submit on the bundle again: it finds the \
+        \transaction if it has landed, and otherwise submits the same \
+        \transaction again, which cannot pay twice"
+
+-- | A text cut after this many characters.
+bounded :: Int -> Text -> Text
+bounded most text
+    | T.length text > most = T.take most text <> "…"
+    | otherwise = text
