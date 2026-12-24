@@ -56,6 +56,7 @@ import Data.Maybe (fromJust, fromMaybe)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import GHC.IO.Handle.Lock (LockMode (ExclusiveLock), hTryLock)
 import Singular.CLI.BundleCheck (bundleCheck)
 import Singular.CLI.Command (WriteSettings (..))
 import Singular.CLI.FlagGroup
@@ -83,11 +84,11 @@ import Singular.Registry.Wallet
     , bech32Address
     , walletFromSignKey
     )
-import System.Directory (listDirectory)
+import System.Directory (createDirectoryIfMissing, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO
-    ( IOMode (WriteMode)
+    ( IOMode (ReadWriteMode, WriteMode)
     , hClose
     , hFlush
     , stderr
@@ -313,39 +314,73 @@ theLoadedSigner = describe "loading the signer's wallet" $ do
         loadSignerWallet (offerMagic offer) (external offer "b")
 
 {- | The write a program reaches with a signer it built itself. A signer that
-is accepted goes on to open the write side, which here only records that it
-was reached.
+is refused leaves no state directory and no lock, and is refused for its
+address even while another holds that directory's lock. A signer that is
+accepted goes on to open the write side, which here only records that it was
+reached, or stops on a held lock.
 -}
 theWriteOfAProgram :: Spec
 theWriteOfAProgram = describe "a write with a signer built by a program" $ do
-    forM_ refused $ \offer ->
-        it ("refuses " <> offerName offer <> ", before the chain") $ do
-            (stopped, reached) <- write offer
-            refusalOf stopped `shouldBe` Just (ClientRefusal, offerSentence offer)
-            reached `shouldBe` False
-    forM_ accepted $ \offer ->
-        it ("accepts " <> offerName offer) $ do
-            (_, reached) <- write offer
-            reached `shouldBe` True
+    forM_ refused $ \offer -> do
+        it ("refuses " <> offerName offer <> ", and writes nothing") $
+            withSystemTempDirectory "signer-network" $ \root -> do
+                (stopped, reached) <- write root offer
+                refusalOf stopped
+                    `shouldBe` Just (ClientRefusal, offerSentence offer)
+                reached `shouldBe` False
+                listDirectory root `shouldReturn` []
+        it ("refuses " <> offerName offer <> ", while the lock is held") $
+            withSystemTempDirectory "signer-network" $ \root ->
+                holdingTheLock (probe root) $ do
+                    (stopped, reached) <- write root offer
+                    refusalOf stopped
+                        `shouldBe` Just (ClientRefusal, offerSentence offer)
+                    reached `shouldBe` False
+    forM_ accepted $ \offer -> do
+        it ("accepts " <> offerName offer) $
+            withSystemTempDirectory "signer-network" $ \root -> do
+                (_, reached) <- write root offer
+                reached `shouldBe` True
+        it ("stops " <> offerName offer <> " on a held lock") $
+            withSystemTempDirectory "signer-network" $ \root ->
+                holdingTheLock (probe root) $ do
+                    (stopped, reached) <- write root offer
+                    fmap fst (refusalOf stopped)
+                        `shouldBe` Just ConcurrentWriter
+                    reached `shouldBe` False
   where
-    write :: Offer -> IO (Either CommandFailure Aeson.Value, Bool)
-    write offer =
-        withSystemTempDirectory "signer-network" $ \root -> do
-            reached <- newIORef False
-            stopped <-
-                try $
-                    withWrite
-                        (envReaching reached)
-                        (root </> "probe")
-                        "probe"
-                        WriteSettings
-                            { writeProvider = providerFor (offerMagic offer)
-                            , writeSigner =
-                                external offer (root </> "run.bundle")
-                            , writeConfirmTimeout = Nothing
-                            }
-                        (\_ -> pure Aeson.Null)
-            (,) stopped <$> readIORef reached
+    probe root = root </> "probe"
+    write
+        :: FilePath
+        -> Offer
+        -> IO (Either CommandFailure Aeson.Value, Bool)
+    write root offer = do
+        reached <- newIORef False
+        stopped <-
+            try $
+                withWrite
+                    (envReaching reached)
+                    (probe root)
+                    "probe"
+                    WriteSettings
+                        { writeProvider = providerFor (offerMagic offer)
+                        , writeSigner =
+                            external offer (root </> "run.bundle")
+                        , writeConfirmTimeout = Nothing
+                        }
+                    (\_ -> pure Aeson.Null)
+        (,) stopped <$> readIORef reached
+
+{- | Run the action while the directory's lock is held, through a handle lock
+(an open file description lock), which a write's own lock on the same file
+does not share.
+-}
+holdingTheLock :: FilePath -> IO a -> IO a
+holdingTheLock dir action = do
+    createDirectoryIfMissing True dir
+    withFile (dir </> ".lock") ReadWriteMode $ \handle -> do
+        hTryLock handle ExclusiveLock `shouldReturn` True
+        action
 
 theBundleCheck :: Spec
 theBundleCheck = describe "checking a bundle for its signer" $ do
