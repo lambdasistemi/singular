@@ -74,7 +74,7 @@ else
 fi
 # The bech32 text of a test-network address made from a key: "staked" adds a
 # stake key to an enterprise address, "pointer" a pointer to a key hash.
-address_variant() { # staked ENTERPRISE-ADDRESS | pointer KEY-HASH-HEX
+address_variant() { # staked|restaked ENTERPRISE-ADDRESS | pointer KEY-HASH-HEX
   python3 -I - "$1" "$2" <<'PY'
 import sys
 
@@ -116,10 +116,11 @@ def natural(number):
 
 
 kind, given = sys.argv[1], sys.argv[2]
-if kind == "staked":
+stakes = {"staked": b"\x33", "restaked": b"\x44"}
+if kind in stakes:
     data = [SYMBOLS.index(c) for c in given.rpartition("1")[2][:-6]]
     payment = bytes(regroup(data, 5, 8, False))[1:29]
-    payload = b"\x00" + payment + b"\x33" * 28
+    payload = b"\x00" + payment + stakes[kind] * 28
 else:
     pointer = natural(2498243) + natural(27) + natural(3)
     payload = b"\x40" + bytes.fromhex(given) + pointer
@@ -461,8 +462,11 @@ staged_write() { # NAME COMMAND ARGS...
 staged_tx() { jq -er '.transactions[0].identity' "$work/actors/alice/cwd/$1.bundle"; }
 # Every input the transaction spends is at this address.
 spends_only_from() { jq -e --arg a "$2" '(.inputs | length) > 0 and all(.inputs[]; .address == $a)' "$1"; }
-# Plain ada comes back to the whole address.
-returns_change_to() { jq -e --arg a "$2" 'any(.outputs[]; .address == $a and (.assets | length) == 0)' "$1"; }
+# The booking output aside, every output is at this address, and there is one.
+returns_change_to() { # TX ADDRESS BOOKING-OUTPUT
+  jq -e --arg a "$2" --arg r "$3" '([.outputs[] | select(.ref == $r)] | length) == 1
+    and ([.outputs[] | select(.ref != $r)] | length > 0 and all(.[]; .address == $a))' "$1"
+}
 # A directory of this wallet name holds the journal line of the transaction.
 journalled_under() { [ -n "$(find "$work/actors/alice/home" -type f -path "*/wallets/$1/journal.jsonl" -exec grep -l -- "$2" {} +)" ]; }
 
@@ -470,14 +474,19 @@ staged_write staked-book insert --key journey-staked --payload payload.json \
   --deposit "$deposit" --tip "$tip"
 staked_book_tx="$(staged_tx staked-book)"
 view_tx staked-book "$staked_book_tx"
-staked_pending="$staked_book_tx#0"
+staked_pending="$(jq -er '.expected.pending' "$receipts/staked-book-build.json")"
 check "a write staged for an address with a stake part spends only that address's outputs" \
   spends_only_from "$chain_dir/staked-book.tx.json" "$staked"
 control "another address of the same key did not fund it" \
   spends_only_from "$chain_dir/staked-book.tx.json" "$bundle_address"
-check "its change returns to the whole address" returns_change_to "$chain_dir/staked-book.tx.json" "$staked"
-control "no change returned to the address without the stake part" \
-  returns_change_to "$chain_dir/staked-book.tx.json" "$bundle_address"
+check "all its change returns to the whole address" \
+  returns_change_to "$chain_dir/staked-book.tx.json" "$staked" "$staked_pending"
+# The same transaction with part of the change at another stake part.
+jq --arg a "$(address_variant restaked "$bundle_address")" --arg r "$staked_pending" \
+  '.outputs += [([.outputs[] | select(.ref != $r)][0]) | .ref = "altered#0" | .address = $a]' \
+  "$chain_dir/staked-book.tx.json" >"$scratch/staked-book-split.tx.json"
+control "change split with another stake part of the same key is not at the whole address" \
+  returns_change_to "$scratch/staked-book-split.tx.json" "$staked" "$staked_pending"
 bundle_key="$(jq -r '.signers[0]' "$chain_dir/staked-book.tx.json")"
 check "it is journalled in the payment key's directory" journalled_under "$bundle_key" "$staked_book_tx"
 control "another wallet's directory does not hold it" journalled_under "$controller" "$staked_book_tx"
