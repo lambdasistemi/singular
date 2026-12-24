@@ -4,6 +4,8 @@ Sources: the help of `singular wallet sign`, the help of `singular bundle-check`
 
 A write command given `--wallet-address ADDR --bundle FILE` instead of a vault (`--signing-key-vault`) stages its unsigned transactions into the bundle file and sends nothing; the receipt's outcome is `waiting-for-signatures` and the exit status is 19 (expected). `FILE` must not exist. `ADDR` must be of the network that `--network-magic` names.
 
+`ADDR` is an address of the network with a payment key, with or without a stake part; a pointer or bootstrap address is refused. The write pays from that address's own outputs: see "Which addresses the commands take" in `docs/singular-node.md`.
+
 ## 1. Read the bundle (an asset)
 
 Open it and tell the person: how many bodies, each one's step and identity, each deadline, the signer address. Compare the signer with the person's address. A body whose deadline has passed is refused later: stage again.

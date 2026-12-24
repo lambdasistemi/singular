@@ -137,6 +137,7 @@ that a fold, a reclaim or a cleanup consumes. The payload is the file
 you say otherwise; [store ordinary JSON as a key's payload](payload-json.md) gives
 the rules. `--refund-address` says where a reclaim or a cleanup returns the
 value, an address of the network, and it is your own address when you do not say.
+[Which addresses the commands take](singular-node.md#which-addresses-the-commands-take) lists them.
 
 The receipt names the pending registration, its approval, the key, the deposit,
 the tip, the refund address and the three times that matter: when it was booked,
@@ -313,6 +314,10 @@ open-datum cleanup --blueprint plutus.json \
 The deposit returns to the refund address, the wallet that runs the command keeps
 what the request holds above the deposit, and the approval is burned. Both
 commands name exactly one pending registration.
+
+A booking made by an earlier release with a pointer refund address is taken back
+the same way; [what to do with the ada afterwards](singular-node.md#a-booking-made-earlier-with-a-pointer-refund-address)
+is on the settings page.
 
 ## When a command is interrupted
 

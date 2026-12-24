@@ -48,6 +48,10 @@ run sooner can find nothing yet, and then refuses with "there is nothing to fold
 yet", which says so. Retry after two minutes, or name the request with
 `--pending` to fold it at once.
 
+A listed output that holds an approval of this release and whose datum cannot be
+read is named in that refusal instead: no wait and no other registry's fold
+helps it, and the refusal then reads "there is nothing to fold: the output ...".
+
 To cap discovery, give the maximum number you want in `--limit`. The cap does
 not promise that many will fit.
 

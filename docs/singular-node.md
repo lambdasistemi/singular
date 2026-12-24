@@ -111,7 +111,7 @@ what it does; standard output carries only the command's result.
 | `--registry ADDRESS` | `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The registry address printed by `open-datum create`, carrying its state token and network. It supplies both when their separate settings are absent; a disagreement is refused naming both. |
 | `--config FILE` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The JSON file that gives the registry settings with a key when neither the command line nor the environment does; the variable `SINGULAR_CONFIG` names it too. When neither is given the file is `singular.json` in the folder the command runs from, if there is one. The chain and vault settings are not read from it; see [the three forms](#giving-the-chain-the-contracts-and-the-registry-once). |
 | `--blueprint FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The registry partition's compiled blueprint, the `onchain/plutus.json` a release archive carries. When the flag is absent, `SINGULAR_BLUEPRINT` or the key `blueprint` of the config file gives it. |
-| `--wallet-address ADDR` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Your public signing address, together with --bundle, selects an external signer. The address must pay a key. A write takes exactly one signer; a vault or key file beside it is refused. |
+| `--wallet-address ADDR` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | Your public signing address, together with --bundle, selects an external signer. The address must pay a key, with or without a stake part; see [which addresses the commands take](#which-addresses-the-commands-take). A write takes exactly one signer; a vault or key file beside it is refused. |
 | `--bundle FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The new file an external signer's run is written to: unsigned transactions for `singular wallet sign`. It goes with `--wallet-address`; an existing path is refused with its bytes untouched. The receipt records the staged run. See [offline signing](#keeping-your-signing-key-in-an-encrypted-vault-and-signing-offline). |
 | `--seed TXID#IX` | `singular registry create`, `open-datum create` | The output the new registry is booted from, which fixes its identity. On `create` it is your wallet's largest ada-only output when a live state carrier exists, or the first publication's change when the state script must be published; an explicit `--seed` names a held output, or the previewed chained seed to pin the identity, and a held sole output while the state must be published is refused — omit `--seed` and the first publication's change becomes the seed. On `singular registry create` and `open-datum create` it is your wallet's largest ada-only output, chosen when the registry is built and after the validators have been published when they must be, so the publication cannot have spent it. |
 | `--key KEY` | `open-datum insert`, `singular registry inspect`, `open-datum inspect` | The registry key the registration is for, as text: its UTF-8 bytes, between 1 and 32 of them. Give this or `--key-hex`, not both. |
@@ -120,7 +120,7 @@ what it does; standard output carries only the command's result.
 | `--payload-schema NAME` | `open-datum insert`, `open-datum update` | The form the payload file is written in: `plain`, the default, reads ordinary JSON and stores it as Plutus data by the table in [store ordinary JSON as a key's payload](payload-json.md), and `detailed` reads the detailed Plutus data schema, the way the previous release read every payload. A file in the detailed schema given without `detailed` is refused with the instruction to say so, and a plain document given with `detailed` is refused as not Plutus data; none is stored as a different datum. Any other value is refused. |
 | `--deposit LOVELACE` | `open-datum insert` | The deposit the key's envelope protects, a whole number of lovelace: 2 000 000 when not given, and refused below that. The minimum is the client's own policy; the chain enforces only that a request's deposit equals the control's at booking and that an update keeps at least the control's deposit, and sets no floor. `open-datum insert` also refuses a deposit below the minimum ADA of the output that will hold the key's token with its payload, naming that minimum, because no fold could deliver it. |
 | `--tip LOVELACE` | `open-datum insert` | What the pending registration holds above the deposit for the wallet that folds it, in whole lovelace: 0 when omitted. The wallet that runs the fold keeps it, and so does the wallet that runs the cleanup after the reclaim window. |
-| `--refund-address ADDR` | `open-datum insert` | Where a reclaim or a cleanup returns the registration's value, a bech32 address of the network: your own address when omitted. A reclaim must be run by the wallet of that address. |
+| `--refund-address ADDR` | `open-datum insert` | Where a reclaim or a cleanup returns the registration's value, a bech32 address of the network, with or without a stake part (see [which addresses the commands take](#which-addresses-the-commands-take)): your own address when omitted. A reclaim must be signed by the payment key of that address. |
 | `--holding TXID#IX` | `open-datum update`, `open-datum terminate` | The live holding to spend, by transaction identity and output index. Required; none is chosen automatically. The named registry and signing controller must match its protected control. |
 | `--pending TXID#IX` | `open-datum fold`, `open-datum reclaim`, `open-datum cleanup` | Name an explicit pending request from its booking receipt. Repeat it for a fold's whole named batch, which is built in order or refused. A fold without this flag discovers public requests; reclaim and cleanup require exactly one. |
 | `--limit N` | `open-datum fold` | Cap the number of automatically selected foldable requests. Without a cap, try the whole foldable set. Requests are ordered by the folder's take, greatest first, with output references breaking ties; the greatest fitting prefix is folded. An explicit `--pending` batch is never trimmed. |
@@ -421,6 +421,54 @@ retained operation.
 
 The [recovery guide](cli-recovery.md) describes unresolved submissions. No automatic
 resubmission follows an interrupted or uncertain send.
+
+## Which addresses the commands take
+
+`--wallet-address` and `--refund-address` take an address of the network the
+command runs on, as your wallet shows it.
+
+| Address | `--wallet-address` | `--refund-address` |
+|---|---|---|
+| Payment key, no stake part | taken | taken |
+| Payment key with a stake key or a stake script | taken | taken |
+| Script as payment part, with or without a stake part | refused | taken |
+| Pointer address | refused | refused |
+| Bootstrap (Byron) address, or another network | refused | refused |
+
+Only the payment part can spend what an address holds. The stake part says where
+the ada at that address is delegated, and the program cannot check that it is
+yours, so give an address your own wallet shows.
+
+Each address holds its own funds. A write given `--wallet-address` pays from the
+outputs at that address and returns its change there; ada at other addresses of
+the same key is not seen. A key file and a vault sign for the address without a
+stake part.
+
+The journal and the lock are kept per payment key, so the addresses of one key
+share them. A bundle staged for one address and not yet submitted stops the next
+write made for another, and the refusal names the address the bundle was staged
+for, when the saved bundle file is still there unchanged.
+
+### A booking made earlier with a pointer refund address
+
+An earlier release accepted a pointer address as a refund address. Such a booking
+is taken back like any other, by `open-datum reclaim` or `open-datum cleanup`
+with `--pending`, and the value is paid to the whole pointer address.
+
+The registry commands cannot spend from a pointer address. `singular wallet send`
+can, through a bundle that the address's payment key signs:
+
+```sh
+singular wallet send --from "$pointer_address" --to "$address 3 ada" \
+  --bundle spend.bundle --koios-url https://preprod.koios.rest/api/v1 --network-magic 1
+singular wallet sign spend.bundle --signing-key-vault alice.vault --out spend-witnesses
+singular wallet submit spend.bundle --witnesses spend-witnesses \
+  --koios-url https://preprod.koios.rest/api/v1 --network-magic 1
+```
+
+`$address` is where the ada goes. Change returns to the pointer address, and ada
+left over that is too small to be change is added to the fee; `send` prints both
+figures before it goes on.
 
 ## Reading a key
 
