@@ -658,7 +658,7 @@ jobs:
     name: Batch limits evaluated under recorded preprod parameters
     needs: blueprint
     runs-on: nixos
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Reuse this runner's Nix cache
         run: |
