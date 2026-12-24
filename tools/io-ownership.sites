@@ -26,6 +26,7 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpe
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RecoverySpec.hs withSyntheticSavedRegistry writeIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundAddressSpec.hs bookedRefunds readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundAddressSpec.hs recording IORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundAddressSpec.hs recording writeIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RefundAddressSpec.hs theBookingOfAProgram newIORef 2

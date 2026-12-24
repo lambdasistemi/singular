@@ -24,7 +24,7 @@ import Cardano.Crypto.DSIGN
     , rawDeserialiseSignKeyDSIGN
     )
 import Cardano.Crypto.Hash.Class (hashFromBytes)
-import Cardano.Ledger.Address (Addr (..))
+import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
 import Cardano.Ledger.Api.Tx (mkBasicTx)
 import Cardano.Ledger.Api.Tx.Body (mkBasicTxBody)
 import Cardano.Ledger.BaseTypes
@@ -38,7 +38,7 @@ import Cardano.Ledger.Credential
     , SlotNo32 (..)
     , StakeReference (..)
     )
-import Cardano.Ledger.Hashes (KeyHash, ScriptHash (..))
+import Cardano.Ledger.Hashes (KeyHash (..), ScriptHash (..))
 import Cardano.Ledger.Keys (KeyRole (..))
 import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Wallet.Tools.Ledger.Bundle
@@ -48,6 +48,7 @@ import Control.Monad (forM_)
 import Control.Tracer (nullTracer)
 import Data.Aeson qualified as Aeson
 import Data.ByteString qualified as BS
+import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf)
@@ -63,6 +64,7 @@ import Singular.CLI.FlagGroup
     ( Signer (..)
     , anyAddress
     , parseFlagGroup
+    , signerAddress
     )
 import Singular.CLI.ManagedState (resolveSignerDir)
 import Singular.CLI.Receipt (OutcomeClass (..))
@@ -106,6 +108,7 @@ spec = describe "an external signer's address" $ do
     theWriteOfAProgram
     theBundleCheck
     theReaderOfAnyAddress
+    theWordsKept
 
 -- ---------------------------------------------------------
 -- The addresses
@@ -148,6 +151,25 @@ pointerOn network payment =
         payment
         (StakeRefPtr (Ptr (SlotNo32 2_498_243) (TxIx 27) (CertIx 3)))
 
+-- | A stake part held by a key that is not the payment key.
+stakeKey :: StakeReference
+stakeKey =
+    StakeRefBase
+        (KeyHashObj (KeyHash (fromJust (hashFromBytes (BS.replicate 28 0x33)))))
+
+-- | A stake part held by a script.
+stakeScript :: StakeReference
+stakeScript = StakeRefBase aScript
+
+aScript :: Credential r
+aScript =
+    ScriptHashObj
+        (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 0x22))))
+
+-- | The payment key's address with this stake part.
+stakedOn :: Network -> StakeReference -> Addr
+stakedOn network = Addr network (KeyHashObj paymentHash)
+
 -- | An offer whose sentence starts with the address as it is spelled.
 offerOf :: String -> Word32 -> Addr -> String -> Offer
 offerOf name magic address rest =
@@ -179,6 +201,10 @@ refused =
         "a test address, on the mainnet magic"
         mainnetMagic
         (enterpriseOn testMagic)
+    , otherNetwork
+        "a mainnet address with a stake key, on a test magic"
+        testMagic
+        (stakedOn Mainnet stakeKey)
     , pointer "a pointer address, on a test magic" testMagic Testnet
     , pointer
         "a pointer address, on the mainnet magic"
@@ -205,6 +231,21 @@ accepted =
         "a mainnet address, on the mainnet magic"
         mainnetMagic
         (enterpriseOn mainnetMagic)
+        ""
+    , offerOf
+        "a test address with a stake key, on a test magic"
+        testMagic
+        (stakedOn Testnet stakeKey)
+        ""
+    , offerOf
+        "a test address with a stake script, on a test magic"
+        testMagic
+        (stakedOn Testnet stakeScript)
+        ""
+    , offerOf
+        "a mainnet address with a stake key, on the mainnet magic"
+        mainnetMagic
+        (stakedOn Mainnet stakeKey)
         ""
     ]
 
@@ -476,6 +517,15 @@ theReaderOfAnyAddress = describe "read as any other address" $ do
                            \an address with a stake key, a stake script or \
                            \no stake part"
                     )
+    forM_ [("a stake key", stakeKey), ("a stake script", stakeScript)] $
+        \(name, stake) ->
+            forM_
+                [("a payment key", KeyHashObj paymentHash), ("a script", aScript)]
+                $ \(kind, payment) ->
+                    it ("accepts an address of " <> kind <> " with " <> name) $ do
+                        let address = Addr Testnet payment stake
+                        anyAddress testMagic (T.pack (bech32Address address))
+                            `shouldBe` Right address
     it "accepts an address with no stake part" $
         anyAddress testMagic (T.pack (bech32Address (enterpriseOn testMagic)))
             `shouldBe` Right (enterpriseOn testMagic)
@@ -496,3 +546,55 @@ theReaderOfAnyAddress = describe "read as any other address" $ do
                 )
             )
         ]
+
+-- | The other refusals of an external signer keep their words.
+theWordsKept :: Spec
+theWordsKept = describe "any other address or word" $ do
+    forM_
+        [ ("no stake part", StakeRefNull)
+        , ("a stake key", stakeKey)
+        ]
+        $ \(name, stake) ->
+            it ("refuses an address that pays a script, with " <> name) $ do
+                let word = bech32Address (Addr Testnet aScript stake)
+                signerAddress testMagic (T.pack word)
+                    `shouldBe` Left
+                        ( word
+                            <> " pays a script, not a payment key: the \
+                               \bundle's signer must be a payment key"
+                        )
+    it "refuses a bootstrap address" $ do
+        let word = bech32Address bootstrap
+        signerAddress mainnetMagic (T.pack word)
+            `shouldBe` Left
+                ( word
+                    <> " is a bootstrap address: the bundle's signer \
+                       \must be a payment key"
+                )
+    forM_
+        [ ("a word that is no address", "hello")
+        , ("an address with a mistyped character", mistyped)
+        ]
+        $ \(name, word) -> it ("refuses " <> name) $ do
+            signerAddress testMagic (T.pack word)
+                `shouldBe` Left
+                    ( word
+                        <> " is not a bech32 address: name the signer's \
+                           \own address"
+                    )
+            anyAddress testMagic (T.pack word)
+                `shouldBe` Left (word <> " is not a bech32 address")
+  where
+    -- The last character of a long address changed, so that its checksum
+    -- no longer holds.
+    mistyped =
+        let word = bech32Address (stakedOn Testnet stakeKey)
+        in  init word <> if last word == 'q' then "p" else "q"
+    -- The Byron address of the public test phrase "abandon ... about".
+    bootstrap =
+        either (error . show) id $
+            B16.decode
+                "82d818584283581c20a9f3cab435d3b6a8f8925cec54bd0e57246f\
+                \b65d159843a5b4e4d2a101581e581c0bd5a2556447b20ca7d65794\
+                \56828387fd4e523c2cb44d56e8895628001a64aca6d9"
+                >>= decodeAddrEither

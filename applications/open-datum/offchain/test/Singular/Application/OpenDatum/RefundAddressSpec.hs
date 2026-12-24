@@ -22,6 +22,8 @@ import Cardano.Crypto.DSIGN
     )
 import Cardano.Crypto.Hash.Class (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
+import Cardano.Ledger.Api.Tx (bodyTxL)
+import Cardano.Ledger.Api.Tx.Body (outputsTxBodyL)
 import Cardano.Ledger.BaseTypes
     ( CertIx (..)
     , Network (..)
@@ -33,17 +35,19 @@ import Cardano.Ledger.Credential
     , SlotNo32 (..)
     , StakeReference (..)
     )
-import Cardano.Ledger.Hashes (ScriptHash (..))
+import Cardano.Ledger.Hashes (KeyHash (..), ScriptHash (..))
 import Cardano.Ledger.Keys (KeyRole (..))
 import Control.Exception (try)
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
+import Data.Foldable (toList)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Maybe (fromJust, fromMaybe)
 import Data.Text qualified as T
 import Data.Word (Word32)
+import Lens.Micro ((^.))
 import Singular.Application.OpenDatum.Command
     ( BookArgs (..)
     , CLIError (..)
@@ -62,6 +66,10 @@ import Singular.Application.OpenDatum.CommandRunSpec
     , withRigOf
     )
 import Singular.Application.OpenDatum.Registration (runBook)
+import Singular.Application.OpenDatum.Requests.Records
+    ( RegistrationData (..)
+    , decodeRegistration
+    )
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.Session (CommandFailure (..), Env (..))
 import Singular.Registry.Wallet
@@ -69,6 +77,7 @@ import Singular.Registry.Wallet
     , bech32Address
     , walletFromSignKey
     )
+import Singular.State.Assemble (inlineDatumOf)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -115,6 +124,17 @@ aScript =
 ofScript :: Network -> String
 ofScript network =
     bech32Address (Addr network aScript StakeRefNull)
+
+-- | A stake part held by a key, and one held by a script.
+stakeKey, stakeScript :: StakeReference
+stakeKey =
+    StakeRefBase
+        (KeyHashObj (KeyHash (fromJust (hashFromBytes (BS.replicate 28 0x33)))))
+stakeScript = StakeRefBase aScript
+
+-- | An address with a payment part and a stake part.
+staked :: Network -> Credential Payment -> StakeReference -> String
+staked network payment = bech32Address . Addr network payment
 
 -- | The refund key's payment credential.
 refundCredential :: Credential Payment
@@ -168,6 +188,10 @@ refusedOnTest =
         "a mainnet address of a script, on a test magic"
         testMagic
         (ofScript Mainnet)
+    , otherNetwork
+        "a mainnet address of a payment key with a stake key, on a test magic"
+        testMagic
+        (staked Mainnet refundCredential stakeKey)
     , pointer
         "a pointer address of a payment key, on a test magic"
         testMagic
@@ -205,6 +229,21 @@ accepted =
         "a test address of a script, on a test magic"
         testMagic
         (ofScript Testnet)
+        ""
+    , Offer
+        "a test address of a payment key with a stake key, on a test magic"
+        testMagic
+        (staked Testnet refundCredential stakeKey)
+        ""
+    , Offer
+        "a test address of a payment key with a stake script, on a test magic"
+        testMagic
+        (staked Testnet refundCredential stakeScript)
+        ""
+    , Offer
+        "a test address of a script with a stake key, on a test magic"
+        testMagic
+        (staked Testnet aScript stakeKey)
         ""
     ]
 
@@ -302,6 +341,8 @@ theBookingOfAProgram = describe "used by a booking a program built" $ do
                 readIORef reached `shouldReturn` True
                 later <- length <$> readIORef (rigSubmitted rig)
                 later `shouldSatisfy` (> earlier)
+                refunds <- bookedRefunds rig
+                refunds `shouldBe` [offerAddress offer]
                 written <- filesUnder (rigDir rig)
                 written `shouldNotBe` disk
   where
@@ -371,3 +412,15 @@ filesUnder root = do
             else do
                 bytes <- BS.readFile path
                 pure [(path, bytes)]
+
+-- | The refund address each registration booked in the last transaction names.
+bookedRefunds :: Rig -> IO [String]
+bookedRefunds rig = do
+    submitted <- readIORef (rigSubmitted rig)
+    pure
+        [ bech32Address (rdRefundAddress registration)
+        | tx <- take 1 (reverse submitted)
+        , output <- toList (tx ^. bodyTxL . outputsTxBodyL)
+        , Just datum <- [inlineDatumOf output]
+        , Just registration <- [decodeRegistration Testnet datum]
+        ]
