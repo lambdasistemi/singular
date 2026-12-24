@@ -34,15 +34,15 @@ spec = describe "the refusal of an automatic fold that finds nothing" $ do
             `shouldSatisfy` ("up to about two minutes after it is booked" `isInfixOf`)
     it "names the way to fold the request at once" $
         sentence `shouldSatisfy` ("--pending" `isInfixOf`)
-    it "names every registration it cannot read, and does not ask to wait" $ do
+    it "names every output it cannot read, and does not ask to wait" $ do
         let written = [replicate 64 'a' <> "#0", replicate 64 'b' <> "#1"]
         refs <- mapM (either fail pure . parseOutRef . T.pack) written
         case refs of
             [first, second] ->
                 renderRefusal (NothingReadable (first :| [second]))
-                    `shouldBe` "there is nothing to fold: the pending registrations "
+                    `shouldBe` "there is nothing to fold: the outputs "
                         <> replicate 64 'a'
                         <> "#0, "
                         <> replicate 64 'b'
-                        <> "#1 cannot be read, so they cannot be folded; a request that is not listed yet is folded by naming it with --pending"
+                        <> "#1 hold an approval of this release and cannot be read here, so they cannot be folded; a request that is not listed yet is folded by naming it with --pending"
             _ -> expectationFailure "two references were written"

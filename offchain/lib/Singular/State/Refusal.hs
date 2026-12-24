@@ -77,8 +77,8 @@ data Refusal
       TrieRefused TrieFailure
     | -- | There is nothing to fold.
       NothingToFold
-    | {- | There is nothing to fold, and these outputs hold an approval and cannot
-      be read as a pending request.
+    | {- | There is nothing to fold, and these outputs hold an approval with a
+      datum that cannot be read.
       -}
       NothingReadable (NonEmpty TxIn)
     | -- | The same pending registration is named twice.

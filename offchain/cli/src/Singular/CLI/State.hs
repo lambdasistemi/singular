@@ -489,6 +489,8 @@ runStateFold env host a = do
     skipReason Fold.HeldAtKeyAddress = "held at a key address" :: Text
     skipReason Fold.DecodedForAnotherRegistry = "a request of another registry"
     skipReason Fold.NotAcceptedByApplication = "not accepted by the application's decode"
+    -- the same words: the receipt says what the decode did
+    skipReason Fold.HoldsNoDatum = skipReason Fold.NotAcceptedByApplication
     skipReason (Fold.UnfoldableRequest (DuplicateKey key)) =
         "another foldable request has already taken the key " <> hexOf key
     skipReason (Fold.UnfoldableRequest reason) = T.pack (renderRefusal reason)

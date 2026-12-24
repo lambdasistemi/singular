@@ -318,13 +318,15 @@ renderRefusal = \case
   where
     showRef = T.unpack . renderOutRef
     unreadable (ref :| []) =
-        "the pending registration "
+        "the output "
             <> showRef ref
-            <> " cannot be read, so it cannot be folded"
+            <> " holds an approval of this release and cannot be read here,"
+            <> " so it cannot be folded"
     unreadable (ref :| others) =
-        "the pending registrations "
+        "the outputs "
             <> intercalate ", " (map showRef (ref : others))
-            <> " cannot be read, so they cannot be folded"
+            <> " hold an approval of this release and cannot be read here,"
+            <> " so they cannot be folded"
     showHash = show
     showHex' :: ByteString -> String
     showHex' = BC.unpack . B16.encode

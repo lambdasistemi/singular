@@ -60,6 +60,7 @@ import Singular.Application.OpenDatum.CommandRunSpec
     , Run (..)
     , capabilities
     , runAt
+    , submissionsOf
     , syntheticBlueprint
     , textAt
     , withRigOf
@@ -108,6 +109,7 @@ import Singular.State.Script
     , stateScriptHash
     )
 import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (arbitraryBoundedIntegral, forAll)
@@ -277,13 +279,60 @@ theCommands = describe "waiting from an earlier release" $ do
             textAt "reason" (runReceipt ran)
                 `shouldBe` Just
                     ( T.pack
-                        ( "there is nothing to fold: the pending registration "
+                        ( "there is nothing to fold: the output "
                             <> bookedRef booked
-                            <> " cannot be read, so it cannot be folded; "
+                            <> " holds an approval of this release and "
+                            <> "cannot be read here, so it cannot be folded; "
                             <> "a request that is not listed yet is folded "
                             <> "by naming it with --pending"
                         )
                     )
+
+    it "does not name a termination booked in another registry" $
+        withRigOf syntheticBlueprint pure $ \rig -> do
+            let succeeds dir args = do
+                    ran <- runAt rig dir (unwords (take 1 args)) args
+                    (runExit ran, runReceipt ran)
+                        `shouldSatisfy` ((== ExitSuccess) . fst)
+                    pure ran
+                field name ran =
+                    maybe
+                        (fail ("no " <> show name <> " in the receipt"))
+                        (pure . T.unpack)
+                        (textAt name (runReceipt ran))
+                on token verb flags =
+                    [verb, "--state-token", token] <> flags
+            empty <-
+                succeeds "empty" ["create"] >>= field "stateToken"
+            other <-
+                succeeds "other" ["create"] >>= field "stateToken"
+            booked <-
+                succeeds "other" $
+                    on
+                        other
+                        "insert"
+                        [ "--key"
+                        , "gamma"
+                        , "--payload"
+                        , rigDir rig </> "payload.json"
+                        ]
+            listed <- field "pending" booked
+            folded <-
+                succeeds "other" $
+                    on other "fold" ["--pending", listed]
+            holding <- case reverse (submissionsOf (runReceipt folded)) of
+                (_, tx, _, _) : _ -> pure (T.unpack tx <> "#1")
+                [] -> fail "the fold submitted nothing"
+            _ <-
+                succeeds "other" $
+                    on other "terminate" ["--holding", holding]
+            ran <-
+                runAt rig "empty" "fold" (on empty "fold" [])
+            textAt "reason" (runReceipt ran)
+                `shouldBe` Just
+                    "there is nothing to fold yet: Koios lists a new request \
+                    \up to about two minutes after it is booked, so retry then \
+                    \or name the request with --pending"
 
 -- | Give the booking's pointer a slot no ledger pointer can hold.
 spoil :: Booked -> IO ()
