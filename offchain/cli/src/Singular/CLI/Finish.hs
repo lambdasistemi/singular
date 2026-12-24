@@ -320,7 +320,7 @@ atATerminal program keys command outcome value ms whole target = do
             )
     TIO.putStrLn
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
-    forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> why)
+    forM_ (reasonOf value) $ \why -> TIO.putStrLn ("reason: " <> onItsLine why)
     when (outcome == Success) $
         mapM_ TIO.putStrLn (resultsOf keys value)
     when written $ putStrLn ("receipt: " <> path)

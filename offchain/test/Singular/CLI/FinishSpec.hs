@@ -122,6 +122,24 @@ spec = describe "the receipt of a finished command" $ do
             -- and it is in the file, whole
             BS.readFile file
                 `shouldReturn` BL.toStrict (encodePretty sample <> "\n")
+    it "at a terminal keeps a line break in a reason on the reason's line" $
+        withSystemTempDirectory "finish" $ \dir -> do
+            let file = dir </> "refused.json"
+                refusal = CommandFailure ClientRefusal "first\nsecond" []
+            (_, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        (throwIO refusal)
+                    )
+            let ls = lines shown
+            filter ("reason: " `isPrefixOf`) ls
+                `shouldSatisfy` \case
+                    [only] -> "second" `isInfixOf` only
+                    _ -> False
+            ls `shouldNotSatisfy` any ("second" `isPrefixOf`)
     it
         "at a terminal with no file asked for: the whole receipt is in a file under the state directory, and the line names it"
         $ withSystemTempDirectory "finish"

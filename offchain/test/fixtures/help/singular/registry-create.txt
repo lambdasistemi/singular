@@ -133,7 +133,7 @@ Available settings:
   config:
     trace: # or null
       <string>
-  default: what and a line per transaction sent on a terminal, else off
+  default: what and a line per key-file send on a terminal, else off
 
   Where the narration goes: stderr or file:PATH; repeat for several.
   option: --trace-to SINK

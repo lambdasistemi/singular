@@ -45,10 +45,17 @@ import Cardano.Wallet.Tools.Wallet.Receipt
     , Point (..)
     , Receipt (..)
     )
-import Control.Exception (evaluate)
+import Control.Exception
+    ( SomeAsyncException
+    , SomeException
+    , catchJust
+    , evaluate
+    , fromException
+    )
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -58,6 +65,7 @@ import Singular.CLI.Failure (failWithFields)
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.Registry.LocknessKoios (locknessKoiosBounded)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.Wait (WaitFailure)
 import Singular.Registry.Wallet (Wallet (..))
 
 {- | The witness of every transaction of the bundle, in order, signed by the
@@ -68,7 +76,9 @@ signBundle :: Wallet -> Bundle -> IO [DetachedWitness]
 signBundle = signBundleWith (const id) []
 
 {- | 'signBundle' with something done around each signature, told the
-transaction's identity, and with what a refusal's receipt carries.
+transaction's identity, and with what a refusal's receipt carries. A signature
+that raises ends the same way, saying that signing failed and nothing of what
+was raised; a cancellation, a timeout and any asynchronous exception pass.
 -}
 signBundleWith
     :: (Text -> IO DetachedWitness -> IO DetachedWitness)
@@ -78,20 +88,25 @@ signBundleWith
     -> IO [DetachedWitness]
 signBundleWith around refused wallet bundle =
     bundleWitnesses signer bundle >>= \case
-        Left refusal ->
-            failWithFields
-                ClientRefusal
-                (renderSignRefusal refusal <> "; nothing was sent")
-                refused
+        Left refusal -> stop (renderSignRefusal refusal)
         Right witnesses -> pure (map snd witnesses)
   where
+    stop why =
+        failWithFields ClientRefusal (why <> "; nothing was sent") refused
+    -- a signer's own text may carry anything: none of it is kept
+    raised :: SomeException -> Maybe ()
+    raised e
+        | isJust (fromException e :: Maybe SomeAsyncException) = Nothing
+        | isJust (fromException e :: Maybe WaitFailure) = Nothing
+        | otherwise = Just ()
     signer =
         Signer $ \(TxBodyBytes body) ->
             around (hex (hashToBytes (hashWith @Blake2b_256 id body))) $ do
                 -- forced here: a signature that raises does so before the
                 -- caller takes it as made
                 let (key, signature) = walletSignBody wallet body
-                evaluate (DetachedWitness key signature)
+                catchJust raised (evaluate (DetachedWitness key signature)) $
+                    \() -> stop "signing failed"
 
 {- | Send the signed bundle with the library's submitter, in the order of the
 bundle, each member seen on the chain before the next. The fields the write's

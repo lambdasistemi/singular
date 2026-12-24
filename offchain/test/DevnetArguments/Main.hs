@@ -559,13 +559,19 @@ heapCeilingCases devnet genesis =
     withSystemTempDirectory "devnet-heap" $ \directory ->
         withSystemTempDirectory "devnet-heap-capture" $ \capture -> do
             -- exhausting the heap takes seconds of collecting, and far longer on a busy host: this case alone waits a minute
-            let slow = runWithin 60
-            ran <- slow devnet genesis directory capture ["+RTS", "-M24m", "-RTS"]
+            ran <-
+                runWithin
+                    60
+                    devnet
+                    genesis
+                    directory
+                    capture
+                    ["+RTS", "-M24m", "-RTS"]
             -- the ceiling it carries by default is the one it was built with, not one the caller must remember to give
             built <-
                 withSystemTempDirectory "devnet-heap-info" $ \infoDirectory ->
                     withSystemTempDirectory "devnet-heap-info-capture" $ \infoCapture ->
-                        slow devnet genesis infoDirectory infoCapture ["+RTS", "--info"]
+                        run devnet genesis infoDirectory infoCapture ["+RTS", "--info"]
             let said message = ["a launcher given a 24 MB heap ceiling: " <> message]
             pure
                 ( case ranEnded ran of

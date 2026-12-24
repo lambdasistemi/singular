@@ -363,7 +363,7 @@ traceLevel =
             "How much to narrate: off, what (protocol steps) or how (also their mechanics)."
         )
             { flagDefault =
-                Just "what and a line per transaction sent on a terminal, else off"
+                Just "what and a line per key-file send on a terminal, else off"
             }
 
 traceTo :: Flag

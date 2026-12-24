@@ -26,7 +26,7 @@ journey.
 -}
 module Singular.CLI.StateCommandSpec (spec) where
 
-import Cardano.Crypto.Hash (hashToBytes)
+import Cardano.Crypto.Hash (Blake2b_256, hashToBytes, hashWith)
 import Cardano.Ledger.Api.PParams (ppMaxTxExUnitsL, ppMaxTxSizeL)
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
@@ -82,15 +82,17 @@ import Control.Concurrent
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
 import Control.Exception
-    ( IOException
+    ( AsyncException (..)
+    , IOException
     , SomeException
     , bracket
     , fromException
+    , throw
     , throwIO
     , try
     )
 import Control.Monad (forM, forM_, void, when)
-import Control.Tracer (Tracer (..))
+import Control.Tracer (Tracer (..), nullTracer)
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
     ( Key
@@ -187,6 +189,7 @@ import Singular.CLI.CommandRunSpec
     , withRigOf
     )
 import Singular.CLI.Failure (CommandFailure (..))
+import Singular.CLI.Finish (finish)
 import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Options (Leaf (..), Shape (..))
@@ -201,6 +204,7 @@ import Singular.CLI.Receipt
     ( JournalEntry (..)
     , OutcomeClass (ClientRefusal, Partial)
     , bodiesDir
+    , exitCodeOf
     , journalPath
     , readJournal
     )
@@ -1875,6 +1879,74 @@ vaultNoticeRows = describe "a run that signs from a vault" $ do
                                 any ((`T.isSuffixOf` path) . T.pack) saved
                             _ -> False
                 other -> expectationFailure ("not refused for the signing: " <> show other)
+    it
+        "ends a signing that raises with a receipt naming the saved bundle, \
+        \with nothing sent and none of the signer's words"
+        $ withStateRig
+        $ \rig -> do
+            body <- payingItself rig
+            let broken =
+                    (rigWallet rig)
+                        { walletSignBody = \_ -> error "a-word-of-the-signer"
+                        }
+                receiptPath = rigDir rig </> "receipt.json"
+            code <- finish nullTracer "probe" (Just receiptPath) $ do
+                (ended, _) <-
+                    probeRun
+                        rig
+                        "raising"
+                        (SignerVaultOpened (OpenedVault broken))
+                        [pure body]
+                either throwIO pure ended
+            code `shouldBe` exitCodeOf ClientRefusal
+            written <- BS.readFile receiptPath
+            written
+                `shouldNotSatisfy` BS.isInfixOf "a-word-of-the-signer"
+            receipt <- case Aeson.decodeStrict written of
+                Just (Aeson.Object o) -> pure o
+                _ -> fail "the receipt is not a JSON object"
+            KeyMap.lookup "reason" receipt
+                `shouldBe` Just (Aeson.String "signing failed; nothing was sent")
+            KeyMap.lookup "cause" receipt
+                `shouldBe` Just (Aeson.String "signing-refused")
+            KeyMap.lookup "submissions" receipt
+                `shouldBe` Just (Aeson.toJSON ([] :: [Aeson.Value]))
+            bundle <- case KeyMap.lookup "bundle" receipt of
+                Just (Aeson.Object o) -> pure o
+                _ -> fail "the receipt names no bundle"
+            KeyMap.lookup "budget" bundle `shouldSatisfy` isJust
+            saved <- case KeyMap.lookup "saved" bundle of
+                Just (Aeson.String path) -> BS.readFile (T.unpack path)
+                _ -> fail "the receipt names no saved bundle"
+            KeyMap.lookup "hash" bundle
+                `shouldBe` Just
+                    ( Aeson.String . TE.decodeUtf8 . B16.encode . hashToBytes $
+                        hashWith @Blake2b_256 id saved
+                    )
+            events <-
+                BS.split 10 <$> BS.readFile (rigDir rig </> "raising.events")
+            events `shouldSatisfy` elem "not signed"
+            events `shouldSatisfy` notElem "signed"
+            events `shouldSatisfy` notElem "told signed"
+            filter ("asked " `BS.isPrefixOf`) events `shouldBe` []
+    it "lets a cancellation raised while signing pass untouched" $
+        withStateRig $ \rig -> do
+            body <- payingItself rig
+            let cancelled =
+                    (rigWallet rig)
+                        { walletSignBody = \_ -> throw UserInterrupt
+                        }
+            (ended, events) <-
+                probeRun
+                    rig
+                    "cancelled"
+                    (SignerVaultOpened (OpenedVault cancelled))
+                    [pure body]
+            either fromException (const Nothing) ended
+                `shouldBe` Just UserInterrupt
+            events `shouldSatisfy` elem "not signed"
+            events `shouldSatisfy` notElem "signed"
+            filter ("asked " `BS.isPrefixOf`) events `shouldBe` []
     it "says before it sends, at a terminal with no trace option" $
         withStateRig $ \rig -> do
             (said, built) <- vaultRunAtTerminal rig []
