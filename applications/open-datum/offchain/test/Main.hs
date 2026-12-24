@@ -19,6 +19,7 @@ import Singular.Application.OpenDatum.NeutralValueSpec qualified
 import Singular.Application.OpenDatum.ParserCorpusSpec qualified
 import Singular.Application.OpenDatum.PartitionLibrarySpec qualified
 import Singular.Application.OpenDatum.PinGateSpec qualified
+import Singular.Application.OpenDatum.PointerBookingSpec qualified
 import Singular.Application.OpenDatum.RecoverySpec qualified
 import Singular.Application.OpenDatum.RefundAddressSpec qualified
 import Singular.Application.OpenDatum.RegistryAddressSpec qualified
@@ -190,6 +191,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Application.OpenDatum.RefundAddress" [Cli])
         Singular.Application.OpenDatum.RefundAddressSpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.PointerBooking" [Cli])
+        Singular.Application.OpenDatum.PointerBookingSpec.spec
     describe
         (tagged "Singular.Application.OpenDatum.Write" [Cli, Recovery])
         Singular.Application.OpenDatum.WriteSpec.spec

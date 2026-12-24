@@ -171,6 +171,7 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.ManagedStateSpec
     Singular.Application.OpenDatum.RecoverySpec
     Singular.Application.OpenDatum.RefundAddressSpec
+    Singular.Application.OpenDatum.PointerBookingSpec
     Singular.Application.OpenDatum.StateTokenSpec
     Singular.Application.OpenDatum.TraceSpec
     Singular.Application.OpenDatum.WriteSpec

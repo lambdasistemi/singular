@@ -43,6 +43,7 @@ module Singular.Application.OpenDatum.Requests.Records
 
 import Codec.Serialise (serialise)
 import Crypto.Hash (Blake2b_256 (..), hashWith)
+import Data.Bits (toIntegralSized)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as BL
@@ -59,9 +60,11 @@ import PlutusTx.IsData.Class (FromData (..), ToData (..))
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr (..))
-import Cardano.Ledger.BaseTypes (Network)
+import Cardano.Ledger.BaseTypes (CertIx (..), Network, TxIx (..))
 import Cardano.Ledger.Credential
     ( Credential (..)
+    , Ptr (..)
+    , SlotNo32 (..)
     , StakeReference (..)
     )
 import Cardano.Ledger.Hashes (ScriptHash (..))
@@ -407,7 +410,9 @@ addressData address = do
     pure d
 
 {- | The ledger address a Plutus address stands for on a network; nothing for
-a pointer address or for hashes that are not 28 bytes.
+a pointer with a number the ledger's pointer cannot hold, or for hashes that
+are not 28 bytes. A pointer address is read although no command takes one: a
+booking made by an earlier release may name it as its refund address.
 -}
 ledgerAddress :: Network -> PLC.Data -> Maybe Addr
 ledgerAddress net datum = do
@@ -422,4 +427,8 @@ ledgerAddress net datum = do
     stakeReference = \case
         Nothing -> Just StakeRefNull
         Just (PV1.StakingHash c) -> StakeRefBase <$> credential c
-        Just PV1.StakingPtr{} -> Nothing
+        Just (PV1.StakingPtr slot tx cert) ->
+            fmap StakeRefPtr $
+                (Ptr . SlotNo32 <$> toIntegralSized slot)
+                    <*> (TxIx <$> toIntegralSized tx)
+                    <*> (CertIx <$> toIntegralSized cert)
