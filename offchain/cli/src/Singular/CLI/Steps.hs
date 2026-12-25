@@ -38,6 +38,8 @@ import Data.Aeson (Value)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.List (intercalate)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -278,7 +280,9 @@ scriptSource script references =
 renderRefusal :: Refusal -> String
 renderRefusal = \case
     PayerHasNoFunding ->
-        "the wallet holds no ada-only output to pay the fee and secure the transaction"
+        "the wallet holds no ada-only output to pay the fee and secure "
+            <> "the transaction; only this address was looked at, not the "
+            <> "other addresses of the same key"
     PayerIsNotAKey ->
         "the wallet's address is not a key's: a script cannot sign"
     SeedNotAtPayer seed ->
@@ -305,6 +309,10 @@ renderRefusal = \case
             <> show failure
     NothingToFold ->
         "there is nothing to fold yet: Koios lists a new request up to about two minutes after it is booked, so retry then or name the request with --pending"
+    NothingReadable refs ->
+        "there is nothing to fold: "
+            <> unreadable refs
+            <> "; a request that is not listed yet is folded by naming it with --pending"
     DuplicateRequest ref ->
         "the pending registration " <> showRef ref <> " is named twice"
     DuplicateKey key ->
@@ -338,6 +346,16 @@ renderRefusal = \case
     WalletTooSmall short -> T.unpack (shortfallMessage short)
   where
     showRef = T.unpack . renderOutRef
+    unreadable (ref :| []) =
+        "the output "
+            <> showRef ref
+            <> " holds an approval of this release and cannot be read here,"
+            <> " so it cannot be folded"
+    unreadable (ref :| others) =
+        "the outputs "
+            <> intercalate ", " (map showRef (ref : others))
+            <> " hold an approval of this release and cannot be read here,"
+            <> " so they cannot be folded"
     showHash = show
     showHex' :: ByteString -> String
     showHex' = BC.unpack . B16.encode

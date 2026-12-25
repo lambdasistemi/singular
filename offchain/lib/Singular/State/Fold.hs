@@ -61,7 +61,7 @@ import PlutusTx.Builtins.Internal (BuiltinData (..))
 
 import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
-import Cardano.Ledger.Api.Scripts.Data (getPlutusData)
+import Cardano.Ledger.Api.Scripts.Data (Datum (..), getPlutusData)
 import Cardano.Ledger.Api.Tx (witsTxL)
 import Cardano.Ledger.Api.Tx.Out
     ( addrTxOutL
@@ -234,6 +234,10 @@ data SkipReason
     = HeldAtKeyAddress
     | DecodedForAnotherRegistry
     | NotAcceptedByApplication
+    | {- | Declined by the decode and holding no datum, as a termination
+      booking does: of which registry is not known.
+      -}
+      HoldsNoDatum
     | UnfoldableRequest Refusal
     deriving stock (Eq, Show)
 
@@ -272,7 +276,11 @@ discoverPending session application registry candidates = do
             Just $ case pendingFromOutput application registry candidates ref output of
                 Right pending -> Right pending
                 Left PendingOfAnotherRegistry{} -> Left (SkippedHolder ref DecodedForAnotherRegistry)
-                Left _ -> Left (SkippedHolder ref NotAcceptedByApplication)
+                Left _
+                    | NoDatum <- output ^. datumTxOutL ->
+                        Left (SkippedHolder ref HoldsNoDatum)
+                    | otherwise ->
+                        Left (SkippedHolder ref NotAcceptedByApplication)
 
 {- | Fold named requests, or discover them from approvals when none is named.
 The payer funds the transaction and keeps what each registration holds above
@@ -418,7 +426,11 @@ attemptFold session script application registry requests payerAddress cap = runE
                 payerAddress
     selected <-
         withExceptT
-            (\reason -> FoldFailure reason (Just (omitted, length foldable)))
+            ( \reason ->
+                FoldFailure
+                    (naming omitted reason)
+                    (Just (omitted, length foldable))
+            )
             $ if null requests
                 then
                     ExceptT
@@ -438,6 +450,21 @@ attemptFold session script application registry requests payerAddress cap = runE
             , foldLeft = requestsLeft selected
             , foldBoundary = nextCapacity selected
             }
+
+{- | An automatic fold that finds nothing while some approval sits on an
+output whose datum it cannot read names those outputs: waiting would not
+help them. An output without a datum is not named.
+-}
+naming :: [SkippedHolder] -> Refusal -> Refusal
+naming omitted = \case
+    NothingToFold
+        | Just refs <-
+            NE.nonEmpty
+                [ ref
+                | SkippedHolder ref NotAcceptedByApplication <- omitted
+                ] ->
+            NothingReadable refs
+    reason -> reason
 
 -- | Captured public state and replay, shared by all probes of one fold.
 data PublicRegistry

@@ -1106,6 +1106,7 @@
                   (pkgs.lib.getExe (stampedSingular system))
                   (pkgs.lib.getExe (stampedOpenDatum system))
                 ];
+                extra = [ "${open-datum.packages.${system}.no-pin-refusals}/bin/no-pin-refusals" ];
               };
               noPinRegistrationRefusals = noPinJourney {
                 name = "no-pin-registration-refusals";

@@ -527,6 +527,13 @@ withWrite
     -> (WriteContext -> IO Value)
     -> IO Value
 withWrite env dir command ws body = do
+    -- An external signer is judged by its address alone, before the target
+    -- directory is made or its lock taken.
+    case writeSigner ws of
+        external@SignerExternal{} ->
+            void $
+                loadSignerWallet (providerMagic (writeProvider ws)) external
+        _ -> pure ()
     holdBeforeLock
     withTargetLock dir (withSession env dir command ws body)
 

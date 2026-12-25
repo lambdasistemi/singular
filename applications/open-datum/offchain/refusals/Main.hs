@@ -57,6 +57,7 @@ case names is not built.
 module Main (main) where
 
 import BatchMeasurement qualified
+import BookAnywhere qualified
 import Codec.Serialise (deserialiseOrFail)
 import Control.Monad (forM, forM_, unless, void, when)
 import CreationCarrying qualified
@@ -269,6 +270,7 @@ main = do
     hDuplicateTo stderr stdout
     case args of
         ("evaluate-batch" : flags) -> BatchMeasurement.run out flags
+        ("book" : flags) -> BookAnywhere.run out flags
         ["batch-release", path] -> do
             blueprint <- loadBlueprint path >>= either die pure
             state <- either die pure (stateScriptFromBlueprint blueprint)

@@ -21,7 +21,7 @@ import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
 import Singular.CLI.RelaySpec qualified (spec)
 import Singular.CLI.ResumeSpec qualified (spec)
-import Singular.CLI.SignerNetworkSpec qualified (spec)
+import Singular.CLI.SignerAddressSpec qualified (spec)
 import Singular.CLI.SourcesSpec qualified (spec)
 import Singular.CLI.StateCommandSpec qualified (spec)
 import Singular.CLI.StopSpec qualified (spec)
@@ -244,8 +244,8 @@ main = hspec $ do
         (tagged "Singular.CLI.PrintedPayload" [Cli])
         Singular.CLI.PrintedPayloadSpec.spec
     describe
-        (tagged "Singular.CLI.SignerNetwork" [Cli, Wallet])
-        Singular.CLI.SignerNetworkSpec.spec
+        (tagged "Singular.CLI.SignerAddress" [Cli, Wallet])
+        Singular.CLI.SignerAddressSpec.spec
     describe
         (tagged "Singular.Registry.Redirect" [Cli])
         Singular.Registry.RedirectSpec.spec

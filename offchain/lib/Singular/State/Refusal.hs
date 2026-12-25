@@ -24,6 +24,7 @@ module Singular.State.Refusal
 
 import Data.Aeson (Value, toJSON)
 import Data.ByteString (ByteString)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -197,6 +198,10 @@ data Refusal
       TrieRefused TrieFailure
     | -- | There is nothing to fold.
       NothingToFold
+    | {- | There is nothing to fold, and these outputs hold an approval with a
+      datum that cannot be read.
+      -}
+      NothingReadable (NonEmpty TxIn)
     | -- | The same pending registration is named twice.
       DuplicateRequest TxIn
     | -- | Two pending registrations name the same key.

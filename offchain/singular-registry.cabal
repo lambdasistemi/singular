@@ -430,7 +430,7 @@ test-suite cage-tests
     Singular.CLI.RelaySpec
     Singular.CLI.ResumeSpec
     Singular.Registry.RedirectSpec
-    Singular.CLI.SignerNetworkSpec
+    Singular.CLI.SignerAddressSpec
     Singular.CLI.FailureSentenceSpec
     Singular.CLI.FinishSpec
     Singular.CLI.FlagGroupSpec

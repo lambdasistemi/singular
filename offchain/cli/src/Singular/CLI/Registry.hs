@@ -24,7 +24,6 @@ module Singular.CLI.Registry
     , hexT
     , keyFields
     , payloadFields
-    , parseEnterpriseAddress
 
       -- * Files
     , pendingPath
@@ -58,7 +57,7 @@ import Lens.Micro ((&), (.~), (^.))
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 
-import Cardano.Ledger.Address (Addr (..), decodeAddrEither)
+import Cardano.Ledger.Address (Addr)
 import Cardano.Ledger.Api.Tx.Out
     ( TxOut
     , addrTxOutL
@@ -67,14 +66,8 @@ import Cardano.Ledger.Api.Tx.Out
     )
 import Cardano.Ledger.BaseTypes (Network (..))
 import Cardano.Ledger.Core (PParams, Script)
-import Cardano.Ledger.Credential
-    ( Credential (..)
-    , StakeReference (..)
-    )
 import Cardano.Ledger.Mary.Value (MaryValue (..))
 import Cardano.Ledger.TxIn (TxIn)
-import Codec.Binary.Bech32 qualified as Bech32
-import Control.Monad (when)
 import PlutusCore.Data qualified as PLC
 
 import Singular.Registry.Address
@@ -382,39 +375,6 @@ refuseExisting dir = do
                 , dir </> "journal.jsonl"
                 ]
     pure (if present then Left (RegistryExists dir) else Right ())
-
-{- | A caller's enterprise address from its bech32 text: a payment key hash
-and no stake part, for the network the magic names. The address is public;
-nothing in it can sign.
--}
-parseEnterpriseAddress :: Word32 -> String -> Either String Addr
-parseEnterpriseAddress magic text = do
-    (hrp, dat) <-
-        either
-            (\e -> Left ("--wallet-address is not bech32: " <> show e))
-            Right
-            (Bech32.decodeLenient (T.pack text))
-    let expected = if magic == 764_824_073 then "addr" else "addr_test"
-    when (Bech32.humanReadablePartToText hrp /= expected) $
-        Left
-            ( "--wallet-address is for another network: expected "
-                <> T.unpack expected
-                <> ", found "
-                <> T.unpack (Bech32.humanReadablePartToText hrp)
-            )
-    raw <-
-        maybe
-            (Left "--wallet-address carries no address bytes")
-            Right
-            (Bech32.dataPartToBytes dat)
-    addr <- decodeAddrEither raw
-    case addr of
-        Addr net (KeyHashObj _) StakeRefNull
-            | net == (if magic == 764_824_073 then Mainnet else Testnet) ->
-                Right addr
-        _ ->
-            Left
-                "--wallet-address must be an enterprise address: a payment key hash and no stake part"
 
 {- | Whether the wallet funds every reference publication a create makes,
 with the boot between them, as the real transactions spend it. Each

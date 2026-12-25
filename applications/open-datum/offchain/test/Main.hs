@@ -3,6 +3,7 @@ module Main (main) where
 import Singular.Application.OpenDatum.ReaderSpec qualified (spec)
 
 import Singular.Application.OpenDatum.ActorDirectorySpec qualified
+import Singular.Application.OpenDatum.AddressPursesSpec qualified
 import Singular.Application.OpenDatum.ApplicationSpec qualified
 import Singular.Application.OpenDatum.BuildSpec qualified
 import Singular.Application.OpenDatum.BuildersSpec qualified
@@ -19,8 +20,9 @@ import Singular.Application.OpenDatum.NeutralValueSpec qualified
 import Singular.Application.OpenDatum.ParserCorpusSpec qualified
 import Singular.Application.OpenDatum.PartitionLibrarySpec qualified
 import Singular.Application.OpenDatum.PinGateSpec qualified
+import Singular.Application.OpenDatum.PointerBookingSpec qualified
 import Singular.Application.OpenDatum.RecoverySpec qualified
-import Singular.Application.OpenDatum.RefundNetworkSpec qualified
+import Singular.Application.OpenDatum.RefundAddressSpec qualified
 import Singular.Application.OpenDatum.RegistryAddressSpec qualified
 import Singular.Application.OpenDatum.RegistryStateTokenSpec qualified
 import Singular.Application.OpenDatum.RequestBookingSpec qualified
@@ -188,8 +190,14 @@ main = hspec $ do
         (tagged "Singular.Application.OpenDatum.Recovery" [Cli, Recovery])
         Singular.Application.OpenDatum.RecoverySpec.spec
     describe
-        (tagged "Singular.Application.OpenDatum.RefundNetwork" [Cli])
-        Singular.Application.OpenDatum.RefundNetworkSpec.spec
+        (tagged "Singular.Application.OpenDatum.RefundAddress" [Cli])
+        Singular.Application.OpenDatum.RefundAddressSpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.PointerBooking" [Cli])
+        Singular.Application.OpenDatum.PointerBookingSpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.AddressPurses" [Cli])
+        Singular.Application.OpenDatum.AddressPursesSpec.spec
     describe
         (tagged "Singular.Application.OpenDatum.Write" [Cli, Recovery])
         Singular.Application.OpenDatum.WriteSpec.spec

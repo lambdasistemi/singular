@@ -5,11 +5,13 @@
 # network, and the chain is read afterwards by a program that takes nothing
 # from any command.
 #
-# usage: no_pin_registration_journey.sh SINGULAR OPEN_DATUM DEVNET BLUEPRINT CHAIN_VIEW WORKDIR
+# usage: no_pin_registration_journey.sh SINGULAR OPEN_DATUM DEVNET BLUEPRINT CHAIN_VIEW [HARNESS] WORKDIR
 #
 # SINGULAR, OPEN_DATUM and DEVNET are executables, BLUEPRINT is the release's
 # compiled validators (plutus.json), CHAIN_VIEW is tools/no_pin_chain_view.py
-# and WORKDIR is the directory the receipts are kept in. The node and its
+# HARNESS is the no-pin-refusals program, whose `book` makes the bookings with a
+# pointer refund address that the commands refuse to make; without it those
+# bookings are not run. WORKDIR is the directory the receipts are kept in. The node and its
 # record of the chain live under ${TMPDIR:-/tmp}, which must be short enough
 # for a unix socket path, and are removed on exit.
 #
@@ -39,6 +41,11 @@
 #                 folds the public request and receives its whole value after
 #                 its fee; booking the registration of that terminated key is
 #                 refused before anything is signed
+#   stake part    a booking staged for an address with a stake part is signed
+#                 elsewhere and submitted, funded from that address; its reclaim
+#                 and another's cleanup pay the whole address
+#   pointer       bookings with a pointer refund address are reclaimed and
+#                 cleaned up, paying the whole pointer address
 #   controls      each assertion above, handed altered input, fails
 #
 # Every verdict is computed from the chain's own record or from files; none is
@@ -49,8 +56,8 @@
 # shellcheck disable=SC2016 # single-quoted jq programs name jq variables, never shell ones
 set -euo pipefail
 
-[ "$#" -eq 6 ] || {
-  echo "usage: $0 SINGULAR OPEN_DATUM DEVNET BLUEPRINT CHAIN_VIEW WORKDIR" >&2
+[ "$#" -eq 6 ] || [ "$#" -eq 7 ] || {
+  echo "usage: $0 SINGULAR OPEN_DATUM DEVNET BLUEPRINT CHAIN_VIEW [HARNESS] WORKDIR" >&2
   exit 2
 }
 singular="$1"
@@ -58,7 +65,72 @@ open_datum="$2"
 devnet="$3"
 blueprint_source="$4"
 chain_view="$5"
-work="$6"
+harness=""
+if [ "$#" -eq 7 ]; then
+  harness="$6"
+  work="$7"
+else
+  work="$6"
+fi
+# The bech32 text of a test-network address made from a key: "staked" adds a
+# stake key to an enterprise address, "pointer" a pointer to a key hash.
+address_variant() { # staked|restaked ENTERPRISE-ADDRESS | pointer KEY-HASH-HEX
+  python3 -I - "$1" "$2" <<'PY'
+import sys
+
+SYMBOLS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+HRP = "addr_test"
+
+
+def checksum(values):
+    total = 1
+    for value in values:
+        top = total >> 25
+        total = (total & 0x1FFFFFF) << 5 ^ value
+        for bit, generator in enumerate(
+            (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+        ):
+            total ^= generator if top >> bit & 1 else 0
+    return total
+
+
+def regroup(data, width, wanted, pad):
+    held, bits, out = 0, 0, []
+    for value in data:
+        held = (held << width | value) & 0xFFFFFF
+        bits += width
+        while bits >= wanted:
+            bits -= wanted
+            out.append(held >> bits & (1 << wanted) - 1)
+    if pad and bits:
+        out.append(held << (wanted - bits) & (1 << wanted) - 1)
+    return out
+
+
+def natural(number):
+    groups = [number & 127]
+    while number >> 7:
+        number >>= 7
+        groups.insert(0, number & 127 | 128)
+    return bytes(groups)
+
+
+kind, given = sys.argv[1], sys.argv[2]
+stakes = {"staked": b"\x33", "restaked": b"\x44"}
+if kind in stakes:
+    data = [SYMBOLS.index(c) for c in given.rpartition("1")[2][:-6]]
+    payment = bytes(regroup(data, 5, 8, False))[1:29]
+    payload = b"\x00" + payment + stakes[kind] * 28
+else:
+    pointer = natural(2498243) + natural(27) + natural(3)
+    payload = b"\x40" + bytes.fromhex(given) + pointer
+values = regroup(payload, 8, 5, True)
+prefix = [ord(c) >> 5 for c in HRP] + [0] + [ord(c) & 31 for c in HRP]
+total = checksum(prefix + values + [0] * 6) ^ 1
+values += [total >> 5 * (5 - i) & 31 for i in range(6)]
+print(HRP + "1" + "".join(SYMBOLS[v] for v in values))
+PY
+}
 rig_name=journey
 # The bundle signer keeps its key in a vault. Fund only the public address the
 # packaged wallet command prints; no key is exported for the devnet harness.
@@ -71,6 +143,9 @@ prepare_extra_funding() {
     "$singular" wallet create --out "$work/actors/alice/cwd/bundle.vault" \
     --network-magic 42 --passphrase-fd 3 3<<<'journey bundle signer')"
   fund+=(--fund-address "$bundle_address:3:2000000000")
+  # the same payment key with a stake key: funds of its own
+  staked="$(address_variant staked "$bundle_address")"
+  fund+=(--fund-address "$staked:2:2000000000")
 }
 # shellcheck source=tools/no_pin_rig.sh
 # shellcheck disable=SC1091 # resolved from this script's own directory at runtime
@@ -358,6 +433,80 @@ read_command read-neutral-measured "$singular" registry inspect --registry "$reg
 check "a known live key is read with one output operation beside another registry's holdings; further operations, repeated reads and foreign holdings fail" \
   reading_evidence measurement
 
+# ------------------------------------------------------------------
+# Refunds to an address with a stake part, and to a pointer address
+# ------------------------------------------------------------------
+leg="booking for a stake part"
+# A write staged for the staked address, signed elsewhere and submitted, run
+# in Alice's directories with no key in the command that builds it.
+staged_write() { # NAME COMMAND ARGS...
+  local name="$1" command="$2"
+  shift 2
+  (
+    cd "$work/actors/alice/cwd"
+    build_status=0
+    env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
+      "$timeout_bin" 900 "$open_datum" "$command" --blueprint plutus.json \
+      --state-token "$token" "$@" --wallet-address "$staked" --bundle "$name.bundle" "${node[@]}" \
+      >"$receipts/$name-build.json" 2>"$receipts/$name-build.err" || build_status=$?
+    [ "$build_status" = 19 ]
+    env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
+      "$timeout_bin" 900 "$singular" wallet sign "$name.bundle" --signing-key-vault bundle.vault \
+      --out "$name-witnesses" --passphrase-fd 3 3<<<'journey bundle signer' \
+      >"$receipts/$name-sign.out" 2>"$receipts/$name-sign.err"
+    env -i HOME="$work/actors/alice/home" PATH=/nonexistent LC_ALL=C.UTF-8 \
+      "$timeout_bin" 900 "$singular" wallet submit "$name.bundle" --witnesses "$name-witnesses" "${node[@]}" \
+      >"$receipts/$name-submit.json" 2>"$receipts/$name-submit.err"
+  )
+}
+staged_tx() { jq -er '.transactions[0].identity' "$work/actors/alice/cwd/$1.bundle"; }
+# Every input the transaction spends is at this address.
+spends_only_from() { jq -e --arg a "$2" '(.inputs | length) > 0 and all(.inputs[]; .address == $a)' "$1"; }
+# The booking output aside, every output is at this address, and there is one.
+returns_change_to() { # TX ADDRESS BOOKING-OUTPUT
+  jq -e --arg a "$2" --arg r "$3" '([.outputs[] | select(.ref == $r)] | length) == 1
+    and ([.outputs[] | select(.ref != $r)] | length > 0 and all(.[]; .address == $a))' "$1"
+}
+# A directory of this wallet name holds the journal line of the transaction.
+journalled_under() { [ -n "$(find "$work/actors/alice/home" -type f -path "*/wallets/$1/journal.jsonl" -exec grep -l -- "$2" {} +)" ]; }
+
+staged_write staked-book insert --key journey-staked --payload payload.json \
+  --deposit "$deposit" --tip "$tip"
+staked_book_tx="$(staged_tx staked-book)"
+view_tx staked-book "$staked_book_tx"
+staked_pending="$(jq -er '.expected.pending' "$receipts/staked-book-build.json")"
+check "a write staged for an address with a stake part spends only that address's outputs" \
+  spends_only_from "$chain_dir/staked-book.tx.json" "$staked"
+control "another address of the same key did not fund it" \
+  spends_only_from "$chain_dir/staked-book.tx.json" "$bundle_address"
+check "all its change returns to the whole address" \
+  returns_change_to "$chain_dir/staked-book.tx.json" "$staked" "$staked_pending"
+# The same transaction with part of the change at another stake part.
+jq --arg a "$(address_variant restaked "$bundle_address")" --arg r "$staked_pending" \
+  '.outputs += [([.outputs[] | select(.ref != $r)][0]) | .ref = "altered#0" | .address = $a]' \
+  "$chain_dir/staked-book.tx.json" >"$scratch/staked-book-split.tx.json"
+control "change split with another stake part of the same key is not at the whole address" \
+  returns_change_to "$scratch/staked-book-split.tx.json" "$staked" "$staked_pending"
+bundle_key="$(jq -r '.signers[0]' "$chain_dir/staked-book.tx.json")"
+check "it is journalled in the payment key's directory" journalled_under "$bundle_key" "$staked_book_tx"
+control "another wallet's directory does not hold it" journalled_under "$controller" "$staked_book_tx"
+
+as alice book-staked-cleanup "$open_datum" insert --blueprint plutus.json \
+  --state-token "$token" --key journey-staked-2 --payload payload.json \
+  --deposit "$deposit" --tip "$tip" --refund-address "$staked"
+staked_cleanup_pending="$(field book-staked-cleanup .pending)"
+
+if [ -n "$harness" ]; then
+  pointer_address="$(address_variant pointer "$controller")"
+  for kind in reclaim cleanup; do
+    as alice "book-pointer-$kind" "$harness" book --blueprint plutus.json \
+      --state-token "$token" --key "journey-pointer-$kind" --refund-address "$pointer_address" \
+      --deposit "$deposit" --tip "$tip"
+  done
+else
+  say "pointer refund addresses: not run, no harness program was given to make the bookings"
+fi
+
 # The live holding continues through the controller's two commands. The
 # independent observer below follows input references, not command receipts.
 leg="update and termination"
@@ -422,6 +571,38 @@ check "the reclaim is signed by the controller alone" signed_by_only "$chain_dir
 check "the reclaim burns the approval" mints "$chain_dir/reclaim.tx.json" "${reclaim_approval%%.*}" "${reclaim_approval##*.}" -1
 
 # ------------------------------------------------------------------
+# The same reclaim where the refund address has a stake part or a pointer
+# ------------------------------------------------------------------
+leg="reclaim to a stake part"
+# What a pending registration held, read from the transaction that made it: its
+# minimum ada where that is more than the deposit and the tip.
+held_by() { jq -er --argjson ix "${2##*#}" '.outputs[$ix].lovelace' "$1"; }
+staked_held="$(held_by "$chain_dir/staked-book.tx.json" "$staked_pending")"
+wait_until_ms "$(field book-staked-cleanup .processDeadline)"
+# The owner of the refund address signs elsewhere: the next write of the
+# wallet whose bundle went before.
+staged_write staked-reclaim reclaim --pending "$staked_pending"
+view_tx staked-reclaim "$(staged_tx staked-reclaim)"
+check "the reclaim pays everything to the whole address, stake part included" \
+  paid_to "$chain_dir/staked-reclaim.tx.json" "$staked" "$staked_held"
+control "the address without the stake part is not paid" \
+  paid_to "$chain_dir/staked-reclaim.tx.json" "$bundle_address" "$staked_held"
+if [ -n "$harness" ]; then
+  leg="reclaim to a pointer address"
+  wait_until_ms "$(field book-pointer-reclaim .processDeadline)"
+  as alice pointer-reclaim "$open_datum" reclaim --blueprint plutus.json \
+    --state-token "$token" --pending "$(field book-pointer-reclaim .pending)"
+  view_tx pointer-reclaim "$(tx_of pointer-reclaim reclaim)"
+  pointer_pending="$(field book-pointer-reclaim .pending)"
+  view_tx pointer-book "${pointer_pending%#*}"
+  pointer_held="$(held_by "$chain_dir/pointer-book.tx.json" "$pointer_pending")"
+  check "the reclaim of a booking with a pointer refund address pays everything to the whole pointer address" \
+    paid_to "$chain_dir/pointer-reclaim.tx.json" "$pointer_address" "$pointer_held"
+  control "less than everything is not what the pointer address got" \
+    paid_to "$chain_dir/pointer-reclaim.tx.json" "$pointer_address" "$((pointer_held - 1))"
+fi
+
+# ------------------------------------------------------------------
 # 5. Dave cleans up the third after its window
 # ------------------------------------------------------------------
 leg="cleanup"
@@ -441,6 +622,27 @@ check "no unspent output carries the reclaimed or the cleaned-up approval" \
   both_gone "$chain_dir/after-cleanup.unspent.json" "${reclaim_approval%%.*}" "${reclaim_approval##*.}" "${cleanup_approval%%.*}" "${cleanup_approval##*.}"
 control "an unspent approval would be seen: the state token is unspent once" \
   both_gone "$chain_dir/after-cleanup.unspent.json" "$state_policy" "$state_name" "${cleanup_approval%%.*}" "${cleanup_approval##*.}"
+
+leg="cleanup to a stake part"
+wait_until_ms "$(field book-staked-cleanup .reclaimEnd)"
+as dave staked-cleanup "$open_datum" cleanup --blueprint plutus.json \
+  --state-token "$token" --pending "$staked_cleanup_pending"
+view_tx staked-cleanup "$(tx_of staked-cleanup cleanup)"
+check "another wallet's cleanup pays the deposit to the whole address, stake part included" \
+  paid_to "$chain_dir/staked-cleanup.tx.json" "$staked" "$deposit"
+control "the deposit did not go to the address without the stake part" \
+  paid_to "$chain_dir/staked-cleanup.tx.json" "$bundle_address" "$deposit"
+if [ -n "$harness" ]; then
+  leg="cleanup to a pointer address"
+  wait_until_ms "$(field book-pointer-cleanup .reclaimEnd)"
+  as dave pointer-cleanup "$open_datum" cleanup --blueprint plutus.json \
+    --state-token "$token" --pending "$(field book-pointer-cleanup .pending)"
+  view_tx pointer-cleanup "$(tx_of pointer-cleanup cleanup)"
+  check "the cleanup of a booking with a pointer refund address pays the deposit to the whole pointer address" \
+    paid_to "$chain_dir/pointer-cleanup.tx.json" "$pointer_address" "$deposit"
+  control "the whole request is not what the pointer address got" \
+    paid_to "$chain_dir/pointer-cleanup.tx.json" "$pointer_address" "$((deposit + tip))"
+fi
 
 # ------------------------------------------------------------------
 # 6. A later registry of the application
