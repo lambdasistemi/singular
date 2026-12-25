@@ -1,5 +1,55 @@
 # Changelog
 
+## [5.0.0](https://github.com/lambdasistemi/singular/compare/v4.0.0...v5.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** Trace.TxSubmitted has a new last field, submitFee :: Maybe Integer, in lovelace, Nothing when it is not known. It is strict, so a record without it does not compile, and a match by position takes one more argument. Session.StagedRun has a new field, srTakesSeed :: IORef Bool; give each run a fresh one holding False.
+* **cli:** Trace's how-events have a new constructor, Costed Text Value, written as run-cost. A case that lists every constructor has to add it, and a reader of traces that refuses unknown events has to know it.
+* **cli:** Singular.CLI.Failure.Env has a new field, envSigningNotice. A program that builds Env itself has to set it; `\_ -> pure ()` says nothing.
+
+### Features
+
+* **cli:** compute what a run's transactions take out of the payer's wallet ([446f6ab](https://github.com/lambdasistemi/singular/commit/446f6abecf7ae537bfeea2de7514b85c4d252435))
+* **cli:** reckon what a run costs before it is sent ([04b6ffd](https://github.com/lambdasistemi/singular/commit/04b6ffd8a8dd77c8b7575d41e065d06d649a6ed0))
+* **cli:** say what a run costs before anything is signed ([321c44a](https://github.com/lambdasistemi/singular/commit/321c44acee9eb24dfb390bbe69f9918e867868ce))
+* **cli:** say what a stopped vault run leaves, and the fee of each sent transaction ([c56bb8f](https://github.com/lambdasistemi/singular/commit/c56bb8f0794b3ba7500e4824ec6ee61278c92dcb))
+* **cli:** trace each signature of a vault run, and name the bundle when signing is refused ([45e5abb](https://github.com/lambdasistemi/singular/commit/45e5abb6a250f7c26426e00f0853a55fd886295d))
+
+
+### Fixes
+
+* **cli:** accept an ordinary wallet address with a stake part ([1a9d514](https://github.com/lambdasistemi/singular/commit/1a9d51450d24deaafb69e271832c64b12cdc6f72))
+* **cli:** compile the session module without full laziness ([07ac066](https://github.com/lambdasistemi/singular/commit/07ac0663bc644425da7cf09c8e76b0db58c6cdbc))
+* **cli:** do not call another registry's booking unreadable ([8a23f94](https://github.com/lambdasistemi/singular/commit/8a23f9455a2bf5ef853753a584bbef78a922e14b))
+* **cli:** keep a path and a reason whole at the terminal ([4f5986c](https://github.com/lambdasistemi/singular/commit/4f5986c0f65724a329734261a7e34f0a87577766))
+* **cli:** name a waiting bundle's address only for the journalled bytes ([771f4e8](https://github.com/lambdasistemi/singular/commit/771f4e8f0cb8dd2ef0a0246763c49002d6c67b2f))
+* **cli:** name the bookings an automatic fold cannot read ([4754014](https://github.com/lambdasistemi/singular/commit/47540140ebd5a6ce0a8ef3538815e2a0e3f669f9))
+* **cli:** name the saved bundle when signing raises ([5f762bb](https://github.com/lambdasistemi/singular/commit/5f762bbe84d919fa2a7c2673e5d48755b85dc7e7))
+* **cli:** say the cost truthfully and keep what a refusal knows ([261737c](https://github.com/lambdasistemi/singular/commit/261737cc40580473b832465bc3d49b7a7c6fad41))
+* **cli:** say the signing notice only where the sent lines are said ([09da7b5](https://github.com/lambdasistemi/singular/commit/09da7b5e246fdac4b35dce952791a9b7aa5068d6))
+* **cli:** say what an empty address does not show, and whose bundle waits ([33ad9f9](https://github.com/lambdasistemi/singular/commit/33ad9f92b3b9afc5b4a5d57f8d00e3095140ca33))
+* **cli:** say which address a wallet with nothing to spend was judged by ([e2f6686](https://github.com/lambdasistemi/singular/commit/e2f668615f475db9d42b0204a8252c204b01a135))
+* **cli:** take the address an ordinary wallet shows, refuse a pointer refund address ([8ec760d](https://github.com/lambdasistemi/singular/commit/8ec760d78871bfed2f593b37961f3d03b53702a7))
+* **cli:** word a built transaction's effects as what should be once on the chain ([a53ac59](https://github.com/lambdasistemi/singular/commit/a53ac59d1e4eae898363d6564ce45bb55c974dc3))
+* **open-datum:** judge an external signer before the target lock ([81bf3e0](https://github.com/lambdasistemi/singular/commit/81bf3e0226489ba3ec298b46e2f8435cac926aa0))
+* **open-datum:** refuse a pointer address for a refund and a signer ([ca3697f](https://github.com/lambdasistemi/singular/commit/ca3697fee304c9227c1ad8c7e02b206dcc1545f6))
+* **open-datum:** take back a booking with a pointer refund address ([ef14df2](https://github.com/lambdasistemi/singular/commit/ef14df24709dd269314796c43311366ae1a8dc8e))
+* readable lists and refusals at the terminal, and a short wallet told with its figures ([32e0285](https://github.com/lambdasistemi/singular/commit/32e0285f22ac77ce58af159c59eb6258360b6ba7))
+* say that an unfollowed redirect was one ([a80ce05](https://github.com/lambdasistemi/singular/commit/a80ce05afeff3d266ca66b7ede09b51f3ee8dc65))
+
+
+### Documentation
+
+* choose the amount when emptying a pointer address ([cea95bb](https://github.com/lambdasistemi/singular/commit/cea95bb099ab06c9a9713f43f8593adf1a89a8e5))
+* say which addresses the commands take ([94a1c89](https://github.com/lambdasistemi/singular/commit/94a1c89bd675b91e9a244fca70c27acd2d9c07b7))
+
+
+### Automation
+
+* give the batch limits job sixty minutes ([ff1e036](https://github.com/lambdasistemi/singular/commit/ff1e036262bdf84dbbf31e44d6def6fde2edc0e4))
+
 ## [4.0.0](https://github.com/lambdasistemi/singular/compare/v3.2.0...v4.0.0) (2026-12-23)
 
 **What changes for you**
