@@ -38,6 +38,7 @@ import Data.Aeson (Value)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word16)
@@ -54,6 +55,7 @@ import Singular.CLI.Command (WriteSettings (..))
 import Singular.CLI.ManagedState (resolveSignerDir)
 import Singular.CLI.Promise
     ( Promise
+    , describeAwaited
     , describePromise
     , promiseKept
     , renderPromise
@@ -215,7 +217,10 @@ observeOutput wc step confirmed index promise = do
             (\view -> readOutputs view (AtTxIn ref))
     case found of
         Right [(_, out)] | promiseKept promise out -> do
-            journalObserved wc step confirmed (describePromise promise)
+            let describe
+                    | isJust (wcStaged wc) = describeAwaited
+                    | otherwise = describePromise
+            journalObserved wc step confirmed (describe promise)
             pure (ref, out)
         _ ->
             failWith Partial $ case wcStaged wc of

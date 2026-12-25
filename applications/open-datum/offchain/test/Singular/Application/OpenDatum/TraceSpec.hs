@@ -24,6 +24,7 @@ import Data.Aeson qualified as Aeson
     ( Object
     , Value (Object)
     , decodeStrict
+    , toJSON
     )
 import Data.Aeson.Key qualified as Key (toText)
 import Data.Aeson.KeyMap qualified as KeyMap (keys)
@@ -468,6 +469,7 @@ foldStory =
                     (TipSlot 135_588_101)
                     401.0
                     Accepted
+                    (Just 889_465)
                 )
             )
         )
@@ -662,6 +664,7 @@ genHow =
         , Backend <$> genBackend
         , Tx <$> genTx
         , Staged <$> genText <*> genHex
+        , Costed <$> genText <*> (Aeson.toJSON <$> chooseInteger (0, 1_000_000))
         ]
 
 genQuery :: Gen Query
@@ -738,6 +741,7 @@ genTx =
                 , pure WrongNetwork
                 , SubmitThrew <$> genClass
                 ]
+            <*> genMaybe (chooseInteger (0, 9_000_000))
         , TxConfirmed
             <$> genText
             <*> genHex
@@ -1365,6 +1369,10 @@ lineKinds =
     , line (Staged "fold" tx) ["phase", "step", "ts", "tx"]
     , (how' (Tx (TxObserved "fold" tx 1.5)), Nothing)
     , (how' (Fetched (Fetch ["state"] "Chain" 1.5 Done)), Nothing)
+    ,
+        ( how' (Costed "cost of 1 transaction" (Aeson.toJSON (1 :: Int)))
+        , Nothing
+        )
     ]
   where
     how' = Trace [] . How
@@ -1402,7 +1410,8 @@ lineKinds =
         , "validity_lower"
         , "validity_upper"
         ]
-    submitted tip = TxSubmitted "fold" tx (Just 1) (Just 9) tip 1.5
+    submitted tip verdict =
+        TxSubmitted "fold" tx (Just 1) (Just 9) tip 1.5 verdict (Just 170_000)
     confirming = ["duration_ms", "outcome", "phase", "step", "ts", "tx"]
 
 phaseLogKeys :: Spec

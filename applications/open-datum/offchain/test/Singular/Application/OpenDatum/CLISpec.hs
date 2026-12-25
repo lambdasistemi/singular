@@ -73,6 +73,7 @@ spec = do
                 let provider _ =
                         Env
                             { envTracer = nullTracer
+                            , envSigningNotice = \_ -> pure ()
                             , envSource = "fixture"
                             , envReaderReads = \_ _ -> ioError (userError "provider disconnected")
                             , envReads = \_ _ -> fail "inspect opened builder startup"

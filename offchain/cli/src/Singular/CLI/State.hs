@@ -72,6 +72,7 @@ import Singular.CLI.Session
     , failWith
     , failWithFields
     , readStep
+    , stageSeedChoice
     )
 import Singular.CLI.Steps
     ( creationToken
@@ -207,6 +208,8 @@ runStateCreate command env host a = do
         command
         ws
         $ \wc reconciled -> do
+            -- a stop may say this create can be run again with --seed
+            stageSeedChoice wc
             let payer = wcCaller wc
             (found, published, discovery) <-
                 publishScripts wc payer (maybeToList (stateCreateSeed a)) scripts

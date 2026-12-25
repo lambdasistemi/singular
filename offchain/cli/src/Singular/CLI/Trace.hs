@@ -57,9 +57,12 @@ module Singular.CLI.Trace
 
       -- * Renderers
     , renderText
+    , sentLines
+    , tellPerson
     , renderJsonLine
     , decodeJsonLine
     , renderPhaseLog
+    , onItsLine
 
       -- * Sinks
     , fanOut
@@ -70,13 +73,14 @@ module Singular.CLI.Trace
 
 import Control.Applicative ((<|>))
 import Control.Exception
-    ( SomeAsyncException
+    ( IOException
+    , SomeAsyncException
     , SomeException
     , catch
     , fromException
     , throwIO
     )
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 import Control.Tracer
     ( Tracer (..)
     , condTracing
@@ -93,7 +97,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Lazy qualified as BL
-import Data.Char (isPrint)
+import Data.Char (isControl, isPrint, ord)
 import Data.Data (Data)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
@@ -106,6 +110,7 @@ import Data.Word (Word64)
 import System.IO (Handle, hFlush)
 import Text.Printf (printf)
 
+import Singular.CLI.Budget (adaText)
 import Singular.Registry.Trace
     ( BackendEvent (..)
     , BodyBuild (..)
@@ -243,6 +248,10 @@ data How
       bundle; it is never signed, sent, confirmed or observed in that run
       -}
       Staged Text Text
+    | {- | The cost of a run that builds everything before it sends, said before
+      anything is signed: one line, and the facts its receipt carries
+      -}
+      Costed Text Value
     deriving stock (Eq, Show, Data)
 
 -- | A read step a command opens and closes around its queries.
@@ -302,6 +311,8 @@ data TxEvent
         , submitTip :: TipAt
         , submitElapsed :: Double
         , submitVerdict :: SubmitVerdict
+        , submitFee :: Maybe Integer
+        -- ^ the fee the transaction pays, in lovelace
         }
     | TxConfirmed Text Text Double ConfirmVerdict
     | -- | Step, transaction id, and the milliseconds from its confirmation to its readback
@@ -580,6 +591,7 @@ howLine = \case
         _ -> Nothing
     Backend _ -> Nothing
     Staged step tx -> Just ("stage " <> step <> " " <> short tx, Nothing)
+    Costed said _ -> Just (onItsLine said, Nothing)
     Tx t -> case t of
         TxBuilt step ms end -> timed ("build " <> step <> endText end) ms
         TxSigned _ tx fee ms end ->
@@ -852,6 +864,7 @@ howJson = \case
         BackendViewOpened o -> named "backend-view-opened" (openingJson o)
         BackendViewReleased o -> named "backend-view-released" (releaseJson o)
     Staged step tx -> named "tx-staged" ["step" .= step, "tx" .= tx]
+    Costed said cost -> named "run-cost" ["said" .= said, "cost" .= cost]
     Tx t -> case t of
         TxBuilt step ms end ->
             named "tx-built" (["step" .= step, "elapsedMs" .= ms] <> endJson end)
@@ -871,6 +884,7 @@ howJson = \case
                 , "elapsedMs" .= submitElapsed
                 ]
                     <> plannedSlot submitTip
+                    <> ["fee" .= fee | Just fee <- [submitFee]]
                     <> case submitVerdict of
                         Accepted -> verdict "accepted"
                         LedgerRefusedIt -> verdict "ledger-refused"
@@ -1079,6 +1093,7 @@ howParser name o = case name of
     "backend-view-opened" -> Backend . BackendViewOpened <$> openingParser
     "backend-view-released" -> Backend . BackendViewReleased <$> releaseParser
     "tx-staged" -> Staged <$> o .: "step" <*> o .: "tx"
+    "run-cost" -> Costed <$> o .: "said" <*> o .: "cost"
     "tx-built" ->
         fmap Tx $ TxBuilt <$> o .: "step" <*> o .: "elapsedMs" <*> endParser
     "tx-signed" ->
@@ -1112,6 +1127,7 @@ howParser name o = case name of
                     )
                 <*> o .: "elapsedMs"
                 <*> pure submitted
+                <*> o .:? "fee"
     "tx-confirmed" -> do
         v <- o .: "verdict"
         confirmed <- case v :: Text of
@@ -1180,6 +1196,9 @@ renderPhaseLog (Trace _ event) = case event of
     How (Backend e) -> backendPhase e
     How (Tx e) -> txPhase e
     How (Staged step tx) -> Just ("stage", ["step" .= step, "tx" .= tx])
+    -- the cost of a run is left out on purpose: it is what a person is told
+    -- before signing, not a phase of the run
+    How (Costed _ _) -> Nothing
     _ -> Nothing
 
 -- | The phase-log line of a transaction mechanic.
@@ -1253,8 +1272,9 @@ contained sink = Tracer $ \event ->
 
 {- | Run the command with the tracer the entry point composes: every output
 the request resolves to, given the process's standard error and whether it is
-a terminal, and the @SINGULAR_LOG@ phase log when a path is given. Nothing is
-opened here: a file sink opens per line, inside its containment.
+a terminal, and the @SINGULAR_LOG@ phase log when a path is given. A terminal
+with no trace option also gets 'sentLines'. Nothing is opened here: a file
+sink opens per line, inside its containment.
 -}
 withTracing
     :: Maybe Handle
@@ -1270,6 +1290,10 @@ withTracing errors terminal phaseLog request body = case sinks of
     (level, outputs) = resolveOutputs terminal request
     sinks =
         map (outputSink errors level) outputs
+            <> [ sentLines h
+               | plainTerminal terminal request
+               , Just h <- [errors]
+               ]
             <> maybe [] (pure . phaseLogSink) phaseLog
 
 {- | The tracer writing one output at a level: only the events shown at that
@@ -1292,6 +1316,73 @@ outputSink errors level (Output sink format) = case (sink, errors) of
     rendered t = case format of
         TextFormat -> (\l -> TE.encodeUtf8 (l <> "\n")) <$> renderText t
         JsonFormat -> Just (renderJsonLine t)
+
+{- | Text that stays on its line and steers no terminal: line breaks, other
+control characters (an escape sequence starts with one) and the separators of
+lines and paragraphs are written out.
+-}
+onItsLine :: T.Text -> T.Text
+onItsLine = T.concatMap $ \case
+    '\n' -> "\\n"
+    '\r' -> "\\r"
+    '\t' -> "\\t"
+    c
+        | isControl c || c == '\x2028' || c == '\x2029' ->
+            T.pack (printf "\\u%04x" (ord c))
+        | otherwise -> T.singleton c
+
+{- | What a terminal also says when no trace option is given: one line for
+each transaction the node accepted, as it is sent, with its whole identity.
+A terminal that cannot be written to does not stop the command.
+-}
+sentLines :: Handle -> Tracer IO Trace
+sentLines errors = Tracer $ \case
+    Trace
+        _
+        ( How
+                ( Tx
+                        TxSubmitted
+                            { submitVerdict = Accepted
+                            , submitTxId = sent
+                            , submitFee = paid
+                            }
+                    )
+            ) ->
+            sayLine
+                errors
+                ( "transaction "
+                    <> sent
+                    <> " sent"
+                    <> maybe "" ((", fee " <>) . adaText) paid
+                    <> "; waiting until it is on the chain"
+                )
+    _ -> pure ()
+
+-- | A line for the person at the terminal, when it can be written.
+sayLine :: Handle -> Text -> IO ()
+sayLine errors line =
+    (BS.hPut errors (TE.encodeUtf8 (line <> "\n")) >> hFlush errors)
+        `catch` \(_ :: IOException) -> pure ()
+
+{- | Whether a person at a terminal is told what the command does without
+having asked how: a terminal, and no trace option at all, neither level,
+destination nor format.
+-}
+plainTerminal :: Bool -> TraceRequest -> Bool
+plainTerminal terminal request = terminal && request == noTraceRequest
+
+{- | Say these lines on the command's standard error to a person at a plain
+terminal, under the rule of 'sentLines': whether it is a terminal, and what
+was asked of the trace. The action making the lines runs only when there is
+such a person, so a read it needs is not made otherwise. A terminal that
+cannot be written to does not stop the command.
+-}
+tellPerson
+    :: Maybe Handle -> Bool -> TraceRequest -> IO [Text] -> IO ()
+tellPerson errors terminal request said =
+    when (plainTerminal terminal request) $
+        forM_ errors $ \h ->
+            said >>= mapM_ (sayLine h . onItsLine)
 
 -- | The tracer appending the @SINGULAR_LOG@ phase log to a file.
 phaseLogSink :: FilePath -> Tracer IO Trace

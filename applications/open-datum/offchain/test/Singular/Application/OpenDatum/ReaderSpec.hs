@@ -586,6 +586,7 @@ commandRead application world registry key extra = do
     let provider _ =
             Env
                 { envTracer = nullTracer
+                , envSigningNotice = \_ -> pure ()
                 , envSource = "builder fixture"
                 , envReaderReads = \_ use ->
                     use
@@ -732,6 +733,7 @@ inspectPolicy json policy = do
         provider _ =
             Env
                 { envTracer = nullTracer
+                , envSigningNotice = \_ -> pure ()
                 , envSource = "guidance fixture"
                 , envReaderReads = \_ use ->
                     use

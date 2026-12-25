@@ -130,7 +130,7 @@ what it does; standard output carries only the command's result.
 | `--passphrase-fd N` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | The inherited file descriptor the passphrase is read from, one line: the way a script supplies it. It wins over the variable `CWT_PASSPHRASE`, which gives the passphrase on a development network only (see [the passphrase from the environment](#the-passphrase-from-the-environment-on-a-development-network)). Without either, the passphrase is typed at a prompt on the terminal with the echo off. On a write it goes with `--signing-key-vault`, and alone it is refused. The passphrase itself is never taken as an argument, and no output, refusal, journal line or trace names it. |
 | `--wallet-config FILE` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | The wallet configuration file the network, provider and vault settings are read from, after the flag and the variable: `CWT_CONFIG_FILE` names it too, else it is `$XDG_CONFIG_HOME/cwt/config.yaml`. The wallet commands take it as well; see [the wallet commands](wallet.md). |
 | `--signing-key FILE` | `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate` | A supported signer beside the vault and the external signer; the vault is the recommended route. A setting of the wallet library, shared with every `singular wallet` command: `CWT_SIGNING_KEY`, or the key `signing-key` of the wallet configuration file. `--wallet-skey` was removed and is refused by name. Your payment signing key: a `cardano-cli` text envelope, its `cborHex` value or the 32 key bytes as bare hex, or the 32 raw key bytes. The key funds and signs every write; it is read and never printed — only the address derived from it appears. `inspect` refuse it. Every command in this row accepts the key file; the negative host, the bounded journey and the deployment tool, which are harnesses, sign with key files as well. |
-| `--trace LEVEL` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | How much the command narrates as it runs: `off`, `what` (command progress and outcome) or `how` (also transaction mechanics: reads, script evaluation, build, signing, submission and confirmation, with their times). When not given: `what` if standard error is a terminal, otherwise `off`. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE` or the key `trace` of the config file gives it. |
+| `--trace LEVEL` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | How much the command narrates as it runs: `off`, `what` (command progress and outcome) or `how` (also transaction mechanics: reads, script evaluation, build, signing, submission and confirmation, with their times). When not given: `what` if standard error is a terminal, otherwise `off`; a terminal with no trace option also gets one line for each transaction signed with a key file, as the node accepts it. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE` or the key `trace` of the config file gives it. |
 | `--trace-to SINK` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | Where the narration goes: `stderr`, or `file:PATH`, appended a line at a time as each event happens. Give it more than once to narrate to several places; standard error when not given. Any other value is refused before anything runs. When the flag is absent, `SINGULAR_TRACE_TO` or the key `trace-to` of the config file gives one place; repeat the flag to narrate to several. |
 | `--trace-format FORMAT` | `singular bundle-check`, `singular registry create`, `open-datum create`, `open-datum fold`, `open-datum insert`, `open-datum reclaim`, `open-datum cleanup`, `open-datum update`, `open-datum terminate`, `singular registry inspect`, `open-datum inspect` | `text`, indented lines for a person, or `json`, one JSON object per line for a program. When not given: text on standard error, JSON in a file. When the flag is absent, `SINGULAR_TRACE_FORMAT` or the key `trace-format` of the config file gives it. |
 | `--json` | `singular registry inspect`, `open-datum inspect` | Print one JSON answer instead of human text. This switch is typed on the command. |
@@ -533,6 +533,55 @@ Standard output carries only the result: inspect prints human text unless
 either result.
 
 On a terminal a command narrates `what` to standard error unless told otherwise.
+With no trace option at all, neither level, destination nor format, a command
+that signs with a key file also says one line for each transaction the node
+accepts, as it is sent, with its fee. It gives no total. A run signed from a
+vault says no line for a send yet, and an exported bundle is not sent.
+
+```text
+transaction <id> sent, fee <amount> ADA; waiting until it is on the chain
+```
+
+A command that builds everything before it sends, because it signs from a vault
+or writes a bundle, says under the same condition what the run costs before
+signing for submission: each transaction with its fee, the collateral taken if its
+script fails and the slot at which its validity ends (it is no longer valid at
+that slot); then the fees of the run and what leaves
+the wallet if every transaction succeeds; then where the unsigned bundle is
+saved. A vault run then says each signature.
+
+```text
+3 transactions, 3 signatures; nothing is sent yet; the saved bundle is unsigned
+  1/3 publish-state-script  fee 0.410000 ADA  before slot 8120 (14:05 UTC)
+  2/3 ...
+  3/3 create  fee 0.410000 ADA  collateral 0.620000 ADA if its script fails  before slot 8120 (14:05 UTC)
+fees 1.230000 ADA; 45.100000 ADA leaves your wallet if every transaction succeeds (held by scripts, deposits, or paid to others)
+saved unsigned: <state>/submissions/bundle-<hash>.bundle
+1/3 publish-state-script <id>: signed
+```
+
+The figures above are made up. The receipt carries the amounts in
+`bundle.budget`, in lovelace, and the saved file in `bundle.saved`. The trace
+of this step is a one-line summary; only the `how` JSON names it `run-cost` and
+carries the amounts.
+An amount or a collateral that cannot be known is said to be unknown, under the
+transaction concerned; the fees are still given. An output the run spends that
+the chain view does not hold refuses the run as
+it builds, before any cost is said or anything is signed.
+
+When a run that signs from a vault stops after signing, a plain terminal also
+says what may still land, in which case the command is not to be run again;
+what the ledger refused; what this run did not send; and what is on the chain,
+with the fees taken if the scripts passed. It names the end of the last
+validity window, or of the last finite one when some transactions have no end,
+and says that running the command again is a new job. When nothing is of
+unknown outcome, the chain's slot can be read and no known end has passed for a
+transaction still to send, it also gives the commands that sign and send the
+saved bundle. For a partly landed creation it names the seed. When the
+submitter reported every transaction on the chain and the journal could not
+confirm it, or bookkeeping failed, it says instead not to run the command
+again, what the submitter reported and what became of the journal's check.
+No moment is called safe.
 
 Indentation reflects the event's scope. Transaction mechanics retain their
 identifiers and elapsed times. A failure says
