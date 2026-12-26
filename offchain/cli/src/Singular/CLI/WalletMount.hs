@@ -54,6 +54,7 @@ import Cardano.Wallet.Tools.Wallet.Settings
 import Control.Applicative (optional)
 import Control.Exception (bracket)
 import Control.Monad (forM_, unless)
+import Data.List (nub, (\\))
 import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -73,6 +74,7 @@ import Singular.Registry.ProviderAddress
     ( addressAsGiven
     , notAnAddress
     , providerAddress
+    , shownWord
     )
 import System.Directory (doesFileExist)
 import System.Environment
@@ -173,6 +175,12 @@ signerFlags =
     , "--passphrase-fd"
     ]
 
+{- | The refusal of a setting the line gives more than once. It names the
+setting and repeats no value: any of them may hold a secret.
+-}
+givenTwice :: String -> String
+givenTwice name = name <> " is given twice: give it once"
+
 {- | What the shared settings give a command line, as the variables of the
 shared settings: the library's own parser reads the flags of the line, the
 environment and the wallet configuration file, and what it resolves is said
@@ -195,51 +203,58 @@ sharedEnvironment program environment flags signs = do
     missing <- case named of
         Just path -> not <$> doesFileExist path
         Nothing -> pure False
-    if missing
-        then
-            pure . Left $
-                "the wallet configuration file does not exist: "
-                    <> fromMaybe "" named
-        else do
-            resolved <-
-                runParserOn
-                    allCapabilities
-                    Nothing
-                    ( withWalletSettings
-                        mount
-                        ( (,)
-                            <$> optional (allOrNothing providerSettingsParser)
-                            <*> if signs
-                                then optional signerSourceParser
-                                else pure Nothing
-                        )
-                    )
-                    (parseArgs line)
-                    (EnvMap.parse environment)
-                    Nothing
-            pure $ case resolved of
-                Right (provider, signer) -> do
-                    shared <- traverse said provider
-                    Right
-                        (concat shared <> maybe [] saidSigner signer)
-                Left errors ->
-                    Left
-                        ( T.unpack
-                            ( T.strip
-                                ( renderChunksText
-                                    WithoutColours
-                                    (renderErrors errors)
-                                )
-                            )
-                        )
+    case taken \\ nub taken of
+        -- said here, before the library reads the line: it would name
+        -- what was left over, value and all
+        name : _ -> pure (Left (givenTwice name))
+        []
+            | missing ->
+                pure . Left $
+                    "the wallet configuration file does not exist: "
+                        <> shownWord (fromMaybe "" named)
+            | otherwise -> readShared
   where
     mount = walletMountFor program
+    namesRead = providerFlags <> (if signs then signerFlags else [])
+    -- every shared setting the line names, once for each time
+    taken = [name | (name, _) <- flags, name `elem` namesRead]
     line =
         concat
             [ [name, value]
             | (name, Just value) <- flags
-            , name `elem` providerFlags <> (if signs then signerFlags else [])
+            , name `elem` namesRead
             ]
+    readShared = do
+        resolved <-
+            runParserOn
+                allCapabilities
+                Nothing
+                ( withWalletSettings
+                    mount
+                    ( (,)
+                        <$> optional (allOrNothing providerSettingsParser)
+                        <*> if signs
+                            then optional signerSourceParser
+                            else pure Nothing
+                    )
+                )
+                (parseArgs line)
+                (EnvMap.parse environment)
+                Nothing
+        pure $ case resolved of
+            Right (provider, signer) -> do
+                shared <- traverse said provider
+                Right (concat shared <> maybe [] saidSigner signer)
+            Left errors ->
+                Left
+                    ( T.unpack
+                        ( T.strip
+                            ( renderChunksText
+                                WithoutColours
+                                (renderErrors errors)
+                            )
+                        )
+                    )
     saidSigner = \case
         SignerVault path choice identity ->
             ("CWT_SIGNING_KEY_VAULT", path)
