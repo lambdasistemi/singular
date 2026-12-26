@@ -67,7 +67,11 @@ import OptEnvConf
 import OptEnvConf.Args (parseArgs)
 import OptEnvConf.Capability (allCapabilities)
 import OptEnvConf.EnvMap qualified as EnvMap
-import OptEnvConf.Error (renderErrors)
+import OptEnvConf.Error
+    ( ParseError (..)
+    , ParseErrorMessage (..)
+    , renderErrors
+    )
 import OptEnvConf.Run (runParserOn)
 import Singular.Registry.LocknessKoios (boundedAnswers)
 import Singular.Registry.ProviderAddress
@@ -212,19 +216,27 @@ sharedEnvironment program environment flags signs = do
                 pure . Left $
                     "the wallet configuration file does not exist: "
                         <> shownWord (fromMaybe "" named)
-            | otherwise -> readShared
+            | otherwise -> readShared (signs && not twoSigners)
   where
     mount = walletMountFor program
-    namesRead = providerFlags <> (if signs then signerFlags else [])
     -- every shared setting the line names, once for each time
-    taken = [name | (name, _) <- flags, name `elem` namesRead]
-    line =
-        concat
-            [ [name, value]
-            | (name, Just value) <- flags
-            , name `elem` namesRead
-            ]
-    readShared = do
+    taken = [name | (name, _) <- flags, name `elem` namesOf signs]
+    namesOf signer = providerFlags <> (if signer then signerFlags else [])
+    -- a key file and a vault on one line: singular's own reading of the
+    -- command refuses that in its own words, so the library is given no
+    -- signer of it
+    twoSigners =
+        all (`elem` taken) ["--signing-key", "--signing-key-vault"]
+    -- an identity or a descriptor with no vault anywhere: the library
+    -- leaves them over, and singular's reading refuses them too
+    loneVaultSetting errors =
+        all unrecognised errors
+            && "--signing-key-vault" `notElem` taken
+            && any (`elem` taken) ["--vault-identity", "--passphrase-fd"]
+    unrecognised = \case
+        ParseError _ (ParseErrorUnrecognised _) -> True
+        _ -> False
+    readShared signed = do
         resolved <-
             runParserOn
                 allCapabilities
@@ -233,28 +245,39 @@ sharedEnvironment program environment flags signs = do
                     mount
                     ( (,)
                         <$> optional (allOrNothing providerSettingsParser)
-                        <*> if signs
+                        <*> if signed
                             then optional signerSourceParser
                             else pure Nothing
                     )
                 )
-                (parseArgs line)
+                ( parseArgs
+                    ( concat
+                        [ [name, value]
+                        | (name, Just value) <- flags
+                        , name `elem` namesOf signed
+                        ]
+                    )
+                )
                 (EnvMap.parse environment)
                 Nothing
-        pure $ case resolved of
-            Right (provider, signer) -> do
-                shared <- traverse said provider
-                Right (concat shared <> maybe [] saidSigner signer)
-            Left errors ->
-                Left
-                    ( T.unpack
-                        ( T.strip
-                            ( renderChunksText
-                                WithoutColours
-                                (renderErrors errors)
-                            )
+        case resolved of
+            Left errors
+                | signed && loneVaultSetting errors -> readShared False
+            _ -> pure (answer resolved)
+    answer = \case
+        Right (provider, signer) -> do
+            shared <- traverse said provider
+            Right (concat shared <> maybe [] saidSigner signer)
+        Left errors ->
+            Left
+                ( T.unpack
+                    ( T.strip
+                        ( renderChunksText
+                            WithoutColours
+                            (renderErrors errors)
                         )
                     )
+                )
     saidSigner = \case
         SignerVault path choice identity ->
             ("CWT_SIGNING_KEY_VAULT", path)
