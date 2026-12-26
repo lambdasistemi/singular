@@ -22,6 +22,8 @@ module Singular.CLI.WalletMount
     , runWalletTree
     , walletIdentityLine
     , sharedFlags
+    , providerFlags
+    , signerFlags
     , sharedEnvironment
     , withEnvironment
     ) where
