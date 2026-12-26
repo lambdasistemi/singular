@@ -175,11 +175,16 @@ refused args = do
         captured (try (runSingular neutralPackaged (Just stderr) [] args))
     pure (either id id code, said errors)
 
-twice :: String -> (ExitCode, String)
-twice flag =
-    ( ExitFailure 2
-    , "singular: " <> flag <> " is given twice: give it once\n"
-    )
+{- | The setting is named as given twice on the first line, which holds no
+value; the usage lines below it repeat no mark.
+-}
+saysGivenTwice :: String -> (ExitCode, String) -> Expectation
+saysGivenTwice flag (code, text) = do
+    (code, take 1 (lines text))
+        `shouldBe` ( ExitFailure 2
+                   , ["singular: " <> flag <> " is given twice: give it once"]
+                   )
+    showsNoMark text
 
 -- | Every flag of every command, as the program declares them.
 declared :: [Flag]
@@ -236,17 +241,17 @@ spec = describe "a refusal made while the settings are read" $ do
                 , "--koios-url"
                 , marked
                 ]
-                `shouldReturn` twice "--koios-url"
+                >>= saysGivenTwice "--koios-url"
         forM_ [create, inspect] $ \command ->
             forM_ (sharedTakes command) $ \flag -> do
                 let base = lineWithout [flag] command
                 it (sharedName command <> ", " <> flag <> ", apart") $
                     refused (base <> [flag, settingValue flag, flag, marked])
-                        `shouldReturn` twice flag
+                        >>= saysGivenTwice flag
                 it (sharedName command <> ", " <> flag <> ", with =") $
                     refused
                         (base <> [flag <> "=" <> marked, flag <> "=" <> settingValue flag])
-                        `shouldReturn` twice flag
+                        >>= saysGivenTwice flag
     describe "an address given as the value of a flag" $
         forM_ (nub (binaryValued singularBinary)) $ \flag ->
             forM_ [create, inspect] $ \command ->
