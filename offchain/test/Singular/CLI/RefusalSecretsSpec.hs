@@ -514,6 +514,33 @@ leadingLines leading text =
     ]
         `shouldBe` leading
 
+-- | Singular's sentences for a signer setting that cannot be used.
+noIdentity, noDescriptor, twoSigners :: String
+noIdentity =
+    "--vault-identity is meaningless without --signing-key-vault: name the vault too"
+noDescriptor =
+    "--passphrase-fd is meaningless without --signing-key-vault: name the vault too"
+twoSigners =
+    "--signing-key-vault cannot be combined with --signing-key: a write takes exactly one signer"
+
+{- | How a line with these flags is refused where its signer settings cannot
+be used: both signers on the line, or a vault setting with no vault
+anywhere. Where a variable names a key file, that setting stands against it,
+and the sentence is the one for a variable against the line.
+-}
+signerSentence :: Bool -> Bool -> [String] -> Maybe String
+signerSentence keyVariable vaultElsewhere named
+    | all (`elem` named) ["--signing-key", "--signing-key-vault"] =
+        Just twoSigners
+    | "--signing-key-vault" `elem` named || vaultElsewhere = Nothing
+    | keyVariable
+    , any (`elem` named) ["--vault-identity", "--passphrase-fd"]
+    , "--signing-key" `notElem` named =
+        Just "--signing-key comes from the variable CWT_SIGNING_KEY and --"
+    | "--passphrase-fd" `elem` named = Just noDescriptor
+    | "--vault-identity" `elem` named = Just noIdentity
+    | otherwise = Nothing
+
 {- | The lines with a signer setting that cannot be used, and the sentence
 Singular already has for each.
 -}
@@ -528,14 +555,19 @@ signerRefusals =
         , noDescriptor
         )
     , ("a lone descriptor, no signer", withoutKey, descriptor, noDescriptor)
-    , ("a vault and a key file", withKey, vault, both)
-    , ("both, with the identity", withKey, vault <> identity, both)
-    , ("both, with the descriptor", withKey, vault <> descriptor, both)
+    , ("a vault and a key file", withKey, vault, twoSigners)
+    , ("both, with the identity", withKey, vault <> identity, twoSigners)
+    ,
+        ( "both, with the descriptor"
+        , withKey
+        , vault <> descriptor
+        , twoSigners
+        )
     ,
         ( "both, with the identity and the descriptor"
         , withKey
         , vault <> identity <> descriptor
-        , both
+        , twoSigners
         )
     ]
   where
@@ -544,12 +576,6 @@ signerRefusals =
     vault = ["--signing-key-vault", marked]
     identity = ["--vault-identity", marked]
     descriptor = ["--passphrase-fd", "3"]
-    noIdentity =
-        "--vault-identity is meaningless without --signing-key-vault: name the vault too"
-    noDescriptor =
-        "--passphrase-fd is meaningless without --signing-key-vault: name the vault too"
-    both =
-        "--signing-key-vault cannot be combined with --signing-key: a write takes exactly one signer"
 
 -- | What the line of 'inspecting' asks to read.
 inspectedRequest :: String
@@ -726,16 +752,31 @@ spec = describe "a refusal made while the settings are read" $ do
                 showsNoMark text
     describe "no combination of shared settings repeats a value"
         $ forM_
-            [ ("with no vault or key in the environment", [])
+            [ ("with no vault or key elsewhere", [], "network-time: times\n")
             ,
                 ( "with a vault in the environment"
                 , [("CWT_SIGNING_KEY_VAULT", marked)]
+                , "network-time: times\n"
                 )
-            , ("with a key file in the environment", [("CWT_SIGNING_KEY", marked)])
+            ,
+                ( "with a key file in the environment"
+                , [("CWT_SIGNING_KEY", marked)]
+                , "network-time: times\n"
+                )
+            ,
+                ( "with a vault in the wallet file"
+                , []
+                , "signing-key-vault: " <> show marked <> "\n"
+                )
+            ,
+                ( "with a key file in the wallet file"
+                , []
+                , "signing-key: " <> show marked <> "\n"
+                )
             ]
-        $ \(what, environment) ->
+        $ \(what, environment, contents) ->
             it what $
-                withFile "wallet.yaml" "network-time: times\n" $ \file -> do
+                withFile "wallet.yaml" contents $ \file -> do
                     answers <-
                         forM (subsequences (sharedLine file)) $ \chosen -> do
                             text <-
@@ -755,6 +796,33 @@ spec = describe "a refusal made while the settings are read" $ do
                     [ named
                       | (named, text) <- answers
                       , "Unrecognised" `isInfixOf` text || not (null (found text))
+                      ]
+                        `shouldBe` []
+                    -- a signer setting that cannot be used stays refused, in
+                    -- Singular's sentence
+                    let vaultElsewhere named =
+                            any
+                                ((== "CWT_SIGNING_KEY_VAULT") . fst)
+                                environment
+                                || "--wallet-config" `elem` named
+                                    && "signing-key-vault" `isPrefixOf` contents
+                        judged =
+                            [ (named, take 1 (lines text), sentence)
+                            | (named, text) <- answers
+                            , -- with the chain settings whole: a half of them is
+                            -- refused for that first
+                            all (`elem` named) ["--koios-url", "--network-magic"]
+                            , Just sentence <-
+                                [ signerSentence
+                                    (any ((== "CWT_SIGNING_KEY") . fst) environment)
+                                    (vaultElsewhere named)
+                                    named
+                                ]
+                            ]
+                    judged `shouldNotBe` []
+                    [ named
+                      | (named, said', sentence) <- judged
+                      , not (any (("singular: " <> sentence) `isPrefixOf`) said')
                       ]
                         `shouldBe` []
     describe "an address as a stray word"
