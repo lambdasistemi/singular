@@ -150,7 +150,7 @@ offchain/cli/src/Singular/CLI/Session.hs writesWithEvidence writeIORef 2
 offchain/cli/src/Singular/CLI/State.hs <decl> IORef 2
 offchain/cli/src/Singular/CLI/State.hs keepingOutcome newIORef 2
 offchain/cli/src/Singular/CLI/State.hs keepingOutcome readIORef 3
-offchain/cli/src/Singular/CLI/State.hs keepingOutcome writeIORef 7
+offchain/cli/src/Singular/CLI/State.hs keepingOutcome writeIORef 5
 offchain/cli/src/Singular/CLI/State.hs runStateCreate newIORef 2
 offchain/cli/src/Singular/CLI/State.hs sayingUnsettled IORef 2
 offchain/cli/src/Singular/CLI/State.hs sayingUnsettled readIORef 2

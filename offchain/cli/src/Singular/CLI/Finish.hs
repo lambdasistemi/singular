@@ -188,18 +188,18 @@ finishNamingFor program keys tracer command target action = do
             Right v -> (v, outcomeOf v, False)
             Left (e :: SomeException) -> case reportedOf e of
                 (marked, failure) -> case fromException failure of
-                    Just refused -> ended marked refused
+                    Just refused ->
+                        ended marked (afterCreating creation refused)
                     Nothing -> case fromException failure of
                         Just (waited :: WaitFailure) ->
                             ended marked (waitEndingOf creation waited)
                         Nothing ->
-                            ( receipt
-                                command
-                                ClientRefusal
-                                [("reason", toJSON (T.pack (show failure)))]
-                            , ClientRefusal
-                            , marked
-                            )
+                            ended marked
+                                . afterCreating creation
+                                $ CommandFailure
+                                    ClientRefusal
+                                    (show failure)
+                                    []
         rendered = encodePretty value
     ms <- elapsed
     -- a refusal not reported where it happened is reported here, once
@@ -249,7 +249,8 @@ again. The sentence never claims more than the wait saw.
 
 'finish' and 'finishNaming' build the receipt of such a command from this
 value, so a caller that catches the 'WaitFailure' itself says what
-@singular@ says without reading a receipt.
+@singular@ says without reading a receipt, except of a creation: the program
+knows that one was handed over, and its reason names the seed.
 -}
 waitEnding :: WaitFailure -> CommandFailure
 waitEnding = waitEndingOf Nothing
@@ -272,12 +273,6 @@ waitEndingOf creation waited =
   where
     identity = txIdHex (waitTxId waited)
     seconds = show (waitBound waited) <> " s"
-    onlyWith seed =
-        "run the command again only with --seed "
-            <> T.unpack seed
-            <> ", which can only create this same registry"
-    notAgain =
-        "do not run the command again: it can create a second registry"
     lookFirst = case creation of
         Nothing -> "look for it on the chain before running the command again"
         Just seed ->
@@ -331,6 +326,27 @@ waitEndingOf creation waited =
                 <> ": "
                 <> lookFirst
             )
+
+-- | The one way to run a creation again that was handed over.
+onlyWith :: T.Text -> String
+onlyWith seed =
+    "run the command again only with --seed "
+        <> T.unpack seed
+        <> ", which can only create this same registry"
+
+-- | What is said where the body names no one seed.
+notAgain :: String
+notAgain = "do not run the command again: it can create a second registry"
+
+{- | A stop after a creation was handed over that is not its wait's: the
+program's reason names the seed too. A caller's failure is not changed.
+-}
+afterCreating
+    :: Maybe (Maybe T.Text) -> CommandFailure -> CommandFailure
+afterCreating creation stop@(CommandFailure c why fields) = case creation of
+    Nothing -> stop
+    Just seed ->
+        CommandFailure c (why <> "; " <> maybe notAgain onlyWith seed) fields
 
 -- | The outcome class a receipt names.
 outcomeOf :: Value -> OutcomeClass

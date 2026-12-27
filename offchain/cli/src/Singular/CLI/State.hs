@@ -362,17 +362,18 @@ data Keeping = Keeping
     , keepingSaid :: IORef (IO [Text])
     -- ^ where the lines for a person wait until the command has stopped
     , keepingCreating :: IORef (Maybe (Maybe Text))
-    {- ^ once the creation was handed over and not seen: the one seed its
-    body names
+    {- ^ once the creation was handed over: the one seed its body names, for
+    the reason of any later stop
     -}
     }
 
 {- | Run the step that creates the registry, noting in memory the transaction
-just before it is handed over, and that the chain showed it. Once seen, the
-lines of a later stop say so. When the step stops with it handed over and not
-seen, keep what a person has to read: the journal is not asked, the chain is
-read for the time only when the lines will be shown, and nothing done here
-takes the place of the stop.
+just before it is handed over, and that the chain showed it in a block. That
+does not show the registry was made: its scripts may have failed. Once seen,
+the lines of a later stop say what was seen. When the step stops with it
+handed over and not seen, keep what a person has to read: the journal is not
+asked, the chain is read for the time only when the lines will be shown, and
+nothing done here takes the place of the stop.
 -}
 keepingOutcome
     :: Env
@@ -385,14 +386,17 @@ keepingOutcome env keeping wc step = do
     seen <- newIORef False
     let caps = wcCapabilities wc
         noting signed = do
-            writeIORef handed (Just (signedTx signed))
+            handOver (Just (signedTx signed))
             answer <- capSubmit caps signed
             -- these two answers say it is not on the chain through this
             case answer of
-                SubmitRefused _ -> writeIORef handed Nothing
-                SubmitWrongNetwork _ _ -> writeIORef handed Nothing
+                SubmitRefused _ -> handOver Nothing
+                SubmitWrongNetwork _ _ -> handOver Nothing
                 _ -> pure ()
             pure answer
+        handOver sent = do
+            writeIORef handed sent
+            writeIORef (keepingCreating keeping) (seedOf <$> sent)
         confirming signed = do
             capConfirm caps signed
             -- a run that hands nothing over has nothing to say was seen
@@ -408,10 +412,7 @@ keepingOutcome env keeping wc step = do
             _ <- tryJust thrownBy $ do
                 sent <- readIORef handed
                 shown <- readIORef seen
-                unless shown $
-                    forM_ sent $ \tx -> do
-                        writeIORef (keepingCreating keeping) (Just (seedOf tx))
-                        notice failure tx
+                unless shown $ forM_ sent (notice failure)
             throwIO failure
   where
     -- the lines are made only for a person who will see them
@@ -429,7 +430,11 @@ keepingOutcome env keeping wc step = do
     seenLines tx = case tokenOf tx of
         Nothing -> pure []
         Just token ->
-            seenCreatingLines (envProgram env) (renderStateToken token)
+            seenCreatingLines
+                (envProgram env)
+                (renderStateToken token)
+                (seedOf tx)
+                (keepingSeedGiven keeping)
                 <$> looking
     unsettledLines failure tx = case tokenOf tx of
         Nothing -> pure []

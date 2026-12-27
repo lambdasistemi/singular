@@ -371,13 +371,17 @@ without its seed can make a second registry. Run again with `--seed` and that
 seed, the same command can create that registry and no other. So the reason of
 a creation that was not seen on the chain, its window closed or not, says to run
 it again only with that seed: the chain can still change to a branch that holds
-the first. On a terminal, without a trace option, the command also names the
-registry and the seed, and, where it cannot tell whether the transaction
-landed, until when it can land and a way to look. A look that finds nothing
-does not show that there is no registry: the provider may not have seen the
-block yet. When the creating transaction was seen on the chain and the command
-stopped after that, it says on a terminal that the registry was seen there and
-not to run the command again.
+the first. Every other stop of a creation after its transaction was handed over
+names the seed in its reason in the same way. On a terminal, without a trace
+option, the command also names the registry and the seed, and, where it cannot
+tell whether the transaction landed, until when it can land and a way to look.
+A look that finds nothing does not show that there is no registry: the provider
+may not have seen the block yet. When the creating transaction was seen in a
+block and the command stopped after that, the registry is not thereby shown: a
+block can hold a transaction whose scripts failed, which makes nothing and
+leaves the seed unspent. The command says so on a terminal, with the way to
+look and the same `--seed` to run it again with, which is refused if the
+registry is there.
 
 A transaction that landed and whose first output has been spent is confirmed,
 and a step that then reads that output back stops the command with status 15,

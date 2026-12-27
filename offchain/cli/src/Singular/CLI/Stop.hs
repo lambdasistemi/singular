@@ -505,11 +505,9 @@ mayStillCreateLines program u = case unsettledSaw u of
   where
     looking outcome =
         [outcome, warning]
-            <> maybe elsewhere withInspect (unsettledLook u)
+            <> lookLines program token (unsettledLook u)
             <> maybe [] withSeed (unsettledSeed u)
     token = unsettledToken u
-    noSeed =
-        "do not run this command again: it can create a second registry"
     warning = case unsettledSeed u of
         Nothing -> noSeed
         Just seed
@@ -522,6 +520,64 @@ mayStillCreateLines program u = case unsettledSaw u of
                 "do not run this command again as it was: without --seed "
                     <> seed
                     <> " it can create a second registry"
+    withSeed seed =
+        ("The registry's seed is " <> seed <> ".")
+            : again "to try again safely" seed
+    again how seed =
+        [ how
+            <> ": the same command, with the same scripts and --seed "
+            <> seed
+            <> (if unsettledSeedGiven u then " as you gave it" else "")
+            <> ". It can only create this same registry."
+        , "if it is refused because the seed \"is not an unspent output\" of \
+          \the wallet, the wallet does not hold it now: the first creation may \
+          \have spent it, so look for the registry, and do not take another \
+          \seed because of that refusal alone"
+        ]
+
+{- | What a person reads when the transaction that creates a registry was seen
+in a block and the command then stopped. A block can hold a transaction whose
+scripts failed: it makes no registry and leaves the seed unspent. So these
+lines say what was seen and no more, and give the one way to run again.
+-}
+seenCreatingLines
+    :: Text
+    -- ^ the words of the program
+    -> Text
+    -- ^ the registry, as its state token
+    -> Maybe Text
+    -- ^ the one seed its body names, when there is exactly one
+    -> Bool
+    -- ^ the command was run with that seed
+    -> Maybe ProviderSettings
+    -- ^ the settings to look with, where the program's inspect answers
+    -> [Text]
+seenCreatingLines program token seed given look =
+    [ "the transaction that creates the registry "
+        <> token
+        <> " was seen in a block; the command stopped after that"
+    , "whether it made the registry was not shown: look for it"
+    ]
+        <> lookLines program token look
+        <> [maybe noSeed again seed]
+  where
+    again named =
+        "if it has to be run again: only the same command, with the same \
+        \scripts and --seed "
+            <> named
+            <> (if given then " as you gave it" else "")
+            <> ". If the registry is there, that is refused."
+
+-- | What is said where the body names no one seed.
+noSeed :: Text
+noSeed = "do not run this command again: it can create a second registry"
+
+{- | How to look for a registry: the program's inspect where it answers for
+this contract, the token on the chain where it does not.
+-}
+lookLines :: Text -> Text -> Maybe ProviderSettings -> [Text]
+lookLines program token = maybe elsewhere withInspect
+  where
     elsewhere =
         [ "to look, find the token "
             <> token
@@ -543,47 +599,6 @@ mayStillCreateLines program u = case unsettledSaw u of
                      \registry)"
                    , "anything else, \"locator was not found\" included, shows \
                      \nothing: it is not proof that the registry is not there"
-                   ]
-    withSeed seed =
-        ("The registry's seed is " <> seed <> ".")
-            : again "to try again safely" seed
-    again how seed =
-        [ how
-            <> ": the same command, with the same scripts and --seed "
-            <> seed
-            <> (if unsettledSeedGiven u then " as you gave it" else "")
-            <> ". It can only create this same registry."
-        , "if it is refused because the seed \"is not an unspent output\" of \
-          \the wallet, the wallet does not hold it now: the first creation may \
-          \have spent it, so look for the registry, and do not take another \
-          \seed because of that refusal alone"
-        ]
-
-{- | What a person reads when the transaction that creates a registry was seen
-on the chain and the command then stopped.
--}
-seenCreatingLines
-    :: Text
-    -- ^ the words of the program
-    -> Text
-    -- ^ the registry, as its state token
-    -> Maybe ProviderSettings
-    -- ^ the settings to look with, where the program's inspect answers
-    -> [Text]
-seenCreatingLines program token look =
-    [ "the transaction that creates the registry "
-        <> token
-        <> " was seen on the chain; the command stopped after that"
-    , "do not run this command again"
-    ]
-        <> maybe [] reading look
-  where
-    reading provider =
-        let command = inspectCommand program token provider
-        in  ownValues command
-                <> [ "to read it: " <> command
-                   , "an answer without a \"State output\" line, \"locator was \
-                     \not found\" included, does not undo that"
                    ]
 
 -- | The inspect of a registry: any key will do, it is read for the registry.
