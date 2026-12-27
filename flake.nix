@@ -558,6 +558,8 @@
           cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/cli_recovery_receipt_cap.test.sh} $out/cli_recovery_receipt_cap.test.sh
           cp ${./tools/submission_faults.py} $out/submission_faults.py
+          cp ${./tools/cli_recovery_vault_judge.sh} $out/cli_recovery_vault_judge.sh
+          cp ${./tools/cli_recovery_vault_judge.test.sh} $out/cli_recovery_vault_judge.test.sh
         '';
       commandControls =
         system:
@@ -622,6 +624,7 @@
                   parts="$(jq -r --arg k "$key" '.[$k] // empty' <<<"$staticParts")"
                   [ -n "$parts" ] || { echo "cli-recovery-partition: unknown partition: $key" >&2; exit 2; }
                   bash ${managedScripts}/cli_recovery_receipt_cap.test.sh ${managedScripts}/cli_recovery_controls.sh
+                  bash ${managedScripts}/cli_recovery_vault_judge.test.sh ${managedScripts}/cli_recovery_vault_judge.sh
                   CLI_RECOVERY_PARTS="$parts" CLI_RECOVERY_CONTROLS=${managedScripts}/cli_recovery_controls.sh bash ${./tools/cli_recovery_controls_check.sh} "$PWD"
                 '';
               }

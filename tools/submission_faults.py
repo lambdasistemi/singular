@@ -2,16 +2,18 @@
 
 The recovery drill of a vault run needs to lose one submission: the wallet
 library sends such a run itself, past the drill's holds. This forwarder sits
-at the provider's address, counts every submission it is handed, and either
-drops one (it never reaches the node) or loses its answer (the node takes it).
-Every other request passes unchanged. It never reads a key: what it sees is
-what the node would see.
+at the provider's address, counts every submission it receives, and either
+drops one (it is not passed on) or loses its answer (it is passed on and the
+answer is not returned). Every other request passes unchanged. It never reads a
+key, and it writes down no body and no header: only a digest of each body, the
+id of the transaction in it, which is public, and what it did with it.
 
 usage: submission_faults.py UPSTREAM PORTFILE LOG (drop|lose|none) NUMBER
 
 UPSTREAM is the provider's base address. The forwarder writes its own port to
 PORTFILE and one line per submission to LOG:
-{"number": N, "sha256": "...", "fate": "forwarded" | "dropped" | "answer-lost"}
+{"number": N, "sha256": "...", "tx": "..." | null,
+ "fate": "forwarded" | "dropped" | "answer-lost"}
 """
 
 import hashlib
@@ -24,6 +26,43 @@ import urllib.parse
 import urllib.request
 
 HOP_BY_HOP = {"connection", "content-length", "host", "transfer-encoding"}
+
+
+def item_end(data: bytes, at: int) -> int:
+    """Where the CBOR item starting at `at` ends."""
+    major, short = data[at] >> 5, data[at] & 31
+    at += 1
+    if short < 24:
+        length = short
+    elif short < 28:
+        width = 1 << (short - 24)
+        length = int.from_bytes(data[at : at + width], "big")
+        at += width
+    elif short == 31 and major in (2, 3, 4, 5):
+        while data[at] != 0xFF:
+            at = item_end(data, at)
+        return at + 1
+    else:
+        raise ValueError("not a CBOR item")
+    if major in (2, 3):
+        return at + length
+    if major == 6:
+        return item_end(data, at)
+    for _ in range(length * {4: 1, 5: 2}.get(major, 0)):
+        at = item_end(data, at)
+    return at
+
+
+def transaction_id(body: bytes) -> str | None:
+    """The id of the transaction a submitted body carries: the hash of its
+    first element's bytes as they arrived. None when it is no transaction."""
+    try:
+        if body[0] != 0x84 or item_end(body, 0) != len(body):
+            return None
+        first = body[1 : item_end(body, 1)]
+    except (IndexError, ValueError, RecursionError):
+        return None
+    return hashlib.blake2b(first, digest_size=32).hexdigest()
 
 
 def main() -> None:
@@ -90,6 +129,7 @@ def main() -> None:
                 line = {
                     "number": seen[0],
                     "sha256": hashlib.sha256(body or b"").hexdigest(),
+                    "tx": transaction_id(body or b""),
                     "fate": fate,
                 }
                 with open(log_file, "a", encoding="utf-8") as log:

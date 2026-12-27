@@ -764,7 +764,8 @@ fi
 # ------------------------------------------------------------------
 # The wallet library sends such a run itself, so the interruption is made in
 # front of the provider: the forwarder breaks the second submission, and counts
-# every transaction it is handed.
+# every transaction it receives. What it receives is not what the node took:
+# that is asked of the node. The run's files are kept and judged together.
 if [ -z "${CLI_RECOVERY_PARTS:-}" ]; then
   say "vault-dropped and vault-lost: not run among all parts; each needs a node of its own"
 elif [ -n "$vault_part" ] && part "$vault_part"; then
@@ -785,68 +786,49 @@ elif [ -n "$vault_part" ] && part "$vault_part"; then
   vd_node=(--koios-url "$forwarder_url" --network-time "$time_directory" --network-magic "$network_magic")
   vd_signer=(--signing-key-vault "$work/carol.vault" --passphrase-fd 3)
   vd_params=(--process-time 60000 --reclaim-time 300000 --booking-width 60000)
-  # What the forwarder was handed: each submission's fate, and whether two of
-  # them were the same signed bytes.
-  fates() { jq -rs '[.[].fate] | join(" ")' "$vd_log"; }
-  same_bytes() { [ "$(jq -rs ".[$1].sha256" "$vd_log")" = "$(jq -rs ".[$2].sha256" "$vd_log")" ]; }
-  distinct_bytes() { [ "$(jq -rs '[.[].sha256] | unique | length' "$vd_log")" = "$1" ]; }
-  hows() { field "$1" '[.submissions[].how] | join(" ")'; }
+  received() { jq -s "length" "$vd_log"; }
 
   run vault-create create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" \
     "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
-  clause "the creation stops partial (exit 15)" exit_is vault-create 15
   vd_bundle="$(find "$vd_state" -path '*/submissions/bundle-*.bundle' -type f)"
   [ "$(wc -l <<<"$vd_bundle")" = 1 ] && [ -f "$vd_bundle" ] || setup_fail "the creation saved no single bundle"
   vd_hash="$(basename "$vd_bundle" .bundle)"
   vd_hash="${vd_hash#bundle-}"
   vd_journal="$(find "$vd_state" -path '*/wallets/*/journal.jsonl' -type f)"
-  if [ "$vault_part" = vault-dropped ]; then
-    clause "it handed over the first and the second, and the second was dropped" is_equal "$(fates)" "forwarded dropped"
-  else
-    clause "it handed over the first and the second, and lost the second's answer" is_equal "$(fates)" "forwarded answer-lost"
-    # the node took the second: go on only once the chain shows it
-    vd_second="$(jq -rs '[.[] | select(.journalEvent == "waiting-for-signatures") | .journalTxId] | .[1]' "$vd_journal")"
+  vd_outputs=()
+  mapfile -t vd_outputs < <(field vault-create '.submissions[]?.identity | . + "#0"')
+  [ "${#vd_outputs[@]}" = 3 ] || setup_fail "the creation names ${#vd_outputs[@]} transactions, not three"
+  if [ "$vault_part" = vault-lost ]; then
+    # the node may have taken the second: go on only once it shows it
     for _ in $(seq 1 120); do
-      jq -e --arg o "$vd_second#0" '.live | index($o) != null' <(probe_ins "$vd_second#0") >/dev/null 2>&1 && break
+      probe_ins "${vd_outputs[1]}" >"$receipts/vault.lost-second.json" || true
+      jq -e --arg o "${vd_outputs[1]}" '.live | index($o) != null' "$receipts/vault.lost-second.json" >/dev/null 2>&1 && break
       sleep 1
     done
-    clause "the node shows the second transaction, whose answer was lost" \
-      jq -e --arg o "$vd_second#0" '.live | index($o) != null' <(probe_ins "$vd_second#0")
   fi
 
   run vault-continue continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
-  clause "continue finishes the run" outcome_is vault-continue success
-  if [ "$vault_part" = vault-dropped ]; then
-    clause "it found the first and sent the second and the third" is_equal "$(hows vault-continue)" "found sent sent"
-    clause "handed over in all: the first, the second twice and the third" \
-      is_equal "$(fates)" "forwarded dropped forwarded forwarded"
-    clause "the second was handed over again as the same signed bytes" same_bytes 1 2
-  else
-    clause "it found the first and the second and sent the third" is_equal "$(hows vault-continue)" "found found sent"
-    clause "handed over in all: each transaction once" is_equal "$(fates)" "forwarded answer-lost forwarded"
-  fi
-  clause "three different transactions were handed over" distinct_bytes 3
-  vd_outputs=()
-  mapfile -t vd_outputs < <(field vault-continue '.submissions[].identity | . + "#0"')
-  clause "it names three transactions" is_equal "${#vd_outputs[@]}" 3
-  for vd_output in "${vd_outputs[@]}"; do
-    clause "the chain holds the output of ${vd_output%#0}" \
-      jq -e --arg o "$vd_output" '.live | index($o) != null' <(probe_ins "$vd_output")
-  done
-  clause "no line of the journal calls the bundle dead" \
-    is_equal "$(jq -s '[.[] | select(.journalEvent == "dead")] | length' "$vd_journal")" 0
-
-  vd_before="$(fates)"
   run vault-again continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
-  clause "continue run again reports success" outcome_is vault-again success
-  clause "and hands nothing over" is_equal "$(fates)" "$vd_before"
+  cp "$vd_log" "$receipts/vault.received.jsonl"
+  cp "$vd_journal" "$receipts/vault.journal.jsonl"
+  probe_ins "${vd_outputs[@]}" >"$receipts/vault.chain.json" || true
+  vd_judged=0
+  while IFS=$'\t' read -r vd_verdict vd_text; do
+    vd_judged=$((vd_judged + 1))
+    clause "$vd_text" test "$vd_verdict" = holds
+  done < <(bash "$(dirname "$0")/cli_recovery_vault_judge.sh" "$vd_fault" "$receipts")
+  clause "the judge of the kept files gave its verdict on the whole run" test "$vd_judged" -ge 15
 
   # A second wallet creates another registry from the scripts the run published:
-  # one transaction, which the forwarder counts like any other.
+  # one transaction, which the forwarder receives like any other.
+  vd_before="$(received)"
   run vault-later create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" "${vd_node[@]}" "${bob[@]}"
   clause "a second wallet creates a registry from the published scripts" outcome_is vault-later success
+  clause "and exits 0" exit_is vault-later 0
   clause "with one transaction" is_equal "$(field vault-later '[.submissions[].step] | tojson')" '["create"]'
-  clause "which the forwarder counted" is_equal "$(fates)" "$vd_before forwarded"
+  clause "which the forwarder received, and nothing else" \
+    jq -es --argjson before "$vd_before" --arg id "$(field vault-later '.submissions[0].identity')" \
+    'length == $before + 1 and (last | .fate == "forwarded" and .tx == $id)' "$vd_log"
 fi
 
 for ran in "${!part_clauses[@]}"; do

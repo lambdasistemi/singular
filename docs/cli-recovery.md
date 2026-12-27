@@ -105,10 +105,15 @@ resubmits the interrupted transaction.
 The two vault partitions are the exception, by the person's own choice: the
 creation stops, and [`continue`](continue-a-run.md) is run. Each runs on a node
 with nothing published, so that the creation is three transactions. A forwarder
-in front of the provider breaks the second submission and records every
-transaction it is handed. The checks read that record: the dropped transaction is
-handed over once more, as the same signed bytes; the one the node took is not
-handed over again; and all three are on the chain.
+in front of the provider breaks the second submission and records, for every
+submission it receives, a digest of the body and the transaction's id. That
+record shows what reached the forwarder, not what the node took, so the node is
+asked for the three outputs as well. The run's receipts, the signer's journal,
+the record and the node's answer are then judged together: the same three
+transactions in the same order throughout, the dropped one received once more
+as the same bytes, the one whose answer was lost not received again, and all
+three on the chain. Before each partition, the judge is run over files made to
+be wrong, and must refuse each on its own check.
 Every partition retains its original receipts, journals and signed bodies
 under their source-relative paths, with a manifest binding the candidate, run,
 partition and file hashes. The workflow verifies those hashes and records from
