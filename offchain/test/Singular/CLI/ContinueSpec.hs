@@ -204,7 +204,9 @@ import Singular.CLI.Receipt
 import Singular.CLI.Reconcile (reconcileBundles)
 import Singular.CLI.Session (deadLine, readsIn, serviceEnv, txIdHex)
 import Singular.CLI.State (neutralHost)
+
 import Singular.CLI.Steps (sendStep, stateWrite)
+import Singular.CLI.Stop (goingOnLines)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Confirmation (ConfirmationFailure (..))
 import Singular.Registry.Deployment (renderOutRef)
@@ -1762,7 +1764,11 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
                 not (null lacking)
                     && all (T.isInfixOf (identity b)) lacking
                     && all (T.isInfixOf "(expired)") lacking
-            linesFrom "wait before you do:" said `shouldBe` []
+            linesFrom "wait until the chain has passed" said `shouldBe` []
+            linesFrom "then look whether" said `shouldBe` []
+            linesFrom "look whether" said `shouldSatisfy` \advice ->
+                length advice == 1
+                    && all (T.isInfixOf "only if it is not") advice
     it "says to wait while one of them can still land" $
         withWorld $ \w -> do
             (a, b) <- twoApart w (Just soon) (Just late)
@@ -1773,8 +1779,19 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
             keeps e hash [(a, "not-sent"), (b, "not-sent")]
             quiet w
             said <- screen w
-            linesFrom "wait before you do:" said
-                `shouldSatisfy` (not . null)
+            let ordered =
+                    dropWhile
+                        ( not
+                            . T.isPrefixOf "wait until the chain has passed"
+                        )
+                        said
+            take 1 (drop 1 ordered)
+                `shouldSatisfy` any
+                    ( \advice ->
+                        "then look whether the work is already done; only if \
+                        \it is not"
+                            `T.isPrefixOf` advice
+                    )
             deadOf w `shouldReturn` []
     it "is complete when a refused one landed later" $
         withWorld $ \w -> do
@@ -2598,6 +2615,38 @@ notBegunYet = describe "one whose time has not begun" $ do
             e <- goOn w hash
             stops e 15 "is not unspent"
             blocks e [("input-gone", a)]
+    it "signs nothing when a later time ends before an earlier one begins" $
+        withWorld $ \w -> do
+            first : _ <- wallet w
+            let a = paying w first 400_000 (Just late)
+                funds = following a first
+                b = starting 1000 (paying w funds 500_000 (Just late))
+                c = paying w (following b funds) 600_000 (Just 600)
+            hash <- saved w [a, b, c]
+            tipAt w 498
+            e <- goOn w hash
+            stops
+                e
+                15
+                ( "probe "
+                    <> identity c
+                    <> ": its time ends before that of probe "
+                    <> identity b
+                    <> " begins; the run cannot go on"
+                )
+            quiet w
+            keeps e hash [(a, "not-sent"), (b, "not-sent"), (c, "not-sent")]
+            blocks e [("windows-cannot-follow", c)]
+    it "signs nothing when a time ends before it begins" $
+        withWorld $ \w -> do
+            (a, second) <- twoApart w (Just late) (Just soon)
+            let b = starting (soon + 100) second
+            hash <- saved w [a, b]
+            tipAt w (soon - 2)
+            e <- goOn w hash
+            stops e 15 "its time ends before it begins; the run cannot go on"
+            quiet w
+            blocks e [("windows-cannot-follow", b)]
     it "sends the one before a window that opens later, then finishes" $
         withWorld $ \w -> do
             (a, second) <- twoApart w (Just soon) (Just late)
@@ -2842,7 +2891,7 @@ everyObstacle = describe "every obstacle, and the way on" $ do
             said <- screenText w
             said
                 `shouldSatisfy` T.isInfixOf
-                    "look first whether another run has already done the work"
+                    "look whether the work is already done; only if it is not"
 
 -- ---------------------------------------------------------
 -- A provider of another network
@@ -2900,6 +2949,15 @@ theWords = describe "what the command says of itself" $ do
         says "a short summary and the path of the receipt"
         says "with standard output redirected it prints the receipt as JSON"
         says "--receipt FILE writes it to that file"
+    it "says only the one whose turn it is waits for its start" $ do
+        says
+            "Only the transaction whose turn it is waits for its time to begin"
+        silent "or has not begun, something"
+    it "says the order to follow after a run that cannot go on" $
+        says
+            "wait until the chain has passed the last window of what is \
+            \missing, then look whether the work is already done, and only if \
+            \it is not run the command again"
     it "speaks of the time of one still missing" $
         says "When the time of one still missing is over, it only reports"
     it "says a journal that cannot be written ends partial" $
@@ -2985,6 +3043,13 @@ theFirstStop = describe "the first run's stop" $ do
             said `shouldSatisfy` elem named
             takeWhile (/= named) said
                 `shouldSatisfy` elem "Not sent by this run:"
+            take 2 (reverse (takeWhile (/= named) said))
+                `shouldBe` [ "Put your own value where there are < >:"
+                           , "To check what the chain still lacks of this saved \
+                             \run and send it if it can still go through, use \
+                             \the vault that signed it (add --vault-identity if \
+                             \you chose one)."
+                           ]
     it "prints a line that, typed as it stands, finishes the run" $
         withWorld $ \w -> do
             (a, b) <- twoApart w (Just late) (Just late)
@@ -3078,6 +3143,53 @@ theFirstStop = describe "the first run's stop" $ do
             bundlesIn (folderOf w) `shouldReturn` []
             said <- screen w
             said `shouldSatisfy` (not . any namesGoingOn)
+    it "does not print an address it had to cut as one that works" $ do
+        let lineFor address =
+                filter
+                    namesGoingOn
+                    ( goingOnLines
+                        "singular registry"
+                        "hash"
+                        ( ProviderSettings
+                            (fromJust (providerAddress address))
+                            1
+                            Nothing
+                            Nothing
+                        )
+                        "/state"
+                    )
+        forM_
+            [ "https://carol:secret@example.org/api/v1"
+            , "https://example.org/api/v1?key=secret"
+            , "https://example.org/api/v1#secret"
+            ]
+            $ \address -> case lineFor address of
+                [line] -> do
+                    line
+                        `shouldSatisfy` T.isInfixOf " --koios-url <address> "
+                    line `shouldSatisfy` (not . T.isInfixOf "secret")
+                    line `shouldSatisfy` (not . T.isInfixOf "example.org")
+                other -> expectationFailure (show other)
+        lineFor "https://example.org/api/v1"
+            `shouldSatisfy` all
+                (T.isInfixOf "--koios-url 'https://example.org/api/v1'")
+    it "keeps the run's own failure when the line cannot be said" $
+        withWorld $ \w -> do
+            (a, b) <- twoApart w (Just late) (Just late)
+            let gone =
+                    (continuing w)
+                        { envSigningNotice = \make -> do
+                            said <- make
+                            when (any namesGoingOn said) $
+                                throwIO (userError "the screen is gone")
+                        }
+            (_, ran) <- firstRun w $ \provider ->
+                vaultRun w gone provider (Just (wRoot w)) [a, b]
+            case ran of
+                Left failure ->
+                    show failure
+                        `shouldSatisfy` (not . isInfixOf "the screen is gone")
+                Right done -> expectationFailure (show done)
     it "is named under singular's own words by its packaged environment" $
         envProgram (serviceEnv nullTracer) `shouldBe` "singular registry"
 
