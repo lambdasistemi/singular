@@ -2540,10 +2540,20 @@ notBegunYet = describe "one whose time has not begun" $ do
             quiet w
             keeps e hash [(a, "not-sent"), (b, "not-sent")]
             blocks e [("window-not-begun", a)]
+            screen w `shouldReturn` []
             tipAt w soon
             again <- goOn w hash
             succeeds again
             handed w `shouldReturn` map identity [a, b]
+    it "prints no list of sends when the first look already stops" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            mapM_ (spentElsewhere w) (needed b)
+            e <- goOn w hash
+            stops e 15 "is not unspent"
+            quiet w
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            screen w `shouldReturn` []
     it "stops when the chain rolls back to before a later one's time" $
         withWorld $ \w -> do
             (a, second) <- twoApart w (Just late) (Just late)
