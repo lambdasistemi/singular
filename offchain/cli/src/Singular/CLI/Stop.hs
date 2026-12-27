@@ -22,6 +22,7 @@ module Singular.CLI.Stop
     , creationSeeds
     , stopLines
     , factsOfReason
+    , goingOnLines
     ) where
 
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
@@ -45,7 +46,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Base16 qualified as B16
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -55,6 +56,8 @@ import Lens.Micro ((^.))
 import Singular.CLI.Budget (adaText)
 import Singular.CLI.Trace (onItsLine)
 import Singular.Registry.Deployment (renderOutRef)
+import Singular.Registry.ProviderAddress (shownAddress)
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.State.Preimage (stateTokenName)
 import Singular.State.Records (decodeGenesisRedeemer)
 
@@ -355,14 +358,58 @@ stopLines facts = case stopDoubt facts of
             "and only once you have looked up the transactions that may still \
             \land, "
 
-    -- one word to a shell: a character a line cannot show would be printed as
-    -- other characters and name another file
-    unshowable = onItsLine path /= path
-    path = T.pack (stopBundle facts)
-    savedPath
-        | unshowable = "<bundle.saved>"
-        | otherwise =
-            "'" <> T.replace "'" "'\\''" path <> "'"
+    unshowable = isNothing (oneWord (stopBundle facts))
+    savedPath = fromMaybe "<bundle.saved>" (oneWord (stopBundle facts))
+
+{- | A text quoted as one word to a shell. 'Nothing' when a line cannot show
+one of its characters: it would be printed as other characters and name
+another thing.
+-}
+oneWord :: String -> Maybe Text
+oneWord given
+    | onItsLine text /= text = Nothing
+    | otherwise = Just ("'" <> T.replace "'" "'\\''" text <> "'")
+  where
+    text = T.pack given
+
+{- | The lines that name the command going on with a saved run, said after
+everything else a stop says: the program's own words, the whole hash of the
+bundle, and the provider and state folder this run used. The vault is left
+for the person to name.
+-}
+goingOnLines
+    :: Text
+    -- ^ the words of the program, as @singular registry@
+    -> Text
+    -- ^ the hash of the saved bundle
+    -> ProviderSettings
+    -> FilePath
+    -- ^ the state folder of the run
+    -> [Text]
+goingOnLines program hash provider root =
+    [ "To send what the chain still lacks of this saved run, with the vault \
+      \that signed it (add --vault-identity if you chose one):"
+    , "  "
+        <> T.unwords
+            ( [program, "continue", hash, "--signing-key-vault", "<vault>"]
+                <> ["--koios-url", word "<address>" url]
+                <> [ "--network-magic"
+                   , T.pack (show (providerMagic provider))
+                   ]
+                <> concat
+                    [ ["--koios-token-file", word "<token file>" file]
+                    | Just file <- [providerTokenFile provider]
+                    ]
+                <> concat
+                    [ ["--network-time", word "<time folder>" folder]
+                    | Just folder <- [providerTimeDirectory provider]
+                    ]
+                <> ["--state-dir", word "<state folder>" root]
+            )
+    ]
+  where
+    url = shownAddress (providerUrl provider)
+    word placeholder = fromMaybe placeholder . oneWord
 
 {- | A reason as a person at the terminal reads it. The wallet's reason for a
 transaction accepted and not seen on the chain in time ends by advising submit

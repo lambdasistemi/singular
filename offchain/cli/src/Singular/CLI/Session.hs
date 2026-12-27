@@ -130,6 +130,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.Functor.Identity (runIdentity)
@@ -149,7 +150,7 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, SeekMode (..))
 import System.Posix.IO
     ( LockRequest (..)
@@ -284,6 +285,7 @@ import Singular.CLI.Stop
     ( Doubt (..)
     , StopFacts (..)
     , StopMember (..)
+    , goingOnLines
     , stopFacts
     , stopLines
     )
@@ -1937,6 +1939,36 @@ endStagedRun env settings caps magic fields staged = do
                         then pure Nothing
                         else tipSlot env caps
                 pure $ stopLines facts{stopTip = at, stopDoubt = doubt}
+    -- What stops a vault run once its bundle is saved leaves a way to go
+    -- on, unless a dead line has ended the bundle. Said after the stop's own
+    -- words, to a person only.
+    let wayOn = do
+            -- a journal that cannot be read ends nothing: the command named
+            -- says which line it cannot read
+            journal <-
+                try (readJournal (srDir staged))
+                    :: IO (Either SomeException [JournalEntry])
+            let ran =
+                    [hexT (bodyIdentity (stagedBody tx)) | (_, tx) <- inOrder]
+                dead entry =
+                    journalEvent entry == "dead"
+                        && journalTxId entry `elem` ran
+                -- the folder of one wallet is four below the state folder
+                root = iterate takeDirectory (srDir staged) !! 4
+            pure
+                [ line
+                | not (any dead (fromRight [] journal))
+                , line <- goingOnLines (envProgram env) bundleHash settings root
+                ]
+        namingTheWayOn act =
+            try act >>= \case
+                Right done -> pure done
+                Left (failure :: SomeException)
+                    | Just (_ :: SomeAsyncException) <- fromException failure ->
+                        throwIO failure
+                    | otherwise -> do
+                        envSigningNotice env wayOn
+                        throwIO failure
     case srEnd staged of
         WriteBundleFile bundlePath -> do
             created <- writeBundleExclusively bundlePath bytes
@@ -1963,22 +1995,23 @@ endStagedRun env settings caps magic fields staged = do
                     <> [ ("expected", Object own)
                        , ("bundle", summaryWith ["written" .= T.pack bundlePath])
                        ]
-        SignFromVault wallet -> do
-            endFromVault
-                env
-                settings
-                caps
-                staged
-                inOrder
-                command
-                bundle
-                bytes
-                bundleHash
-                wallet
-                (KeyMap.toList own)
-                (summaryWith [])
-                reconciled
-                stopping
+        SignFromVault wallet ->
+            namingTheWayOn $
+                endFromVault
+                    env
+                    settings
+                    caps
+                    staged
+                    inOrder
+                    command
+                    bundle
+                    bytes
+                    bundleHash
+                    wallet
+                    (KeyMap.toList own)
+                    (summaryWith [])
+                    reconciled
+                    stopping
 
 -- | The slot the chain is at, when the provider says within ten seconds.
 tipSlot :: Env -> Capabilities Cage.NoWitness IO -> IO (Maybe Word64)

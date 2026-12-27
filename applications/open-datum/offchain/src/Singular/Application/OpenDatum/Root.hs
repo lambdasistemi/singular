@@ -43,7 +43,11 @@ import Singular.Application.OpenDatum.Help (openDatumProgram)
 import Singular.Application.OpenDatum.Run (runOpenDatum)
 import Singular.CLI.Options (builtinCommand)
 import Singular.CLI.Root (containFailure, standardError)
-import Singular.CLI.Session (Env, serviceEnv, withTerminalNotice)
+import Singular.CLI.Session
+    ( Env (..)
+    , serviceEnv
+    , withTerminalNotice
+    )
 import Singular.CLI.Trace (Trace, withTracing)
 import Singular.Registry.Application (Application, neutralApplication)
 import System.Exit (ExitCode (..))
@@ -96,7 +100,7 @@ runOpenDatumSingularVia provider _app errors environment args =
                                     errors
                                     terminal
                                     request
-                                    (provider tracer)
+                                    (provider tracer){envProgram = "open-datum"}
                                 )
                                 command
                         )
