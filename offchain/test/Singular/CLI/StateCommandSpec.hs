@@ -94,7 +94,6 @@ import Control.Exception
 import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..), nullTracer)
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
-import Data.Char (isDigit)
 import Data.Aeson qualified as Aeson
     ( Key
     , KeyValue ((.=))
@@ -128,6 +127,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16 (encode)
 import Data.ByteString.Lazy qualified as LBS (toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
+import Data.Char (isDigit)
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef)
@@ -3907,3 +3907,39 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                         (TE.decodeUtf8 printed)
             before `shouldSatisfy` T.isInfixOf "reason: "
             after `shouldSatisfy` (not . T.null)
+    it "ends as it would have when those lines cannot be said" $
+        withStateRig $ \rig -> do
+            first : _ <- spareSeeds rig
+            (answering, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            let env =
+                    answering
+                        { envSigningNotice = \make -> do
+                            said <- make
+                            if any
+                                (T.isInfixOf "it may still create")
+                                said
+                                then do
+                                    TIO.putStrLn "the screen is gone"
+                                    hFlush stdout
+                                    throwIO (userError "no screen")
+                                else mapM_ TIO.putStrLn said
+                        }
+            command <-
+                either (fail . show) pure $
+                    parseCommand
+                        ( commandLine
+                            rig
+                            "alice"
+                            ( ["registry", "create"]
+                                <> policyArgs
+                                <> ["--seed", T.unpack (renderOutRef first)]
+                            )
+                        )
+            (status, printed) <-
+                atTerminal
+                    (runHosted inspecting "singular" env command)
+            status `shouldBe` ExitFailure 15
+            let out = TE.decodeUtf8 printed
+            out `shouldSatisfy` T.isInfixOf "reason: "
+            out `shouldSatisfy` T.isInfixOf "the screen is gone"

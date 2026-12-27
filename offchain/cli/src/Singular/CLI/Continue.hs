@@ -127,6 +127,7 @@ import Singular.CLI.Budget
     , shownClock
     , walletBalance
     , walletSaid
+    , wholeEnd
     )
 import Singular.CLI.Command (WriteSettings (..))
 import Singular.CLI.Failure (Env (..), failWith, failWithFields)
@@ -945,6 +946,8 @@ tooLate run seen = do
     say run $ do
         timeOf <- clockReader run (map memberEnd lacking)
         let line m = memberStep m <> " " <> memberId m
+            endOf slot@(SlotNo number) =
+                wholeEnd (toInteger number) (timeOf slot)
             missing m =
                 "not on the chain: "
                     <> line m
@@ -952,7 +955,7 @@ tooLate run seen = do
                             then " (expired)"
                             else
                                 " (can still land until "
-                                    <> clockOf timeOf (memberEnd m)
+                                    <> endOf (memberEnd m)
                                     <> ")"
                        )
                     <> foldMap (" — the journal: " <>) (memberDead m)
@@ -971,16 +974,16 @@ tooLate run seen = do
                         <> " in all."
                    ]
                 <> [ "wait until the chain has passed "
-                        <> clockOf timeOf (maximum (map memberEnd open))
+                        <> endOf (maximum (map memberEnd open))
                         <> ": a transaction of this run can still land until \
                            \then."
                    | not (null open)
                    ]
                 <> [ (if null open then "look" else "then look")
                         <> " whether the work is already done; only if it is \
-                           \not, run \""
+                           \not, run the original command, \""
                         <> command
-                        <> "\" again: it builds anew and says its own cost \
+                        <> "\", again: it builds anew and says its own cost \
                            \before it sends."
                    ]
     stop run (if null done then ClientRefusal else Partial) verdict

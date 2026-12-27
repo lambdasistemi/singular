@@ -72,7 +72,7 @@ import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Slotting.Slot (SlotNo (..))
 
-import Singular.CLI.Budget (shownClock)
+import Singular.CLI.Budget (wholeEnd)
 import Singular.CLI.Command
     ( ApplicationPolicy (..)
     , RegistryAccess (..)
@@ -398,12 +398,9 @@ keepingOutcome env wc inspects provider keep step = do
                             (wcCapabilities wc)
                         )
                     $ \view -> Services.slotStart view end
-            pure $ case at of
-                Right (Just (Right time)) -> shownClock time
-                _ ->
-                    "slot "
-                        <> T.pack (show number)
-                        <> " (its time cannot be read)"
+            pure . wholeEnd (toInteger number) $ case at of
+                Right (Just (Right time)) -> Just time
+                _ -> Nothing
 
 -- | What a call threw, a cancellation left to pass.
 thrownBy :: SomeException -> Maybe SomeException
