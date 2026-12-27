@@ -709,12 +709,37 @@ notBegun seen m = do
     tip <- lookTip seen
     start <$ guard (Cage.observedSlot tip < start)
 
+{- | The first one still lacking that can never be sent, since its window ends
+before its own, or that of one sent before it, has begun; and the one whose
+beginning that is. They are sent in the order saved, so none goes before the
+latest beginning up to it.
+-}
+cannotFollow :: Look -> Maybe (Member, Member)
+cannotFollow seen =
+    listToMaybe
+        [ (member, latest)
+        | (member, Just (start, latest)) <-
+            zip lacking (drop 1 (scanl later Nothing lacking))
+        , start >= memberEnd member
+        , not (closed seen member)
+        ]
+  where
+    lacking = [m | (m, Lacking _ _) <- lookSeen seen]
+    later sofar m = case (memberStart m, sofar) of
+        (Just start, Nothing) -> Just (start, m)
+        (Just start, Just (before, _))
+            | start > before -> Just (start, m)
+        _ -> sofar
+
 -- | Every thing a look puts in the way, not only the first.
 obstaclesOf :: Run -> Look -> [(Text, Maybe Text)]
 obstaclesOf run seen =
     nub $
         [("unread", Nothing) | isNothing (lookTip seen)]
             <> concatMap one (lookSeen seen)
+            <> [ ("windows-cannot-follow", Just (memberId m))
+               | Just (m, _) <- [cannotFollow seen]
+               ]
   where
     unfinished =
         or [True | (_, Lacking _ _) <- lookSeen seen]
@@ -852,6 +877,7 @@ goOn run = do
                 )
                 $ tooLate run first
             forM_ toSend $ sendable run first
+            followable run first
             forM_ (take 1 toSend) $ begun run first
             showList' run first toSend
             forM_ toSend $ sendOne run
@@ -942,16 +968,20 @@ tooLate run seen = do
                 <> map missing lacking
                 <> [ "its fees were "
                         <> adaText (sum (map feeOf members))
-                        <> " in all. Before paying for a new run, look first \
-                           \whether another run has already done the work. \""
-                        <> command
-                        <> "\" run again builds anew and says its own cost \
-                           \before it sends."
+                        <> " in all."
                    ]
-                <> [ "wait before you do: a transaction of this run can still \
-                     \land until the chain has passed "
+                <> [ "wait until the chain has passed "
                         <> clockOf timeOf (maximum (map memberEnd open))
+                        <> ": a transaction of this run can still land until \
+                           \then."
                    | not (null open)
+                   ]
+                <> [ (if null open then "look" else "then look")
+                        <> " whether the work is already done; only if it is \
+                           \not, run \""
+                        <> command
+                        <> "\" again: it builds anew and says its own cost \
+                           \before it sends."
                    ]
     stop run (if null done then ClientRefusal else Partial) verdict
 
@@ -1050,6 +1080,21 @@ sendable run seen m = case seenOf seen m of
         | ref : _ <- gone -> stop run Partial (inputGone m ref)
         | otherwise -> pure ()
     state -> badScripts run m state
+
+-- | Stop on a run of which the windows cannot follow one another.
+followable :: Run -> Look -> IO ()
+followable run seen = forM_ (cannotFollow seen) $ \(m, latest) ->
+    stop
+        run
+        Partial
+        ( named m
+            <> ": its time ends before "
+            <> ( if memberId latest == memberId m
+                    then "it"
+                    else "that of " <> named latest
+               )
+            <> " begins; the run cannot go on"
+        )
 
 {- | Stop when the window of the member whose turn it is has not begun. A
 later member's window opens by itself, so it stops nothing before its turn.

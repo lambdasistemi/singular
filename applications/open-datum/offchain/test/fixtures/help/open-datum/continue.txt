@@ -21,9 +21,13 @@ once more before it says it succeeded. A transaction counts as done only when
 the chain shows it with successful scripts.
 
 It sends nothing more once one still to be sent can be seen not to go through:
-its time is over or has not begun, something it needs is spent, or it is on
-the chain with failed scripts or with no script result shown. When the time of
-one still missing is over, it only reports what landed and what did not.
+its time is over or ends before its turn can come, something it needs is
+spent, or it is on the chain with failed scripts or with no script result
+shown. Only the transaction whose turn it is waits for its time to begin. When
+the time of one still missing is over, it only reports what landed and what
+did not. After a run that cannot go on, wait until the chain has passed the
+last window of what is missing, then look whether the work is already done,
+and only if it is not run the command again.
 
 It takes the whole hash of the bundle, as the stopped run named it, and a
 vault with the payment key of that run, on the same network.

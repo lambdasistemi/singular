@@ -56,7 +56,7 @@ import Lens.Micro ((^.))
 import Singular.CLI.Budget (adaText)
 import Singular.CLI.Trace (onItsLine)
 import Singular.Registry.Deployment (renderOutRef)
-import Singular.Registry.ProviderAddress (shownAddress)
+import Singular.Registry.ProviderAddress (wholeAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.State.Preimage (stateTokenName)
 import Singular.State.Records (decodeGenesisRedeemer)
@@ -387,12 +387,14 @@ goingOnLines
     -- ^ the state folder of the run
     -> [Text]
 goingOnLines program hash provider root =
-    [ "To send what the chain still lacks of this saved run, with the vault \
-      \that signed it (add --vault-identity if you chose one):"
+    [ "To check what the chain still lacks of this saved run and send it if \
+      \it can still go through, use the vault that signed it (add \
+      \--vault-identity if you chose one)."
+    , "Put your own value where there are < >:"
     , "  "
         <> T.unwords
             ( [program, "continue", hash, "--signing-key-vault", "<vault>"]
-                <> ["--koios-url", word "<address>" url]
+                <> ["--koios-url", maybe "<address>" (word "<address>") url]
                 <> [ "--network-magic"
                    , T.pack (show (providerMagic provider))
                    ]
@@ -408,7 +410,7 @@ goingOnLines program hash provider root =
             )
     ]
   where
-    url = shownAddress (providerUrl provider)
+    url = wholeAddress (providerUrl provider)
     word placeholder = fromMaybe placeholder . oneWord
 
 {- | A reason as a person at the terminal reads it. The wallet's reason for a

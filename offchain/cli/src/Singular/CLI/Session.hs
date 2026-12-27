@@ -1945,9 +1945,7 @@ endStagedRun env settings caps magic fields staged = do
     let wayOn = do
             -- a journal that cannot be read ends nothing: the command named
             -- says which line it cannot read
-            journal <-
-                try (readJournal (srDir staged))
-                    :: IO (Either SomeException [JournalEntry])
+            journal <- tryJust thrown (readJournal (srDir staged))
             let ran =
                     [hexT (bodyIdentity (stagedBody tx)) | (_, tx) <- inOrder]
                 dead entry =
@@ -1960,15 +1958,17 @@ endStagedRun env settings caps magic fields staged = do
                 | not (any dead (fromRight [] journal))
                 , line <- goingOnLines (envProgram env) bundleHash settings root
                 ]
+        -- what a call threw, a cancellation left to pass
+        thrown failure = case fromException failure of
+            Just (_ :: SomeAsyncException) -> Nothing
+            Nothing -> Just (failure :: SomeException)
         namingTheWayOn act =
-            try act >>= \case
+            tryJust thrown act >>= \case
                 Right done -> pure done
-                Left (failure :: SomeException)
-                    | Just (_ :: SomeAsyncException) <- fromException failure ->
-                        throwIO failure
-                    | otherwise -> do
-                        envSigningNotice env wayOn
-                        throwIO failure
+                Left failure -> do
+                    -- saying it never takes the place of the run's failure
+                    _ <- tryJust thrown (envSigningNotice env wayOn)
+                    throwIO failure
     case srEnd staged of
         WriteBundleFile bundlePath -> do
             created <- writeBundleExclusively bundlePath bytes
