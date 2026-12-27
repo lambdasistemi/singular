@@ -39,6 +39,7 @@ import Cardano.Ledger.Api.Tx
     )
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
+    , collateralReturnTxBodyL
     , feeTxBodyL
     , inputsTxBodyL
     , mkBasicTxBody
@@ -150,6 +151,7 @@ import Data.List (find, isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
     ( delete
     , elems
+    , empty
     , fromList
     , insert
     , keys
@@ -3718,18 +3720,25 @@ namesSeed r seed =
 not show that it made the registry: how to look, and the one way to run again.
 -}
 seenLines :: Text -> Text -> [Text] -> [Text]
-seenLines token seed looking =
+seenLines = seenLinesSaying " as you gave it"
+
+-- | The same, saying this of how the seed was given.
+seenLinesSaying :: Text -> Text -> Text -> [Text] -> [Text]
+seenLinesSaying given token seed looking =
     [ "the transaction that creates the registry "
         <> token
         <> " was seen in a block; the command stopped after that"
-    , "whether it made the registry was not shown: look for it"
+    , "a transaction in a block does not by itself show that the registry \
+      \was made: look for it"
     ]
         <> looking
         <> [ "if it has to be run again: only the same command, with the \
              \same scripts and --seed "
                 <> seed
-                <> " as you gave it. If the registry is there, that is \
-                   \refused."
+                <> given
+                <> ". If the registry is there, that is refused; a refusal \
+                   \does not by itself show that it is there, or that it is \
+                   \not."
            ]
 
 inspectLines :: Text -> [Text]
@@ -3749,15 +3758,51 @@ elsewhereLines token =
       \proof that the registry is not there"
     ]
 
-{- | The chain takes the transaction into a block with its scripts failed, and
-the confirmation itself, asked past the transaction's window, finds it there.
+{- | A creation whose creating transaction is taken with its scripts failed:
+the run, what it said on the terminal, and the output that was its collateral.
+-}
+takenWithFailedScripts :: Rig -> [String] -> IO (Run, [Text], TxIn)
+takenWithFailedScripts rig seeding = do
+    held <- newIORef Nothing
+    (env, screen) <-
+        listening =<< keptSecondThen rig held (landedWithFailedScripts rig)
+    r <-
+        runViaHost
+            inspecting
+            rig
+            env
+            "alice"
+            "unsettled"
+            (["registry", "create"] <> policyArgs <> seeding)
+    tx <- readIORef held >>= maybe (fail "nothing held") (pure . signedTx)
+    secured <- case Set.toList (tx ^. bodyTxL . collateralInputsTxBodyL) of
+        [one] -> pure one
+        more -> fail ("collateral: " <> show more)
+    (r,,secured) <$> screen
+
+{- | The chain takes the transaction into a block with its scripts failed: its
+collateral is spent and its collateral return made, nothing else. The
+confirmation itself, asked past the transaction's window, finds it there.
 -}
 landedWithFailedScripts :: Rig -> ConwayTx -> IO ()
 landedWithFailedScripts rig tx = do
     let chain = rigChain rig
         (network, provider) = rawChainProvider chain
+        body = tx ^. bodyTxL
+        returned =
+            TxIn
+                (txIdTx tx)
+                (TxIx (fromIntegral (length (body ^. outputsTxBodyL))))
+        back = case body ^. collateralReturnTxBodyL of
+            SJust out -> Map.singleton returned out
+            SNothing -> Map.empty
+        taken = body ^. collateralInputsTxBodyL
     recordTransaction chain (tx & isValidTxL .~ IsValid False)
-    advanceChain chain id
+    advanceChain chain $ \facts ->
+        facts
+            { csUTxO =
+                Map.union back (foldr Map.delete (csUTxO facts) taken)
+            }
     jumpChainTo chain (endOfBody tx + 1000)
     runtime <- newIOConfirmationRuntime
     confirmTransaction
@@ -3773,8 +3818,9 @@ landedWithFailedScripts rig tx = do
 refusedSeedLine :: Text
 refusedSeedLine =
     "if it is refused because the seed \"is not an unspent output\" of the \
-    \wallet, the wallet does not hold it now: the first creation may have \
-    \spent it, so look for the registry, and do not take another seed \
+    \wallet, that shows neither that the registry is there nor that it is \
+    \not: the first transaction may have spent it, with or without making \
+    \the registry, so look for the registry, and do not take another seed \
     \because of that refusal alone"
 
 -- | The slot, the day and the time to the second.
@@ -3999,20 +4045,45 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
             runExit r `shouldNotBe` ExitSuccess
             namesSeed r seed
             said `shouldBe` seenLines token seed (inspectLines token)
-    it "does not say the registry is there when its scripts failed" $
+    it "makes it on the named run when failed scripts left the seed" $
         withStateRig $ \rig -> do
-            held <- newIORef Nothing
-            env <- keptSecondThen rig held (landedWithFailedScripts rig)
-            (r, (token, seed), said) <- createdListening rig env []
+            script <- stateScriptOf rig
+            given : _ <- reverse <$> spareSeeds rig
+            (r, said, secured) <-
+                takenWithFailedScripts
+                    rig
+                    ["--seed", T.unpack (renderOutRef given)]
+            -- the seed is another output than the collateral
+            secured `shouldNotBe` given
+            let token = spellToken (tokenOfSeed script given)
+                seed = renderOutRef given
             runExit r `shouldNotBe` ExitSuccess
             said `shouldBe` seenLines token seed (inspectLines token)
             namesSeed r seed
-            -- it made nothing, so the person is not left with nothing
             registriesMade rig `shouldReturn` []
+            -- funds remain, so the named run makes the one registry
             (again, _) <- answeringWith rig (const Nothing)
             second <- createdWith rig again seed
             runExit second `shouldBe` ExitSuccess
             registriesMade rig `shouldReturn` [token]
+    it "is refused on the named run when failed scripts took the seed" $
+        withStateRig $ \rig -> do
+            script <- stateScriptOf rig
+            -- no --seed: one output funds, secures and seeds the creation
+            (r, said, secured) <- takenWithFailedScripts rig []
+            let token = spellToken (tokenOfSeed script secured)
+                seed = renderOutRef secured
+            runExit r `shouldNotBe` ExitSuccess
+            said `shouldBe` seenLinesSaying "" token seed (inspectLines token)
+            namesSeed r seed
+            registriesMade rig `shouldReturn` []
+            (again, sent) <- answeringWith rig (const Nothing)
+            second <- createdWith rig again seed
+            runExit second `shouldNotBe` ExitSuccess
+            reasonOf second
+                `shouldSatisfy` T.isInfixOf "is not an unspent output"
+            sent `shouldReturn` []
+            registriesMade rig `shouldReturn` []
     it "names no inspect line where the program's does not answer" $
         withStateRig $ \rig -> do
             held <- newIORef Nothing
