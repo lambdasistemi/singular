@@ -42,15 +42,19 @@ receipt() {
         {identity: $three, how: $h3}]}' >"$run/$name.json"
 }
 
+# The made-up chain: the block of a slot has the hash of that slot.
+block() { printf '%064x' "$1"; }
+# journal_line EVENT TXID [DETAIL] [SLOT]: only a landed line names a block.
 journal_line() {
-  jq -nc --arg e "$1" --arg t "$2" --arg d "${3:-}" --arg p "90.$(hex64 e)" \
-    '{journalEvent: $e, journalTxId: $t, journalDetail: $d, journalChainPoint: $p}'
+  jq -nc --arg e "$1" --arg t "$2" --arg d "${3:-}" --arg p "${4:+$4.$(block "$4")}" \
+    '{journalEvent: $e, journalTxId: $t, journalDetail: $d,
+      journalChainPoint: (if $p == "" then null else $p end)}'
 }
 arrived() { jq -nc --arg s "$(hex64 "$1")" --arg t "$2" --arg f "$3" '{sha256: $s, tx: $t, fate: $f}'; }
 # asked NAME SLOT OUTPUT...: an answer at a made-up tip
 asked() {
   printf '0\n' >"$run/$1.exit"
-  jq -n --argjson slot "$2" --arg hash "$(hex64 f)" \
+  jq -n --argjson slot "$2" --arg hash "$(block "$2")" \
     '{tip: {slot: $slot, hash: $hash}, live: $ARGS.positional, spent: []}' --args "${@:3}" >"$run/$1.json"
 }
 
@@ -96,7 +100,10 @@ right_run() {
   done
   {
     for id in "$one" "$two" "$three"; do journal_line waiting-for-signatures "$id" "$bundle"; done
-    for id in "$one" "$two" "$three"; do journal_line landed "$id"; done
+    # the third is sent by continue: its block is after the look before it
+    journal_line landed "$one" "" 80
+    journal_line landed "$two" "" 85
+    journal_line landed "$three" "" 98
   } >"$run/vault.journal.jsonl"
   asked vault.chain 100 "$one#0" "$two#0" "$three#0"
 }
@@ -121,9 +128,9 @@ judged() {
 
 passes() {
   judged "$1"
-  [ "$status" -eq 0 ] || fail "$1: a run that went right exited $status: $(cat "$scratch/said")"
-  ! grep -q '^fails' "$scratch/said" || fail "$1: a run that went right failed a clause: $(cat "$scratch/said")"
-  echo "cli-recovery-vault-judge.test: $1: a run that went right passes"
+  [ "$status" -eq 0 ] || fail "$1: ${2:-a run that went right} exited $status: $(cat "$scratch/said")"
+  ! grep -q '^fails' "$scratch/said" || fail "$1: ${2:-a run that went right} failed a clause: $(cat "$scratch/said")"
+  echo "cli-recovery-vault-judge.test: $1: ${2:-a run that went right} passes"
 }
 
 # refused FAULT NAME CLAUSE [JUDGE]: the verdict exits 1 and this clause fails.
@@ -144,6 +151,21 @@ broken() {
   refused "$fault" "$name" "$clause"
 }
 
+# accepted NAME COMMAND...: a right run, changed by the command, still passes.
+accepted() {
+  local name="$1"
+  shift
+  right_run "$fault"
+  "$@"
+  passes "$fault" "$name"
+}
+# The saved bundle kept under another name, as every file of the run names it.
+saved_as() {
+  mv "$run/saved.bundle" "$run/$1"
+  printf '%s\n' "$run/$1" >"$run/vault.bundle-found"
+  rewrite vault-create.json '.bundle.saved = $s' --arg s "$run/$1"
+}
+
 put() { printf '%b' "$2" >"$run/$1"; }
 add() { printf '%s\n' "$2" >>"$run/$1"; }
 same_identity() {
@@ -153,7 +175,9 @@ same_identity() {
   done
 }
 journal_lines() {
-  jq -cs "$1" "$run/vault.journal.jsonl" >"$run/edited"
+  local program="$1"
+  shift
+  jq -cs "$@" "$program" "$run/vault.journal.jsonl" >"$run/edited"
   mv "$run/edited" "$run/vault.journal.jsonl"
 }
 
@@ -177,6 +201,9 @@ for fault in drop lose; do
   broken "an empty saved bundle" "$found" put saved.bundle ''
   broken "another file found by the runner" "$found" put vault.bundle-found '/elsewhere.bundle\n'
   broken "two files found by the runner" "$found" add vault.bundle-found '/elsewhere.bundle'
+  broken "a saved path with a new line at its end" "$found" \
+    rewrite vault-create.json '.bundle.saved += "\n"'
+  accepted "a bundle whose name has a backslash" saved_as 'saved\bundle'
   broken "other bytes in the saved file" "that file's BLAKE2b-256 is the bundle's hash" put saved.bundle 'other'
   broken "continue given another bundle" "continue was given that bundle" put vault.continue-given 'other\n'
   broken "another stop reason" "its reason: the second's outcome is not known and nothing is sent again" \
@@ -193,9 +220,11 @@ for fault in drop lose; do
     add vault.journal.jsonl '{"journalEvent":"dead"}'
   broken "a rejected line for one of the three" "and none rejects any of the three" \
     add vault.journal.jsonl "$(journal_line rejected "$two")"
-  broken "a landed line before its waiting line" \
-    "each of the three is waiting in the journal before it has landed" \
+  waiting="the last waiting line is in the journal before the first landed line"
+  broken "a landed line before its waiting line" "$waiting" \
     journal_lines '[.[3], .[0], .[1], .[2], .[4], .[5]] | .[]'
+  broken "a waiting line after another's landed line" "$waiting" \
+    journal_lines '[.[0], .[3], .[1], .[2], .[4], .[5]] | .[]'
   broken "absent digests" "every submission the forwarder received has a digest and a transaction id" \
     rewrite_arrivals 'del(.sha256)'
   broken "one digest for all" "three different transactions arrived under three different digests" \
@@ -242,10 +271,23 @@ for fault in drop lose; do
   broken "a last tip before a landed block" "$early" rewrite vault.chain.json '.tip.slot = 89'
   if [ "$fault" = lose ]; then
     broken "a look before continue with a tip before the block it shows" "$early" \
-      rewrite vault.lost-second.json '.tip.slot = 89'
+      rewrite vault.lost-second.json '.tip.slot = 84'
     broken "a last tip no later than the one before continue" \
       "the last tip is after the one before continue" rewrite vault.chain.json '.tip.slot = 95'
+    unsent="the look before continue is before the third's block"
+    broken "a look before continue at the third's own block" "$unsent" \
+      rewrite vault.lost-second.json '.tip = {slot: 98, hash: $h}' --arg h "$(block 98)"
+    broken "a third in a block before it was sent" "$unsent" \
+      journal_lines '.[5].journalChainPoint = $p | .[]' --arg p "90.$(block 90)"
   fi
+  chain="one chain: no slot has two block hashes, and no block hash two slots"
+  broken "a tip with another hash at a landed slot" "$chain" rewrite vault.chain.json '.tip.slot = 98'
+  broken "two landed blocks at one slot" "$chain" \
+    journal_lines '.[4].journalChainPoint = $p | .[]' --arg p "80.$(block 81)"
+  broken "one block hash at two slots" "$chain" \
+    rewrite vault.chain.json '.tip.hash = $h' --arg h "$(block 98)"
+  broken "a landed line whose block has no hash" "$chain" \
+    journal_lines '.[3].journalChainPoint = "80" | .[]'
   broken "the three run together in one string" "$node" rewrite vault.chain.json '.live = (.live | join(" "))'
   broken "one of the three missing" "$node" rewrite vault.chain.json '.live |= .[0:2]'
 
@@ -270,4 +312,61 @@ for fault in drop lose; do
   done < <(bash "$verdict" --list "$fault")
   echo "cli-recovery-vault-judge.test: $fault: every expected clause has a case that refuses it"
 done
+# The second wallet's creation, by a key file: its receipt names a transaction
+# `tx`, and the forwarder's record must have gained exactly that one.
+four="$(hex64 d)"
+later_run() {
+  run="$scratch/later"
+  rm -rf "$run"
+  mkdir -p "$run"
+  {
+    arrived 1 "$one" forwarded
+    arrived 2 "$two" forwarded
+    arrived 4 "$four" forwarded
+  } >"$run/vault.submissions.jsonl"
+  jq -nc --arg t "$four" \
+    '{outcome: "success", submissions: [{case: "included", observed: true, step: "create", tx: $t}]}' \
+    >"$run/vault-later.json"
+}
+later_status() {
+  status=0
+  bash "$judge" --later "$run/vault-later.json" "$run/vault.submissions.jsonl" 2 \
+    >"$scratch/said" 2>&1 || status=$?
+}
+later_refused() {
+  local name="$1"
+  shift
+  later_run
+  "$@"
+  later_status
+  [ "$status" -eq 1 ] || fail "later creation: $name exited $status, expected 1: $(cat "$scratch/said")"
+  echo "cli-recovery-vault-judge.test: later creation: $name is refused"
+}
+keep_arrivals() {
+  head -n "$1" "$run/vault.submissions.jsonl" >"$run/edited"
+  mv "$run/edited" "$run/vault.submissions.jsonl"
+}
+both_empty() {
+  rewrite vault-later.json '.submissions[0].tx = ""'
+  jq -c 'if .tx == $four then .tx = "" else . end' --arg four "$four" \
+    "$run/vault.submissions.jsonl" >"$run/edited"
+  mv "$run/edited" "$run/vault.submissions.jsonl"
+}
+
+later_run
+later_status
+[ "$status" -eq 0 ] || fail "later creation: a run that went right exited $status: $(cat "$scratch/said")"
+echo "cli-recovery-vault-judge.test: later creation: a run that went right passes"
+later_refused "another id in the receipt" rewrite vault-later.json '.submissions[0].tx = $t' --arg t "$three"
+later_refused "a second transaction at the forwarder" add vault.submissions.jsonl "$(arrived 3 "$three" forwarded)"
+later_refused "nothing at the forwarder" keep_arrivals 2
+later_refused "one the forwarder dropped" \
+  rewrite vault.submissions.jsonl 'if .tx == $t then .fate = "dropped" else . end' --arg t "$four"
+later_refused "an empty receipt" put vault-later.json ''
+later_refused "a receipt that names none" rewrite vault-later.json '.submissions = []'
+later_refused "a receipt that names it as a vault run does" \
+  rewrite vault-later.json '.submissions[0] |= (.identity = .tx | del(.tx))'
+later_refused "an empty name on both sides" both_empty
+later_refused "a receipt that names two" rewrite vault-later.json '.submissions += .submissions'
+
 echo "cli-recovery-vault-judge.test: all cases passed"

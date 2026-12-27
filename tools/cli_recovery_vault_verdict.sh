@@ -39,7 +39,7 @@ the journal holds a waiting line for each of the three, in order, under that bun
 the journal says landed for exactly the three, once each and in order
 no line of the journal calls the bundle dead
 and none rejects any of the three
-each of the three is waiting in the journal before it has landed
+the last waiting line is in the journal before the first landed line
 every submission the forwarder received has a digest and a transaction id
 three different transactions arrived under three different digests
 $arrived_creating
@@ -54,8 +54,10 @@ and succeeds, naming all three as found, the same and in order
 the node holds all three first outputs, asked together, and spent none
 each tip is a whole slot above zero and a full block hash
 no tip is before a block its answer must hold
+one chain: no slot has two block hashes, and no block hash two slots
 EOF
-  [ "$1" = drop ] || echo "the last tip is after the one before continue"
+  [ "$1" = drop ] || printf '%s\n' "the last tip is after the one before continue" \
+    "the look before continue is before the third's block"
 }
 
 usage() {

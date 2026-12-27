@@ -116,8 +116,8 @@ node's answers are then judged together:
   `continue` and its repeat name the same three transactions in the same order;
 - the saved bundle file the receipt names is the one the runner found, is not
   empty, and has the bundle's hash, which is what `continue` was given;
-- each transaction is waiting in the journal before it has landed, and no line
-  rejects one of them;
+- all three are waiting in the journal before the first has landed, and no
+  line rejects one of them;
 - the first run stops because the second's outcome is not known, `continue`
   and its repeat exit 0, and no journal line calls the bundle dead;
 - each command's arrivals at the forwarder are exactly those expected: the
@@ -128,7 +128,13 @@ node's answers are then judged together:
   `continue` was run;
 - each of the node's answers names its tip, a slot and a block hash, not before
   the blocks it must hold; where the answer was lost, the last tip is after the
-  one before `continue`.
+  one before `continue`, and that one is before the third's block;
+- the tips and the landed lines are of one chain: one block hash at a slot, one
+  slot for a hash.
+
+After those, a second wallet creates a registry from the scripts the run
+published, signing with a key file: the forwarder gains exactly the one
+transaction its receipt names, forwarded.
 
 Which checks there must be is written apart from the judge: a check taken out
 or a judge that stops half way fails the run. Before each partition, the judge

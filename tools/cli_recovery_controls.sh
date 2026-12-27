@@ -836,8 +836,8 @@ elif [ -n "$vault_part" ] && part "$vault_part"; then
   clause "and exits 0" exit_is vault-later 0
   clause "with one transaction" is_equal "$(field vault-later '[.submissions[].step] | tojson')" '["create"]'
   clause "which the forwarder received, and nothing else" \
-    jq -es --argjson before "$vd_before" --arg id "$(field vault-later '.submissions[0].identity')" \
-    'length == $before + 1 and (last | .fate == "forwarded" and .tx == $id)' "$vd_log"
+    bash "$(dirname "$0")/cli_recovery_vault_judge.sh" --later \
+    "$receipts/vault-later.json" "$vd_log" "$vd_before"
 fi
 
 for ran in "${!part_clauses[@]}"; do
