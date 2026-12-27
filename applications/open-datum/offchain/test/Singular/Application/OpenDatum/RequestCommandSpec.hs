@@ -133,7 +133,8 @@ import Singular.CLI.Promise
 import Singular.CLI.Receipt (JournalEntry (..), readJournal)
 import Singular.CLI.Session (Env (..), txIdHex)
 import Singular.CLI.Trace
-    ( Event (..)
+    ( Ended (..)
+    , Event (..)
     , How (..)
     , Trace (..)
     , TxEvent (..)
@@ -198,6 +199,7 @@ spec = describe "the registration commands" $ do
     commandExtentRow
     lifecycleRows
     holdingLifecycleRows
+    otherRegistryRows
     publicationRecoveryRows
     interruptionRows
     exclusionRows
@@ -1021,6 +1023,165 @@ holdingLifecycleRows = describe "the holding commands" $ do
             afterFolder - beforeFolder `shouldBe` reward - fee
             doesFileExist (rigKey rig) `shouldReturn` False
             doesDirectoryExist controllerDir `shouldReturn` False
+
+-- ---------------------------------------------------------
+-- A state token of another registry
+-- ---------------------------------------------------------
+
+{- | Two registries under the same contracts: a command is given the state
+token of one, and the booking or the holding it names belongs to the other.
+-}
+otherRegistryRows :: Spec
+otherRegistryRows =
+    describe "a command given the state token of another registry" $ do
+        it
+            "refuses to reclaim another registry's booking, with nothing built or handed over"
+            $ withReleaseRig
+            $ \rig -> do
+                booked <- bookedElsewhere rig rdProcessDeadline
+                (r, did) <- reclaiming rig booked (givenToken booked)
+                (did, successSays booked r) `shouldBe` (nothingDone, Nothing)
+        it
+            "refuses to clean up another registry's booking, with nothing built or handed over"
+            $ withReleaseRig
+            $ \rig -> do
+                booked <- bookedElsewhere rig rdReclaimEnd
+                (r, did) <- cleaning rig booked (givenToken booked)
+                (did, successSays booked r) `shouldBe` (nothingDone, Nothing)
+        it "reclaims that booking under its own registry, and names it" $
+            withReleaseRig $ \rig -> do
+                booked <- bookedElsewhere rig rdProcessDeadline
+                (r, did) <- reclaiming rig booked (ownToken booked)
+                (did, successSays booked r) `shouldBe` (done, Just namesItsOwn)
+        it "cleans up that booking under its own registry, and names it" $
+            withReleaseRig $ \rig -> do
+                booked <- bookedElsewhere rig rdReclaimEnd
+                (r, did) <- cleaning rig booked (ownToken booked)
+                (did, successSays booked r) `shouldBe` (done, Just namesItsOwn)
+        forM_ ["update", "terminate"] $ \verb ->
+            it
+                ( "refuses to "
+                    <> verb
+                    <> " another registry's holding, saying so, with nothing built or handed over"
+                )
+                $ withReleaseRig
+                $ \rig -> do
+                    (_, ref) <- reachedHolding rig
+                    (_, given) <- createdRegistry rig
+                    writeFile (rigDir rig </> "payload.json") "{\"updated\":42}"
+                    (r, did) <-
+                        didOn rig ref . run' rig verb $
+                            [verb]
+                                <> holdingFlags given ref
+                                <> [ flag
+                                   | verb == "update"
+                                   , flag <- ["--payload", rigDir rig </> "payload.json"]
+                                   ]
+                    (did, textAt "reason" (runReceipt r))
+                        `shouldBe` (nothingDone, Just "the holding belongs to another registry")
+
+{- | What a command did: its answer, the transactions it built and handed
+over, and whether the output it named is still live.
+-}
+type Did = (Maybe T.Text, Int, Int, Bool)
+
+nothingDone, done :: Did
+nothingDone = (Just "client-refusal", 0, 0, True)
+done = (Just "success", 1, 1, False)
+
+didOn :: Rig -> TxIn -> IO Run -> IO (Run, Did)
+didOn rig ref act = do
+    before <- length <$> readIORef (rigSubmitted rig)
+    r <- act
+    after <- length <$> readIORef (rigSubmitted rig)
+    live <- isLive rig ref
+    let built = length [() | Trace _ (How (Tx (TxBuilt _ _ Done))) <- runEvents r]
+    pure (r, (outcomeOf (runReceipt r), built, after - before, live))
+
+{- | A booking of one registry, with a second registry beside it that the
+booking has nothing to do with.
+-}
+data Elsewhere = Elsewhere
+    { givenToken :: String
+    , givenAddress :: Maybe T.Text
+    , ownToken :: String
+    , ownAddress :: Maybe T.Text
+    , bookedRefund :: Maybe T.Text
+    , bookedRef :: TxIn
+    }
+
+-- | Book in the second of two registries and go to the slot given.
+bookedElsewhere
+    :: Rig -> (RegistrationData -> Integer) -> IO Elsewhere
+bookedElsewhere rig opens = do
+    (other, given) <- createdRegistry rig
+    (mine, own) <- createdRegistry rig
+    given `shouldNotBe` own
+    booked <- run' rig "book" (bookLine rig own "alpha")
+    outcomeOf (runReceipt booked) `shouldBe` Just "success"
+    ref <- pendingOf booked
+    (_, registration) <- registrationAt rig ref
+    registry <- registryOf own
+    rdRegistry registration `shouldBe` identityOf registry
+    reachMillisecond rig (opens registration)
+    pure
+        Elsewhere
+            { givenToken = given
+            , givenAddress = textAt "registry" (runReceipt other)
+            , ownToken = own
+            , ownAddress = textAt "registry" (runReceipt mine)
+            , bookedRefund = textAt "refundAddress" (runReceipt booked)
+            , bookedRef = ref
+            }
+
+reclaiming, cleaning :: Rig -> Elsewhere -> String -> IO (Run, Did)
+reclaiming rig booked token =
+    didOn rig (bookedRef booked) $
+        run'
+            rig
+            "reclaim"
+            (["reclaim"] <> pendingFlags token (bookedRef booked))
+cleaning rig booked token = do
+    (keyPath, _) <- secondWallet rig
+    didOn rig (bookedRef booked) $
+        runWithKey
+            keyPath
+            rig
+            "cleanup"
+            (["cleanup"] <> pendingFlags token (bookedRef booked))
+
+{- | What a successful receipt says: the registry its state token is of, the
+registry its address is of, and whether it paid the booking's refund address.
+-}
+successSays :: Elsewhere -> Run -> Maybe (String, String, Bool)
+successSays booked r
+    | outcomeOf receipt /= Just "success" = Nothing
+    | otherwise =
+        Just
+            ( whose
+                (textAt "stateToken" receipt)
+                (Just (T.pack (givenToken booked)))
+                (Just (T.pack (ownToken booked)))
+            , whose
+                (textAt "registry" receipt)
+                (givenAddress booked)
+                (ownAddress booked)
+            , paid == bookedRefund booked
+            )
+  where
+    receipt = runReceipt r
+    paid = case receipt of
+        Aeson.Object o
+            | Just returned <- KeyMap.lookup "returned" o ->
+                textAt "recipient" returned
+        _ -> Nothing
+    whose said given own
+        | said == own = "the booking's registry"
+        | said == given = "the other registry"
+        | otherwise = "neither: " <> show said
+
+namesItsOwn :: (String, String, Bool)
+namesItsOwn = ("the booking's registry", "the booking's registry", True)
 
 -- ---------------------------------------------------------
 -- Interrupted commands
