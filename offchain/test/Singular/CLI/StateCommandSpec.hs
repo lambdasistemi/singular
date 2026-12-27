@@ -27,6 +27,7 @@ journey.
 module Singular.CLI.StateCommandSpec (spec) where
 
 import Cardano.Crypto.Hash (Blake2b_256, hashToBytes, hashWith)
+import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Api.PParams (ppMaxTxExUnitsL, ppMaxTxSizeL)
 import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx, witsTxL)
 import Cardano.Ledger.Api.Tx.Body
@@ -36,6 +37,7 @@ import Cardano.Ledger.Api.Tx.Body
     , mkBasicTxBody
     , outputsTxBodyL
     , referenceInputsTxBodyL
+    , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
     ( addrTxOutL
@@ -91,7 +93,7 @@ import Control.Exception
     , throwIO
     , try
     )
-import Control.Monad (forM, forM_, void, when)
+import Control.Monad (forM, forM_, void, when, (>=>))
 import Control.Tracer (Tracer (..), nullTracer)
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
 import Data.Aeson qualified as Aeson
@@ -130,15 +132,17 @@ import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Char (isDigit)
 import Data.Either (isLeft)
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.List (isInfixOf, isPrefixOf, sort)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.List (find, isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
     ( delete
     , elems
     , fromList
     , insert
     , keys
+    , member
     , singleton
+    , toList
     , union
     )
 import Data.Maybe (fromJust, fromMaybe, isJust, mapMaybe)
@@ -157,6 +161,7 @@ import Data.Text qualified as T
     , pack
     , splitOn
     , stripPrefix
+    , stripSuffix
     , unlines
     , unpack
     )
@@ -171,6 +176,8 @@ import Network.Wai.Handler.Warp (testWithApplication)
 import Singular.CLI (runHosted)
 import Singular.CLI.Command
     ( CLIError (..)
+    , Command (..)
+    , StateCreateArgs (..)
     , WriteSettings (..)
     , parseCommand
     )
@@ -222,8 +229,14 @@ import Singular.CLI.Receipt
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.RelaySpec (relayAnswer, validationAnswer)
 import Singular.CLI.Root (runSingularVia)
-import Singular.CLI.Session (Env (..), serviceEnv, txIdHex, withWrite)
-import Singular.CLI.State (Host (..), neutralHost)
+import Singular.CLI.Session
+    ( Env (..)
+    , serviceEnv
+    , txIdHex
+    , withOpenedSigner
+    , withWrite
+    )
+import Singular.CLI.State (Host (..), neutralHost, runStateCreate)
 import Singular.CLI.Steps (observeOutput, sendStep)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
@@ -259,9 +272,12 @@ import Singular.Registry.ProviderAddress (providerAddress)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
     ( ChainFacts (csPParams, csUTxO)
+    , RawChain
     , advanceChain
+    , chainNow
     , fundOutputs
     , jumpChainTo
+    , newRawChain
     , rawChainProvider
     )
 import Singular.Registry.ServiceEvidence (serviceSource)
@@ -310,10 +326,15 @@ import Singular.Testing.FakeService
     )
 import Singular.Testing.Recorded (loadFixtureSet)
 import System.Directory
-    ( createDirectoryIfMissing
+    ( createDirectory
+    , createDirectoryIfMissing
     , doesDirectoryExist
     , doesFileExist
+    , getPermissions
     , listDirectory
+    , renameFile
+    , setOwnerReadable
+    , setPermissions
     )
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
@@ -3585,47 +3606,91 @@ gaveUp stage closedAt signed =
             , waitClosedAt = closedAt
             }
 
--- | Whether the lines say the creation may still happen.
+-- | Whether the lines say the registry may be there, or may still come.
 saysItMayCreate :: [Text] -> Bool
-saysItMayCreate = any (T.isPrefixOf "it may still create the registry ")
+saysItMayCreate =
+    any
+        (\l -> "it may " `T.isPrefixOf` l && "the registry " `T.isInfixOf` l)
 
-{- | The lines for this registry, in order, with whatever time they give
-said alike both times.
+{- | The lines for this registry, made with this seed named on the command
+line, while the creating transaction may still land.
 -}
-mayStillCreate :: Text -> Text -> [Text] -> Expectation
-mayStillCreate program token said =
-    case break (T.isPrefixOf "it may still create the registry ") said of
+mayStillCreate :: Text -> (Text, Text) -> [Text] -> Expectation
+mayStillCreate =
+    saidOf
+        ( \token ->
+            "it may still create, or may already have created, the registry "
+                <> token
+                <> "; it can land until "
+        )
+
+-- | The same once its window has closed and it is not known where it is.
+mayHaveLanded :: Text -> (Text, Text) -> [Text] -> Expectation
+mayHaveLanded =
+    saidOf
+        ( \token ->
+            "it may already have landed and created the registry "
+                <> token
+                <> "; its window closed at "
+        )
+
+saidOf
+    :: (Text -> Text) -> Text -> (Text, Text) -> [Text] -> Expectation
+saidOf starting program (token, seed) said =
+    case break (T.isPrefixOf "it may ") said of
         (_, opening : rest) -> do
-            let start =
-                    "it may still create the registry " <> token <> ", until "
-                time = T.drop (T.length start) opening
+            let start = starting token
             opening `shouldSatisfy` T.isPrefixOf start
-            -- the slot, the day and the time to the second
-            T.map (\c -> if isDigit c then '9' else c) time
-                `shouldSatisfy` \shape ->
-                    "slot 9" `T.isPrefixOf` shape
-                        && ", 9999-99-99 99:99:99 UTC" `T.isSuffixOf` shape
+            wholeTime (T.drop (T.length start) opening)
             rest
-                `shouldBe` [ "running this command again now can create a \
-                             \second registry"
-                           , "look first: "
-                                <> program
-                                <> " inspect --state-token "
-                                <> token
-                                <> " --koios-url 'http://fixture.invalid' \
-                                   \--network-magic 42 --key-hex 00"
-                           , "found: the answer has a \"State output\" line. \
-                             \The registry is there, do not run it again \
-                             \(\"never-registered\" is said of the key 00, not \
-                             \of the registry)"
-                           , "not found: the answer says \"locator was not \
-                             \found\", and the chain has passed "
-                                <> time
-                                <> ": it was not created, run it again"
-                           , "anything else, also a refusal or a failed read: \
-                             \nothing is known yet, look again"
+                `shouldBe` [ "run this command again only with --seed "
+                                <> seed
+                                <> ", as it has: without that seed it can \
+                                   \create a second registry"
+                           , lookLine program token
+                           , foundLine
+                           , nothingLine
                            ]
+                    <> retryLines seed " as you gave it"
         _ -> expectationFailure ("no such lines: " <> show said)
+
+-- | The slot, the day and the time to the second.
+wholeTime :: Text -> Expectation
+wholeTime time =
+    T.map (\c -> if isDigit c then '9' else c) time
+        `shouldSatisfy` \shape ->
+            "slot 9" `T.isPrefixOf` shape
+                && ", 9999-99-99 99:99:99 UTC" `T.isSuffixOf` shape
+
+lookLine :: Text -> Text -> Text
+lookLine program token =
+    "look first: "
+        <> program
+        <> " inspect --state-token "
+        <> token
+        <> " --koios-url 'http://fixture.invalid' --network-magic 42 \
+           \--key-hex 00"
+
+foundLine, nothingLine :: Text
+foundLine =
+    "found: the answer has a \"State output\" line. The registry is there, do \
+    \not run it again (\"never-registered\" is said of the key 00, not of the \
+    \registry)"
+nothingLine =
+    "anything else, \"locator was not found\" included, shows nothing: it is \
+    \not proof that the registry is not there"
+
+retryLines :: Text -> Text -> [Text]
+retryLines seed gave =
+    [ "The registry's seed is " <> seed <> "."
+    , "to try again safely: the same command, with the same scripts and --seed "
+        <> seed
+        <> gave
+        <> ". It can only create this same registry."
+    , "if it is refused because the seed \"is not an unspent output\" of the \
+      \wallet, the seed was spent: look for the registry, and do not take \
+      \another seed because of that refusal alone"
+    ]
 
 -- | The words of a printed line, as a shell takes them.
 typedWords :: String -> [String]
@@ -3643,7 +3708,7 @@ typedWords = go . dropWhile (== ' ')
 give the run, its token and what was said to a person.
 -}
 createdListening
-    :: Rig -> Env -> [String] -> IO (Run, Text, [Text])
+    :: Rig -> Env -> [String] -> IO (Run, (Text, Text), [Text])
 createdListening rig given extra = do
     script <- stateScriptOf rig
     first : _ <- spareSeeds rig
@@ -3660,7 +3725,8 @@ createdListening rig given extra = do
                 <> ["--seed", T.unpack (renderOutRef first)]
                 <> extra
             )
-    (r,spellToken (tokenOfSeed script first),) <$> screen
+    (r,(spellToken (tokenOfSeed script first), renderOutRef first),)
+        <$> screen
 
 {- | The program of these rows as one whose inspect answers for the rig's
 contract, which the table of releases does not name.
@@ -3684,42 +3750,61 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                 answeringWith
                     rig
                     (\n -> if n == 2 then Just True else Nothing)
-            (r, token, said) <- createdListening rig env []
+            (r, made, said) <- createdListening rig env []
             stops r 15
-            mayStillCreate "singular registry" token said
+            mayStillCreate "singular registry" made said
+    it "says so when no answer came for it in time" $
+        withStateRig $ \rig -> do
+            (env, _) <- answeringSecondBy rig neverAnswered
+            (r, made, said) <- createdListening rig env []
+            stops r 13
+            mayStillCreate "singular registry" made said
+    it
+        "says so when the journal cannot be written after it was handed over"
+        $ withStateRig
+        $ \rig -> do
+            journal <- creationJournalFile rig
+            (env, _) <-
+                answeringSecondBy rig $ \signed -> do
+                    renameFile journal (journal <> ".kept")
+                    createDirectory journal
+                    pure (Cage.SubmitAccepted (txIdTx (signedTx signed)))
+            (r, made, said) <- createdListening rig env []
+            runExit r `shouldNotBe` ExitSuccess
+            mayStillCreate "singular registry" made said
     it "says so when the provider does not know what became of it" $
         withStateRig $ \rig -> do
             (env, _) <-
                 answeringSecondAs rig (Cage.SubmitUncertain "no word")
-            (r, token, said) <- createdListening rig env []
+            (r, made, said) <- createdListening rig env []
             stops r 15
-            mayStillCreate "singular registry" token said
+            mayStillCreate "singular registry" made said
     it "says so when it was accepted and not seen in time" $
         withStateRig $ \rig -> do
             env <-
                 confirmingSecondBy rig (const (threadDelay 30_000_000))
-            (r, token, said) <-
+            (r, made, said) <-
                 createdListening rig env ["--confirm-timeout", "1"]
             stops r 13
-            mayStillCreate "singular registry" token said
+            mayStillCreate "singular registry" made said
     it "says so when the wait for it failed" $
         withStateRig $ \rig -> do
             env <-
                 confirmingSecondBy
                     rig
                     (const (throwIO (userError "the read broke")))
-            (r, token, said) <- createdListening rig env []
+            (r, made, said) <- createdListening rig env []
             stops r 15
-            mayStillCreate "singular registry" token said
+            mayStillCreate "singular registry" made said
     it "says so when the wait could not tell whether a block took it" $
         withStateRig $ \rig -> do
             env <-
                 confirmingSecondBy
                     rig
                     (gaveUp UndecidedConfirmationWait Nothing)
-            (r, token, said) <- createdListening rig env []
+            (r, made, said) <- createdListening rig env []
             stops r 13
-            mayStillCreate "singular registry" token said
+            mayHaveLanded "singular registry" made said
     it "says nothing of the kind once its window closed without it" $
         withStateRig $ \rig -> do
             env <-
@@ -3750,16 +3835,16 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
         withStateRig $ \rig -> do
             (env, _) <-
                 answeringSecondAs rig (Cage.SubmitUncertain "no word")
-            (_, token, said) <-
+            (_, made, said) <-
                 createdListening rig env{envProgram = "open-datum"} []
-            mayStillCreate "open-datum" token said
+            mayStillCreate "open-datum" made said
     it
         "prints a command that is accepted as it stands and reaches the read"
         $ withStateRig
         $ \rig -> do
             (env, _) <-
                 answeringSecondAs rig (Cage.SubmitUncertain "no word")
-            (_, token, said) <- createdListening rig env []
+            (_, (token, _), said) <- createdListening rig env []
             typed <- case mapMaybe (T.stripPrefix "look first: ") said of
                 [line] -> pure (typedWords (T.unpack line))
                 other -> fail ("command lines: " <> show other)
@@ -3808,7 +3893,7 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                         [one] -> pure one
                         other -> fail ("lines: " <> show other)
             foundWords <- quoted <$> line "found: "
-            missingWords <- quoted <$> line "not found: "
+            missingWords <- quoted <$> line "anything else, "
             foundWords `shouldSatisfy` (not . null)
             missingWords `shouldSatisfy` (not . null)
             forM_ foundWords $ \word -> do
@@ -3836,13 +3921,18 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
             said `shouldSatisfy` saysItMayCreate
             said `shouldSatisfy` (not . any (T.isInfixOf "look first"))
             said `shouldSatisfy` (not . any (T.isInfixOf "--state-token"))
-            said
-                `shouldSatisfy` elem
-                    ( "before running it again, look the token "
-                        <> token
-                        <> " up on the chain: singular registry inspect does \
-                           \not answer for this contract"
-                    )
+            drop 1 (dropWhile (not . T.isPrefixOf "run this command ") said)
+                `shouldBe` [ "to look, find the token "
+                                <> token
+                                <> " on the chain: singular registry inspect \
+                                   \does not answer for this contract"
+                           , "found: the chain holds the token. The registry \
+                             \is there, do not run it again"
+                           , "anything else, an empty answer included, shows \
+                             \nothing: it is not proof that the registry is \
+                             \not there"
+                           ]
+                    <> retryLines (renderOutRef first) " as you gave it"
     it "shows no part of a provider address that is never shown" $
         withStateRig $ \rig -> do
             first : _ <- spareSeeds rig
@@ -3903,7 +3993,7 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                     (runHosted inspecting "singular" env command)
             let (before, after) =
                     T.breakOn
-                        "it may still create the registry "
+                        "it may still create, "
                         (TE.decodeUtf8 printed)
             before `shouldSatisfy` T.isInfixOf "reason: "
             after `shouldSatisfy` (not . T.null)
@@ -3943,3 +4033,315 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
             let out = TE.decodeUtf8 printed
             out `shouldSatisfy` T.isInfixOf "reason: "
             out `shouldSatisfy` T.isInfixOf "the screen is gone"
+    it "names the seed it read from the transaction when none was given" $
+        withStateRig $ \rig -> do
+            (answering, sent) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (env, screen) <- listening answering
+            _ <- runViaHost inspecting rig env "alice" "unsettled" createArgs
+            said <- screen
+            body <-
+                sent >>= \case
+                    [_, create] -> pure create
+                    other -> fail ("sent: " <> show (length other))
+            script <- stateScriptOf rig
+            seed <- case mapMaybe
+                (T.stripPrefix "The registry's seed is " >=> T.stripSuffix ".")
+                said of
+                [one] -> pure one
+                other -> fail ("seeds: " <> show other)
+            spent <-
+                maybe (fail ("not spent: " <> T.unpack seed)) pure $
+                    find
+                        ((== seed) . renderOutRef)
+                        (Set.toList (body ^. bodyTxL . inputsTxBodyL))
+            let token = spellToken (tokenOfSeed script spent)
+            said `shouldSatisfy` any (T.isInfixOf (" registry " <> token <> ";"))
+            said
+                `shouldSatisfy` elem
+                    ( "do not run this command again as it was: without \
+                      \--seed "
+                        <> seed
+                        <> " it can create a second registry"
+                    )
+            said
+                `shouldSatisfy` elem
+                    ( "to try again safely: the same command, with the same \
+                      \scripts and --seed "
+                        <> seed
+                        <> ". It can only create this same registry."
+                    )
+    it "reads no journal before it sends the creation" $
+        withStateRig $ \rig -> do
+            journal <- creationJournalFile rig
+            confirms <- newIORef (0 :: Int)
+            submits <- newIORef (0 :: Int)
+            let caps = capabilities rig
+                readable yes = do
+                    held <- getPermissions journal
+                    setPermissions journal (setOwnerReadable yes held)
+                next counter =
+                    modifyIORef' counter (+ 1) >> readIORef counter
+                watching =
+                    caps
+                        { capConfirm = \signed -> do
+                            here <- next confirms
+                            when (here == 1) (readable False)
+                            capConfirm caps signed
+                        , capSubmit = \signed -> do
+                            here <- next submits
+                            when (here == 2) (readable True)
+                            capSubmit caps signed
+                        }
+            (r, _, said) <-
+                createdListening
+                    rig
+                    (envOf rig){envWrites = \_ k -> k watching}
+                    []
+            readIORef submits `shouldReturn` 2
+            runExit r `shouldBe` ExitSuccess
+            said `shouldSatisfy` (not . saysItMayCreate)
+    it "reads no time when the lines will not be said" $ do
+        let views shown = withStateRig $ \rig -> do
+                first : _ <- spareSeeds rig
+                (answering, _) <-
+                    answeringSecondAs rig (Cage.SubmitUncertain "no word")
+                opened <- newIORef (0 :: Int)
+                let caps = capabilities rig
+                    counting =
+                        answering
+                            { envWrites = \settings k ->
+                                envWrites answering settings $ \under -> do
+                                    let (network, provider) = capReads under
+                                    k
+                                        under
+                                            { capReads =
+                                                ( network
+                                                , provider
+                                                    { Cage.acquire =
+                                                        \at action -> do
+                                                            modifyIORef'
+                                                                opened
+                                                                (+ 1)
+                                                            Cage.acquire
+                                                                provider
+                                                                at
+                                                                action
+                                                    }
+                                                )
+                                            }
+                            }
+                (env, _) <-
+                    if shown
+                        then listening counting
+                        else pure (counting, pure [])
+                _ <-
+                    runState
+                        rig
+                        env
+                        "alice"
+                        "unsettled"
+                        ["--seed", T.unpack (renderOutRef first)]
+                _ <- pure caps
+                readIORef opened
+        hidden <- views False
+        views True `shouldReturn` hidden + 1
+    it "stops a caller of the creation with the failure it can catch" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            a <- creationOf rig
+            caught <-
+                try @CommandFailure
+                    ( withOpenedSigner (stateCreateWrite a) $ \ws ->
+                        runStateCreate
+                            "registry create"
+                            env
+                            inspecting
+                            a{stateCreateWrite = ws}
+                    )
+            either (const (pure ())) (const (fail "it did not stop")) caught
+    it "leaves a caller a wait it can catch" $
+        withStateRig $ \rig -> do
+            (env, _) <- answeringSecondBy rig neverAnswered
+            a <- creationOf rig
+            caught <-
+                try @WaitFailure
+                    ( withOpenedSigner (stateCreateWrite a) $ \ws ->
+                        runStateCreate
+                            "registry create"
+                            env
+                            inspecting
+                            a{stateCreateWrite = ws}
+                    )
+            either
+                (\failure -> waitStage failure `shouldBe` SubmissionWait)
+                (const (fail "it did not stop"))
+                caught
+    describe "run again with the seed it names" $ do
+        it "is refused, nothing handed over, once the first has landed" $
+            withStateRig $ \rig -> do
+                (env, _) <-
+                    answeringSecondAs rig (Cage.SubmitUncertain "no word")
+                (_, (token, seed), _) <- createdListening rig env []
+                (again, sent) <- answeringWith rig (const Nothing)
+                r <- createdWith rig again seed
+                runExit r `shouldNotBe` ExitSuccess
+                reasonOf r
+                    `shouldSatisfy` T.isInfixOf "is not an unspent output"
+                sent `shouldReturn` []
+                registries rig token `shouldReturn` 1
+        it
+            "cannot make a second one while the provider has not seen the first"
+            $ withStateRig
+            $ \rig -> do
+                held <- newIORef Nothing
+                (env, _) <-
+                    withheldSecond rig (writeIORef held . Just)
+                (_, (token, seed), _) <- createdListening rig env []
+                -- the provider's view of the chain before the first landed
+                behind <- chainNow (rigChain rig) >>= newRawChain
+                first <-
+                    readIORef held >>= maybe (fail "nothing held") pure
+                _ <- capSubmit (capabilities rig) first
+                registries rig token `shouldReturn` 1
+                (lagging, sent) <- readingFrom rig behind
+                -- while the first could still land, it stops on the journal
+                stopped <- createdWith rig lagging seed
+                runExit stopped `shouldNotBe` ExitSuccess
+                sent `shouldReturn` []
+                -- past its end, the ledger refuses the second
+                jumpChainTo behind (endOfBody (signedTx first) + 1)
+                refused <- createdWith rig lagging seed
+                runExit refused `shouldBe` ExitFailure 11
+                length <$> sent `shouldReturn` 1
+                registries rig token `shouldReturn` 1
+        it "creates that same registry when the first never landed" $
+            withStateRig $ \rig -> do
+                held <- newIORef Nothing
+                (env, _) <- withheldSecond rig (writeIORef held . Just)
+                (_, (token, seed), _) <- createdListening rig env []
+                first <-
+                    readIORef held >>= maybe (fail "nothing held") pure
+                registries rig token `shouldReturn` 0
+                jumpChainTo (rigChain rig) (endOfBody (signedTx first) + 1)
+                r <- createdWith rig (envOf rig) seed
+                runExit r `shouldBe` ExitSuccess
+                textAt "stateToken" (runReceipt r) `shouldBe` Just token
+                registries rig token `shouldReturn` 1
+  where
+    createArgs = ["registry", "create"] <> policyArgs
+    creationOf rig = do
+        first : _ <- spareSeeds rig
+        either (fail . show) createArguments $
+            parseCommand
+                ( commandLine
+                    rig
+                    "alice"
+                    (createArgs <> ["--seed", T.unpack (renderOutRef first)])
+                )
+    createArguments = \case
+        StateCreate a -> pure a
+        _ -> fail "not a creation"
+    createdWith rig env seed =
+        runViaHost
+            inspecting
+            rig
+            env
+            "alice"
+            "again"
+            (createArgs <> ["--seed", T.unpack seed])
+    reasonOf r = fromMaybe "" (textAt "reason" (runReceipt r))
+    neverAnswered signed =
+        throwIO
+            WaitFailure
+                { waitStage = SubmissionWait
+                , waitTxId = txIdTx (signedTx signed)
+                , waitElapsed = 1
+                , waitBound = 1
+                , waitClosedAt = Nothing
+                }
+
+-- | Where the journal of the rig wallet's creations is.
+creationJournalFile :: Rig -> IO FilePath
+creationJournalFile rig = do
+    script <- stateScriptOf rig
+    pure $
+        managedDir
+            (rigDir rig </> "alice")
+            42
+            (statePolicy script, AssetName mempty)
+            (walletPartition (rigWallet rig))
+            </> "journal.jsonl"
+
+{- | An environment whose second submission is kept here instead of reaching
+the chain, and answered as unknown.
+-}
+withheldSecond
+    :: Rig -> (SignedTx -> IO ()) -> IO (Env, IO [ConwayTx])
+withheldSecond rig keep = do
+    sent <- newIORef []
+    let caps = capabilities rig
+        watching =
+            caps
+                { capSubmit = \signed -> do
+                    modifyIORef' sent (<> [signedTx signed])
+                    here <- length <$> readIORef sent
+                    if here == 2
+                        then do
+                            keep signed
+                            pure (Cage.SubmitUncertain "no word")
+                        else capSubmit caps signed
+                }
+    pure ((envOf rig){envWrites = \_ k -> k watching}, readIORef sent)
+
+{- | An environment that reads this view of the chain and submits to the rig's
+chain, which refuses a transaction spending an output it no longer holds, as
+the ledger does.
+-}
+readingFrom :: Rig -> RawChain -> IO (Env, IO [ConwayTx])
+readingFrom rig behind = do
+    sent <- newIORef []
+    let caps = capabilities rig
+        (network, provider) = rawChainProvider behind
+        watching =
+            caps
+                { capReads =
+                    ( network
+                    , observeProvider
+                        unverifiedVerifier
+                        (\_ -> pure ())
+                        provider
+                    )
+                , capSubmit = \signed -> do
+                    modifyIORef' sent (<> [signedTx signed])
+                    live <- csUTxO <$> chainNow (rigChain rig)
+                    let spent =
+                            Set.toList
+                                (signedTx signed ^. bodyTxL . inputsTxBodyL)
+                    if all (`Map.member` live) spent
+                        then capSubmit caps signed
+                        else refusedByTheService markedRefusal signed
+                }
+    pure ((envOf rig){envWrites = \_ k -> k watching}, readIORef sent)
+
+-- | How many outputs of the chain hold this registry's token.
+registries :: Rig -> Text -> IO Int
+registries rig token = do
+    live <- csUTxO <$> chainNow (rigChain rig)
+    pure $
+        length
+            [ ()
+            | out <- Map.elems live
+            , let MaryValue _ (MultiAsset held) = out ^. valueTxOutL
+            , (policy, names) <- Map.toList held
+            , (name, quantity) <- Map.toList names
+            , quantity == 1
+            , spellToken (policy, name) == token
+            ]
+
+-- | The slot a body's validity ends at.
+endOfBody :: ConwayTx -> SlotNo
+endOfBody tx = case tx ^. bodyTxL . vldtTxBodyL of
+    ValidityInterval _ (SJust end) -> end
+    _ -> error "no end"

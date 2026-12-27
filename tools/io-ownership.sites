@@ -386,6 +386,9 @@ offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows waitCatch 2
 offchain/test/Singular/CLI/StateCommandSpec.hs listening modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs listening newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs listening readIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs readingFrom modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs readingFrom newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs readingFrom readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs refusingParametersOnceStaged modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs refusingParametersOnceStaged newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs refusingParametersOnceStaged readIORef 1
@@ -396,6 +399,13 @@ offchain/test/Singular/CLI/StateCommandSpec.hs startedOver readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough readIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows modifyIORef' 2
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows newIORef 5
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows readIORef 5
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows writeIORef 2
+offchain/test/Singular/CLI/StateCommandSpec.hs withheldSecond modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs withheldSecond newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs withheldSecond readIORef 2
 offchain/test/Singular/Registry/ChainedViewSpec.hs spec modifyIORef' 1
 offchain/test/Singular/Registry/ChainedViewSpec.hs spec newIORef 1
 offchain/test/Singular/Registry/ChainedViewSpec.hs spec readIORef 2
