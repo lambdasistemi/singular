@@ -372,9 +372,9 @@ offchain/test/Singular/CLI/StateCommandSpec.hs answeringSecondBy readIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith modifyIORef' 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith newIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs answeringWith readIORef 2
-offchain/test/Singular/CLI/StateCommandSpec.hs confirmingSecondBy modifyIORef' 1
-offchain/test/Singular/CLI/StateCommandSpec.hs confirmingSecondBy newIORef 1
-offchain/test/Singular/CLI/StateCommandSpec.hs confirmingSecondBy readIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs confirmingNthBy modifyIORef' 1
+offchain/test/Singular/CLI/StateCommandSpec.hs confirmingNthBy newIORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs confirmingNthBy readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows async 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows cancel 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows modifyIORef' 1
@@ -385,6 +385,11 @@ offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows race 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows takeMVar 1
 offchain/test/Singular/CLI/StateCommandSpec.hs interruptionRows waitCatch 2
+offchain/test/Singular/CLI/StateCommandSpec.hs keptSecondThen IORef 1
+offchain/test/Singular/CLI/StateCommandSpec.hs keptSecondThen modifyIORef' 2
+offchain/test/Singular/CLI/StateCommandSpec.hs keptSecondThen newIORef 2
+offchain/test/Singular/CLI/StateCommandSpec.hs keptSecondThen readIORef 2
+offchain/test/Singular/CLI/StateCommandSpec.hs keptSecondThen writeIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs listening modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs listening newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs listening readIORef 1
@@ -402,8 +407,8 @@ offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows modifyIORef' 2
-offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows newIORef 5
-offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows readIORef 5
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows newIORef 8
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows readIORef 6
 offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows writeIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs withheldSecond modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs withheldSecond newIORef 1
