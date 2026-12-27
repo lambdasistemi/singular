@@ -44,12 +44,13 @@ import Control.Exception
     , throwIO
     , tryJust
     )
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
+import Data.Either (fromRight)
 import Data.Functor ((<&>))
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (nub)
@@ -81,7 +82,11 @@ import Singular.CLI.Command
     , StateFoldArgs (..)
     , WriteSettings (..)
     )
-import Singular.CLI.Failure (SayAfterwards (..), reportedOf)
+import Singular.CLI.Failure
+    ( OfACreation (..)
+    , SayAfterwards (..)
+    , reportedOf
+    )
 import Singular.CLI.Live (receipt, txInText)
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt (OutcomeClass (..))
@@ -108,10 +113,12 @@ import Singular.CLI.Steps
     , stateWrite
     )
 import Singular.CLI.Stop
-    ( Unsettled (..)
+    ( Saw (..)
+    , Unsettled (..)
     , creationSeeds
     , creations
     , mayStillCreateLines
+    , seenCreatingLines
     )
 import Singular.Registry.Blueprint (Blueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -255,8 +262,9 @@ runStateCreate command env host a = do
     let ws = stateCreateWrite a
         magic = providerMagic (writeProvider ws)
         scripts = stateScript : own
-    kept <- newIORef []
-    sayingUnsettled env kept
+    kept <- newIORef (pure [])
+    creating <- newIORef Nothing
+    sayingUnsettled env kept creating
         . stateWrite
             env
             (stateCreateStateDir a)
@@ -282,6 +290,7 @@ runStateCreate command env host a = do
                             (\answers -> if answers then Just (writeProvider ws) else Nothing)
                                 <$> hostInspects host (hashScript stateScript)
                         , keepingSaid = kept
+                        , keepingCreating = creating
                         }
                     wc
                     $ \sending ->
@@ -350,15 +359,20 @@ data Keeping = Keeping
     {- ^ the settings to look with, where the program's inspect answers for
     this contract
     -}
-    , keepingSaid :: IORef [Text]
+    , keepingSaid :: IORef (IO [Text])
     -- ^ where the lines for a person wait until the command has stopped
+    , keepingCreating :: IORef (Maybe (Maybe Text))
+    {- ^ once the creation was handed over and not seen: the one seed its
+    body names
+    -}
     }
 
 {- | Run the step that creates the registry, noting in memory the transaction
-just before it is handed over. When the step stops with it handed over and
-its outcome not known, keep what a person has to read: the journal is not
-asked, the chain is read for the time only when the lines will be shown, and
-nothing done here takes the place of the stop.
+just before it is handed over, and that the chain showed it. Once seen, the
+lines of a later stop say so. When the step stops with it handed over and not
+seen, keep what a person has to read: the journal is not asked, the chain is
+read for the time only when the lines will be shown, and nothing done here
+takes the place of the stop.
 -}
 keepingOutcome
     :: Env
@@ -368,6 +382,7 @@ keepingOutcome
     -> IO a
 keepingOutcome env keeping wc step = do
     handed <- newIORef Nothing
+    seen <- newIORef False
     let caps = wcCapabilities wc
         noting signed = do
             writeIORef handed (Just (signedTx signed))
@@ -378,35 +393,56 @@ keepingOutcome env keeping wc step = do
                 SubmitWrongNetwork _ _ -> writeIORef handed Nothing
                 _ -> pure ()
             pure answer
-    tryJust thrownBy (step wc{wcCapabilities = caps{capSubmit = noting}}) >>= \case
+        confirming signed = do
+            capConfirm caps signed
+            -- a run that hands nothing over has nothing to say was seen
+            readIORef handed >>= mapM_ sawIt
+        sawIt tx = do
+            writeIORef seen True
+            writeIORef (keepingSaid keeping) (seenLines tx)
+        watched =
+            caps{capSubmit = noting, capConfirm = confirming}
+    tryJust thrownBy (step wc{wcCapabilities = watched}) >>= \case
         Right done -> pure done
         Left failure -> do
             _ <- tryJust thrownBy $ do
                 sent <- readIORef handed
-                unless (closedWithout failure) $
-                    mapM_ (notice failure) sent
+                shown <- readIORef seen
+                unless shown $
+                    forM_ sent $ \tx -> do
+                        writeIORef (keepingCreating keeping) (Just (seedOf tx))
+                        notice failure tx
             throwIO failure
   where
     -- the lines are made only for a person who will see them
     notice failure tx =
         envSigningNotice env $ do
-            unsettledLines failure tx >>= writeIORef (keepingSaid keeping)
+            unsettledLines failure tx
+                >>= writeIORef (keepingSaid keeping) . pure
             pure []
+    seedOf tx = case creationSeeds [tx] of
+        [seed] -> Just (renderOutRef seed)
+        _ -> Nothing
+    -- asking whether inspect answers never costs the lines
+    looking =
+        fromRight Nothing <$> tryJust thrownBy (keepingLook keeping)
+    seenLines tx = case tokenOf tx of
+        Nothing -> pure []
+        Just token ->
+            seenCreatingLines (envProgram env) (renderStateToken token)
+                <$> looking
     unsettledLines failure tx = case tokenOf tx of
         Nothing -> pure []
         Just token -> do
-            time <- untilWhen (endOf tx)
-            look <- keepingLook keeping
+            saw <- sawOf failure (endOf tx)
+            look <- looking
             pure $
                 mayStillCreateLines
                     (envProgram env)
                     Unsettled
                         { unsettledToken = renderStateToken token
-                        , unsettledUntil = time
-                        , unsettledClosed = closedUnseen failure
-                        , unsettledSeed = case creationSeeds [tx] of
-                            [seed] -> Just (renderOutRef seed)
-                            _ -> Nothing
+                        , unsettledSaw = saw
+                        , unsettledSeed = seedOf tx
                         , unsettledSeedGiven = keepingSeedGiven keeping
                         , unsettledLook = look
                         }
@@ -417,15 +453,15 @@ keepingOutcome env keeping wc step = do
              ] of
             [token] -> Just token
             _ -> Nothing
-    -- a window seen to close without it: it can no longer land
-    closedWithout failure = case waitOf failure of
-        Just waited ->
-            waitStage waited == SessionConfirmationWait
-                && isJust (waitClosedAt waited)
-        Nothing -> False
-    -- a window closed with nothing known of the transaction
-    closedUnseen failure =
-        (waitStage <$> waitOf failure) == Just UndecidedConfirmationWait
+    -- the time is read only for a window that is named in the lines
+    sawOf failure end = case waitOf failure of
+        Just waited
+            | waitStage waited == SessionConfirmationWait
+            , isJust (waitClosedAt waited) ->
+                pure ClosedWithout
+            | waitStage waited == UndecidedConfirmationWait ->
+                ClosedUnknown <$> untilWhen end
+        _ -> MayStillLand <$> untilWhen end
     waitOf failure = fromException (snd (reportedOf failure))
     endOf tx = case tx ^. bodyTxL . vldtTxBodyL of
         ValidityInterval _ (SJust end) -> Just end
@@ -456,11 +492,15 @@ thrownBy failure = case fromException failure of
 {- | The command's stop, with what was kept for a person to read after it
 noted on it.
 -}
-sayingUnsettled :: Env -> IORef [Text] -> IO a -> IO a
-sayingUnsettled env kept =
-    annotateIO . SayAfterwards $
-        readIORef kept >>= \said ->
-            unless (null said) (envSigningNotice env (pure said))
+sayingUnsettled
+    :: Env
+    -> IORef (IO [Text])
+    -> IORef (Maybe (Maybe Text))
+    -> IO a
+    -> IO a
+sayingUnsettled env kept creating =
+    annotateIO (SayAfterwards (readIORef kept >>= envSigningNotice env))
+        . annotateIO (OfACreation (readIORef creating))
 
 {- | Publish one missing script at a time. Confirmation and readback finish
 before the next fresh chain view chooses funding or a missing script. A rerun

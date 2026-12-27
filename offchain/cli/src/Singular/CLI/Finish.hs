@@ -47,7 +47,7 @@ import Control.Exception
     , tryJust
     )
 import Control.Exception.Context (getExceptionAnnotations)
-import Control.Monad (forM_, unless, when)
+import Control.Monad (forM_, msum, unless, when)
 import Control.Tracer (Tracer, traceWith)
 import Data.Aeson (Value (..), toJSON)
 import Data.Aeson qualified as Aeson
@@ -83,6 +83,7 @@ import System.Posix.IO (closeFd, createFile)
 
 import Singular.CLI.Failure
     ( CommandFailure (..)
+    , OfACreation (..)
     , SayAfterwards (..)
     , reportedOf
     )
@@ -174,14 +175,23 @@ finishNamingFor program keys tracer command target action = do
                         getExceptionAnnotations (someExceptionContext thrown)
                     ]
             Right _ -> pure ()
-        (value, outcome, reported) = case result of
+    creation <- case result of
+        Left thrown ->
+            msum
+                <$> sequence
+                    [ noted
+                    | OfACreation noted <-
+                        getExceptionAnnotations (someExceptionContext thrown)
+                    ]
+        Right _ -> pure Nothing
+    let (value, outcome, reported) = case result of
             Right v -> (v, outcomeOf v, False)
             Left (e :: SomeException) -> case reportedOf e of
                 (marked, failure) -> case fromException failure of
                     Just refused -> ended marked refused
                     Nothing -> case fromException failure of
                         Just (waited :: WaitFailure) ->
-                            ended marked (waitEnding waited)
+                            ended marked (waitEndingOf creation waited)
                         Nothing ->
                             ( receipt
                                 command
@@ -242,7 +252,15 @@ value, so a caller that catches the 'WaitFailure' itself says what
 @singular@ says without reading a receipt.
 -}
 waitEnding :: WaitFailure -> CommandFailure
-waitEnding waited =
+waitEnding = waitEndingOf Nothing
+
+{- | 'waitEnding', for a transaction that creates a registry when it is one:
+the seed it is made from, where its body names exactly one. Running a creation
+again is advised only with that seed: the chain can still change to a branch
+that holds the first, and only with the same seed is there at most one.
+-}
+waitEndingOf :: Maybe (Maybe T.Text) -> WaitFailure -> CommandFailure
+waitEndingOf creation waited =
     CommandFailure
         Timeout
         reason
@@ -254,13 +272,30 @@ waitEnding waited =
   where
     identity = txIdHex (waitTxId waited)
     seconds = show (waitBound waited) <> " s"
-    lookFirst = "look for it on the chain before running the command again"
+    onlyWith seed =
+        "run the command again only with --seed "
+            <> T.unpack seed
+            <> ", which can only create this same registry"
+    notAgain =
+        "do not run the command again: it can create a second registry"
+    lookFirst = case creation of
+        Nothing -> "look for it on the chain before running the command again"
+        Just seed ->
+            "look for it on the chain, and " <> maybe notAgain onlyWith seed
+    afterClosed = case creation of
+        Nothing ->
+            "; it is not on the chain and nothing was spent by it: run the \
+            \command again"
+        Just seed ->
+            ", and the chain did not show it: " <> maybe notAgain onlyWith seed
     (stage, reason) = case (waitStage waited, waitClosedAt waited) of
         (SessionConfirmationWait, Just _) ->
             ( "session-confirmation"
             , "transaction "
                 <> identity
-                <> " was accepted by the node, and no block took it before its validity window closed; it is not on the chain and nothing was spent by it: run the command again; a transaction of the same command that landed earlier stays landed"
+                <> " was accepted by the node, and no block took it before its validity window closed"
+                <> afterClosed
+                <> "; a transaction of the same command that landed earlier stays landed"
             )
         (SessionConfirmationWait, Nothing) ->
             ( "session-confirmation"

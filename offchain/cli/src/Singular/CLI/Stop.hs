@@ -25,6 +25,8 @@ module Singular.CLI.Stop
     , factsOfReason
     , goingOnLines
     , mayStillCreateLines
+    , seenCreatingLines
+    , Saw (..)
     , Unsettled (..)
     ) where
 
@@ -442,10 +444,8 @@ word placeholder = fromMaybe placeholder . oneWord
 data Unsettled = Unsettled
     { unsettledToken :: Text
     -- ^ the registry, as its state token
-    , unsettledUntil :: Text
-    -- ^ until when the transaction can land
-    , unsettledClosed :: Bool
-    -- ^ that time was seen to pass: it can no longer land
+    , unsettledSaw :: Saw
+    -- ^ what the run saw of the transaction's window
     , unsettledSeed :: Maybe Text
     -- ^ the one seed its body names, when there is exactly one
     , unsettledSeedGiven :: Bool
@@ -456,41 +456,62 @@ data Unsettled = Unsettled
     -}
     }
 
+-- | What a run saw of a transaction it handed over and did not see land.
+data Saw
+    = -- | it can still land, until then
+      MayStillLand Text
+    | -- | its window closed then, and nothing is known of it
+      ClosedUnknown Text
+    | -- | its window closed and the chain did not show it
+      ClosedWithout
+
 {- | What a person reads when the transaction that creates a registry was
-handed over and it is not known whether it landed. The chain lets a creation
-through only if it spends its seed, and the registry's name is made from the
-seed: run again with the same seed there is at most one registry, and run
-again without it there can be two. No answer of a look shows that there is no
-registry.
+handed over and it is not known whether it landed, or its window closed with
+the chain not showing it. The chain lets a creation through only if it spends
+its seed, and the registry's name is made from the seed: run again with the
+same seed there is at most one registry, and run again without it there can
+be two. No answer of a look shows that there is no registry.
 -}
 mayStillCreateLines
     :: Text
     -- ^ the words of the program, as @singular registry@
     -> Unsettled
     -> [Text]
-mayStillCreateLines program u =
-    [ outcome
-    , warning
-    ]
-        <> maybe elsewhere withInspect (unsettledLook u)
-        <> maybe [] withSeed (unsettledSeed u)
-  where
-    token = unsettledToken u
-    time = unsettledUntil u
-    outcome
-        | unsettledClosed u =
-            "it may already have landed and created the registry "
-                <> token
-                <> "; its window closed at "
-                <> time
-        | otherwise =
-            "it may still create, or may already have created, the registry "
+mayStillCreateLines program u = case unsettledSaw u of
+    MayStillLand time ->
+        looking
+            ( "it may still create, or may already have created, the \
+              \registry "
                 <> token
                 <> "; it can land until "
                 <> time
+            )
+    ClosedUnknown time ->
+        looking
+            ( "it may already have landed and created the registry "
+                <> token
+                <> "; its window closed at "
+                <> time
+            )
+    ClosedWithout ->
+        ( "when its window closed, the chain did not show the creation of \
+          \the registry "
+            <> token
+        )
+            : maybe
+                [noSeed]
+                (again "to run it again")
+                (unsettledSeed u)
+  where
+    looking outcome =
+        [outcome, warning]
+            <> maybe elsewhere withInspect (unsettledLook u)
+            <> maybe [] withSeed (unsettledSeed u)
+    token = unsettledToken u
+    noSeed =
+        "do not run this command again: it can create a second registry"
     warning = case unsettledSeed u of
-        Nothing ->
-            "do not run this command again: it can create a second registry"
+        Nothing -> noSeed
         Just seed
             | unsettledSeedGiven u ->
                 "run this command again only with --seed "
@@ -512,16 +533,9 @@ mayStillCreateLines program u =
         , "anything else, an empty answer included, shows nothing: it is not \
           \proof that the registry is not there"
         ]
-    -- any key will do: the answer is read for the registry, not the key
     withInspect provider =
-        let command =
-                T.unwords $
-                    [program, "inspect", "--state-token", token]
-                        <> providerWords provider
-                        <> ["--key-hex", "00"]
-        in  [ "Put your own value where there are < >:"
-            | T.any (== '<') command
-            ]
+        let command = inspectCommand program token provider
+        in  ownValues command
                 <> [ "look first: " <> command
                    , "found: the answer has a \"State output\" line. The \
                      \registry is there, do not run it again \
@@ -531,16 +545,61 @@ mayStillCreateLines program u =
                      \nothing: it is not proof that the registry is not there"
                    ]
     withSeed seed =
-        [ "The registry's seed is " <> seed <> "."
-        , "to try again safely: the same command, with the same scripts and \
-          \--seed "
+        ("The registry's seed is " <> seed <> ".")
+            : again "to try again safely" seed
+    again how seed =
+        [ how
+            <> ": the same command, with the same scripts and --seed "
             <> seed
             <> (if unsettledSeedGiven u then " as you gave it" else "")
             <> ". It can only create this same registry."
         , "if it is refused because the seed \"is not an unspent output\" of \
-          \the wallet, the seed was spent: look for the registry, and do not \
-          \take another seed because of that refusal alone"
+          \the wallet, the wallet does not hold it now: the first creation may \
+          \have spent it, so look for the registry, and do not take another \
+          \seed because of that refusal alone"
         ]
+
+{- | What a person reads when the transaction that creates a registry was seen
+on the chain and the command then stopped.
+-}
+seenCreatingLines
+    :: Text
+    -- ^ the words of the program
+    -> Text
+    -- ^ the registry, as its state token
+    -> Maybe ProviderSettings
+    -- ^ the settings to look with, where the program's inspect answers
+    -> [Text]
+seenCreatingLines program token look =
+    [ "the transaction that creates the registry "
+        <> token
+        <> " was seen on the chain; the command stopped after that"
+    , "do not run this command again"
+    ]
+        <> maybe [] reading look
+  where
+    reading provider =
+        let command = inspectCommand program token provider
+        in  ownValues command
+                <> [ "to read it: " <> command
+                   , "an answer without a \"State output\" line, \"locator was \
+                     \not found\" included, does not undo that"
+                   ]
+
+-- | The inspect of a registry: any key will do, it is read for the registry.
+inspectCommand :: Text -> Text -> ProviderSettings -> Text
+inspectCommand program token provider =
+    T.unwords $
+        [program, "inspect", "--state-token", token]
+            <> providerWords provider
+            <> ["--key-hex", "00"]
+
+-- | The line said first when a command holds a value this run cannot spell.
+ownValues :: Text -> [Text]
+ownValues command =
+    [ "Put your own value where there are < >:"
+    | T.any (== '<') command
+    ]
 
 {- | A reason as a person at the terminal reads it. The wallet's reason for a
 transaction accepted and not seen on the chain in time ends by advising submit

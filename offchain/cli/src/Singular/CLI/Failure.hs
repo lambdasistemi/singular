@@ -16,6 +16,7 @@ module Singular.CLI.Failure
     ( CommandFailure (..)
     , Reported (..)
     , SayAfterwards (..)
+    , OfACreation (..)
     , reportedOf
     , markedLike
     , failWith
@@ -68,6 +69,15 @@ is the failure itself.
 newtype SayAfterwards = SayAfterwards (IO ())
 
 instance ExceptionAnnotation SayAfterwards where
+    displayExceptionAnnotation _ = ""
+
+{- | Noted on a stop whose handed-over transaction creates a registry: the
+seed it is made from, where its body names exactly one. The reason of a wait
+that gave up then advises running again only with that seed.
+-}
+newtype OfACreation = OfACreation (IO (Maybe (Maybe Text)))
+
+instance ExceptionAnnotation OfACreation where
     displayExceptionAnnotation _ = ""
 
 {- | A failure whose refusal was already reported where it happened, in the
