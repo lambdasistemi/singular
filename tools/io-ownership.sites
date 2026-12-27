@@ -407,7 +407,7 @@ offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough modifyIORef' 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough newIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs submittingThrough readIORef 1
 offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows modifyIORef' 2
-offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows newIORef 8
+offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows newIORef 9
 offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows readIORef 6
 offchain/test/Singular/CLI/StateCommandSpec.hs unsettledRows writeIORef 2
 offchain/test/Singular/CLI/StateCommandSpec.hs withheldSecond modifyIORef' 1

@@ -28,8 +28,15 @@ module Singular.CLI.StateCommandSpec (spec) where
 
 import Cardano.Crypto.Hash (Blake2b_256, hashToBytes, hashWith)
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
+import Cardano.Ledger.Alonzo.Tx (IsValid (..))
 import Cardano.Ledger.Api.PParams (ppMaxTxExUnitsL, ppMaxTxSizeL)
-import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx, witsTxL)
+import Cardano.Ledger.Api.Tx
+    ( bodyTxL
+    , isValidTxL
+    , mkBasicTx
+    , txIdTx
+    , witsTxL
+    )
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
     , feeTxBodyL
@@ -251,6 +258,11 @@ import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Reader qualified as R
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
+import Singular.Registry.Confirmation
+    ( ConfirmationRuntime (..)
+    , confirmTransaction
+    , newIOConfirmationRuntime
+    )
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
 import Singular.Registry.Evidence
     ( Evidenced (..)
@@ -291,6 +303,7 @@ import Singular.Registry.RawChainFixture
     , jumpChainTo
     , newRawChain
     , rawChainProvider
+    , recordTransaction
     )
 import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionEvidence
@@ -3695,23 +3708,67 @@ closedLines token seed =
     , refusedSeedLine
     ]
 
--- | The lines once the creating transaction was seen on the chain.
-seenLines :: Text -> [Text]
-seenLines token =
+-- | The reason names the seed, as the only way to run it again.
+namesSeed :: Run -> Text -> Expectation
+namesSeed r seed =
+    fromMaybe "" (textAt "reason" (runReceipt r))
+        `shouldSatisfy` T.isInfixOf (onlyWithSeed seed)
+
+{- | The lines once the creating transaction was seen in a block, which does
+not show that it made the registry: how to look, and the one way to run again.
+-}
+seenLines :: Text -> Text -> [Text] -> [Text]
+seenLines token seed looking =
     [ "the transaction that creates the registry "
         <> token
-        <> " was seen on the chain; the command stopped after that"
-    , "do not run this command again"
+        <> " was seen in a block; the command stopped after that"
+    , "whether it made the registry was not shown: look for it"
+    ]
+        <> looking
+        <> [ "if it has to be run again: only the same command, with the \
+             \same scripts and --seed "
+                <> seed
+                <> " as you gave it. If the registry is there, that is \
+                   \refused."
+           ]
+
+inspectLines :: Text -> [Text]
+inspectLines token =
+    [lookLine "singular registry" token, foundLine, nothingLine]
+
+-- | How to look where the program's inspect does not answer.
+elsewhereLines :: Text -> [Text]
+elsewhereLines token =
+    [ "to look, find the token "
+        <> token
+        <> " on the chain: singular registry inspect does not answer for \
+           \this contract"
+    , "found: the chain holds the token. The registry is there, do not run \
+      \it again"
+    , "anything else, an empty answer included, shows nothing: it is not \
+      \proof that the registry is not there"
     ]
 
--- | How to read it, where the program's inspect answers.
-readingLines :: Text -> [Text]
-readingLines token =
-    [ "to read it: "
-        <> T.drop (T.length "look first: ") (lookLine "singular registry" token)
-    , "an answer without a \"State output\" line, \"locator was not found\" \
-      \included, does not undo that"
-    ]
+{- | The chain takes the transaction into a block with its scripts failed, and
+the confirmation itself, asked past the transaction's window, finds it there.
+-}
+landedWithFailedScripts :: Rig -> ConwayTx -> IO ()
+landedWithFailedScripts rig tx = do
+    let chain = rigChain rig
+        (network, provider) = rawChainProvider chain
+    recordTransaction chain (tx & isValidTxL .~ IsValid False)
+    advanceChain chain id
+    jumpChainTo chain (endOfBody tx + 1000)
+    runtime <- newIOConfirmationRuntime
+    confirmTransaction
+        runtime
+            { currentPosixMs = pure 4_000_000_000_000
+            , pausePolling = \_ -> pure ()
+            }
+        provider
+        network
+        tx
+        >>= either (fail . show) pure
 
 refusedSeedLine :: Text
 refusedSeedLine =
@@ -3819,8 +3876,9 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                 answeringWith
                     rig
                     (\n -> if n == 2 then Just True else Nothing)
-            (r, made, said) <- createdListening rig env []
+            (r, made@(_, seed), said) <- createdListening rig env []
             stops r 15
+            namesSeed r seed
             mayStillCreate "singular registry" made said
     it "says so when no answer came for it in time" $
         withStateRig $ \rig -> do
@@ -3839,23 +3897,26 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                     renameFile journal (journal <> ".kept")
                     createDirectory journal
                     pure (Cage.SubmitAccepted (txIdTx (signedTx signed)))
-            (r, made, said) <- createdListening rig env []
+            (r, made@(_, seed), said) <- createdListening rig env []
             runExit r `shouldNotBe` ExitSuccess
+            namesSeed r seed
             mayStillCreate "singular registry" made said
     it "says so when the provider does not know what became of it" $
         withStateRig $ \rig -> do
             (env, _) <-
                 answeringSecondAs rig (Cage.SubmitUncertain "no word")
-            (r, made, said) <- createdListening rig env []
+            (r, made@(_, seed), said) <- createdListening rig env []
             stops r 15
+            namesSeed r seed
             mayStillCreate "singular registry" made said
     it "says so when it was accepted and not seen in time" $
         withStateRig $ \rig -> do
             env <-
                 confirmingSecondBy rig (const (threadDelay 30_000_000))
-            (r, made, said) <-
+            (r, made@(_, seed), said) <-
                 createdListening rig env ["--confirm-timeout", "1"]
             stops r 13
+            namesSeed r seed
             mayStillCreate "singular registry" made said
     it "says so when the wait for it failed" $
         withStateRig $ \rig -> do
@@ -3863,8 +3924,9 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                 confirmingSecondBy
                     rig
                     (const (throwIO (userError "the read broke")))
-            (r, made, said) <- createdListening rig env []
+            (r, made@(_, seed), said) <- createdListening rig env []
             stops r 15
+            namesSeed r seed
             mayStillCreate "singular registry" made said
     it "says so when the wait could not tell whether a block took it" $
         withStateRig $ \rig -> do
@@ -3916,13 +3978,15 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                 `shouldSatisfy` T.isInfixOf
                     "nothing was spent by it: run the command again; "
             said `shouldSatisfy` (not . any (T.isInfixOf "--seed"))
+            reasonOf r `shouldSatisfy` (not . T.isInfixOf "--seed")
     it "says it was seen when what it made cannot then be read" $
         withStateRig $ \rig -> do
             held <- newIORef Nothing
             env <- keptSecondThen rig held (const (pure ()))
-            (r, (token, _), said) <- createdListening rig env []
+            (r, (token, seed), said) <- createdListening rig env []
             stops r 15
-            said `shouldBe` seenLines token <> readingLines token
+            namesSeed r seed
+            said `shouldBe` seenLines token seed (inspectLines token)
     it "says it was seen when the journal cannot then be written" $
         withStateRig $ \rig -> do
             journal <- creationJournalFile rig
@@ -3931,17 +3995,32 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                     capConfirm (capabilities rig) signed
                     renameFile journal (journal <> ".kept")
                     createDirectory journal
-            (r, (token, _), said) <- createdListening rig env []
+            (r, (token, seed), said) <- createdListening rig env []
             runExit r `shouldNotBe` ExitSuccess
-            said `shouldBe` seenLines token <> readingLines token
+            namesSeed r seed
+            said `shouldBe` seenLines token seed (inspectLines token)
+    it "does not say the registry is there when its scripts failed" $
+        withStateRig $ \rig -> do
+            held <- newIORef Nothing
+            env <- keptSecondThen rig held (landedWithFailedScripts rig)
+            (r, (token, seed), said) <- createdListening rig env []
+            runExit r `shouldNotBe` ExitSuccess
+            said `shouldBe` seenLines token seed (inspectLines token)
+            namesSeed r seed
+            -- it made nothing, so the person is not left with nothing
+            registriesMade rig `shouldReturn` []
+            (again, _) <- answeringWith rig (const Nothing)
+            second <- createdWith rig again seed
+            runExit second `shouldBe` ExitSuccess
+            registriesMade rig `shouldReturn` [token]
     it "names no inspect line where the program's does not answer" $
         withStateRig $ \rig -> do
             held <- newIORef Nothing
             env <- keptSecondThen rig held (const (pure ()))
-            (r, (token, _), said) <-
+            (r, (token, seed), said) <-
                 createdListeningAs standInHost rig env []
             stops r 15
-            said `shouldBe` seenLines token
+            said `shouldBe` seenLines token seed (elsewhereLines token)
     it "says the lines when asking about inspect fails" $
         withStateRig $ \rig -> do
             (env, _) <-
@@ -4322,7 +4401,12 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                             inspecting
                             a{stateCreateWrite = ws}
                     )
-            either (const (pure ())) (const (fail "it did not stop")) caught
+            either
+                ( \(CommandFailure _ why _) ->
+                    why `shouldSatisfy` (not . isInfixOf "--seed")
+                )
+                (const (fail "it did not stop"))
+                caught
     it "leaves a caller a wait it can catch" $
         withStateRig $ \rig -> do
             (env, _) <- answeringSecondBy rig neverAnswered
