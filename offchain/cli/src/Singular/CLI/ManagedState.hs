@@ -27,17 +27,25 @@ module Singular.CLI.ManagedState
     , resolveStateRoot
     , resolveSignerDir
     , managedDir
+    , walletDirs
     , statelessDir
     , walletPartition
     , addressPartition
     ) where
 
+import Control.Monad (filterM)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
+import Data.List (sort)
 import Data.Word (Word32)
-import System.Directory (XdgDirectory (XdgState), getXdgDirectory)
+import System.Directory
+    ( XdgDirectory (XdgState)
+    , doesDirectoryExist
+    , getXdgDirectory
+    , listDirectory
+    )
 import System.FilePath ((</>))
 
 import Cardano.Ledger.Mary.Value (PolicyID (..))
@@ -117,6 +125,20 @@ managedDir root magic token walletHash =
     (PolicyID policy, AssetName name) = token
     policyHex = BC.unpack (B16.encode (scriptHashBytes policy))
     nameHex = BC.unpack (B16.encode (SBS.fromShort name))
+
+{- | The managed directories of a wallet on a network, one for each token that
+has one under the root: those that exist, none created.
+-}
+walletDirs :: FilePath -> Word32 -> ByteString -> IO [FilePath]
+walletDirs root magic walletHash = do
+    let network = root </> ("net-" <> show magic)
+    there <- doesDirectoryExist network
+    tokens <- if there then listDirectory network else pure []
+    filterM
+        doesDirectoryExist
+        [ network </> token </> "wallets" </> hex walletHash
+        | token <- sort tokens
+        ]
 
 {- | A reserved non-I/O sentinel for stateless reads: beside the wallet
 partitions under the network and token namespace, never created on disk

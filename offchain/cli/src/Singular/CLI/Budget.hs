@@ -21,6 +21,7 @@ module Singular.CLI.Budget
     , runBudget
     , budgetLines
     , budgetSummary
+    , walletSaid
     , budgetValue
     , adaText
     , shownClock
@@ -322,13 +323,15 @@ amountLine :: Budget -> Text
 amountLine budget =
     "fees " <> adaText (budgetFees budget) <> "; " <> case budgetWallet budget of
         Left why -> "no amount is shown: " <> why
-        Right balance ->
-            said (leavesWallet balance)
-                <> if walletHoldsTokens balance
-                    then
-                        "; outputs that carry tokens are counted as your \
-                        \wallet's"
-                    else ""
+        Right balance -> walletSaid balance
+
+-- | What leaves or comes back to the wallet besides the fees, in words.
+walletSaid :: WalletBalance -> Text
+walletSaid balance =
+    said (leavesWallet balance)
+        <> if walletHoldsTokens balance
+            then "; outputs that carry tokens are counted as your wallet's"
+            else ""
   where
     said leaves
         | leaves < 0 =

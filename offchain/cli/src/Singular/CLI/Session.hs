@@ -75,6 +75,7 @@ module Singular.CLI.Session
     , signingWallet
     , readsIn
     , deadLine
+    , defaultConfirmSeconds
     , readOnce
     , submitBuilt
     , submitBuiltIn
@@ -94,6 +95,7 @@ module Singular.CLI.Session
     , txIdHex
 
       -- * The target's lock
+    , withTargetLock
     , withTargetLockOr
 
       -- * Test harness points
