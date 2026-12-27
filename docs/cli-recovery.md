@@ -7,6 +7,8 @@ commands are described in [the registry command guide](registry-commands.md).
 
 The former reader has replacement: none, issue 744. Recovery is performed by the
 next write using its journal and the public chain.
+A run signed from a vault can also be finished from its saved bundle with
+[`continue`](continue-a-run.md).
 
 ## The commands that create a registry and register keys
 

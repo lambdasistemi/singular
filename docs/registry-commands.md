@@ -374,6 +374,10 @@ has its own endings, linked above.
 state directory. [Recovering a registry command](cli-recovery.md) shows each of
 these interruptions on a development network.
 
+A run signed from a vault has one more way on: [finish a run that
+stopped](continue-a-run.md) with `continue`, which sends what is still missing of
+its saved transactions.
+
 
 ## Read a key
 
