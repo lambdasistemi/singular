@@ -790,6 +790,7 @@ elif [ -n "$vault_part" ] && part "$vault_part"; then
 
   run vault-create create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" \
     "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  cp "$vd_log" "$receipts/vault.received-after-create.jsonl"
   vd_bundle="$(find "$vd_state" -path '*/submissions/bundle-*.bundle' -type f)"
   [ "$(wc -l <<<"$vd_bundle")" = 1 ] && [ -f "$vd_bundle" ] || setup_fail "the creation saved no single bundle"
   vd_hash="$(basename "$vd_bundle" .bundle)"
@@ -801,23 +802,29 @@ elif [ -n "$vault_part" ] && part "$vault_part"; then
   if [ "$vault_part" = vault-lost ]; then
     # the node may have taken the second: go on only once it shows it
     for _ in $(seq 1 120); do
-      probe_ins "${vd_outputs[1]}" >"$receipts/vault.lost-second.json" || true
+      vd_probed=0
+      probe_ins "${vd_outputs[1]}" >"$receipts/vault.lost-second.json" || vd_probed=$?
+      echo "$vd_probed" >"$receipts/vault.lost-second.exit"
       jq -e --arg o "${vd_outputs[1]}" '.live | index($o) != null' "$receipts/vault.lost-second.json" >/dev/null 2>&1 && break
       sleep 1
     done
   fi
 
   run vault-continue continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  cp "$vd_log" "$receipts/vault.received-after-continue.jsonl"
   run vault-again continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
   cp "$vd_log" "$receipts/vault.received.jsonl"
   cp "$vd_journal" "$receipts/vault.journal.jsonl"
-  probe_ins "${vd_outputs[@]}" >"$receipts/vault.chain.json" || true
-  vd_judged=0
+  vd_probed=0
+  probe_ins "${vd_outputs[@]}" >"$receipts/vault.chain.json" || vd_probed=$?
+  echo "$vd_probed" >"$receipts/vault.chain.exit"
+  vd_status=0
+  bash "$(dirname "$0")/cli_recovery_vault_verdict.sh" "$vd_fault" "$receipts" \
+    "$(dirname "$0")/cli_recovery_vault_judge.sh" >"$receipts/vault.verdicts" || vd_status=$?
   while IFS=$'\t' read -r vd_verdict vd_text; do
-    vd_judged=$((vd_judged + 1))
     clause "$vd_text" test "$vd_verdict" = holds
-  done < <(bash "$(dirname "$0")/cli_recovery_vault_judge.sh" "$vd_fault" "$receipts")
-  clause "the judge of the kept files gave its verdict on the whole run" test "$vd_judged" -ge 15
+  done <"$receipts/vault.verdicts"
+  clause "the verdict on the kept files exits 0" test "$vd_status" -eq 0
 
   # A second wallet creates another registry from the scripts the run published:
   # one transaction, which the forwarder receives like any other.

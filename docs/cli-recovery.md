@@ -108,12 +108,24 @@ with nothing published, so that the creation is three transactions. A forwarder
 in front of the provider breaks the second submission and records, for every
 submission it receives, a digest of the body and the transaction's id. That
 record shows what reached the forwarder, not what the node took, so the node is
-asked for the three outputs as well. The run's receipts, the signer's journal,
-the record and the node's answer are then judged together: the same three
-transactions in the same order throughout, the dropped one received once more
-as the same bytes, the one whose answer was lost not received again, and all
-three on the chain. Before each partition, the judge is run over files made to
-be wrong, and must refuse each on its own check.
+asked for the three outputs as well. The record is taken after each of the
+three commands. The run's receipts, the signer's journal, the records and the
+node's answers are then judged together:
+
+- the first receipt, its bundle, the journal's waiting and landed lines,
+  `continue` and its repeat name the same three transactions in the same order;
+- the first run stops because the second's outcome is not known, `continue`
+  and its repeat exit 0, and no journal line calls the bundle dead;
+- each command's arrivals at the forwarder are exactly those expected: the
+  dropped transaction arrives once more, as the same bytes; the one whose
+  answer was lost does not arrive again; the repeat sends nothing;
+- the node, asked for the three first outputs together, holds all three and
+  has spent none; where the answer was lost, it showed the second before
+  `continue` was run.
+
+Which checks there must be is written apart from the judge: a check taken out
+or a judge that stops half way fails the run. Before each partition, the judge
+is run over files made to be wrong, and must refuse each on its own check.
 Every partition retains its original receipts, journals and signed bodies
 under their source-relative paths, with a manifest binding the candidate, run,
 partition and file hashes. The workflow verifies those hashes and records from
