@@ -62,7 +62,7 @@ setup_fail() {
   echo "recovery: SETUP: $*" >&2
   exit 3
 }
-known_parts="state-line holding-update holding-terminate termination-fold shared-publications"
+known_parts="state-line holding-update holding-terminate termination-fold shared-publications vault-dropped vault-lost"
 for requested in ${CLI_RECOVERY_PARTS:-}; do
   [[ " $known_parts " == *" $requested "* ]] || setup_fail "CLI_RECOVERY_PARTS names an unknown part: $requested (known: $known_parts)"
 done
@@ -91,6 +91,22 @@ hexkey() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
 hexkey >"$work/alice.skey"
 hexkey >"$work/bob.skey"
 
+# A run signed from a vault needs a vault wallet, funded when the node starts,
+# and a node with nothing published: a creation is then three transactions.
+# Such a part runs alone.
+vault_passphrase='recovery drill vault'
+vault_part=""
+for requested in ${CLI_RECOVERY_PARTS:-}; do
+  case "$requested" in vault-dropped | vault-lost) vault_part="$requested" ;; esac
+done
+funded_vault=()
+if [ -n "$vault_part" ]; then
+  [ "$CLI_RECOVERY_PARTS" = "$vault_part" ] || setup_fail "$vault_part needs a node of its own: name it alone"
+  vault_address="$("$singular" wallet create --out "$work/carol.vault" --network-magic 42 --passphrase-fd 3 3<<<"$vault_passphrase")" \
+    || setup_fail "no vault wallet could be made"
+  funded_vault=(--fund-address "$vault_address:3:2000000000")
+fi
+
 # ------------------------------------------------------------------
 # One development node
 # ------------------------------------------------------------------
@@ -103,6 +119,10 @@ harness_started=$(date +%s)
 finish() {
   local code=$?
   trap - EXIT
+  if [ -n "${forwarder_pid:-}" ]; then
+    kill "$forwarder_pid" 2>/dev/null || true
+    wait "$forwarder_pid" 2>/dev/null || true
+  fi
   if [ -n "${devnet_pid:-}" ]; then
     if [ -f "$work/devnet-process.json" ]; then
       if ! python3 "$process_control" stop "$work/devnet-process.json" --signal TERM --seconds 30; then
@@ -154,7 +174,7 @@ pending_cancel=0
 trap 'pending_cancel=143' TERM
 trap 'pending_cancel=130' INT
 "$devnet" --fund-skey "$work/alice.skey" --fund-skey "$work/bob.skey" --fund-outputs 10 --fund-lovelace 2000000000 \
-  >"$work/devnet.out" 2>"$work/devnet.err" &
+  "${funded_vault[@]}" >"$work/devnet.out" 2>"$work/devnet.err" &
 devnet_pid=$!
 devnet_start=""
 if IFS= read -r devnet_stat <"/proc/$devnet_pid/stat"; then
@@ -737,6 +757,96 @@ if part state-line || part holding-update || part holding-terminate || part term
     fi
   done
 
+fi
+
+# ------------------------------------------------------------------
+# A run signed from a vault, interrupted, and gone on with by `continue`
+# ------------------------------------------------------------------
+# The wallet library sends such a run itself, so the interruption is made in
+# front of the provider: the forwarder breaks the second submission, and counts
+# every transaction it is handed.
+if [ -z "${CLI_RECOVERY_PARTS:-}" ]; then
+  say "vault-dropped and vault-lost: not run among all parts; each needs a node of its own"
+elif [ -n "$vault_part" ] && part "$vault_part"; then
+  control="$vault_part"
+  case "$vault_part" in vault-dropped) vd_fault=drop ;; vault-lost) vd_fault=lose ;; esac
+  vd_state="$work/state-line/vault"
+  vd_log="$receipts/vault.submissions.jsonl"
+  : >"$vd_log"
+  python3 "$(dirname "$0")/submission_faults.py" "$provider_url" "$work/forwarder.port" "$vd_log" "$vd_fault" 2 \
+    2>"$work/forwarder.err" &
+  forwarder_pid=$!
+  for _ in $(seq 1 300); do
+    [ -s "$work/forwarder.port" ] && break
+    sleep 0.1
+  done
+  [ -s "$work/forwarder.port" ] || setup_fail "the submission forwarder never said its port"
+  forwarder_url="http://127.0.0.1:$(cat "$work/forwarder.port")$(sed -E 's|^[a-z]+://[^/]*||' <<<"$provider_url")"
+  vd_node=(--koios-url "$forwarder_url" --network-time "$time_directory" --network-magic "$network_magic")
+  vd_signer=(--signing-key-vault "$work/carol.vault" --passphrase-fd 3)
+  vd_params=(--process-time 60000 --reclaim-time 300000 --booking-width 60000)
+  # What the forwarder was handed: each submission's fate, and whether two of
+  # them were the same signed bytes.
+  fates() { jq -rs '[.[].fate] | join(" ")' "$vd_log"; }
+  same_bytes() { [ "$(jq -rs ".[$1].sha256" "$vd_log")" = "$(jq -rs ".[$2].sha256" "$vd_log")" ]; }
+  distinct_bytes() { [ "$(jq -rs '[.[].sha256] | unique | length' "$vd_log")" = "$1" ]; }
+  hows() { field "$1" '[.submissions[].how] | join(" ")'; }
+
+  run vault-create create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" \
+    "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  clause "the creation stops partial (exit 15)" exit_is vault-create 15
+  vd_bundle="$(find "$vd_state" -path '*/submissions/bundle-*.bundle' -type f)"
+  [ "$(wc -l <<<"$vd_bundle")" = 1 ] && [ -f "$vd_bundle" ] || setup_fail "the creation saved no single bundle"
+  vd_hash="$(basename "$vd_bundle" .bundle)"
+  vd_hash="${vd_hash#bundle-}"
+  vd_journal="$(find "$vd_state" -path '*/wallets/*/journal.jsonl' -type f)"
+  if [ "$vault_part" = vault-dropped ]; then
+    clause "it handed over the first and the second, and the second was dropped" is_equal "$(fates)" "forwarded dropped"
+  else
+    clause "it handed over the first and the second, and lost the second's answer" is_equal "$(fates)" "forwarded answer-lost"
+    # the node took the second: go on only once the chain shows it
+    vd_second="$(jq -rs '[.[] | select(.journalEvent == "waiting-for-signatures") | .journalTxId] | .[1]' "$vd_journal")"
+    for _ in $(seq 1 120); do
+      jq -e --arg o "$vd_second#0" '.live | index($o) != null' <(probe_ins "$vd_second#0") >/dev/null 2>&1 && break
+      sleep 1
+    done
+    clause "the node shows the second transaction, whose answer was lost" \
+      jq -e --arg o "$vd_second#0" '.live | index($o) != null' <(probe_ins "$vd_second#0")
+  fi
+
+  run vault-continue continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  clause "continue finishes the run" outcome_is vault-continue success
+  if [ "$vault_part" = vault-dropped ]; then
+    clause "it found the first and sent the second and the third" is_equal "$(hows vault-continue)" "found sent sent"
+    clause "handed over in all: the first, the second twice and the third" \
+      is_equal "$(fates)" "forwarded dropped forwarded forwarded"
+    clause "the second was handed over again as the same signed bytes" same_bytes 1 2
+  else
+    clause "it found the first and the second and sent the third" is_equal "$(hows vault-continue)" "found found sent"
+    clause "handed over in all: each transaction once" is_equal "$(fates)" "forwarded answer-lost forwarded"
+  fi
+  clause "three different transactions were handed over" distinct_bytes 3
+  vd_outputs=()
+  mapfile -t vd_outputs < <(field vault-continue '.submissions[].identity | . + "#0"')
+  clause "it names three transactions" is_equal "${#vd_outputs[@]}" 3
+  for vd_output in "${vd_outputs[@]}"; do
+    clause "the chain holds the output of ${vd_output%#0}" \
+      jq -e --arg o "$vd_output" '.live | index($o) != null' <(probe_ins "$vd_output")
+  done
+  clause "no line of the journal calls the bundle dead" \
+    is_equal "$(jq -s '[.[] | select(.journalEvent == "dead")] | length' "$vd_journal")" 0
+
+  vd_before="$(fates)"
+  run vault-again continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  clause "continue run again reports success" outcome_is vault-again success
+  clause "and hands nothing over" is_equal "$(fates)" "$vd_before"
+
+  # A second wallet creates another registry from the scripts the run published:
+  # one transaction, which the forwarder counts like any other.
+  run vault-later create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" "${vd_node[@]}" "${bob[@]}"
+  clause "a second wallet creates a registry from the published scripts" outcome_is vault-later success
+  clause "with one transaction" is_equal "$(field vault-later '[.submissions[].step] | tojson')" '["create"]'
+  clause "which the forwarder counted" is_equal "$(fates)" "$vd_before forwarded"
 fi
 
 for ran in "${!part_clauses[@]}"; do

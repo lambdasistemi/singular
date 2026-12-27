@@ -72,7 +72,7 @@ and the command prepares a transaction without sending it. The checks read the
 process receipts, managed journals and saved signed bodies. The node's own
 `devnet probe` confirms the outputs used to reach each holding.
 
-The root flake declares the four retained partitions. Discovery prints their
+The root flake declares the retained partitions. Discovery prints their
 complete list for the workflow matrix; the census refuses empty discovery,
 unknown parts, duplicate parts and missing parts. Each partition runs by key:
 
@@ -82,6 +82,8 @@ nix run --quiet .#cli-recovery-partition -- state-line
 nix run --quiet .#cli-recovery-partition -- holding-update
 nix run --quiet .#cli-recovery-partition -- holding-terminate
 nix run --quiet .#cli-recovery-partition -- termination-fold
+nix run --quiet .#cli-recovery-partition -- vault-dropped
+nix run --quiet .#cli-recovery-partition -- vault-lost
 ```
 
 | Partition | Commands exercised |
@@ -90,6 +92,8 @@ nix run --quiet .#cli-recovery-partition -- termination-fold
 | Holding update | A registered holding is updated by its controller |
 | Termination booking | The controller books a registered holding's permanent termination |
 | Termination fold | A second wallet folds a booked termination from chain data |
+| Dropped submission of a vault run | A creation signed from a vault loses its second transaction on the way, and `continue` finishes it |
+| Lost answer of a vault run | A creation signed from a vault gets no answer for its second transaction, which the node took, and `continue` finishes it |
 
 Each interrupted transaction keeps exactly one prepared identity and a saved
 body whose hash matches its journal entry. A later write by the same wallet
@@ -98,6 +102,13 @@ remains unresolved, the next write stops with that identity and case; its
 journal does not move and it builds or sends nothing. No command automatically
 resubmits the interrupted transaction.
 
+The two vault partitions are the exception, by the person's own choice: the
+creation stops, and [`continue`](continue-a-run.md) is run. Each runs on a node
+with nothing published, so that the creation is three transactions. A forwarder
+in front of the provider breaks the second submission and records every
+transaction it is handed. The checks read that record: the dropped transaction is
+handed over once more, as the same signed bytes; the one the node took is not
+handed over again; and all three are on the chain.
 Every partition retains its original receipts, journals and signed bodies
 under their source-relative paths, with a manifest binding the candidate, run,
 partition and file hashes. The workflow verifies those hashes and records from
