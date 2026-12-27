@@ -292,7 +292,7 @@ offchain/test/Singular/CLI/ContinueSpec.hs handOver atomicModifyIORef' 1
 offchain/test/Singular/CLI/ContinueSpec.hs handOver modifyIORef' 4
 offchain/test/Singular/CLI/ContinueSpec.hs handed readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs handedBefore modifyIORef' 1
-offchain/test/Singular/CLI/ContinueSpec.hs keptWhatWasSeen writeIORef 4
+offchain/test/Singular/CLI/ContinueSpec.hs keptWhatWasSeen writeIORef 6
 offchain/test/Singular/CLI/ContinueSpec.hs lands modifyIORef' 1
 offchain/test/Singular/CLI/ContinueSpec.hs landsFailing modifyIORef' 1
 offchain/test/Singular/CLI/ContinueSpec.hs lockedElsewhere newIORef 1

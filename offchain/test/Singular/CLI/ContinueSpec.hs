@@ -2573,8 +2573,10 @@ notBegunYet = describe "one whose time has not begun" $ do
             quiet w
             keeps e hash [(a, "not-sent"), (b, "not-sent")]
             screen w `shouldReturn` []
-    it "stops when the chain rolls back to before a later one's time" $
-        withWorld $ \w -> do
+    it
+        "stops at a later one's turn when the chain rolls back before its time"
+        $ withWorld
+        $ \w -> do
             (a, second) <- twoApart w (Just late) (Just late)
             let b = starting (soon - 100) second
             hash <- saved w [a, b]
@@ -2583,9 +2585,27 @@ notBegunYet = describe "one whose time has not begun" $ do
             e <- goOn w hash
             stops e 15 "cannot be sent yet"
             endedReason e `shouldSatisfy` T.isInfixOf (identity b)
-            quiet w
-            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            handed w `shouldReturn` [identity a]
+            keeps e hash [(a, "sent"), (b, "not-sent")]
             blocks e [("window-not-begun", b)]
+    it "sends the one before a window that opens later, then finishes" $
+        withWorld $ \w -> do
+            (a, second) <- twoApart w (Just soon) (Just late)
+            let b = starting soon second
+            hash <- saved w [a, b]
+            tipAt w (soon - 2)
+            e <- goOn w hash
+            stops e 15 "cannot be sent yet: its time begins at"
+            stops e 15 "run the same command again later"
+            endedReason e `shouldSatisfy` T.isInfixOf (identity b)
+            handed w `shouldReturn` [identity a]
+            keeps e hash [(a, "sent"), (b, "not-sent")]
+            blocks e [("window-not-begun", b)]
+            tipAt w soon
+            again <- goOn w hash
+            succeeds again
+            handed w `shouldReturn` map identity [a, b]
+            keeps again hash [(a, "found"), (b, "sent")]
 
 -- ---------------------------------------------------------
 -- What a look found is kept
@@ -2634,6 +2654,43 @@ keptWhatWasSeen = describe "what a look found, when the run stops after it" $ do
             stops e 11 "the ledger refused"
             keeps e hash [(a, "submission-refused"), (b, "found")]
             landedOf w `shouldReturn` [identity b]
+    it "is said with the refusal when the journal cannot be written" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef
+                (wAnswers w)
+                [
+                    ( identity a
+                    , Refuse (\w' _ -> lands w' b >> writable w' False)
+                    )
+                ]
+            e <- goOn w hash
+            writable w True
+            stops e 11 "the ledger refused"
+            forM_
+                [ identity a
+                , "the ledger said no"
+                , "the journal could not be written"
+                ]
+                $ \said ->
+                    endedReason e `shouldSatisfy` T.isInfixOf said
+            keeps e hash [(a, "submission-refused"), (b, "found")]
+            map (textOf "ledgerAnswer") (take 1 (objects "transactions" e))
+                `shouldBe` ["the ledger said no"]
+    it "says an earlier copy of the refused one found, journal or not" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef
+                (wAnswers w)
+                [
+                    ( identity a
+                    , Refuse (\w' tx -> lands w' tx >> writable w' False)
+                    )
+                ]
+            e <- goOn w hash
+            writable w True
+            stops e 15 "the journal could not be written"
+            keeps e hash [(a, "found"), (b, "not-sent")]
 
 -- ---------------------------------------------------------
 -- A read that fails once, after the send
@@ -2649,27 +2706,58 @@ aReadThatFailsOnce = describe "a read that fails once after the send" $ do
             pure (a, b, hash, e)
         once w reading = writeIORef (wFailOnce w) [reading]
         firstOutput tx = TxIn (txIdTx tx) (TxIx 0)
+        unreadPlace = "accepted, and its place on the chain could not be read"
+        unreadResult =
+            "accepted and on the chain, but its script result could not be \
+            \read"
+        noMayLand e =
+            endedReason e `shouldSatisfy` (not . T.isInfixOf "may land")
     it "in the confirmation is not taken for a timeout" $
         withWorld $ \w -> do
             (a, b, hash, e) <-
                 unreadAfter w . const . throwIO $
                     ConfirmationReadFailure
                         (BackendReadFailure "the provider is down")
-            stops e 12 "accepted, and the chain could not be read"
+            stops e 12 unreadPlace
+            stops e 12 "It may land"
             keeps e hash [(a, "sent-unknown"), (b, "not-sent")]
-    it "in the look after the confirmation says it was accepted" $
+    it "in the look after the confirmation says the wait had seen it" $
         withWorld $ \w -> do
             (a, b, hash, e) <-
                 unreadAfter w (const (once w PlaceRead))
-            stops e 12 "accepted, and the chain could not be read"
+            stops
+                e
+                12
+                "accepted and seen on the chain, and its place could not be \
+                \read again"
+            noMayLand e
             keeps e hash [(a, "sent"), (b, "not-sent")]
+    it "that ends with the window closed stays partial and says so" $
+        withWorld $ \w -> do
+            (a, b, hash, e) <-
+                unreadAfter w $ \a ->
+                    throwIO
+                        ( WaitFailure
+                            UndecidedConfirmationWait
+                            (txIdTx a)
+                            1
+                            1
+                            Nothing
+                        )
+            stops
+                e
+                15
+                "accepted, and its window closed: it is not known whether it \
+                \landed"
+            keeps e hash [(a, "sent-unknown"), (b, "not-sent")]
     it "of the history is not 'no script result'" $
         withWorld $ \w -> do
             (a, b, hash, e) <-
                 unreadAfter w $ \a -> do
                     spentElsewhere w (firstOutput a)
                     once w HistoryRead
-            stops e 12 "accepted, and the chain could not be read"
+            stops e 12 unreadResult
+            noMayLand e
             keeps e hash [(a, "sent"), (b, "not-sent")]
             blocks e [("unread", a)]
     it "of the first output, the history not holding it, is not either" $
@@ -2678,7 +2766,8 @@ aReadThatFailsOnce = describe "a read that fails once after the send" $ do
                 unreadAfter w $ \a -> do
                     hidden w a
                     once w OutputRead
-            stops e 12 "accepted, and the chain could not be read"
+            stops e 12 unreadResult
+            noMayLand e
             keeps e hash [(a, "sent"), (b, "not-sent")]
             blocks e [("unread", a)]
     it
@@ -2787,6 +2876,17 @@ theWords = describe "what the command says of itself" $ do
     it "says what the time limit does" $ do
         silent "never resubmits"
         says "looks for it first and may hand over the same transaction again"
+    it "says where the receipt goes, at a terminal and redirected" $ do
+        silent "Prints one JSON receipt on standard output"
+        says "a short summary and the path of the receipt"
+        says "with standard output redirected it prints the receipt as JSON"
+        says "--receipt FILE writes it to that file"
+    it "speaks of the time of one still missing" $
+        says "When the time of one still missing is over, it only reports"
+    it "says a journal that cannot be written ends partial" $
+        says "everything on the chain and a journal that could not be written"
+    it "names the vault as the signer, not one of several routes" $
+        silent "recommended"
     it "names the exits it has and no other" $ do
         mapM_ says ["10 ", "11 ", "12 ", "15 ", "16 "]
         mapM_
