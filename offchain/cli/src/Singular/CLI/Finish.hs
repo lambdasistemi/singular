@@ -42,9 +42,11 @@ import Control.Exception
     , SomeAsyncException
     , SomeException
     , fromException
+    , someExceptionContext
     , try
     , tryJust
     )
+import Control.Exception.Context (getExceptionAnnotations)
 import Control.Monad (forM_, unless, when)
 import Control.Tracer (Tracer, traceWith)
 import Data.Aeson (Value (..), toJSON)
@@ -80,8 +82,8 @@ import System.Posix.Files
 import System.Posix.IO (closeFd, createFile)
 
 import Singular.CLI.Failure
-    ( Afterwards (..)
-    , CommandFailure (..)
+    ( CommandFailure (..)
+    , SayAfterwards (..)
     , reportedOf
     )
 import Singular.CLI.Live (receipt)
@@ -163,12 +165,15 @@ finishNamingFor
 finishNamingFor program keys tracer command target action = do
     traceWith tracer (Trace [] (What (CommandStarted command)))
     elapsed <- startTimer
-    tried <- tryJust receiptFailure action
-    let (sayAfterwards, result) = case tried of
-            Left thrown
-                | Just (Afterwards said inner) <- fromException thrown ->
-                    (said, Left inner)
-            _ -> (pure (), tried)
+    result <- tryJust receiptFailure action
+    let sayAfterwards = case result of
+            Left thrown ->
+                sequence_
+                    [ said
+                    | SayAfterwards said <-
+                        getExceptionAnnotations (someExceptionContext thrown)
+                    ]
+            Right _ -> pure ()
         (value, outcome, reported) = case result of
             Right v -> (v, outcomeOf v, False)
             Left (e :: SomeException) -> case reportedOf e of

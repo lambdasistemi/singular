@@ -15,7 +15,7 @@ session, the submit core and the reconciliation can all stand on it.
 module Singular.CLI.Failure
     ( CommandFailure (..)
     , Reported (..)
-    , Afterwards (..)
+    , SayAfterwards (..)
     , reportedOf
     , markedLike
     , failWith
@@ -30,6 +30,7 @@ import Control.Exception
     , SomeException (..)
     , throwIO
     )
+import Control.Exception.Annotation (ExceptionAnnotation (..))
 import Control.Tracer (Tracer)
 import Data.Aeson (Value)
 import Data.Text (Text)
@@ -60,15 +61,14 @@ instance Exception CommandFailure where
             Just (Reported failure) -> fromException failure
             Nothing -> Nothing
 
-{- | A failure with something more to tell a person, once the command has said
-its own words. The failure inside is unchanged.
+{- | Something more to tell a person, said once the command has said its own
+words. It rides on a failure as a note, so what a caller catches, by its type,
+is the failure itself.
 -}
-data Afterwards = Afterwards (IO ()) SomeException
+newtype SayAfterwards = SayAfterwards (IO ())
 
-instance Show Afterwards where
-    showsPrec p (Afterwards _ e) = showsPrec p e
-
-instance Exception Afterwards
+instance ExceptionAnnotation SayAfterwards where
+    displayExceptionAnnotation _ = ""
 
 {- | A failure whose refusal was already reported where it happened, in the
 scopes it happened in: a build that failed, a submission refused or

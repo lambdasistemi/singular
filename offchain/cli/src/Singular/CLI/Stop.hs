@@ -20,10 +20,12 @@ module Singular.CLI.Stop
     , Doubt (..)
     , stopFacts
     , creationSeeds
+    , creations
     , stopLines
     , factsOfReason
     , goingOnLines
     , mayStillCreateLines
+    , Unsettled (..)
     ) where
 
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
@@ -38,7 +40,11 @@ import Cardano.Ledger.Api.Tx.Body
 import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
-import Cardano.Ledger.Mary.Value (MultiAsset (..))
+import Cardano.Ledger.Mary.Value
+    ( AssetName
+    , MultiAsset (..)
+    , PolicyID
+    )
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle (bodyDeadline, bodyIdentity)
@@ -127,19 +133,24 @@ stopFacts bundle time takesSeed members reported =
         , stopTime = time
         }
 
-{- | The seed of every creation among these bodies: the output a mint redeemer
-names as a genesis, which the same body spends and whose state token it
-mints under that redeemer's own policy. The shape alone does not say which
-policy is a registry's state policy, so a caller that finds more than one has
-no seed to name.
+{- | The seed of every creation among these bodies. The shape alone does not
+say which policy is a registry's state policy, so a caller that finds more
+than one has no seed to name.
 -}
 creationSeeds :: [ConwayTx] -> [TxIn]
-creationSeeds bodies =
-    [ seed
+creationSeeds bodies = [seed | (_, seed, _) <- creations bodies]
+
+{- | Every creation among these bodies: the policy that mints it, the seed a
+mint redeemer of that policy names as a genesis and which the same body
+spends, and the name of the state token it mints under it.
+-}
+creations :: [ConwayTx] -> [(PolicyID, TxIn, AssetName)]
+creations bodies =
+    [ (policy, seed, stateTokenName seed application)
     | body <- bodies
     , let MultiAsset minted = body ^. bodyTxL . mintTxBodyL
           Redeemers declared = body ^. witsTxL . rdmrsTxWitsL
-    , (position, names) <- zip [0 ..] (Map.elems minted)
+    , (position, (policy, names)) <- zip [0 ..] (Map.toList minted)
     , Just (datum, _) <-
         [Map.lookup (ConwayMinting (AsIx position)) declared]
     , Just (seed, application) <-
@@ -427,33 +438,79 @@ providerWords provider =
 word :: Text -> String -> Text
 word placeholder = fromMaybe placeholder . oneWord
 
+-- | What is known of a creation handed over whose outcome is not known.
+data Unsettled = Unsettled
+    { unsettledToken :: Text
+    -- ^ the registry, as its state token
+    , unsettledUntil :: Text
+    -- ^ until when the transaction can land
+    , unsettledClosed :: Bool
+    -- ^ that time was seen to pass: it can no longer land
+    , unsettledSeed :: Maybe Text
+    -- ^ the one seed its body names, when there is exactly one
+    , unsettledSeedGiven :: Bool
+    -- ^ the command was run with that seed
+    , unsettledLook :: Maybe ProviderSettings
+    {- ^ the settings to look with, where the program's inspect answers for
+    this contract
+    -}
+    }
+
 {- | What a person reads when the transaction that creates a registry was
-handed over and it is not known whether it landed.
+handed over and it is not known whether it landed. The chain lets a creation
+through only if it spends its seed, and the registry's name is made from the
+seed: run again with the same seed there is at most one registry, and run
+again without it there can be two. No answer of a look shows that there is no
+registry.
 -}
 mayStillCreateLines
     :: Text
     -- ^ the words of the program, as @singular registry@
-    -> Text
-    -- ^ the registry, as its state token
-    -> Text
-    -- ^ until when the transaction can land
-    -> Maybe ProviderSettings
-    {- ^ the settings to look with, where the program's inspect answers for
-    this contract
-    -}
+    -> Unsettled
     -> [Text]
-mayStillCreateLines program token time looking =
-    [ "it may still create the registry " <> token <> ", until " <> time
-    , "running this command again now can create a second registry"
+mayStillCreateLines program u =
+    [ outcome
+    , warning
     ]
-        <> maybe elsewhere withInspect looking
+        <> maybe elsewhere withInspect (unsettledLook u)
+        <> maybe [] withSeed (unsettledSeed u)
   where
+    token = unsettledToken u
+    time = unsettledUntil u
+    outcome
+        | unsettledClosed u =
+            "it may already have landed and created the registry "
+                <> token
+                <> "; its window closed at "
+                <> time
+        | otherwise =
+            "it may still create, or may already have created, the registry "
+                <> token
+                <> "; it can land until "
+                <> time
+    warning = case unsettledSeed u of
+        Nothing ->
+            "do not run this command again: it can create a second registry"
+        Just seed
+            | unsettledSeedGiven u ->
+                "run this command again only with --seed "
+                    <> seed
+                    <> ", as it has: without that seed it can create a second \
+                       \registry"
+            | otherwise ->
+                "do not run this command again as it was: without --seed "
+                    <> seed
+                    <> " it can create a second registry"
     elsewhere =
-        [ "before running it again, look the token "
+        [ "to look, find the token "
             <> token
-            <> " up on the chain: "
+            <> " on the chain: "
             <> program
             <> " inspect does not answer for this contract"
+        , "found: the chain holds the token. The registry is there, do not run \
+          \it again"
+        , "anything else, an empty answer included, shows nothing: it is not \
+          \proof that the registry is not there"
         ]
     -- any key will do: the answer is read for the registry, not the key
     withInspect provider =
@@ -470,13 +527,20 @@ mayStillCreateLines program token time looking =
                      \registry is there, do not run it again \
                      \(\"never-registered\" is said of the key 00, not of the \
                      \registry)"
-                   , "not found: the answer says \"locator was not found\", \
-                     \and the chain has passed "
-                        <> time
-                        <> ": it was not created, run it again"
-                   , "anything else, also a refusal or a failed read: nothing \
-                     \is known yet, look again"
+                   , "anything else, \"locator was not found\" included, shows \
+                     \nothing: it is not proof that the registry is not there"
                    ]
+    withSeed seed =
+        [ "The registry's seed is " <> seed <> "."
+        , "to try again safely: the same command, with the same scripts and \
+          \--seed "
+            <> seed
+            <> (if unsettledSeedGiven u then " as you gave it" else "")
+            <> ". It can only create this same registry."
+        , "if it is refused because the seed \"is not an unspent output\" of \
+          \the wallet, the seed was spent: look for the registry, and do not \
+          \take another seed because of that refusal alone"
+        ]
 
 {- | A reason as a person at the terminal reads it. The wallet's reason for a
 transaction accepted and not seen on the chain in time ends by advising submit
