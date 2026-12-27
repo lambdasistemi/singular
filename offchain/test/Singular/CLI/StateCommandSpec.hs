@@ -262,7 +262,12 @@ import Singular.Registry.LedgerProvider
 import Singular.Registry.LedgerProvider qualified as Cage
     ( LedgerProvider (acquire, submitTx)
     , Session (outputs, protocolParameters)
-    , SubmitResult (SubmitAccepted, SubmitFailed, SubmitUncertain)
+    , SubmitResult
+        ( SubmitAccepted
+        , SubmitFailed
+        , SubmitUncertain
+        , SubmitWrongNetwork
+        )
     )
 import Singular.Registry.LedgerProvider qualified as LP
     ( Network (Network)
@@ -3820,6 +3825,15 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                 answeringSecondBy rig (refusedByTheService markedRefusal)
             (r, _, said) <- createdListening rig env []
             stops r 11
+            said `shouldSatisfy` (not . saysItMayCreate)
+    it "says nothing of the kind when the provider serves another network" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondAs
+                    rig
+                    (Cage.SubmitWrongNetwork (LP.Network 42) (LP.Network 1))
+            (r, _, said) <- createdListening rig env []
+            stops r 15
             said `shouldSatisfy` (not . saysItMayCreate)
     it "says nothing of the kind when an earlier step stopped" $
         withStateRig $ \rig -> do
