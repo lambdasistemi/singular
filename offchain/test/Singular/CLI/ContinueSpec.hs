@@ -159,7 +159,14 @@ import Test.Hspec
     , shouldSatisfy
     )
 
-import Singular.CLI.Command (WriteSettings (..))
+import Singular.CLI (runHosted)
+import Singular.CLI.Command
+    ( CLIError (..)
+    , Command (..)
+    , ContinueArgs (..)
+    , WriteSettings (..)
+    , parseCommand
+    )
 import Singular.CLI.CommandRunSpec
     ( Rig (..)
     , Run (..)
@@ -190,6 +197,7 @@ import Singular.CLI.Receipt
     )
 import Singular.CLI.Reconcile (reconcileBundles)
 import Singular.CLI.Session (deadLine, readsIn, txIdHex)
+import Singular.CLI.State (neutralHost)
 import Singular.CLI.Steps (sendStep, stateWrite)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (renderOutRef)
@@ -783,6 +791,7 @@ goWith w going hash =
         answer <-
             try @CommandFailure $
                 continueRun
+                    "registry continue"
                     (continuing w)
                     (goingRoot going)
                     (vaultSettings provider (counted w (goingWallet going)))
@@ -1077,6 +1086,7 @@ spec = describe "going on with a run saved as a bundle" $ do
     theRecord
     theWindowEnd
     theRest
+    theCommand
 
 theRecorder :: Spec
 theRecorder = describe "the recorder itself, without the command"
@@ -2218,3 +2228,98 @@ stakeKey :: Credential r
 stakeKey =
     KeyHashObj
         (KeyHash (fromJust (hashFromStringAsHex (replicate 56 '5'))))
+
+-- | Run the typed command, the world's provider and vault behind it.
+typedRun
+    :: World -> [String] -> Text -> IO (ExitCode, Aeson.Object)
+typedRun w typed hash =
+    withAddress w 42 $ \provider -> do
+        let out = wRoot w </> "typed-receipt.json"
+        args <- case parseCommand (typed <> ["--receipt", out]) of
+            Right (RegistryContinue a) -> pure a
+            other -> fail (show other)
+        code <-
+            runHosted neutralHost "singular" (continuing w) $
+                RegistryContinue
+                    args
+                        { continueBundleHash = hash
+                        , continueStateDir = Just (wRoot w)
+                        , continueWrite =
+                            vaultSettings
+                                provider
+                                (counted w (rigWallet (wRig w)))
+                        }
+        receipt <- Aeson.eitherDecodeFileStrict' out >>= either fail pure
+        pure (code, receipt)
+
+{- | The command line in front of the function: what it takes, what it
+refuses, and that the command a person types gets to the function.
+-}
+theCommand :: Spec
+theCommand = describe "the command a person types" $ do
+    let whole = replicate 64 'a'
+        typed =
+            [ "registry"
+            , "continue"
+            , whole
+            , "--koios-url"
+            , "http://127.0.0.1:1"
+            , "--network-magic"
+            , "42"
+            , "--signing-key-vault"
+            , "a.vault"
+            ]
+    it "takes the hash, the vault, a state root, a limit and a receipt" $
+        case parseCommand
+            ( typed
+                <> [ "--state-dir"
+                   , "root"
+                   , "--confirm-timeout"
+                   , "7"
+                   , "--receipt"
+                   , "out.json"
+                   ]
+            ) of
+            Right (RegistryContinue a) -> do
+                continueBundleHash a `shouldBe` T.pack whole
+                continueStateDir a `shouldBe` Just "root"
+                continueReceipt a `shouldBe` Just "out.json"
+                writeConfirmTimeout (continueWrite a) `shouldBe` Just 7
+            other -> expectationFailure (show other)
+    it "asks for the hash when none is given" $
+        parseCommand (take 2 typed <> drop 3 typed)
+            `shouldBe` Left (MissingFlag "BUNDLE_HASH")
+    it "refuses the settings of a command that builds or waits elsewhere"
+        $ forM_
+            [ "--blueprint"
+            , "--seed"
+            , "--bundle"
+            , "--wallet-address"
+            , "--signing-key"
+            ]
+        $ \flag ->
+            parseCommand (typed <> [flag, "x"])
+                `shouldBe` Left
+                    ( BadValue
+                        flag
+                        "is not accepted by registry continue"
+                    )
+    it "sends the saved run and writes its receipt" $
+        withWorld $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            (code, receipt) <- typedRun w typed hash
+            code `shouldBe` ExitSuccess
+            textOf "command" receipt `shouldBe` "registry continue"
+            textOf "outcome" receipt `shouldBe` "success"
+            handed w `shouldReturn` map identity [a, b, c]
+    it "writes the receipt of a stop, with what was sent" $
+        withWorld $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            writeIORef (wAnswers w) [(identity b, LoseAnswer)]
+            (code, receipt) <- typedRun w typed hash
+            code `shouldBe` ExitFailure 15
+            textOf "command" receipt `shouldBe` "registry continue"
+            KeyMap.member "submissions" receipt `shouldBe` True
+            handed w `shouldReturn` map identity [a, b]

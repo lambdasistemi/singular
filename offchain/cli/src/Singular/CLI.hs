@@ -62,6 +62,7 @@ runHosted host program env = \case
                     host
                     a{stateCreateWrite = ws}
             )
+    RegistryContinue _ -> fail "continue is not wired"
     BundleCheck a ->
         bundleCheck
             program

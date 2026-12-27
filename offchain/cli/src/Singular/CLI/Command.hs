@@ -23,6 +23,7 @@ module Singular.CLI.Command
     , InspectArgs (..)
     , ProviderSettings (..)
     , StateCreateArgs (..)
+    , ContinueArgs (..)
     , StateFoldArgs (..)
     , WriteSettings (..)
     , RegistryAccess (..)
@@ -72,6 +73,7 @@ import Data.ByteString.Short qualified as SBS
     )
 import Data.List (partition)
 import Data.Maybe (isJust)
+import Data.Text (Text)
 import Data.Text qualified as T (pack)
 import Data.Text.Encoding qualified as TE (encodeUtf8)
 import Data.Version (Version)
@@ -237,6 +239,19 @@ data BundleCheckArgs = BundleCheckArgs
     }
     deriving stock (Eq, Show)
 
+{- | @registry continue@: a run saved as a bundle, gone on with by the vault
+that signed for it.
+-}
+data ContinueArgs = ContinueArgs
+    { continueStateDir :: Maybe FilePath
+    -- ^ Optional state root override; absent, the managed default root applies
+    , continueBundleHash :: Text
+    -- ^ The whole hash of the saved bundle
+    , continueWrite :: WriteSettings
+    , continueReceipt :: Maybe FilePath
+    }
+    deriving stock (Eq, Show)
+
 -- | One parsed command line.
 data Command
     = {- | A help page or the version line, to print as it stands: the command
@@ -245,6 +260,7 @@ data Command
       Help String
     | RegistryInspect ReaderArgs
     | StateCreate StateCreateArgs
+    | RegistryContinue ContinueArgs
     | BundleCheck BundleCheckArgs
     deriving stock (Eq, Show, Generic)
 

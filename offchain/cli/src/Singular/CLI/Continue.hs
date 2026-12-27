@@ -157,10 +157,6 @@ import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Standing (Standing (..), standingOf)
 import Singular.Registry.Wallet (Wallet (..))
 
--- | What this command calls itself, in its receipt and its journal lines.
-commandName :: Text
-commandName = "registry continue"
-
 -- ---------------------------------------------------------
 -- The saved run
 -- ---------------------------------------------------------
@@ -194,17 +190,19 @@ data Saved = Saved
 
 {- | Go on with the saved run of this whole bundle hash, looked for under the
 state root given, or the usual one, among the signer's folders on this
-network. The answer is the receipt; a stop is a
+network. `name` is what the program calls this command, in the receipt and
+in the journal lines. The answer is the receipt; a stop is a
 'Singular.CLI.Failure.CommandFailure' whose fields say what was sent before
 it.
 -}
 continueRun
-    :: Env
+    :: Text
+    -> Env
     -> Maybe FilePath
     -> WriteSettings
     -> Text
     -> IO Value
-continueRun env stateDir settings hash = do
+continueRun name env stateDir settings hash = do
     unless (T.length hash == 64 && T.all isHexDigit hash) $
         refuse
             "give the whole bundle hash, the 64 hexadecimal characters the \
@@ -217,7 +215,7 @@ continueRun env stateDir settings hash = do
     withTargetLock dir $ do
         saved <- readSaved dir magic wallet hash
         envWrites env (writeProvider opened) $
-            newRun env saved wallet (writeConfirmTimeout opened) >=> goOn
+            newRun name env saved wallet (writeConfirmTimeout opened) >=> goOn
 
 refuse :: String -> IO a
 refuse = failWith ClientRefusal
@@ -416,7 +414,9 @@ hexText = TE.decodeUtf8 . B16.encode
 -- ---------------------------------------------------------
 
 data Run = Run
-    { runEnv :: Env
+    { runName :: Text
+    -- ^ what the program calls this command
+    , runEnv :: Env
     , runSaved :: Saved
     , runWallet :: Wallet
     , runConfirmSeconds :: Int
@@ -434,14 +434,21 @@ data Run = Run
     }
 
 newRun
-    :: Env
+    :: Text
+    -> Env
     -> Saved
     -> Wallet
     -> Maybe Int
     -> Capabilities Cage.NoWitness IO
     -> IO Run
-newRun env saved wallet seconds caps =
-    Run env saved wallet (fromMaybe defaultConfirmSeconds seconds) caps
+newRun name env saved wallet seconds caps =
+    Run
+        name
+        env
+        saved
+        wallet
+        (fromMaybe defaultConfirmSeconds seconds)
+        caps
         <$> newIORef Map.empty
         <*> newIORef Map.empty
         <*> newIORef []
@@ -693,7 +700,7 @@ record run seen =
             unless (memberId m `Set.member` written) $ do
                 let line =
                         ( recoveryLine
-                            commandName
+                            (runName run)
                             (memberWaiting m)
                             "landed"
                             (T.pack (show confirmations) <> " confirmations")
@@ -785,7 +792,7 @@ goOn run = do
     mapM_ (mustBeDone run final) (savedMembers (runSaved run))
     fields <- receiptFields run
     pure . object $
-        [ "command" .= commandName
+        [ "command" .= runName run
         , "outcome" .= outcomeName Success
         ]
             <> [Key.fromText k .= v | (k, v) <- fields]

@@ -237,6 +237,7 @@ constructorOf = \case
     Help _ -> "Help"
     RegistryInspect _ -> "RegistryInspect"
     StateCreate _ -> "StateCreate"
+    RegistryContinue _ -> "RegistryContinue"
     BundleCheck _ -> "BundleCheck"
 
 -- | The bounded chain fixture, owned by withRig.
