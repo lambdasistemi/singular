@@ -68,6 +68,7 @@ import Control.Exception
     , tryJust
     )
 import Control.Monad (filterM, forM, forM_, unless, when, (>=>))
+import Control.Tracer (Tracer)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -142,8 +143,20 @@ import Singular.CLI.Session
     , loadKeyFileWallet
     , openWriteSigner
     , readsIn
+    , submissionVerdict
+    , timedRead
     , txIdHex
+    , validityOf
     , withTargetLock
+    )
+import Singular.CLI.Trace
+    ( ConfirmVerdict (..)
+    , Scope (..)
+    , TipAt (..)
+    , TxEvent (..)
+    , ended
+    , txUnder
+    , within
     )
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (renderOutRef)
@@ -155,6 +168,7 @@ import Singular.Registry.SessionIO qualified as Cage
 import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Standing (Standing (..), standingOf)
+import Singular.Registry.Trace (timedTrace)
 import Singular.Registry.Wallet (Wallet (..))
 
 -- ---------------------------------------------------------
@@ -570,7 +584,14 @@ reading run ask = do
         provider =
             readsIn (envSource env) (envTracer env) (runCapabilities run)
     either (const Nothing) Just
-        <$> tryJust synchronous (Cage.withLatest provider ask)
+        <$> tryJust
+            synchronous
+            ( timedRead
+                (envTracer env)
+                (envSource env)
+                ["chain tip", "saved run on chain"]
+                (Cage.withLatest provider ask)
+            )
 
 synchronous :: SomeException -> Maybe SomeException
 synchronous failure = case fromException failure of
@@ -988,21 +1009,35 @@ sendOne run m = do
                     (named m <> " cannot be sent any more: its time is over")
             | Just (ref : _) <- needed ->
                 stop run Partial (inputGone m ref)
-            | otherwise -> submit run m
+            | otherwise -> submit run m seen
         state -> badScripts run m state
 
 {- | Sign one transaction, hand it over and wait until it is done. What a
 signer or a provider threw is not repeated: it may carry the key.
 -}
-submit :: Run -> Member -> IO ()
-submit run m = do
+submit :: Run -> Member -> Look -> IO ()
+submit run m before = do
+    let Coin fee = memberTx m ^. bodyTxL . feeTxBodyL
     signed <-
-        tryJust synchronous $ do
-            let signed = signTx (runWallet run) (memberTx m)
-            _ <-
-                evaluate . BL.length $
-                    serialize (eraProtVerHigh @ConwayEra) (signedTx signed)
-            pure signed
+        tryJust synchronous
+            $ timedTrace
+                (narrating run m)
+                ( \ms end ->
+                    TxSigned
+                        (memberStep m)
+                        (memberId m)
+                        (Just fee)
+                        ms
+                        (ended end)
+                )
+            $ do
+                let signed = signTx (runWallet run) (memberTx m)
+                _ <-
+                    evaluate . BL.length $
+                        serialize
+                            (eraProtVerHigh @ConwayEra)
+                            (signedTx signed)
+                pure signed
     case signed of
         Left _ -> do
             sent <- readIORef (runHow run)
@@ -1015,9 +1050,28 @@ submit run m = do
                 )
         Right ready -> do
             setHow run m "sent-unknown"
+            let (lower, upper) = validityOf (signedTx ready)
+                -- the tip the look just before this send observed
+                tip = case Cage.observedSlot <$> lookTip before of
+                    Just (SlotNo slot) -> TipSlot slot
+                    Nothing -> TipUnreadable
             answer <-
                 tryJust synchronous $
-                    capSubmit (runCapabilities run) ready
+                    timedTrace
+                        (narrating run m)
+                        ( \ms end ->
+                            TxSubmitted
+                                { submitStep = memberStep m
+                                , submitTxId = memberId m
+                                , submitLower = lower
+                                , submitUpper = upper
+                                , submitTip = tip
+                                , submitElapsed = ms
+                                , submitFee = Just fee
+                                , submitVerdict = submissionVerdict end
+                                }
+                        )
+                        (capSubmit (runCapabilities run) ready)
             case answer of
                 Right (Cage.SubmitAccepted _) ->
                     awaitDone run m (signedTx ready)
@@ -1038,6 +1092,12 @@ submit run m = do
                                \looks for it before it sends it again"
                         )
 
+-- | Where the mechanics of one member's send are narrated.
+narrating :: Run -> Member -> Tracer IO TxEvent
+narrating run m =
+    txUnder
+        (within (InTransaction (memberStep m)) (envTracer (runEnv run)))
+
 -- | Wait, for as long as the person gave, until the chain shows it done.
 awaitDone :: Run -> Member -> ConwayTx -> IO ()
 awaitDone run m signed = do
@@ -1049,8 +1109,17 @@ awaitDone run m signed = do
                 (named m <> ": accepted, not seen on the chain yet")
     waited <-
         tryJust synchronous $
-            timeout (runConfirmSeconds run * 1_000_000) $
-                capConfirm (runCapabilities run) signed
+            timedTrace
+                (narrating run m)
+                ( \ms end ->
+                    TxConfirmed (memberStep m) (memberId m) ms $ case end of
+                        Right (Just ()) -> Confirmed
+                        Right Nothing -> ConfirmTimedOut
+                        Left thrown -> ConfirmThrew thrown
+                )
+                ( timeout (runConfirmSeconds run * 1_000_000) $
+                    capConfirm (runCapabilities run) signed
+                )
     case waited of
         Right (Just ()) -> setHow run m "sent"
         _ -> notSeen

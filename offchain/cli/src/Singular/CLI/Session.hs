@@ -85,6 +85,8 @@ module Singular.CLI.Session
     , Building (..)
     , readStep
     , timedRead
+    , submissionVerdict
+    , validityOf
     , inScopes
     , Expectation (..)
     , expecting
@@ -334,6 +336,7 @@ import Singular.Registry.Terminal
     )
 import Singular.Registry.Trace
     ( BackendEvent
+    , ErrorClass
     , Evaluation (..)
     , ReadEvent
     , errorClassOf
@@ -1535,13 +1538,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                 , submitTip = tip
                                 , submitElapsed = ms
                                 , submitFee = Just fee
-                                , submitVerdict = case end of
-                                    Right (Cage.SubmitAccepted _) -> Accepted
-                                    Right (Cage.SubmitRefused _) -> LedgerRefusedIt
-                                    Right (Cage.SubmitFailed _) -> ProviderFailed
-                                    Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
-                                    Right (Cage.SubmitUncertain _) -> SubmitNotKnown
-                                    Left c -> SubmitThrew c
+                                , submitVerdict = submissionVerdict end
                                 }
                         )
                         (capSubmit caps sealed)
@@ -1653,6 +1650,17 @@ tipAtSubmission source tracer caps =
             Left (e :: SomeException)
                 | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
                 | otherwise -> pure TipUnreadable
+
+-- | What a provider's answer to a submission says in the narration.
+submissionVerdict
+    :: Either ErrorClass Cage.SubmitResult -> SubmitVerdict
+submissionVerdict = \case
+    Right (Cage.SubmitAccepted _) -> Accepted
+    Right (Cage.SubmitRefused _) -> LedgerRefusedIt
+    Right (Cage.SubmitFailed _) -> ProviderFailed
+    Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
+    Right (Cage.SubmitUncertain _) -> SubmitNotKnown
+    Left c -> SubmitThrew c
 
 -- | The slots a transaction's validity interval names, each when it has one.
 validityOf :: ConwayTx -> (Maybe Word64, Maybe Word64)
