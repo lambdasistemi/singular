@@ -101,8 +101,11 @@ import Network.Wai.Handler.Warp (testWithApplication)
 import System.Directory
     ( copyFile
     , createDirectoryIfMissing
+    , getPermissions
     , listDirectory
     , removeFile
+    , setOwnerWritable
+    , setPermissions
     )
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.Exit (ExitCode (..))
@@ -1325,7 +1328,44 @@ aReadFails = describe "a read that fails" $ do
                 e <- goOn w hash
                 stops e 12 "nothing is known"
                 handed w `shouldReturn` [identity a]
-                lookup (identity a) (hows e) `shouldSatisfy` (/= Nothing)
+                lookup (identity a) (hows e) `shouldBe` Just "sent"
+    it
+        "keeps what was sent when a later look cannot make the history read"
+        $ withWorld
+        $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            writeIORef
+                (wOnConfirm w)
+                [(identity b, writeIORef (wFailing w) [HistoryRead])]
+            e <- goOn w hash
+            stops e 12 "nothing is known"
+            handed w `shouldReturn` map identity [a, b]
+            lookup (identity a) (hows e) `shouldBe` Just "sent"
+            lookup (identity b) (hows e) `shouldBe` Just "sent"
+    it
+        "keeps what was sent when the journal cannot be written after a send"
+        $ withWorld
+        $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            let journal = journalPath (folderOf w)
+                writable yes = do
+                    held <- getPermissions journal
+                    setPermissions journal (setOwnerWritable yes held)
+            writeIORef (wOnConfirm w) [(identity a, writable False)]
+            e <- goOn w hash
+            stops e 15 "journal"
+            handed w `shouldReturn` [identity a]
+            lookup (identity a) (hows e) `shouldBe` Just "sent"
+            landedOf w `shouldReturn` []
+            writable True
+            writeIORef (wOnConfirm w) []
+            again <- goOn w hash
+            succeeds again
+            handed w `shouldReturn` map identity [a, b, c]
+            lookup (identity a) (hows again) `shouldBe` Just "found"
+            landedOf w `shouldReturn` map identity [a, b, c]
 
 theRecord :: Spec
 theRecord = describe "a record that does not fit: nothing is signed or written" $ do

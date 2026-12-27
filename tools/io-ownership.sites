@@ -256,7 +256,7 @@ offchain/test/Singular/CLI/CommandRunSpec.hs withRigIn newIORef 2
 offchain/test/Singular/CLI/ContinueSpec.hs <decl> IORef 9
 offchain/test/Singular/CLI/ContinueSpec.hs aMemberIsGone writeIORef 3
 offchain/test/Singular/CLI/ContinueSpec.hs aMemberLandsAlone writeIORef 2
-offchain/test/Singular/CLI/ContinueSpec.hs aReadFails writeIORef 4
+offchain/test/Singular/CLI/ContinueSpec.hs aReadFails writeIORef 8
 offchain/test/Singular/CLI/ContinueSpec.hs afterAStop writeIORef 3
 offchain/test/Singular/CLI/ContinueSpec.hs anInputIsGone writeIORef 2
 offchain/test/Singular/CLI/ContinueSpec.hs breaking readIORef 1
@@ -282,6 +282,7 @@ offchain/test/Singular/CLI/ContinueSpec.hs signatures readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs taken readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theRest writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theScriptResult writeIORef 1
+offchain/test/Singular/CLI/ContinueSpec.hs theWindowEnd writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs withWorld newIORef 9
 offchain/test/Singular/CLI/InspectSpec.hs inspectAfter newIORef 2
 offchain/test/Singular/CLI/InspectSpec.hs inspectAfter readIORef 2
