@@ -103,7 +103,13 @@ import Data.List (nub, partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
+import Data.Maybe
+    ( catMaybes
+    , fromMaybe
+    , isJust
+    , isNothing
+    , listToMaybe
+    )
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -181,7 +187,7 @@ import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
 import Singular.Registry.Standing (Standing (..), includedStanding)
 import Singular.Registry.Trace (timedTrace)
-import Singular.Registry.WaitTypes (WaitFailure (..))
+import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Wallet (Wallet (..))
 
 -- ---------------------------------------------------------
@@ -712,6 +718,8 @@ obstaclesOf run seen =
   where
     unfinished =
         or [True | (_, Lacking _ _) <- lookSeen seen]
+    -- the member whose turn it is: the first still lacking
+    turn = listToMaybe [memberId m | (m, Lacking _ _) <- lookSeen seen]
     one (m, state) =
         let about kind = (kind, Just (memberId m))
             own = case state of
@@ -724,7 +732,8 @@ obstaclesOf run seen =
                     [about "unread" | failed]
                         <> [about "window-closed" | closed seen m]
                         <> [ about "window-not-begun"
-                           | isJust (notBegun seen m)
+                           | turn == Just (memberId m)
+                           , isJust (notBegun seen m)
                            ]
                         <> [about "input-gone" | not (null gone)]
         in  own
@@ -734,12 +743,17 @@ obstaclesOf run seen =
                    , isJust (memberDead m)
                    ]
 
-{- | Keep what a look saw: a member on the chain that this run did not hand
-over was found; and journal @landed@ for each one done
-that has no such line. A journal that cannot be written keeps what was sent.
--}
+-- | 'keep', and stop when a journal line cannot be written.
 record :: Run -> Look -> IO ()
-record run seen = do
+record run seen = keep run seen >>= mapM_ (stop run Partial)
+
+{- | Keep what a look saw: a member on the chain that this run did not hand
+over was found; and journal @landed@ for each one done that has no such
+line. A journal line that cannot be written ends the journalling and is
+answered, for the caller to say.
+-}
+keep :: Run -> Look -> IO (Maybe String)
+keep run seen = do
     -- all of them first: a journal line that cannot be written stops here,
     -- and what was found has to be said by that stop too
     forM_ (lookSeen seen) $ \(m, state) ->
@@ -747,39 +761,45 @@ record run seen = do
             modifyIORef'
                 (runHow run)
                 (Map.insertWith (\_ before -> before) (memberId m) "found")
-    forM_ (lookSeen seen) $ \case
-        (m, Landed point confirmations) -> do
+    journalling (lookSeen seen)
+  where
+    journalling = \case
+        [] -> pure Nothing
+        (m, Landed point confirmations) : rest -> do
             modifyIORef' (runDone run) (Set.insert (memberId m))
             written <- readIORef (runLanded run)
-            unless (memberId m `Set.member` written) $ do
-                let line =
-                        ( recoveryLine
-                            (runName run)
-                            (memberWaiting m)
-                            "landed"
-                            (T.pack (show confirmations) <> " confirmations")
-                        )
-                            { journalChainPoint = Just (chainPointText point)
-                            , journalObservedTip =
-                                renderPoint <$> lookTip seen
-                            }
-                try @IOException
-                    (appendJournal (savedDir (runSaved run)) line)
-                    >>= \case
-                        Right () ->
-                            modifyIORef'
-                                (runLanded run)
-                                (Set.insert (memberId m))
-                        Left failure ->
-                            stop
-                                run
-                                Partial
-                                ( "the journal could not be written after "
-                                    <> named m
-                                    <> " was seen on the chain: "
-                                    <> show failure
+            if memberId m `Set.member` written
+                then journalling rest
+                else do
+                    let line =
+                            ( recoveryLine
+                                (runName run)
+                                (memberWaiting m)
+                                "landed"
+                                ( T.pack (show confirmations)
+                                    <> " confirmations"
                                 )
-        _ -> pure ()
+                            )
+                                { journalChainPoint =
+                                    Just (chainPointText point)
+                                , journalObservedTip =
+                                    renderPoint <$> lookTip seen
+                                }
+                    try @IOException
+                        (appendJournal (savedDir (runSaved run)) line)
+                        >>= \case
+                            Right () -> do
+                                modifyIORef'
+                                    (runLanded run)
+                                    (Set.insert (memberId m))
+                                journalling rest
+                            Left failure ->
+                                pure . Just $
+                                    "the journal could not be written after "
+                                        <> named m
+                                        <> " was seen on the chain: "
+                                        <> show failure
+        _ : rest -> journalling rest
 
 nothingKnown :: Run -> IO a
 nothingKnown run =
@@ -832,6 +852,7 @@ goOn run = do
                 )
                 $ tooLate run first
             forM_ toSend $ sendable run first
+            forM_ (take 1 toSend) $ begun run first
             showList' run first toSend
             forM_ toSend $ sendOne run
     -- before success, the whole bundle once more
@@ -1014,8 +1035,8 @@ costOf run toSend = either ("no amount is shown: " <>) id $ do
 -- ---------------------------------------------------------
 
 {- | Stop unless a member that is not done yet can still be sent: it is on the
-chain with successful scripts, or its window is open and everything it needs
-is unspent or made by a member still to be sent before it.
+chain with successful scripts, or its window has not ended and everything it
+needs is unspent or made by a member still to be sent before it.
 -}
 sendable :: Run -> Look -> Member -> IO ()
 sendable run seen m = case seenOf seen m of
@@ -1026,19 +1047,24 @@ sendable run seen m = case seenOf seen m of
                 run
                 Partial
                 (named m <> " cannot be sent any more: its time is over")
-        | Just start <- notBegun seen m -> do
-            timeOf <- clockReader run [start]
-            stop
-                run
-                Partial
-                ( named m
-                    <> " cannot be sent yet: its time begins at "
-                    <> T.unpack (clockOf timeOf start)
-                    <> "; run the same command again later"
-                )
         | ref : _ <- gone -> stop run Partial (inputGone m ref)
         | otherwise -> pure ()
     state -> badScripts run m state
+
+{- | Stop when the window of the member whose turn it is has not begun. A
+later member's window opens by itself, so it stops nothing before its turn.
+-}
+begun :: Run -> Look -> Member -> IO ()
+begun run seen m = forM_ (notBegun seen m) $ \start -> do
+    timeOf <- clockReader run [start]
+    stop
+        run
+        Partial
+        ( named m
+            <> " cannot be sent yet: its time begins at "
+            <> T.unpack (clockOf timeOf start)
+            <> "; run the same command again later"
+        )
 
 {- | Look again, and send this one if it is still to be sent. Every member
 seen done must still be, and every one not done yet must still be sendable:
@@ -1060,7 +1086,7 @@ sendOne run m = do
     mapM_ (mustBeDone run seen) before
     mapM_ (sendable run seen) rest
     case seenOf seen m of
-        Lacking _ _ -> submit run m seen
+        Lacking _ _ -> begun run seen m >> submit run m seen
         state -> badScripts run m state
 
 {- | Sign one transaction, hand it over and wait until it is done. What a
@@ -1177,27 +1203,47 @@ awaitDone run m signed = do
         Right (Just ()) -> setHow run m "sent"
         -- the time given ran out, or the wait said so itself
         Right Nothing -> notSeen
-        Left thrown
-            | Just (_ :: WaitFailure) <- fromException thrown -> notSeen
-            | otherwise -> unreadAfter
+        Left thrown -> case fromException thrown of
+            Just failure
+                | waitStage failure == UndecidedConfirmationWait ->
+                    stop
+                        run
+                        Partial
+                        ( named m
+                            <> ": accepted, and its window closed: it is not \
+                               \known whether it landed; the same command looks \
+                               \for it"
+                        )
+                | otherwise -> notSeen
+            Nothing ->
+                unreadAfter
+                    "accepted, and its place on the chain could not be read. \
+                    \It may land; the same command looks for it before it \
+                    \sends it again"
     seen <- look run
     record run seen
     case seenOf seen m of
-        state
-            | unread state -> unreadAfter
-            | Lacking _ _ <- state -> notSeen
-            | otherwise -> badScripts run m state
+        PlaceUnread ->
+            unreadAfter
+                "accepted and seen on the chain, and its place could not be \
+                \read again; the same command looks for it before it sends it \
+                \again"
+        ResultUnread ->
+            unreadAfter
+                "accepted and on the chain, but its script result could not be \
+                \read; the same command reads it again and sends nothing while \
+                \it is not shown"
+        Lacking _ failed
+            | failed ->
+                unreadAfter
+                    "accepted, not on the chain at the last look, and not every \
+                    \read was answered; the same command looks for it before it \
+                    \sends it again"
+            | otherwise -> notSeen
+        state -> badScripts run m state
   where
-    unreadAfter :: IO a
-    unreadAfter =
-        stop
-            run
-            NodeUnavailable
-            ( named m
-                <> ": accepted, and the chain could not be read: nothing is \
-                   \known of it since. It may land; the same command looks for \
-                   \it before it sends it again"
-            )
+    unreadAfter :: String -> IO a
+    unreadAfter known = stop run NodeUnavailable (named m <> ": " <> known)
 
 {- | A refusal: look once more, because an earlier copy may have landed. No
 @dead@ line is written, for a copy may still land.
@@ -1207,19 +1253,23 @@ refused run m why = do
     setHow run m "submission-refused"
     modifyIORef' (runAnswers run) (Map.insert (memberId m) why)
     seen <- look run
-    record run seen
-    case seenOf seen m of
-        state
-            | unread state -> nothingKnown run
-            | Lacking _ _ <- state ->
-                stop
-                    run
-                    LedgerRefusal
-                    ( "the ledger refused "
-                        <> named m
-                        <> ": "
-                        <> T.unpack why
-                    )
-            -- an earlier copy is there: this one is found, not refused
-            | Landed _ _ <- state -> setHow run m "found"
-            | otherwise -> badScripts run m state
+    let state = seenOf seen m
+    -- an earlier copy is there: this one is found, not refused, and is said
+    -- so whether or not the journal can be written
+    when (landed state) $ setHow run m "found"
+    unwritten <- keep run seen
+    case state of
+        -- still lacking: the refusal is what stopped the run, and a journal
+        -- that could not be written is said beside it
+        Lacking _ False ->
+            stop run LedgerRefusal $
+                "the ledger refused "
+                    <> named m
+                    <> ": "
+                    <> T.unpack why
+                    <> foldMap ("; and " <>) unwritten
+        _ -> do
+            mapM_ (stop run Partial) unwritten
+            if unread state
+                then nothingKnown run
+                else badScripts run m state

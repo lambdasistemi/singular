@@ -114,11 +114,11 @@ conformance/coverage/evaluation/spike-app/Main.hs main newIORef 1
 conformance/coverage/evaluation/spike-app/Main.hs main readIORef 1
 conformance/coverage/evaluation/spike-app/Main.hs main writeIORef 1
 offchain/cli/src/Singular/CLI/Continue.hs <decl> IORef 5
+offchain/cli/src/Singular/CLI/Continue.hs keep modifyIORef' 3
+offchain/cli/src/Singular/CLI/Continue.hs keep readIORef 1
 offchain/cli/src/Singular/CLI/Continue.hs look writeIORef 1
 offchain/cli/src/Singular/CLI/Continue.hs newRun newIORef 5
 offchain/cli/src/Singular/CLI/Continue.hs receiptFields readIORef 3
-offchain/cli/src/Singular/CLI/Continue.hs record modifyIORef' 3
-offchain/cli/src/Singular/CLI/Continue.hs record readIORef 1
 offchain/cli/src/Singular/CLI/Continue.hs refused modifyIORef' 1
 offchain/cli/src/Singular/CLI/Continue.hs sendOne readIORef 1
 offchain/cli/src/Singular/CLI/Continue.hs setHow modifyIORef' 1

@@ -277,14 +277,28 @@ continueConfirmTimeout =
             "How long each send may take to be seen on the chain; past it the command stops. Nothing is sent again by itself: the same command run again looks for it first and may hand over the same transaction again."
         }
 
+{- | The vault as @continue@ takes it: the only signer it has, and the one
+of the run.
+-}
+continueSigningKeyVault :: Flag
+continueSigningKeyVault =
+    signingKeyVault
+        { flagHelp =
+            "The signer: the encrypted wallet vault that holds the payment key of that run."
+        }
+
 -- | How @continue@ ends: the exits it has, and no other.
 continueExits :: [String]
 continueExits =
-    [ "Prints one JSON receipt on standard output (--receipt also writes it)."
+    [ "On a terminal it prints a short summary and the path of the receipt;"
+    , "with standard output redirected it prints the receipt as JSON."
+    , "--receipt FILE writes it to that file, at a terminal in place of a private"
+    , "file under the state directory."
     , "Exit status 0 when the whole run is on the chain with successful scripts,"
     , "2 for a command line it refused, 10 refused before anything was sent,"
     , "11 refused by the ledger, 12 a read failed, 15 stopped before the run was"
-    , "complete, with something of it out or one that cannot be sent now,"
+    , "complete, with something of it out or one that cannot be sent now, or with"
+    , "everything on the chain and a journal that could not be written,"
     , "16 another run holds this folder."
     ]
 
@@ -547,14 +561,14 @@ continueLeaf command =
             , leafDescription =
                 [ "A run signed from a vault builds every transaction and saves them together, unsigned, before it sends the first one. When it stops part way, this command sends what the chain still lacks of that saved run, and nothing else: nothing is built anew, and the result fields and files of the first command are not made again."
                 , "Before the first signature, on a terminal and without a trace option, it prints the list it will send, with the fees and, when it can be read, the time the first of them expires. It looks at the chain again before each send, and once more before it says it succeeded. A transaction counts as done only when the chain shows it with successful scripts."
-                , "It sends nothing more once one still to be sent can be seen not to go through: its time is over or has not begun, something it needs is spent, or it is on the chain with failed scripts or with no script result shown. When the time of one is over, it only reports what landed and what did not."
+                , "It sends nothing more once one still to be sent can be seen not to go through: its time is over or has not begun, something it needs is spent, or it is on the chain with failed scripts or with no script result shown. When the time of one still missing is over, it only reports what landed and what did not."
                 , "It takes the whole hash of the bundle, as the stopped run named it, and a vault with the payment key of that run, on the same network."
                 ]
             , leafShape =
                 Each
                     [ Takes stateDir
                     , nodeShape
-                    , Needs signingKeyVault
+                    , Needs continueSigningKeyVault
                     , Takes vaultIdentity
                     , Takes passphraseFd
                     , Takes continueConfirmTimeout

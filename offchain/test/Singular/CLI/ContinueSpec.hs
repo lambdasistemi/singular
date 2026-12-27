@@ -1854,7 +1854,9 @@ aReadFails = describe "a read that fails" $ do
                     (wOnConfirm w)
                     [(identity a, writeIORef (wFailing w) [reading])]
                 e <- goOn w hash
-                stops e 12 "nothing is known"
+                stops e 12 $ case reading of
+                    PlaceRead -> "its place could not be read again"
+                    _ -> "nothing is known"
                 handed w `shouldReturn` [identity a]
                 keeps e hash [(a, "sent"), (b, "not-sent"), (c, "not-sent")]
     it
@@ -2675,7 +2677,7 @@ keptWhatWasSeen = describe "what a look found, when the run stops after it" $ do
                 $ \said ->
                     endedReason e `shouldSatisfy` T.isInfixOf said
             keeps e hash [(a, "submission-refused"), (b, "found")]
-            map (textOf "ledgerAnswer") (take 1 (objects "transactions" e))
+            map (textOf "ledgerAnswer") (take 1 (objects "submissions" e))
                 `shouldBe` ["the ledger said no"]
     it "says an earlier copy of the refused one found, journal or not" $
         withWorld $ \w -> do
