@@ -108,7 +108,7 @@ import Ouroboros.Network.Block qualified as Chain
 import PlutusCore.Data qualified as PLC
 import PlutusTx.Builtins.Internal (BuiltinData (..))
 import Singular.CLI (runHosted)
-import Singular.CLI.State (Host (..))
+import Singular.CLI.State (Host (..), releaseInspects)
 import Singular.State.Preimage (configurationTokenName)
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnvironment)
@@ -864,5 +864,6 @@ standInHost =
                     (BuiltinData (PLC.Constr 0 []))
             Tx.mint policy (Map.singleton token 1) (BuiltinData (PLC.List []))
             Tx.attachScript script
+        , hostInspects = releaseInspects
         , hostFold = \_ _ _ -> pure (Left "this row folds nothing")
         }

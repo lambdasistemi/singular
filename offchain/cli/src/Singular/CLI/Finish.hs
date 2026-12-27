@@ -79,7 +79,11 @@ import System.Posix.Files
     )
 import System.Posix.IO (closeFd, createFile)
 
-import Singular.CLI.Failure (CommandFailure (..), reportedOf)
+import Singular.CLI.Failure
+    ( Afterwards (..)
+    , CommandFailure (..)
+    , reportedOf
+    )
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt
     ( OutcomeClass (..)
@@ -159,8 +163,13 @@ finishNamingFor
 finishNamingFor program keys tracer command target action = do
     traceWith tracer (Trace [] (What (CommandStarted command)))
     elapsed <- startTimer
-    result <- tryJust receiptFailure action
-    let (value, outcome, reported) = case result of
+    tried <- tryJust receiptFailure action
+    let (sayAfterwards, result) = case tried of
+            Left thrown
+                | Just (Afterwards said inner) <- fromException thrown ->
+                    (said, Left inner)
+            _ -> (pure (), tried)
+        (value, outcome, reported) = case result of
             Right v -> (v, outcomeOf v, False)
             Left (e :: SomeException) -> case reportedOf e of
                 (marked, failure) -> case fromException failure of
@@ -202,6 +211,8 @@ finishNamingFor program keys tracer command target action = do
         else do
             BLC.putStrLn rendered
             forM_ target $ \p -> saying program (writeReceipt p (rendered <> "\n"))
+    -- what cannot be said never changes how the command ends
+    _ <- tryJust receiptFailure sayAfterwards
     pure (exitCodeOf outcome)
   where
     receiptFailure failure

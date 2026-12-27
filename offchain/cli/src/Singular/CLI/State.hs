@@ -1,4 +1,6 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 {- |
 Module      : Singular.CLI.State
@@ -27,34 +29,50 @@ module Singular.CLI.State
     ( -- * What a program hosts
       Host (..)
     , neutralHost
+    , releaseInspects
 
       -- * The commands
     , runStateCreate
     , runStateFold
     ) where
 
+import Control.Exception
+    ( SomeAsyncException
+    , SomeException
+    , fromException
+    , throwIO
+    , tryJust
+    )
 import Control.Monad (unless)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
+import Data.Functor ((<&>))
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (nub)
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Lens.Micro ((^.))
+import System.Timeout (timeout)
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
+import Cardano.Ledger.Api.Tx (bodyTxL)
+import Cardano.Ledger.Api.Tx.Body (vldtTxBodyL)
 import Cardano.Ledger.Api.Tx.Out (coinTxOutL)
-import Cardano.Ledger.BaseTypes (Network (Testnet))
+import Cardano.Ledger.BaseTypes (Network (Testnet), StrictMaybe (..))
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Core (Script, hashScript)
 import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Slotting.Slot (SlotNo (..))
 
+import Singular.CLI.Budget (shownClock)
 import Singular.CLI.Command
     ( ApplicationPolicy (..)
     , RegistryAccess (..)
@@ -62,16 +80,23 @@ import Singular.CLI.Command
     , StateFoldArgs (..)
     , WriteSettings (..)
     )
+import Singular.CLI.Failure (Afterwards (..), reportedOf)
 import Singular.CLI.Live (receipt, txInText)
 import Singular.CLI.Promise (Promise (..))
-import Singular.CLI.Receipt (OutcomeClass (..))
+import Singular.CLI.Receipt
+    ( JournalEntry (..)
+    , OutcomeClass (..)
+    , readJournal
+    )
+import Singular.CLI.ReceiptBody (boundBody)
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session
-    ( Env
+    ( Env (..)
     , WriteContext (..)
     , failWith
     , failWithFields
     , readStep
+    , readsIn
     , stageSeedChoice
     )
 import Singular.CLI.Steps
@@ -86,17 +111,26 @@ import Singular.CLI.Steps
     , sendStep
     , stateWrite
     )
+import Singular.CLI.Stop (mayStillCreateLines)
 import Singular.Registry.Blueprint (Blueprint)
+import Singular.Registry.ContractTable
+    ( applicationRows
+    , appliedStatePolicy
+    , loadContractTable
+    )
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
 import Singular.Registry.LedgerProvider (Session)
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.SessionIO qualified as Cage
+import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.StateToken (renderStateToken)
 import Singular.Registry.TrieState
     ( RegistryIdentity (..)
     , StatePolicyId (..)
     )
 import Singular.Registry.TxBuilder.Internal (scriptHashBytes)
+import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.State.Assemble
     ( Payer (..)
     , Program
@@ -156,7 +190,22 @@ data Host = Host
     {- ^ What the application contributes to a fold, given where each
     validator it owns is taken from
     -}
+    , hostInspects :: ScriptHash -> IO Bool
+    {- ^ Whether the program's own @inspect@ answers for a registry of the
+    state validator of this hash
+    -}
     }
+
+{- | Whether @inspect@ answers for a registry of this state validator: the
+table of releases names it.
+-}
+releaseInspects :: ScriptHash -> IO Bool
+releaseInspects hash =
+    loadContractTable <&> \case
+        Left _ -> False
+        Right table ->
+            scriptHashBytes hash
+                `elem` map appliedStatePolicy (applicationRows table)
 
 {- | The program that knows no application beyond the policy it is given: it
 creates a registry with no step of its own and folds nothing.
@@ -171,6 +220,7 @@ neutralHost =
                 Just hash -> Right (PolicyID (ScriptHash hash), [])
                 Nothing -> Left "the application policy is not a 28-byte hash"
         , hostCreation = \_ _ _ -> pure ()
+        , hostInspects = releaseInspects
         , hostFold = \_ _ _ ->
             pure
                 (Left "this program composes no application, so it folds nothing")
@@ -201,12 +251,14 @@ runStateCreate command env host a = do
     let ws = stateCreateWrite a
         magic = providerMagic (writeProvider ws)
         scripts = stateScript : own
-    stateWrite
-        env
-        (stateCreateStateDir a)
-        (creationToken (hashScript stateScript))
-        command
-        ws
+    unsettled <- newIORef []
+    sayingUnsettled env unsettled
+        . stateWrite
+            env
+            (stateCreateStateDir a)
+            (creationToken (hashScript stateScript))
+            command
+            ws
         $ \wc reconciled -> do
             -- a stop may say this create can be run again with --seed
             stageSeedChoice wc
@@ -217,12 +269,18 @@ runStateCreate command env host a = do
                 stateSource = sourceOf stateScript
                 ownSources = [(script, sourceOf script) | script <- own]
             (confirmed, (registry, seed)) <-
-                sendStep
+                keepingOutcome
+                    env
                     wc
-                    "create"
-                    ["wallet outputs"]
-                    ( \(RegistryIdentity _ name, _) -> HoldsToken (PolicyID (hashScript stateScript)) name
-                    )
+                    (hostInspects host (hashScript stateScript))
+                    (writeProvider ws)
+                    unsettled
+                    . sendStep
+                        wc
+                        "create"
+                        ["wallet outputs"]
+                        ( \(RegistryIdentity _ name, _) -> HoldsToken (PolicyID (hashScript stateScript)) name
+                        )
                     $ \view -> do
                         funded <- resolvePayer view payer >>= refusing
                         let seed = fromMaybe (fst (payerFunding funded)) (stateCreateSeed a)
@@ -272,6 +330,100 @@ runStateCreate command env host a = do
                        ]
   where
     policyHash (PolicyID hash) = hash
+
+{- | Run the step that creates the registry. When it stops with the
+transaction handed over and its outcome not known, keep what a person has to
+read. Nothing done here takes the place of the stop.
+-}
+keepingOutcome
+    :: Env
+    -> WriteContext
+    -> IO Bool
+    -- ^ whether the program's inspect answers for this contract
+    -> ProviderSettings
+    -> IORef [Text]
+    -> IO a
+    -> IO a
+keepingOutcome env wc inspects provider keep step = do
+    already <- length <$> readJournal (wcDir wc)
+    tryJust thrownBy step >>= \case
+        Right done -> pure done
+        Left failure -> do
+            _ <- tryJust thrownBy $ do
+                entries <- drop already <$> readJournal (wcDir wc)
+                unsettledLines entries failure >>= writeIORef keep
+            throwIO failure
+  where
+    unsettledLines entries failure =
+        case reverse (filter creating entries) of
+            line : _
+                | any (unknownFor line) entries
+                , not (closedWithout failure)
+                , Just token <-
+                    T.stripPrefix "holds:" =<< journalExpect line -> do
+                    (_, body) <- boundBody entries (journalTxId line)
+                    time <- untilWhen (either (const Nothing) endOf body)
+                    answers <- inspects
+                    pure $
+                        mayStillCreateLines
+                            (envProgram env)
+                            token
+                            time
+                            (if answers then Just provider else Nothing)
+            _ -> pure []
+    creating e = journalStep e == "create" && journalEvent e == "prepared"
+    unknownFor line e =
+        journalTxId e == journalTxId line
+            && journalEvent e `elem` ["submit-unknown", "unconfirmed"]
+    -- a window seen to close without it: it can no longer land
+    closedWithout failure =
+        case fromException (snd (reportedOf failure)) of
+            Just waited ->
+                waitStage waited == SessionConfirmationWait
+                    && isJust (waitClosedAt waited)
+            Nothing -> False
+    endOf tx = case tx ^. bodyTxL . vldtTxBodyL of
+        ValidityInterval _ (SJust end) -> Just end
+        _ -> Nothing
+    untilWhen = \case
+        Nothing -> pure "its end, which cannot be read"
+        Just end@(SlotNo number) -> do
+            at <-
+                tryJust thrownBy
+                    . timeout (10 * 1000000)
+                    . Cage.withLatest
+                        ( readsIn
+                            (wcSource wc)
+                            (wcTracer wc)
+                            (wcCapabilities wc)
+                        )
+                    $ \view -> Services.slotStart view end
+            pure $ case at of
+                Right (Just (Right time)) -> shownClock time
+                _ ->
+                    "slot "
+                        <> T.pack (show number)
+                        <> " (its time cannot be read)"
+
+-- | What a call threw, a cancellation left to pass.
+thrownBy :: SomeException -> Maybe SomeException
+thrownBy failure = case fromException failure of
+    Just (_ :: SomeAsyncException) -> Nothing
+    Nothing -> Just failure
+
+-- | The command's stop, with what was kept for a person to read after it.
+sayingUnsettled :: Env -> IORef [Text] -> IO a -> IO a
+sayingUnsettled env kept command =
+    tryJust thrownBy command >>= \case
+        Right done -> pure done
+        Left failure ->
+            readIORef kept >>= \case
+                [] -> throwIO failure
+                said ->
+                    throwIO $
+                        Afterwards
+                            (envSigningNotice env (pure said))
+                            failure
 
 {- | Publish one missing script at a time. Confirmation and readback finish
 before the next fresh chain view chooses funding or a missing script. A rerun

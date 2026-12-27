@@ -135,7 +135,7 @@ import Singular.CLI.Command
     , parseCommand
     )
 import Singular.CLI.Session (Env (..))
-import Singular.CLI.State (Host (..))
+import Singular.CLI.State (Host (..), releaseInspects)
 import Singular.CLI.Trace (Trace)
 import Singular.Registry.Application
     ( Application (..)
@@ -805,5 +805,6 @@ standInHost =
                     (BuiltinData (PLC.Constr 0 []))
             Tx.mint policy (Map.singleton token 1) (BuiltinData (PLC.List []))
             Tx.attachScript script
+        , hostInspects = releaseInspects
         , hostFold = \_ _ _ -> pure (Left "these rows fold nothing")
         }

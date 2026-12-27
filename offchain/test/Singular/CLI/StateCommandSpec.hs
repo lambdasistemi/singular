@@ -153,7 +153,9 @@ import Data.Text qualified as T
     , length
     , null
     , pack
+    , splitOn
     , stripPrefix
+    , unlines
     , unpack
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
@@ -197,6 +199,7 @@ import Singular.CLI.CommandRunSpec
 import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.Finish (finish)
 import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
+import Singular.CLI.Inspect (Inspection (..), neutralInspection)
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Options (Leaf (..), Shape (..))
 import Singular.CLI.Packaged
@@ -218,15 +221,15 @@ import Singular.CLI.Registry (registryFields)
 import Singular.CLI.RelaySpec (relayAnswer, validationAnswer)
 import Singular.CLI.Root (runSingularVia)
 import Singular.CLI.Session (Env (..), serviceEnv, txIdHex, withWrite)
-import Singular.CLI.State (neutralHost)
+import Singular.CLI.State (Host (..), neutralHost)
 import Singular.CLI.Steps (observeOutput, sendStep)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
 import Singular.Provider.Lockness (locknessLedgerProvider)
+import Singular.Reader qualified as R
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
-import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -234,7 +237,7 @@ import Singular.Registry.Evidence
     , SessionId (SessionId)
     , unverifiedVerifier
     )
-import Singular.Registry.Ledger (ConwayEra, TxOut)
+import Singular.Registry.Ledger (ConwayEra, Root (..), TxOut)
 import Singular.Registry.LedgerProvider
     ( OutputQuery (..)
     , ReadFailure (..)
@@ -278,6 +281,7 @@ import Singular.Registry.TxBuilder.Internal
     , scriptHashBytes
     )
 import Singular.Registry.TxBuilder.Publication (selectFunding)
+import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -3604,12 +3608,17 @@ mayStillCreate program token said =
                                 <> " inspect --state-token "
                                 <> token
                                 <> " --koios-url 'http://fixture.invalid' \
-                                   \--network-magic 42"
-                           , "found: the registry is there, do not run it again"
-                           , "not found after "
+                                   \--network-magic 42 --key-hex 00"
+                           , "found: the answer has a \"State output\" line. \
+                             \The registry is there, do not run it again \
+                             \(\"never-registered\" is said of the key 00, not \
+                             \of the registry)"
+                           , "not found: the answer says \"locator was not \
+                             \found\", and the chain has passed "
                                 <> time
-                                <> ", once the chain has passed it: it was not \
-                                   \created, run it again"
+                                <> ": it was not created, run it again"
+                           , "anything else, also a refusal or a failed read: \
+                             \nothing is known yet, look again"
                            ]
         _ -> expectationFailure ("no such lines: " <> show said)
 
@@ -3635,13 +3644,31 @@ createdListening rig given extra = do
     first : _ <- spareSeeds rig
     (env, screen) <- listening given
     r <-
-        runState
+        runViaHost
+            inspecting
             rig
             env
             "alice"
             "unsettled"
-            (["--seed", T.unpack (renderOutRef first)] <> extra)
+            ( ["registry", "create"]
+                <> policyArgs
+                <> ["--seed", T.unpack (renderOutRef first)]
+                <> extra
+            )
     (r,spellToken (tokenOfSeed script first),) <$> screen
+
+{- | The program of these rows as one whose inspect answers for the rig's
+contract, which the table of releases does not name.
+-}
+inspecting :: Host
+inspecting = standInHost{hostInspects = const (pure True)}
+
+-- | The words one of these lines quotes.
+quoted :: Text -> [Text]
+quoted = odds . T.splitOn "\""
+  where
+    odds (_ : word : rest) = word : odds rest
+    odds _ = []
 
 unsettledRows :: Spec
 unsettledRows = describe "a key-file creation not known to have happened" $ do
@@ -3721,8 +3748,10 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
             (_, token, said) <-
                 createdListening rig env{envProgram = "open-datum"} []
             mayStillCreate "open-datum" token said
-    it "prints a command that, typed as it stands, finds the registry" $
-        withStateRig $ \rig -> do
+    it
+        "prints a command that is accepted as it stands and reaches the read"
+        $ withStateRig
+        $ \rig -> do
             (env, _) <-
                 answeringSecondAs rig (Cage.SubmitUncertain "no word")
             (_, token, said) <- createdListening rig env []
@@ -3730,18 +3759,85 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                 [line] -> pure (typedWords (T.unpack line))
                 other -> fail ("command lines: " <> show other)
             take 1 typed `shouldBe` ["singular"]
+            typed `shouldSatisfy` elem (T.unpack token)
             command <-
                 either (fail . show) pure (parseCommand (drop 1 typed))
             (code, out, _) <-
                 captured
                     ( runHosted
-                        standInHost
+                        inspecting
                         "singular"
                         (envOf rig)
                         command
                     )
-            code `shouldBe` ExitSuccess
-            TE.decodeUtf8 out `shouldSatisfy` T.isInfixOf token
+            -- the rig's contracts are in no release: the reader says so, which
+            -- shows the line was taken and the provider asked
+            code `shouldBe` ExitFailure 2
+            TE.decodeUtf8 out `shouldSatisfy` T.isInfixOf "unknown state policy"
+    it "quotes words that tell inspect's answers apart" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (_, _, said) <- createdListening rig env []
+            output : _ <- readWallet rig
+            let answered answer =
+                    let shown =
+                            neutralInspection
+                                (error "the request is not read")
+                                Nothing
+                                answer
+                    in  T.unlines
+                            ( inspectionAnswer shown
+                                : inspectionLines shown
+                            )
+                found =
+                    answered
+                        ( R.NeverRegistered
+                            (R.ReaderState output (Root "root"))
+                        )
+                missing =
+                    answered
+                        (R.Unavailable R.LocatorRead R.LocatorNotFound)
+                line start =
+                    case filter (T.isPrefixOf start) said of
+                        [one] -> pure one
+                        other -> fail ("lines: " <> show other)
+            foundWords <- quoted <$> line "found: "
+            missingWords <- quoted <$> line "not found: "
+            foundWords `shouldSatisfy` (not . null)
+            missingWords `shouldSatisfy` (not . null)
+            forM_ foundWords $ \word -> do
+                found `shouldSatisfy` T.isInfixOf word
+                missing `shouldSatisfy` (not . T.isInfixOf word)
+            forM_ missingWords $ \word -> do
+                missing `shouldSatisfy` T.isInfixOf word
+                found `shouldSatisfy` (not . T.isInfixOf word)
+    it "shows no command where inspect does not answer for this contract" $
+        withStateRig $ \rig -> do
+            script <- stateScriptOf rig
+            first : _ <- spareSeeds rig
+            (answering, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (env, screen) <- listening answering
+            _ <-
+                runState
+                    rig
+                    env
+                    "alice"
+                    "unsettled"
+                    ["--seed", T.unpack (renderOutRef first)]
+            said <- screen
+            let token = spellToken (tokenOfSeed script first)
+            said `shouldSatisfy` saysItMayCreate
+            said `shouldSatisfy` (not . any (T.isInfixOf "look first"))
+            said `shouldSatisfy` (not . any (T.isInfixOf "--state-token"))
+            said
+                `shouldSatisfy` elem
+                    ( "before running it again, look the token "
+                        <> token
+                        <> " up on the chain: singular registry inspect does \
+                           \not answer for this contract"
+                    )
     it "shows no part of a provider address that is never shown" $
         withStateRig $ \rig -> do
             first : _ <- spareSeeds rig
@@ -3766,7 +3862,7 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                                        ]
                                 )
                         )
-            _ <- captured (runHosted standInHost "singular" env command)
+            _ <- captured (runHosted inspecting "singular" env command)
             said <- screen
             said `shouldSatisfy` saysItMayCreate
             said `shouldSatisfy` (not . any (T.isInfixOf "SECRET"))
@@ -3799,7 +3895,7 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
                         )
             (_, printed) <-
                 atTerminal
-                    (runHosted standInHost "singular" env command)
+                    (runHosted inspecting "singular" env command)
             let (before, after) =
                     T.breakOn
                         "it may still create the registry "

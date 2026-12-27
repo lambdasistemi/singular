@@ -121,7 +121,7 @@ import Singular.CLI.Session
     , failWith
     , failWithFields
     )
-import Singular.CLI.State (Host (..))
+import Singular.CLI.State (Host (..), releaseInspects)
 import Singular.CLI.Steps
     ( loadReleaseBlueprint
     , observeOutput
@@ -177,6 +177,7 @@ openDatumHost parameters =
                     seed
                     parameters
             _ -> pure ()
+        , hostInspects = releaseInspects
         , hostFold = \view network owned -> case owned of
             [(script, source)] ->
                 either (Left . renderRefusal) Right

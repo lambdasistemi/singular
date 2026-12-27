@@ -23,6 +23,7 @@ module Singular.CLI.Stop
     , stopLines
     , factsOfReason
     , goingOnLines
+    , mayStillCreateLines
     ) where
 
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
@@ -394,24 +395,88 @@ goingOnLines program hash provider root =
     , "  "
         <> T.unwords
             ( [program, "continue", hash, "--signing-key-vault", "<vault>"]
-                <> ["--koios-url", maybe "<address>" (word "<address>") url]
-                <> [ "--network-magic"
-                   , T.pack (show (providerMagic provider))
-                   ]
-                <> concat
-                    [ ["--koios-token-file", word "<token file>" file]
-                    | Just file <- [providerTokenFile provider]
-                    ]
-                <> concat
-                    [ ["--network-time", word "<time folder>" folder]
-                    | Just folder <- [providerTimeDirectory provider]
-                    ]
+                <> providerWords provider
                 <> ["--state-dir", word "<state folder>" root]
             )
     ]
+
+{- | The settings of this provider as words of a command line a person can
+type: an address with a part that is never shown, or a name that is no one
+word, is left for the person.
+-}
+providerWords :: ProviderSettings -> [Text]
+providerWords provider =
+    [ "--koios-url"
+    , maybe
+        "<address>"
+        (word "<address>")
+        (wholeAddress (providerUrl provider))
+    , "--network-magic"
+    , T.pack (show (providerMagic provider))
+    ]
+        <> concat
+            [ ["--koios-token-file", word "<token file>" file]
+            | Just file <- [providerTokenFile provider]
+            ]
+        <> concat
+            [ ["--network-time", word "<time folder>" folder]
+            | Just folder <- [providerTimeDirectory provider]
+            ]
+
+-- | The name as one word of a command line, or what stands for it.
+word :: Text -> String -> Text
+word placeholder = fromMaybe placeholder . oneWord
+
+{- | What a person reads when the transaction that creates a registry was
+handed over and it is not known whether it landed.
+-}
+mayStillCreateLines
+    :: Text
+    -- ^ the words of the program, as @singular registry@
+    -> Text
+    -- ^ the registry, as its state token
+    -> Text
+    -- ^ until when the transaction can land
+    -> Maybe ProviderSettings
+    {- ^ the settings to look with, where the program's inspect answers for
+    this contract
+    -}
+    -> [Text]
+mayStillCreateLines program token time looking =
+    [ "it may still create the registry " <> token <> ", until " <> time
+    , "running this command again now can create a second registry"
+    ]
+        <> maybe elsewhere withInspect looking
   where
-    url = wholeAddress (providerUrl provider)
-    word placeholder = fromMaybe placeholder . oneWord
+    elsewhere =
+        [ "before running it again, look the token "
+            <> token
+            <> " up on the chain: "
+            <> program
+            <> " inspect does not answer for this contract"
+        ]
+    -- any key will do: the answer is read for the registry, not the key
+    withInspect provider =
+        let command =
+                T.unwords $
+                    [program, "inspect", "--state-token", token]
+                        <> providerWords provider
+                        <> ["--key-hex", "00"]
+        in  [ "Put your own value where there are < >:"
+            | T.any (== '<') command
+            ]
+                <> [ "look first: " <> command
+                   , "found: the answer has a \"State output\" line. The \
+                     \registry is there, do not run it again \
+                     \(\"never-registered\" is said of the key 00, not of the \
+                     \registry)"
+                   , "not found: the answer says \"locator was not found\", \
+                     \and the chain has passed "
+                        <> time
+                        <> ": it was not created, run it again"
+                   , "anything else, also a refusal or a failed read: nothing \
+                     \is known yet, look again"
+                   ]
 
 {- | A reason as a person at the terminal reads it. The wallet's reason for a
 transaction accepted and not seen on the chain in time ends by advising submit
