@@ -2590,6 +2590,14 @@ notBegunYet = describe "one whose time has not begun" $ do
             handed w `shouldReturn` [identity a]
             keeps e hash [(a, "sent"), (b, "not-sent")]
             blocks e [("window-not-begun", b)]
+    it "does not list a later window that will open by itself" $
+        withWorld $ \w -> do
+            (a, second) <- twoApart w (Just late) (Just late)
+            hash <- saved w [a, starting soon second]
+            mapM_ (spentElsewhere w) (needed a)
+            e <- goOn w hash
+            stops e 15 "is not unspent"
+            blocks e [("input-gone", a)]
     it "sends the one before a window that opens later, then finishes" $
         withWorld $ \w -> do
             (a, second) <- twoApart w (Just soon) (Just late)
