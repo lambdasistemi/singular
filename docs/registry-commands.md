@@ -371,17 +371,23 @@ without its seed can make a second registry. Run again with `--seed` and that
 seed, the same command can create that registry and no other. So the reason of
 a creation that was not seen on the chain, its window closed or not, says to run
 it again only with that seed: the chain can still change to a branch that holds
-the first. Every other stop of a creation after its transaction was handed over
-names the seed in its reason in the same way. On a terminal, without a trace
-option, the command also names the registry and the seed, and, where it cannot
-tell whether the transaction landed, until when it can land and a way to look.
-A look that finds nothing does not show that there is no registry: the provider
-may not have seen the block yet. When the creating transaction was seen in a
-block and the command stopped after that, the registry is not thereby shown: a
-block can hold a transaction whose scripts failed, which makes nothing and
-leaves the seed unspent. The command says so on a terminal, with the way to
-look and the same `--seed` to run it again with, which is refused if the
-registry is there.
+the first. Every other stop of a creation signed with a key file says the same
+in its reason, when its transaction was handed over, the node did not refuse
+it, and its body names exactly one seed. On a terminal, without a trace option,
+the command also names the registry and the seed, and, where it cannot tell
+whether the transaction landed, until when it can land and a way to look. A
+look that finds nothing does not show that there is no registry: the provider
+may not have seen the block yet.
+
+A transaction in a block does not by itself show that the registry was made. A
+transaction whose scripts failed is in a block too: it makes nothing and takes
+its collateral, which can be the seed. Without `--seed` the command uses one
+output as both, so running it again with that seed is then refused. So a
+refusal of the seed does not show that the registry is there, and not that it
+is absent; what became of the transaction itself, looked up by its id, tells.
+When the creating transaction was seen in a block and the command stopped after
+that, the command says on a terminal how to look and the one `--seed` to run it
+again with. Do not take another seed because of a refusal alone.
 
 A transaction that landed and whose first output has been spent is confirmed,
 and a step that then reads that output back stops the command with status 15,

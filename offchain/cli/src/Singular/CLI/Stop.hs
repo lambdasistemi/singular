@@ -530,15 +530,17 @@ mayStillCreateLines program u = case unsettledSaw u of
             <> (if unsettledSeedGiven u then " as you gave it" else "")
             <> ". It can only create this same registry."
         , "if it is refused because the seed \"is not an unspent output\" of \
-          \the wallet, the wallet does not hold it now: the first creation may \
-          \have spent it, so look for the registry, and do not take another \
-          \seed because of that refusal alone"
+          \the wallet, that shows neither that the registry is there nor that \
+          \it is not: the first transaction may have spent it, with or without \
+          \making the registry, so look for the registry, and do not take \
+          \another seed because of that refusal alone"
         ]
 
 {- | What a person reads when the transaction that creates a registry was seen
 in a block and the command then stopped. A block can hold a transaction whose
-scripts failed: it makes no registry and leaves the seed unspent. So these
-lines say what was seen and no more, and give the one way to run again.
+scripts failed: it makes no registry and takes its collateral, which can be
+the seed. So these lines claim nothing about the registry, give the one way to
+run again, and do not read a refusal of the seed as an answer.
 -}
 seenCreatingLines
     :: Text
@@ -556,7 +558,8 @@ seenCreatingLines program token seed given look =
     [ "the transaction that creates the registry "
         <> token
         <> " was seen in a block; the command stopped after that"
-    , "whether it made the registry was not shown: look for it"
+    , "a transaction in a block does not by itself show that the registry \
+      \was made: look for it"
     ]
         <> lookLines program token look
         <> [maybe noSeed again seed]
@@ -566,7 +569,8 @@ seenCreatingLines program token seed given look =
         \scripts and --seed "
             <> named
             <> (if given then " as you gave it" else "")
-            <> ". If the registry is there, that is refused."
+            <> ". If the registry is there, that is refused; a refusal does \
+               \not by itself show that it is there, or that it is not."
 
 -- | What is said where the body names no one seed.
 noSeed :: Text
