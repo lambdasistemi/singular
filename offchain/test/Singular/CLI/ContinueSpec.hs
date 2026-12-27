@@ -9,14 +9,15 @@ Module      : Singular.CLI.ContinueSpec
 Description : Going on with a run that was saved as a bundle
 License     : Apache-2.0
 
-A run signed from a vault is made here as a program makes one: built,
-saved as a bundle and stopped before anything is sent. Each row then brings
-the chain to a state, goes on with the run and says what may be sent, what
-is signed, what the journal holds and what the receipt says.
+A run signed from a vault is made here as the program makes one: admitted,
+built, saved as a bundle and stopped before anything is taken. Each row then
+brings the chain to a state, goes on with the run and says what may be sent,
+what is signed, what the journal holds and what the receipt says.
 
-One recorder stands at the provider's submission boundary for every row: it
-counts the transactions handed over, the transactions the chain takes and
-the signatures asked of the wallet.
+One recorder stands at every way a transaction can leave: the session's
+submission capability, the provider's own submission, and the provider's
+address. It counts what was offered, what the chain took and the signatures
+asked of the wallet.
 -}
 module Singular.CLI.ContinueSpec (spec) where
 
@@ -61,10 +62,21 @@ import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , decodeBundle
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
+import Control.Concurrent (threadDelay)
 import Control.Exception
     ( SomeException
     , bracket
     , evaluate
+    , finally
+    , fromException
     , throwIO
     , try
     )
@@ -85,22 +97,25 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (isPrefixOf, isSuffixOf)
+import Data.List (isPrefixOf, isSuffixOf, sort)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, fromMaybe, isNothing)
 import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Format (defaultTimeLocale, formatTime)
 import Data.Word (Word32, Word64)
-import Lens.Micro ((&), (.~), (^.))
+import Lens.Micro ((%~), (&), (.~), (^.))
 import Network.HTTP.Types (status500)
-import Network.Wai (responseLBS)
+import Network.Wai (rawPathInfo, responseLBS)
 import Network.Wai.Handler.Warp (testWithApplication)
 import System.Directory
     ( copyFile
     , createDirectoryIfMissing
+    , doesDirectoryExist
     , getPermissions
     , listDirectory
     , removeFile
@@ -110,8 +125,24 @@ import System.Directory
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO (IOMode (ReadWriteMode), withFile)
+import System.IO (SeekMode (AbsoluteSeek))
 import System.IO.Unsafe (unsafePerformIO)
+import System.Posix.IO
+    ( LockRequest (WriteLock)
+    , OpenFileFlags (creat)
+    , OpenMode (WriteOnly)
+    , createPipe
+    , defaultFileFlags
+    , openFd
+    , setLock
+    )
+import System.Posix.IO.ByteString (fdRead, fdWrite)
+import System.Posix.Process
+    ( exitImmediately
+    , forkProcess
+    , getProcessStatus
+    )
+import System.Timeout (timeout)
 import Test.Hspec
     ( Spec
     , describe
@@ -121,8 +152,6 @@ import Test.Hspec
     , shouldReturn
     , shouldSatisfy
     )
-
-import GHC.IO.Handle.Lock (LockMode (ExclusiveLock), hTryLock)
 
 import Singular.CLI.Command (WriteSettings (..))
 import Singular.CLI.CommandRunSpec
@@ -144,15 +173,18 @@ import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
-    ( JournalEntry (..)
+    ( BundleState (..)
+    , JournalEntry (..)
     , appendJournal
     , bodiesDir
+    , bundleStates
     , exitCodeOf
     , journalPath
     , readJournal
     )
-import Singular.CLI.Session (txIdHex, withWrite)
-import Singular.CLI.Steps (sendStep)
+import Singular.CLI.Reconcile (reconcileBundles)
+import Singular.CLI.Session (deadLine, readsIn, txIdHex)
+import Singular.CLI.Steps (sendStep, stateWrite)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Ledger (ConwayEra)
@@ -174,7 +206,9 @@ import Singular.Registry.RawChainFixture
     , recordTransaction
     , rollBackTransaction
     )
-import Singular.Registry.Signing (SignedTx, signedTx)
+import Singular.Registry.SessionIO qualified as SessionIO
+import Singular.Registry.SessionServices qualified as Services
+import Singular.Registry.Signing (SignedTx, signTx, signedTx)
 import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Wallet
     ( Wallet (..)
@@ -194,12 +228,12 @@ data Answer
       DropNotTaken
     | -- | the chain takes it and the answer is lost
       LoseAnswer
-    | -- | accepted, and not seen on the chain
+    | -- | accepted, and the wait says it was not seen
       AcceptUnseen
-    | -- | refused
-      Refuse
-    | -- | refused because the chain has it by now
-      RefuseAndShow
+    | -- | accepted, and the wait never returns
+      Stall
+    | -- | refused, after this has happened on the chain
+      Refuse (World -> ConwayTx -> IO ())
     | -- | taken with failed scripts
       TakeFailing
     | -- | taken, with no script result to be had
@@ -213,14 +247,22 @@ data World = World
     { wRig :: Rig
     , wRoot :: FilePath
     -- ^ the state root given to the command
-    , wToken :: FilePath -> FilePath
-    -- ^ the wallet's folder under a state root
+    , wEntered :: IORef Int
+    -- ^ calls of the submission capability, counted on entry
     , wHanded :: IORef [Text]
+    , wDirect :: IORef Int
+    -- ^ submissions straight at the provider
+    , wHttp :: IORef [BS.ByteString]
+    -- ^ requests at the provider's address
     , wIncluded :: IORef [Text]
     , wSigned :: IORef Int
+    , wReads :: IORef Int
     , wScreen :: IORef [Text]
-    , wAnswers :: IORef [(Text, Answer)]
+    , wPlan :: IORef (Maybe [Text])
+    -- ^ what was on the screen when the first signature was asked
     , wOnShown :: IORef (IO ())
+    , wAnswers :: IORef [(Text, Answer)]
+    , wStalled :: IORef [Text]
     , wOnConfirm :: IORef [(Text, IO ())]
     , wFailing :: IORef [Reading]
     , wSignFails :: IORef (Maybe Int)
@@ -229,44 +271,39 @@ data World = World
 
 withWorld :: (World -> IO a) -> IO a
 withWorld use = withRig $ \rig -> do
-    handedRef <- newIORef []
-    included <- newIORef []
-    signed <- newIORef 0
-    screen <- newIORef []
-    answers <- newIORef []
-    onShown <- newIORef (pure ())
-    onConfirm <- newIORef []
-    failing <- newIORef []
-    signFails <- newIORef Nothing
-    let root = rigDir rig </> "state"
-        folder under =
-            managedDir
-                under
-                42
-                (fixedPolicy, AssetName mempty)
-                (walletPartition (rigWallet rig))
-    use
-        ( World
-            rig
-            root
-            folder
-            handedRef
-            included
-            signed
-            screen
-            answers
-            onShown
-            onConfirm
-            failing
-            signFails
-        )
+    world <-
+        World rig (rigDir rig </> "state")
+            <$> newIORef 0
+            <*> newIORef []
+            <*> newIORef 0
+            <*> newIORef []
+            <*> newIORef []
+            <*> newIORef 0
+            <*> newIORef 0
+            <*> newIORef []
+            <*> newIORef Nothing
+            <*> newIORef (pure ())
+            <*> newIORef []
+            <*> newIORef []
+            <*> newIORef []
+            <*> newIORef []
+            <*> newIORef Nothing
+    use world
 
 -- | The application the folders of these rows are named after.
 fixedPolicy :: PolicyID
 fixedPolicy = PolicyID (hashScript standInScript)
 
+folderUnder :: Word32 -> Wallet -> FilePath -> FilePath
+folderUnder magic signer root =
+    managedDir
+        root
+        magic
+        (fixedPolicy, AssetName mempty)
+        (walletPartition signer)
+
 folderOf :: World -> FilePath
-folderOf w = wToken w (wRoot w)
+folderOf w = folderUnder 42 (rigWallet (wRig w)) (wRoot w)
 
 -- ---------------------------------------------------------
 -- Transactions of a run
@@ -280,9 +317,6 @@ late = 10_000
 soon :: Word64
 soon = 500
 
-fee :: Coin
-fee = Coin 1_000_000
-
 -- | An output a run can spend, with what it holds.
 type Funds = (TxIn, Coin)
 
@@ -295,9 +329,9 @@ wallet w = do
         , let MaryValue amount _ = out ^. valueTxOutL
         ]
 
--- | A payment of the wallet to itself, with the end of its window.
-paying :: World -> Funds -> Maybe Word64 -> ConwayTx
-paying w (input, Coin held) end =
+-- | A payment of the wallet to itself, with its fee and the end of its window.
+paying :: World -> Funds -> Integer -> Maybe Word64 -> ConwayTx
+paying w (input, held) cost end =
     mkBasicTx $
         mkBasicTxBody
             & inputsTxBodyL .~ Set.singleton input
@@ -305,29 +339,34 @@ paying w (input, Coin held) end =
                 .~ StrictSeq.singleton
                     ( mkBasicTxOut
                         (walletAddr (rigWallet (wRig w)))
-                        (inject (Coin held) <-> inject fee)
+                        (inject held <-> inject (Coin cost))
                     )
-            & feeTxBodyL .~ fee
+            & feeTxBodyL .~ Coin cost
             & vldtTxBodyL
                 .~ ValidityInterval
                     SNothing
                     (maybe SNothing (SJust . SlotNo) end)
 
 -- | The output a payment makes, for the next one to spend.
-after :: ConwayTx -> Funds -> Funds
-after tx (_, Coin held) =
-    (TxIn (txIdTx tx) (TxIx 0), Coin (held - 1_000_000))
+following :: ConwayTx -> Funds -> Funds
+following tx (_, Coin held) =
+    let Coin cost = tx ^. bodyTxL . feeTxBodyL
+    in  (TxIn (txIdTx tx) (TxIx 0), Coin (held - cost))
 
--- | A run of this many payments, each spending the one before it.
+-- | The fees of a run's payments, in its order: no two alike.
+fees :: [Integer]
+fees = [400_000, 500_000, 600_000]
+
+-- | A run of payments, each spending the one before it.
 chain :: World -> [Maybe Word64] -> IO [ConwayTx]
 chain w ends = do
     first : _ <- wallet w
-    pure (go first ends)
+    pure (go first (zip fees ends))
   where
     go _ [] = []
-    go funds (end : rest) =
-        let tx = paying w funds end
-        in  tx : go (after tx funds) rest
+    go funds ((cost, end) : rest) =
+        let tx = paying w funds cost end
+        in  tx : go (following tx funds) rest
 
 threeOpen :: World -> IO (ConwayTx, ConwayTx, ConwayTx)
 threeOpen w =
@@ -340,21 +379,20 @@ twoApart
     :: World -> Maybe Word64 -> Maybe Word64 -> IO (ConwayTx, ConwayTx)
 twoApart w one two = do
     first : second : _ <- wallet w
-    pure (paying w first one, paying w second two)
+    pure (paying w first 400_000 one, paying w second 500_000 two)
 
 identity :: ConwayTx -> Text
 identity = txIdHex
 
 -- ---------------------------------------------------------
--- The first run: built, saved, stopped before a send
+-- The first run: admitted, built, saved, nothing taken
 -- ---------------------------------------------------------
 
--- | A provider address that answers nothing.
-withDeadProvider :: (ProviderSettings -> IO a) -> IO a
-withDeadProvider = withDeadProviderOn 42
-
-withDeadProviderOn :: Word32 -> (ProviderSettings -> IO a) -> IO a
-withDeadProviderOn magic use =
+{- | A provider address that takes nothing: every request is kept and
+answered with a failure.
+-}
+withAddress :: World -> Word32 -> (ProviderSettings -> IO a) -> IO a
+withAddress w magic use =
     testWithApplication (pure endpoint) $ \port ->
         use
             ( ProviderSettings
@@ -366,45 +404,57 @@ withDeadProviderOn magic use =
                 Nothing
             )
   where
-    endpoint _ answer = answer (responseLBS status500 [] "")
+    endpoint request answer = do
+        atomicModifyIORef' (wHttp w) $ \seen ->
+            (seen <> [rawPathInfo request], ())
+        answer (responseLBS status500 [] "")
 
-{- | A vault run of these transactions in the folder of a state root: its end
-is whatever it is, here a provider that takes nothing.
+vaultSettings :: ProviderSettings -> Wallet -> WriteSettings
+vaultSettings provider signer =
+    WriteSettings
+        { writeProvider = provider
+        , writeSigner = SignerVaultOpened (OpenedVault signer)
+        , writeConfirmTimeout = Just 1
+        }
+
+-- | An environment with the rig's own capabilities and no recorder.
+plain :: World -> Env
+plain w =
+    Env
+        { envTracer = rigTracer rig
+        , envSigningNotice = \_ -> pure ()
+        , envSource = "fixture"
+        , envReads = \_ k -> k (capabilities rig)
+        , envReaderReads = \_ k -> k (capabilities rig)
+        , envWrites = \_ k -> k (capabilities rig)
+        }
+  where
+    rig = wRig w
+
+{- | The vault run of these transactions, admitted as a registry write is:
+it stops where the provider refuses, or before, at admission.
 -}
-firstRun
+vaultRun
     :: World
-    -> FilePath
+    -> Env
+    -> ProviderSettings
+    -> Maybe FilePath
     -> [ConwayTx]
     -> IO (Either SomeException Aeson.Value)
-firstRun w dir txs = do
-    let rig = wRig w
-        absent = HoldsToken fixedPolicy (AssetName "absent")
-        env =
-            Env
-                { envTracer = rigTracer rig
-                , envSigningNotice = \_ -> pure ()
-                , envSource = "fixture"
-                , envReads = \_ k -> k (capabilities rig)
-                , envReaderReads = \_ k -> k (capabilities rig)
-                , envWrites = \_ k -> k (capabilities rig)
-                }
-    withDeadProvider $ \provider ->
-        try
-            $ withWrite
-                env
-                dir
-                "probe"
-                WriteSettings
-                    { writeProvider = provider
-                    , writeSigner =
-                        SignerVaultOpened (OpenedVault (rigWallet rig))
-                    , writeConfirmTimeout = Nothing
-                    }
-            $ \wc -> do
-                forM_ txs $ \tx ->
-                    void . sendStep wc "probe" ["wallet"] (const absent) $
-                        \_ -> pure (tx, ())
-                pure (Aeson.object ["command" Aeson..= ("probe" :: Text)])
+vaultRun w env provider root txs =
+    try
+        $ stateWrite
+            env
+            root
+            (fixedPolicy, AssetName mempty)
+            "probe"
+            (vaultSettings provider (rigWallet (wRig w)))
+        $ \wc _ -> do
+            let absent = HoldsToken fixedPolicy (AssetName "absent")
+            forM_ txs $ \tx ->
+                void . sendStep wc "probe" ["wallet"] (const absent) $
+                    \_ -> pure (tx, ())
+            pure (Aeson.object ["command" Aeson..= ("probe" :: Text)])
 
 -- | The bundles saved in a folder, each by its hash.
 bundlesIn :: FilePath -> IO [Text]
@@ -420,28 +470,71 @@ bundlesIn dir = do
   where
     prefix = "bundle-"
 
-saved :: World -> [ConwayTx] -> IO Text
-saved w = savedIn w (folderOf w)
+bundlePathIn :: FilePath -> Text -> FilePath
+bundlePathIn dir hash =
+    bodiesDir dir </> ("bundle-" <> T.unpack hash <> ".bundle")
 
-savedIn :: World -> FilePath -> [ConwayTx] -> IO Text
-savedIn w dir txs = do
-    _ <- firstRun w dir txs
-    bundlesIn dir >>= \case
-        [hash] -> pure hash
-        other -> fail ("the first run saved " <> show (length other) <> " bundles")
+-- | The transactions a bundle file holds, in its order.
+membersOf :: FilePath -> IO [ConwayTx]
+membersOf path = do
+    bytes <- BS.readFile path
+    bundle <- either (fail . show) pure (decodeBundle bytes)
+    forM (toList (bundleTransactions bundle)) $ \entry ->
+        either (fail . show) pure $
+            decodeTransactionEnvelope (bundleTxEnvelope entry)
+
+saved :: World -> [ConwayTx] -> IO Text
+saved w = savedUnder w (Just (wRoot w)) (folderOf w)
+
+{- | The first run, checked: it stopped at the provider, saved exactly these
+members, and journalled one waiting line for each and nothing else.
+-}
+savedUnder
+    :: World -> Maybe FilePath -> FilePath -> [ConwayTx] -> IO Text
+savedUnder w root dir txs = do
+    ran <- withAddress w 42 $ \provider -> vaultRun w (plain w) provider root txs
+    case ran of
+        Left _ -> pure ()
+        Right done -> fail ("the first run did not stop: " <> show done)
+    hash <-
+        bundlesIn dir >>= \case
+            [hash] -> pure hash
+            other ->
+                fail ("the first run saved " <> show (length other) <> " bundles")
+    held <- membersOf (bundlePathIn dir hash)
+    map identity held `shouldBe` map identity txs
+    events dir
+        `shouldReturn` map ((,"waiting-for-signatures") . identity) txs
+    -- the first run got as far as sending
+    readIORef (wHttp w) >>= (`shouldSatisfy` (not . null))
+    -- what the first run asked of the provider is its own
+    writeIORef (wHttp w) []
+    pure hash
 
 -- ---------------------------------------------------------
 -- The chain, moved by hand
 -- ---------------------------------------------------------
 
+needed :: ConwayTx -> [TxIn]
+needed tx =
+    Set.toList $
+        (tx ^. bodyTxL . inputsTxBodyL)
+            <> (tx ^. bodyTxL . collateralInputsTxBodyL)
+            <> (tx ^. bodyTxL . referenceInputsTxBodyL)
+
 unspent :: World -> ConwayTx -> IO Bool
 unspent w tx = do
     facts <- chainNow (rigChain (wRig w))
-    pure
-        ( all
-            (`Map.member` csUTxO facts)
-            (Set.toList (tx ^. bodyTxL . inputsTxBodyL))
-        )
+    pure (all (`Map.member` csUTxO facts) (needed tx))
+
+-- | Whether the next block is still inside the transaction's window.
+inWindow :: World -> ConwayTx -> IO Bool
+inWindow w tx = do
+    facts <- chainNow (rigChain (wRig w))
+    let next = maybe 1 (succ . fst) (csTip facts)
+    pure $ case tx ^. bodyTxL . vldtTxBodyL of
+        ValidityInterval _ (SJust end) -> next < end
+        ValidityInterval _ SNothing -> True
 
 -- | The chain takes a transaction, as a ledger does.
 lands :: World -> ConwayTx -> IO ()
@@ -473,7 +566,10 @@ landsFailing w tx = do
 landsUnshown :: World -> ConwayTx -> IO ()
 landsUnshown w tx = do
     landsFailing w tx
-    hideFromHistory (rigChain (wRig w)) (txIdTx tx)
+    hidden w tx
+
+hidden :: World -> ConwayTx -> IO ()
+hidden w tx = hideFromHistory (rigChain (wRig w)) (txIdTx tx)
 
 rolledBack :: World -> ConwayTx -> IO ()
 rolledBack w tx =
@@ -488,7 +584,7 @@ spentElsewhere w ref =
 tipAt :: World -> Word64 -> IO ()
 tipAt w = jumpChainTo (rigChain (wRig w)) . SlotNo
 
-{- | A hand-over of the first run, as the recorder counts them: offered, and
+{- | A hand-over of an earlier run, as the recorder counts them: offered, and
 taken when the row says so.
 -}
 handedBefore :: World -> ConwayTx -> Bool -> IO ()
@@ -502,9 +598,10 @@ handedBefore w tx applied = do
 
 handOver :: World -> SignedTx -> IO SubmitResult
 handOver w signed = do
+    -- the call is counted before the signature it may carry is made
+    modifyIORef' (wEntered w) (+ 1)
     let tx = signedTx signed
         name = identity tx
-    -- a signature is asked when it is made, so it is made before it is counted
     void . evaluate . BL.length $
         serialize (eraProtVerHigh @ConwayEra) tx
     modifyIORef' (wHanded w) (<> [name])
@@ -515,19 +612,23 @@ handOver w signed = do
                 (_, []) -> (queued, Take)
     let accepted = SubmitAccepted (txIdTx tx)
     case answer of
-        Take ->
-            unspent w tx >>= \case
-                True -> lands w tx >> pure accepted
-                False -> pure (SubmitRefused "an input is already spent")
+        Take -> do
+            fresh <- unspent w tx
+            open <- inWindow w tx
+            if fresh && open
+                then lands w tx >> pure accepted
+                else pure (SubmitRefused "an input or the window is gone")
         DropNotTaken -> pure (SubmitFailed "no answer")
         LoseAnswer -> do
             lands w tx
             pure (SubmitUncertain "the answer was lost")
         AcceptUnseen -> pure accepted
-        Refuse -> pure (SubmitRefused "the ledger said no")
-        RefuseAndShow -> do
-            lands w tx
-            pure (SubmitRefused "an input is already spent")
+        Stall -> do
+            modifyIORef' (wStalled w) (<> [name])
+            pure accepted
+        Refuse happens -> do
+            happens w tx
+            pure (SubmitRefused "the ledger said no")
         TakeFailing -> landsFailing w tx >> pure accepted
         TakeUnshown -> landsUnshown w tx >> pure accepted
 
@@ -536,69 +637,75 @@ confirmed w tx = do
     let name = identity tx
     hooks <- readIORef (wOnConfirm w)
     forM_ [act | (on, act) <- hooks, on == name] id
+    stalled <- readIORef (wStalled w)
+    when (name `elem` stalled) $ threadDelay 30_000_000
     included <- readIORef (wIncluded w)
     unless (name `elem` included) $
         throwIO (WaitFailure SessionConfirmationWait (txIdTx tx) 1 1 Nothing)
 
--- | The provider with the reads a row names failing.
-breaking :: World -> LedgerProvider w IO -> LedgerProvider w IO
-breaking w provider =
+-- | The provider with its reads counted and the ones a row names failing.
+watched :: World -> LedgerProvider w IO -> LedgerProvider w IO
+watched w provider =
     provider
         { acquire = \request action ->
             acquire provider request (action . broken)
+        , submitTx = \_ _ -> do
+            modifyIORef' (wDirect w) (+ 1)
+            pure (SubmitFailed "not the way to send")
         }
   where
     down = BackendReadFailure "the provider is down"
-    failing what broke otherwise' =
-        readIORef (wFailing w) >>= \names ->
-            if what `elem` names then pure (Left broke) else otherwise'
+    reading what broke otherwise' = do
+        modifyIORef' (wReads w) (+ 1)
+        failing <- readIORef (wFailing w)
+        if what `elem` failing then pure (Left broke) else otherwise'
     broken session =
         session
-            { tipObservation = failing TipRead down (tipObservation session)
-            , networkTime = failing TimeRead down (networkTime session)
-            , inclusion = failing PlaceRead down . inclusion session
-            , outputs = failing OutputRead down . outputs session
+            { tipObservation = reading TipRead down (tipObservation session)
+            , networkTime = reading TimeRead down (networkTime session)
+            , inclusion = reading PlaceRead down . inclusion session
+            , outputs = reading OutputRead down . outputs session
             , transactions =
-                failing HistoryRead (HistoryReadFailure down)
+                reading HistoryRead (HistoryReadFailure down)
                     . transactions session
             }
 
 continuing :: World -> Env
 continuing w =
-    Env
-        { envTracer = rigTracer rig
-        , envSigningNotice = \make -> do
+    (plain w)
+        { envSigningNotice = \make -> do
             said <- make
-            first <- null <$> readIORef (wScreen w)
             modifyIORef' (wScreen w) (<> said)
-            when first $ do
-                act <- readIORef (wOnShown w)
-                writeIORef (wOnShown w) (pure ())
-                act
-        , envSource = "fixture"
+            act <- readIORef (wOnShown w)
+            writeIORef (wOnShown w) (pure ())
+            act
         , envReads = \_ k -> k recorded
         , envReaderReads = \_ k -> k recorded
         , envWrites = \_ k -> k recorded
         }
   where
-    rig = wRig w
     recorded =
-        let base = capabilities rig
+        let base = capabilities (wRig w)
             (network, provider) = capReads base
         in  base
-                { capReads = (network, breaking w provider)
+                { capReads = (network, watched w provider)
                 , capSubmit = handOver w
                 , capConfirm = confirmed w
                 }
 
--- | The wallet of the vault, its signatures counted and able to fail.
+{- | The wallet of the vault, its signatures counted and able to fail; the
+screen as it stood at the first of them is kept.
+-}
 counted :: World -> Wallet -> Wallet
 counted w signer =
     signer
         { walletSignBody = \body -> unsafePerformIO $ do
             n <- atomicModifyIORef' (wSigned w) (\k -> (k + 1, k + 1))
-            fails <- readIORef (wSignFails w)
-            when (fails == Just n) $
+            plan <- readIORef (wPlan w)
+            when (isNothing plan) $
+                readIORef (wScreen w) >>= writeIORef (wPlan w) . Just
+            failsAt <- readIORef (wSignFails w)
+            when (failsAt == Just n) $
                 fail ("the signer broke while holding " <> secretHex)
             pure (walletSignBody signer body)
         }
@@ -627,22 +734,21 @@ data Going = Going
 usual :: World -> Going
 usual w = Going (Just (wRoot w)) 42 (rigWallet (wRig w))
 
+{- | Go on with a run. Whatever the row is about, nothing may leave by
+another way than the submission capability.
+-}
 goWith :: World -> Going -> Text -> IO Ended
 goWith w going hash =
-    withDeadProviderOn (goingMagic going) $ \provider -> do
+    withAddress w (goingMagic going) $ \provider -> do
         answer <-
             try @CommandFailure $
                 continueRun
                     (continuing w)
                     (goingRoot going)
-                    WriteSettings
-                        { writeProvider = provider
-                        , writeSigner =
-                            SignerVaultOpened
-                                (OpenedVault (counted w (goingWallet going)))
-                        , writeConfirmTimeout = Just 1
-                        }
+                    (vaultSettings provider (counted w (goingWallet going)))
                     hash
+        readIORef (wHttp w) `shouldReturn` []
+        readIORef (wDirect w) `shouldReturn` 0
         pure $ case answer of
             Right (Aeson.Object receipt) -> Ended 0 "" receipt
             Right other ->
@@ -662,44 +768,6 @@ goWith w going hash =
 goOn :: World -> Text -> IO Ended
 goOn w = goWith w (usual w)
 
-{- | A creation of the registry of this seed, saved as a bundle for a signer
-elsewhere: the command a person repeats, with its own admission.
--}
-creationSaved :: World -> TxIn -> FilePath -> IO Run
-creationSaved w seed name = do
-    let rig = wRig w
-    runViaHost
-        standInHost
-        rig
-        (continuing w){envWrites = \_ k -> k (capabilities rig)}
-        "bob"
-        "a saved creation"
-        ( ["registry", "create"]
-            <> policyArgs
-            <> ["--seed", T.unpack (renderOutRef seed)]
-            <> externalArgs rig (rigDir rig </> name)
-        )
-
--- | The hash of the bundle a saved creation reports, and the ends of its windows.
-bundleOf :: Run -> IO (Text, [Word64])
-bundleOf r =
-    case Aeson.fromJSON
-        <$> (fieldOf "bundle" (runReceipt r) >>= fieldOf "hash") of
-        Just (Aeson.Success hash) ->
-            case fieldOf "bundle" (runReceipt r) >>= fieldOf "transactions" of
-                Just (Aeson.Array txs) -> do
-                    ends <- forM (toList txs) $ \tx ->
-                        case Aeson.fromJSON <$> fieldOf "deadline" tx of
-                            Just (Aeson.Success slot) -> pure slot
-                            _ -> fail ("no end: " <> show tx)
-                    pure (hash, ends)
-                other -> fail ("transactions: " <> show other)
-        _ -> fail ("no bundle: " <> show (runReceipt r))
-  where
-    fieldOf name = \case
-        Aeson.Object o -> KeyMap.lookup name o
-        _ -> Nothing
-
 -- ---------------------------------------------------------
 -- What a row looks at
 -- ---------------------------------------------------------
@@ -707,14 +775,23 @@ bundleOf r =
 handed :: World -> IO [Text]
 handed = readIORef . wHanded
 
+entered :: World -> IO Int
+entered = readIORef . wEntered
+
 taken :: World -> IO [Text]
 taken = readIORef . wIncluded
 
 signatures :: World -> IO Int
 signatures = readIORef . wSigned
 
+screen :: World -> IO [Text]
+screen = readIORef . wScreen
+
 screenText :: World -> IO Text
-screenText w = T.unlines <$> readIORef (wScreen w)
+screenText w = T.unlines <$> screen w
+
+planOf :: World -> IO [Text]
+planOf w = fromMaybe [] <$> readIORef (wPlan w)
 
 objects :: Text -> Ended -> [Aeson.Object]
 objects field e = case KeyMap.lookup (Key.fromText field) (endedReceipt e) of
@@ -726,15 +803,34 @@ textOf field o = case KeyMap.lookup (Key.fromText field) o of
     Just (Aeson.String t) -> t
     _ -> ""
 
+continuedOf :: Ended -> Aeson.Object
+continuedOf e = case KeyMap.lookup "continued" (endedReceipt e) of
+    Just (Aeson.Object o) -> o
+    _ -> mempty
+
 -- | What the receipt says became of each transaction.
 hows :: Ended -> [(Text, Text)]
 hows e =
     [(textOf "identity" o, textOf "how" o) | o <- objects "submissions" e]
 
+{- | The receipt of a run of these members: the run's hash, and for every
+member, in order, what became of it.
+-}
+keeps :: Ended -> Text -> [(ConwayTx, Text)] -> IO ()
+keeps e hash members = do
+    textOf "bundleHash" (continuedOf e) `shouldBe` hash
+    hows e `shouldBe` [(identity tx, how) | (tx, how) <- members]
+
 -- | What stands in the way, as the receipt lists it.
 obstacles :: Ended -> [(Text, Text)]
 obstacles e =
     [(textOf "kind" o, textOf "identity" o) | o <- objects "obstacles" e]
+
+-- | These are the obstacles listed, and there is no other.
+blocks :: Ended -> [(Text, ConwayTx)] -> IO ()
+blocks e wanted =
+    sort (obstacles e)
+        `shouldBe` sort [(kind, identity tx) | (kind, tx) <- wanted]
 
 events :: FilePath -> IO [(Text, Text)]
 events dir = map (\e -> (journalTxId e, journalEvent e)) <$> readJournal dir
@@ -747,26 +843,38 @@ deadOf w = do
     lines' <- events (folderOf w)
     pure [tx | (tx, "dead") <- lines']
 
+-- | Every file of a folder and its bytes, the lock aside.
+snapshot :: FilePath -> IO [(FilePath, BS.ByteString)]
+snapshot dir = sort <$> go ""
+  where
+    go under = do
+        names <- listDirectory (dir </> under)
+        concat <$> mapM (entry . (under </>)) (filter (/= ".lock") names)
+    entry path = do
+        folder <- doesDirectoryExist (dir </> path)
+        if folder
+            then go path
+            else pure . (path,) <$> BS.readFile (dir </> path)
+
 journalBytes :: World -> IO BS.ByteString
 journalBytes w = BS.readFile (journalPath (folderOf w))
 
--- | A stop by its status, a phrase of its reason and nothing handed over.
+-- | A stop by its status and a phrase of its reason.
 stops :: Ended -> Int -> Text -> IO ()
-stops e status phrase = do
+stops e status phrase =
     (endedStatus e, endedReason e) `shouldSatisfy` \(got, why) ->
         got == status && phrase `T.isInfixOf` why
 
 succeeds :: Ended -> IO ()
 succeeds e = (endedStatus e, endedReason e) `shouldBe` (0, "")
 
--- | Nothing was signed, sent or written.
-untouched :: World -> BS.ByteString -> IO ()
-untouched w before = do
+-- | Nothing was signed or sent.
+quiet :: World -> IO ()
+quiet w = do
     signatures w `shouldReturn` 0
-    handed w `shouldReturn` []
-    journalBytes w `shouldReturn` before
+    entered w `shouldReturn` 0
 
--- | A dead line for a member, as a run that gave it up leaves one.
+-- | A dead line for a member, made as the run that gives one up makes it.
 givenUp :: World -> ConwayTx -> Text -> IO ()
 givenUp w tx why = do
     entries <- readJournal (folderOf w)
@@ -777,16 +885,58 @@ givenUp w tx why = do
         , journalEvent e == "waiting-for-signatures"
         ]
         $ \waiting ->
-            appendJournal
-                (folderOf w)
-                waiting{journalEvent = "dead", journalDetail = Just why}
+            appendJournal (folderOf w) (deadLine waiting "7.0a0b" why)
 
-holdingTheLock :: FilePath -> IO a -> IO a
-holdingTheLock dir action = do
+-- | What the next write would journal of the waiting bundle, now.
+reconciled :: World -> IO ()
+reconciled w =
+    SessionIO.withLatest
+        (readsIn "fixture" (rigTracer (wRig w)) (capabilities (wRig w)))
+        $ \view ->
+            void (reconcileBundles "probe" (folderOf w) view)
+
+-- | The clock time of a slot, as a person reads it.
+clockOf :: World -> Word64 -> IO Text
+clockOf w slot =
+    SessionIO.withLatest
+        (readsIn "fixture" (rigTracer (wRig w)) (capabilities (wRig w)))
+        $ \session ->
+            Services.slotStart session (SlotNo slot) >>= \case
+                Left why -> fail ("no time for a slot: " <> show why)
+                Right ms ->
+                    pure . T.pack $
+                        formatTime
+                            defaultTimeLocale
+                            "%H:%M UTC"
+                            (posixSecondsToUTCTime (fromIntegral ms / 1000))
+
+{- | Another process holding the folder's lock, taken as a write takes it,
+until the row releases it.
+-}
+lockedElsewhere :: FilePath -> (IO () -> IO a) -> IO a
+lockedElsewhere dir use = do
     createDirectoryIfMissing True dir
-    withFile (dir </> ".lock") ReadWriteMode $ \lock -> do
-        hTryLock lock ExclusiveLock `shouldReturn` True
-        action
+    (readyRead, readyWrite) <- createPipe
+    (goRead, goWrite) <- createPipe
+    child <- forkProcess $ do
+        fd <-
+            openFd
+                (dir </> ".lock")
+                WriteOnly
+                defaultFileFlags{creat = Just 0o644}
+        setLock fd (WriteLock, AbsoluteSeek, 0, 0)
+        _ <- fdWrite readyWrite "k"
+        _ <- fdRead goRead 1
+        exitImmediately ExitSuccess
+    _ <- fdRead readyRead 1
+    released <- newIORef False
+    let release = do
+            done <- readIORef released
+            unless done $ do
+                writeIORef released True
+                _ <- fdWrite goWrite "g"
+                void (getProcessStatus True False child)
+    use release `finally` release
 
 withVariable :: String -> String -> IO a -> IO a
 withVariable name value action =
@@ -801,7 +951,9 @@ withVariable name value action =
 
 spec :: Spec
 spec = describe "going on with a run saved as a bundle" $ do
+    theRecorder
     normalSend
+    thePlan
     afterAStop
     aMemberLandsAlone
     aMemberIsGone
@@ -809,11 +961,33 @@ spec = describe "going on with a run saved as a bundle" $ do
     theScriptResult
     moreThanOneObstacle
     deadAndExpired
-    refusals
     aReadFails
     theRecord
     theWindowEnd
     theRest
+
+theRecorder :: Spec
+theRecorder = describe "the recorder itself, without the command"
+    $ it
+        "sees a hand-over, one straight at the provider and a request at its address"
+    $ withWorld
+    $ \w -> do
+        (a, _, _) <- threeOpen w
+        let signer = counted w (rigWallet (wRig w))
+        withAddress w 42 $ \provider ->
+            envWrites (continuing w) provider $ \caps -> do
+                _ <- capSubmit caps (signTx signer a)
+                let (network, provider') = capReads caps
+                _ <- submitTx provider' network (signTx signer a)
+                pure ()
+        entered w `shouldReturn` 1
+        handed w `shouldReturn` [identity a]
+        signatures w >>= (`shouldSatisfy` (>= 1))
+        readIORef (wDirect w) `shouldReturn` 1
+        (b, _) <- twoApart w (Just late) (Just late)
+        _ <- withAddress w 42 $ \provider ->
+            vaultRun w (plain w) provider (Just (wRoot w)) [b]
+        readIORef (wHttp w) >>= (`shouldSatisfy` (not . null))
 
 normalSend :: Spec
 normalSend = describe "a run stopped after signing, nothing sent" $ do
@@ -823,46 +997,87 @@ normalSend = describe "a run stopped after signing, nothing sent" $ do
         $ \w -> do
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
+            before <- snapshot (folderOf w)
             e <- goOn w hash
             succeeds e
             let names = map identity [a, b, c]
             handed w `shouldReturn` names
+            entered w `shouldReturn` 3
             taken w `shouldReturn` names
             signatures w `shouldReturn` 3
-            hows e `shouldBe` map (,"sent") names
+            keeps e hash [(a, "sent"), (b, "sent"), (c, "sent")]
+            obstacles e `shouldBe` []
             landedOf w `shouldReturn` names
             deadOf w `shouldReturn` []
-    it "names itself and the run it goes on with" $
+            -- the journal only grew; the saved bytes are as they were
+            after <- snapshot (folderOf w)
+            let kept = filter ((/= "journal.jsonl") . fst)
+                journalOf = fromMaybe "" . lookup "journal.jsonl"
+            kept after `shouldBe` kept before
+            journalOf after
+                `shouldSatisfy` BS.isPrefixOf (journalOf before)
+    it "names itself and the run, and says what it does not make again" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
             e <- goOn w hash
             textOf "command" (endedReceipt e) `shouldBe` "registry continue"
-            case KeyMap.lookup "continued" (endedReceipt e) of
-                Just (Aeson.Object o) -> do
-                    textOf "command" o `shouldBe` "probe"
-                    textOf "bundleHash" o `shouldBe` hash
-                other -> expectationFailure ("continued: " <> show other)
-    it "shows the list and the fees before the first signature" $
+            textOf "command" (continuedOf e) `shouldBe` "probe"
+            textOf "bundleHash" (continuedOf e) `shouldBe` hash
+            textOf "note" (continuedOf e)
+                `shouldSatisfy` T.isInfixOf "not made again"
+
+thePlan :: Spec
+thePlan = describe "the list shown before the first signature" $
+    it "names every member, what will be done with it, and what is to pay" $
         withWorld $ \w -> do
-            (a, b, c) <- threeOpen w
+            -- the one already on the chain has the earliest end, and the
+            -- last one pays two ada to somebody else
+            (a, b, plain') <-
+                chain w [Just 5_000, Just late, Just 8_000] >>= \case
+                    [a, b, c] -> pure (a, b, c)
+                    _ -> fail "three transactions"
+            other <- otherWallet
+            let gift = 2_000_000
+                change = case toList (plain' ^. bodyTxL . outputsTxBodyL) of
+                    [out] -> out
+                    _ -> error "one output"
+                c =
+                    plain'
+                        & bodyTxL . outputsTxBodyL
+                            .~ StrictSeq.fromList
+                                [ change
+                                    & valueTxOutL
+                                        %~ (<-> inject (Coin gift))
+                                , mkBasicTxOut
+                                    (walletAddr other)
+                                    (inject (Coin gift))
+                                ]
             hash <- saved w [a, b, c]
             handedBefore w a True
-            atShown <- newIORef Nothing
-            writeIORef (wOnShown w) $
-                signatures w >>= writeIORef atShown . Just
+            expiry <- clockOf w 8_000
             e <- goOn w hash
             succeeds e
-            readIORef atShown `shouldReturn` Just 0
-            said <- screenText w
+            plan <- planOf w
+            let whole = T.unlines plan
+                line n tx said =
+                    n <> "/3 probe " <> identity tx <> ": " <> said
             forM_
-                [ "on the chain, not sent again"
-                , "will be sent, fee"
-                , "to pay now:"
-                , identity a
-                , identity c
+                [ "bundle " <> hash <> ", \"probe\""
+                , line "1" a "on the chain, not sent again"
+                , line "2" b "will be sent, fee 0.500000 ADA"
+                , line "3" c "will be sent, fee 0.600000 ADA"
                 ]
-                $ \part -> said `shouldSatisfy` T.isInfixOf part
+                $ \wanted -> plan `shouldSatisfy` elem wanted
+            forM_
+                [ "to pay now: 1.100000 ADA in fees"
+                , "3.100000 ADA leaves your wallet if every transaction succeeds"
+                , "can land until " <> expiry
+                ]
+                $ \part -> whole `shouldSatisfy` T.isInfixOf part
+            -- what was sent is the part of the list marked to be sent
+            handed w `shouldReturn` map identity [a, b, c]
+            entered w `shouldReturn` 2
 
 afterAStop :: Spec
 afterAStop = describe "after a first run that stopped part way" $ do
@@ -876,11 +1091,7 @@ afterAStop = describe "after a first run that stopped part way" $ do
             succeeds e
             handed w `shouldReturn` map identity [a, b, b, c]
             taken w `shouldReturn` map identity [a, b, c]
-            hows e
-                `shouldBe` [ (identity a, "found")
-                           , (identity b, "sent")
-                           , (identity c, "sent")
-                           ]
+            keeps e hash [(a, "found"), (b, "sent"), (c, "sent")]
     it "does not send again one taken whose answer was lost" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
@@ -890,11 +1101,7 @@ afterAStop = describe "after a first run that stopped part way" $ do
             e <- goOn w hash
             succeeds e
             handed w `shouldReturn` map identity [a, b, c]
-            hows e
-                `shouldBe` [ (identity a, "found")
-                           , (identity b, "found")
-                           , (identity c, "sent")
-                           ]
+            keeps e hash [(a, "found"), (b, "found"), (c, "sent")]
     it
         "hands over one seen late again, finds it at the second look and goes on"
         $ withWorld
@@ -903,12 +1110,12 @@ afterAStop = describe "after a first run that stopped part way" $ do
             hash <- saved w [a, b, c]
             handedBefore w a True
             handedBefore w b False
-            writeIORef (wAnswers w) [(identity b, RefuseAndShow)]
+            writeIORef (wAnswers w) [(identity b, Refuse lands)]
             e <- goOn w hash
             succeeds e
             handed w `shouldReturn` map identity [a, b, b, c]
             taken w `shouldReturn` map identity [a, b, c]
-            lookup (identity b) (hows e) `shouldBe` Just "found"
+            keeps e hash [(a, "found"), (b, "found"), (c, "sent")]
             deadOf w `shouldReturn` []
     it
         "stops at a refusal it cannot explain, leaves the bundle waiting, and goes on later"
@@ -918,15 +1125,21 @@ afterAStop = describe "after a first run that stopped part way" $ do
             hash <- saved w [a, b, c]
             handedBefore w a True
             handedBefore w b False
-            writeIORef (wAnswers w) [(identity b, Refuse)]
+            writeIORef
+                (wAnswers w)
+                [(identity b, Refuse (\_ _ -> pure ()))]
             e <- goOn w hash
             stops e 11 "refused"
             endedReason e `shouldSatisfy` T.isInfixOf "the ledger said no"
-            hows e
-                `shouldBe` [ (identity a, "found")
-                           , (identity b, "submission-refused")
-                           , (identity c, "not-sent")
-                           ]
+            keeps
+                e
+                hash
+                [(a, "found"), (b, "submission-refused"), (c, "not-sent")]
+            [ textOf "ledgerAnswer" o
+              | o <- objects "submissions" e
+              , textOf "identity" o == identity b
+              ]
+                `shouldBe` ["the ledger said no"]
             deadOf w `shouldReturn` []
             landedOf w `shouldReturn` [identity a]
             lands w b
@@ -934,10 +1147,46 @@ afterAStop = describe "after a first run that stopped part way" $ do
             succeeds again
             handed w `shouldReturn` map identity [a, b, b, c]
     forM_
+        [ ("with failed scripts", landsFailing, "scripts failed")
+        ,
+            ( "with no script result shown"
+            , landsUnshown
+            , "script result is not shown"
+            )
+        ]
+        $ \(name, land, phrase) ->
+            it ("stops at a refusal whose second look finds it " <> name) $
+                withWorld $ \w -> do
+                    (a, b, c) <- threeOpen w
+                    hash <- saved w [a, b, c]
+                    writeIORef (wAnswers w) [(identity b, Refuse land)]
+                    e <- goOn w hash
+                    stops e 15 phrase
+                    handed w `shouldReturn` map identity [a, b]
+                    keeps
+                        e
+                        hash
+                        [(a, "sent"), (b, "submission-refused"), (c, "not-sent")]
+    it "stops at a refusal whose second look cannot be made" $
+        withWorld $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            writeIORef
+                (wAnswers w)
+                [
+                    ( identity b
+                    , Refuse (\_ _ -> writeIORef (wFailing w) [PlaceRead])
+                    )
+                ]
+            e <- goOn w hash
+            stops e 12 "nothing is known"
+            handed w `shouldReturn` map identity [a, b]
+            keeps e hash [(a, "sent"), (b, "submission-refused"), (c, "not-sent")]
+    forM_
         [ ("an answer that never came", DropNotTaken, "may have been taken")
         , ("an answer that was lost", LoseAnswer, "may have been taken")
         ,
-            ( "one accepted and not seen in time"
+            ( "one accepted and not seen"
             , AcceptUnseen
             , "accepted, not seen on the chain yet"
             )
@@ -951,12 +1200,21 @@ afterAStop = describe "after a first run that stopped part way" $ do
                     e <- goOn w hash
                     stops e 15 phrase
                     handed w `shouldReturn` map identity [a, b]
-                    hows e
-                        `shouldBe` [ (identity a, "sent")
-                                   , (identity b, "sent-unknown")
-                                   , (identity c, "not-sent")
-                                   ]
+                    keeps
+                        e
+                        hash
+                        [(a, "sent"), (b, "sent-unknown"), (c, "not-sent")]
                     deadOf w `shouldReturn` []
+    it "waits no longer than the time given for a confirmation" $
+        withWorld $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            writeIORef (wAnswers w) [(identity b, Stall)]
+            timeout 15_000_000 (goOn w hash) >>= \case
+                Nothing -> expectationFailure "still waiting after fifteen seconds"
+                Just e -> do
+                    stops e 15 "accepted, not seen on the chain yet"
+                    handed w `shouldReturn` map identity [a, b]
     it "sends nothing when all had landed, and journals them" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
@@ -964,40 +1222,37 @@ afterAStop = describe "after a first run that stopped part way" $ do
             forM_ [a, b, c] $ \tx -> handedBefore w tx True
             e <- goOn w hash
             succeeds e
-            signatures w `shouldReturn` 0
-            handed w `shouldReturn` map identity [a, b, c]
-            hows e `shouldBe` map ((,"found") . identity) [a, b, c]
+            quiet w
+            keeps e hash [(a, "found"), (b, "found"), (c, "found")]
             landedOf w `shouldReturn` map identity [a, b, c]
     it "completes the journal when only the first run's check had failed" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
-            forM_ [a, b, c] $ \tx -> handedBefore w tx True
-            entries <- readJournal (folderOf w)
-            forM_
-                [ x
-                | x <- entries
-                , journalTxId x == identity a
-                , journalEvent x == "waiting-for-signatures"
-                ]
-                $ \waiting ->
-                    appendJournal (folderOf w) waiting{journalEvent = "landed"}
+            handedBefore w a True
+            reconciled w
+            landedOf w `shouldReturn` [identity a]
+            forM_ [b, c] $ \tx -> handedBefore w tx True
             e <- goOn w hash
             succeeds e
-            signatures w `shouldReturn` 0
+            quiet w
             landedOf w `shouldReturn` map identity [a, b, c]
 
 aMemberLandsAlone :: Spec
 aMemberLandsAlone = describe "one lands by itself while the one before is waited for" $ do
-    it "is found and not sent" $
+    it "is found at the look before its turn and not sent" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
             writeIORef (wOnConfirm w) [(identity a, lands w b)]
             e <- goOn w hash
             succeeds e
+            plan <- planOf w
+            plan
+                `shouldSatisfy` elem
+                    ("2/3 probe " <> identity b <> ": will be sent, fee 0.500000 ADA")
             handed w `shouldReturn` map identity [a, c]
-            lookup (identity b) (hows e) `shouldBe` Just "found"
+            keeps e hash [(a, "sent"), (b, "found"), (c, "sent")]
     forM_
         [ ("with failed scripts", landsFailing, "scripts failed")
         ,
@@ -1016,43 +1271,81 @@ aMemberLandsAlone = describe "one lands by itself while the one before is waited
                     writeIORef (wOnConfirm w) [(identity a, land w b)]
                     e <- goOn w hash
                     stops e 15 phrase
+                    endedReason e `shouldSatisfy` T.isInfixOf (identity b)
                     handed w `shouldReturn` [identity a]
+                    keeps e hash [(a, "sent"), (b, "not-sent")]
                     landedOf w `shouldReturn` [identity a]
 
 aMemberIsGone :: Spec
-aMemberIsGone = describe "one that was on the chain is gone" $ do
-    it "stops at the look before the next, and does not send it again" $
-        withWorld $ \w -> do
-            (a, b, c) <- threeOpen w
-            hash <- saved w [a, b, c]
-            handedBefore w a True
-            writeIORef (wOnShown w) (rolledBack w a)
-            e <- goOn w hash
-            stops e 15 "is gone"
-            handed w `shouldReturn` [identity a]
-    it "stops when a found one goes while another is confirmed" $
-        withWorld $ \w -> do
-            (a, b) <- twoApart w (Just late) (Just late)
-            hash <- saved w [a, b]
-            handedBefore w b True
-            writeIORef (wOnConfirm w) [(identity a, rolledBack w b)]
-            e <- goOn w hash
-            stops e 15 (identity b)
-            handed w `shouldReturn` map identity [b, a]
-    it "stops when a sent one goes while the next is confirmed" $
-        withWorld $ \w -> do
-            (a, b) <- twoApart w (Just late) (Just late)
-            hash <- saved w [a, b]
-            writeIORef (wOnConfirm w) [(identity b, rolledBack w a)]
-            e <- goOn w hash
-            stops e 15 (identity a)
-            handed w `shouldReturn` map identity [a, b]
-            lookup (identity a) (hows e) `shouldBe` Just "sent"
+aMemberIsGone = describe
+    "what was on the chain, or open, is no longer at a later look"
+    $ do
+        it
+            "stops at the look before the next, and does not send the gone one again"
+            $ withWorld
+            $ \w -> do
+                (a, b, c) <- threeOpen w
+                hash <- saved w [a, b, c]
+                handedBefore w a True
+                writeIORef (wOnShown w) (rolledBack w a)
+                e <- goOn w hash
+                stops e 15 "is gone"
+                endedReason e `shouldSatisfy` T.isInfixOf (identity a)
+                handed w `shouldReturn` [identity a]
+                entered w `shouldReturn` 0
+                keeps e hash [(a, "found"), (b, "not-sent"), (c, "not-sent")]
+        it "stops when a found one goes while another is confirmed" $
+            withWorld $ \w -> do
+                (a, b) <- twoApart w (Just late) (Just late)
+                hash <- saved w [a, b]
+                handedBefore w b True
+                writeIORef (wOnConfirm w) [(identity a, rolledBack w b)]
+                e <- goOn w hash
+                stops e 15 "is gone"
+                endedReason e `shouldSatisfy` T.isInfixOf (identity b)
+                handed w `shouldReturn` map identity [b, a]
+                keeps e hash [(a, "sent"), (b, "found")]
+        it "stops when a sent one goes while the next is confirmed" $
+            withWorld $ \w -> do
+                (a, b) <- twoApart w (Just late) (Just late)
+                hash <- saved w [a, b]
+                writeIORef (wOnConfirm w) [(identity b, rolledBack w a)]
+                e <- goOn w hash
+                stops e 15 "is gone"
+                endedReason e `shouldSatisfy` T.isInfixOf (identity a)
+                handed w `shouldReturn` map identity [a, b]
+                keeps e hash [(a, "sent"), (b, "sent")]
+        it
+            "stops when a sent one's script result goes while the next is confirmed"
+            $ withWorld
+            $ \w -> do
+                (a, b, c) <- threeOpen w
+                hash <- saved w [a, b, c]
+                writeIORef (wOnConfirm w) [(identity b, hidden w a)]
+                e <- goOn w hash
+                stops e 15 "script result is not shown"
+                endedReason e `shouldSatisfy` T.isInfixOf (identity a)
+                handed w `shouldReturn` map identity [a, b]
+                keeps e hash [(a, "sent"), (b, "sent"), (c, "not-sent")]
+        it
+            "stops when the next one's window closes while the one before is confirmed"
+            $ withWorld
+            $ \w -> do
+                txs <- chain w [Just late, Just soon]
+                (a, b) <- case txs of
+                    [a, b] -> pure (a, b)
+                    _ -> fail "two transactions"
+                hash <- saved w [a, b]
+                writeIORef (wOnConfirm w) [(identity a, tipAt w soon)]
+                e <- goOn w hash
+                stops e 15 "is over"
+                endedReason e `shouldSatisfy` T.isInfixOf (identity b)
+                handed w `shouldReturn` [identity a]
+                keeps e hash [(a, "sent"), (b, "not-sent")]
+                deadOf w `shouldReturn` []
 
 anInputIsGone :: Spec
 anInputIsGone = describe "an input of one still to send is not unspent" $ do
-    let needs field b other =
-            b & bodyTxL . field .~ Set.singleton other
     it
         "stops and names both, when its peer landed and the output was spent"
         $ withWorld
@@ -1066,7 +1359,8 @@ anInputIsGone = describe "an input of one still to send is not unspent" $ do
             stops e 15 "not unspent"
             endedReason e `shouldSatisfy` T.isInfixOf (identity b)
             endedReason e `shouldSatisfy` T.isInfixOf (renderOutRef made)
-            obstacles e `shouldSatisfy` elem ("input-gone", identity b)
+            keeps e hash [(a, "found"), (b, "not-sent"), (c, "not-sent")]
+            e `blocks` [("input-gone", b)]
             signatures w `shouldReturn` 0
             handed w `shouldReturn` [identity a]
     it
@@ -1080,20 +1374,29 @@ anInputIsGone = describe "an input of one still to send is not unspent" $ do
                 [(identity a, spentElsewhere w (TxIn (txIdTx a) (TxIx 0)))]
             e <- goOn w hash
             stops e 15 "not unspent"
+            keeps e hash [(a, "sent"), (b, "not-sent"), (c, "not-sent")]
             handed w `shouldReturn` [identity a]
     forM_
-        [ ("a collateral input", Left ())
-        , ("a reference input", Right ())
+        [ ("a collateral input", True)
+        , ("a reference input", False)
         ]
-        $ \(name, which) -> do
+        $ \(name, collateral) -> do
             let prepare w = do
                     first : second : third : _ <- wallet w
-                    let a = paying w first (Just late)
-                        b0 = paying w second (Just late)
-                        b = case which of
-                            Left () -> needs collateralInputsTxBodyL b0 (fst third)
-                            Right () -> needs referenceInputsTxBodyL b0 (fst third)
-                    pure (a, b, fst third)
+                    let other = fst third
+                        a = paying w first 400_000 (Just late)
+                        b0 = paying w second 500_000 (Just late)
+                        b =
+                            if collateral
+                                then
+                                    b0
+                                        & bodyTxL . collateralInputsTxBodyL
+                                            .~ Set.singleton other
+                                else
+                                    b0
+                                        & bodyTxL . referenceInputsTxBodyL
+                                            .~ Set.singleton other
+                    pure (a, b, other)
             it ("stops for " <> name <> " gone at the first look") $
                 withWorld $ \w -> do
                     (a, b, other) <- prepare w
@@ -1101,8 +1404,8 @@ anInputIsGone = describe "an input of one still to send is not unspent" $ do
                     spentElsewhere w other
                     e <- goOn w hash
                     stops e 15 "not unspent"
-                    signatures w `shouldReturn` 0
-                    handed w `shouldReturn` []
+                    keeps e hash [(a, "not-sent"), (b, "not-sent")]
+                    quiet w
             it ("stops for " <> name <> " gone before its turn") $
                 withWorld $ \w -> do
                     (a, b, other) <- prepare w
@@ -1110,6 +1413,7 @@ anInputIsGone = describe "an input of one still to send is not unspent" $ do
                     writeIORef (wOnConfirm w) [(identity a, spentElsewhere w other)]
                     e <- goOn w hash
                     stops e 15 "not unspent"
+                    keeps e hash [(a, "sent"), (b, "not-sent")]
                     handed w `shouldReturn` [identity a]
 
 theScriptResult :: Spec
@@ -1138,9 +1442,10 @@ theScriptResult = describe "a transaction without shown successful scripts is no
                     land w a
                     e <- goOn w hash
                     stops e 15 phrase
+                    endedReason e `shouldSatisfy` T.isInfixOf (identity a)
                     obstacles e `shouldSatisfy` elem (kind, identity a)
-                    signatures w `shouldReturn` 0
-                    handed w `shouldReturn` []
+                    keeps e hash [(a, "found"), (b, "not-sent"), (c, "not-sent")]
+                    quiet w
                     landedOf w `shouldReturn` []
             it ("stops after a send that ends with " <> name) $
                 withWorld $ \w -> do
@@ -1150,7 +1455,7 @@ theScriptResult = describe "a transaction without shown successful scripts is no
                     e <- goOn w hash
                     stops e 15 phrase
                     handed w `shouldReturn` map identity [a, b]
-                    lookup (identity c) (hows e) `shouldBe` Just "not-sent"
+                    keeps e hash [(a, "sent"), (b, "sent"), (c, "not-sent")]
                     landedOf w `shouldReturn` [identity a]
 
 moreThanOneObstacle :: Spec
@@ -1159,31 +1464,35 @@ moreThanOneObstacle = describe
     $ do
         let run w endB endC = do
                 first : second : third : _ <- wallet w
-                let a = paying w first (Just late)
-                    b = paying w second (Just endB)
-                    c = paying w third (Just endC)
+                let a = paying w first 400_000 (Just late)
+                    b = paying w second 500_000 (Just endB)
+                    c = paying w third 600_000 (Just endC)
                 hash <- saved w [a, b, c]
                 pure (a, b, c, hash)
             spendsOf tx = Set.toList (tx ^. bodyTxL . inputsTxBodyL)
-            listed e wanted =
-                forM_ wanted $ \one -> obstacles e `shouldSatisfy` elem one
         it "a failed read and failed scripts" $
             withWorld $ \w -> do
-                (a, _, _, hash) <- run w late late
+                (a, b, c, hash) <- run w late late
                 landsFailing w a
                 writeIORef (wFailing w) [OutputRead]
                 e <- goOn w hash
                 stops e 12 "nothing is known"
-                listed e [("scripts-failed", identity a)]
-                obstacles e `shouldSatisfy` any ((== "unread") . fst)
+                e `blocks` [("scripts-failed", a), ("unread", b), ("unread", c)]
+                quiet w
         it "a failed read and a closed window" $
             withWorld $ \w -> do
-                (_, _, c, hash) <- run w late soon
+                (a, b, c, hash) <- run w late soon
                 tipAt w soon
                 writeIORef (wFailing w) [OutputRead]
                 e <- goOn w hash
                 stops e 12 "nothing is known"
-                listed e [("window-closed", identity c)]
+                e
+                    `blocks` [ ("unread", a)
+                             , ("unread", b)
+                             , ("unread", c)
+                             , ("window-closed", c)
+                             ]
+                quiet w
         it "a failed read and an input gone" $
             withWorld $ \w -> do
                 (a, b, _, hash) <- run w late late
@@ -1192,7 +1501,8 @@ moreThanOneObstacle = describe
                 writeIORef (wFailing w) [HistoryRead]
                 e <- goOn w hash
                 stops e 12 "nothing is known"
-                listed e [("input-gone", identity b)]
+                e `blocks` [("unread", a), ("input-gone", b)]
+                quiet w
         it "failed scripts and a closed window" $
             withWorld $ \w -> do
                 (a, _, c, hash) <- run w late soon
@@ -1200,9 +1510,8 @@ moreThanOneObstacle = describe
                 tipAt w soon
                 e <- goOn w hash
                 stops e 15 "scripts failed"
-                listed
-                    e
-                    [("scripts-failed", identity a), ("window-closed", identity c)]
+                e `blocks` [("scripts-failed", a), ("window-closed", c)]
+                quiet w
         it "failed scripts and an input gone" $
             withWorld $ \w -> do
                 (a, b, _, hash) <- run w late late
@@ -1210,7 +1519,8 @@ moreThanOneObstacle = describe
                 forM_ (spendsOf b) (spentElsewhere w)
                 e <- goOn w hash
                 stops e 15 "scripts failed"
-                listed e [("scripts-failed", identity a), ("input-gone", identity b)]
+                e `blocks` [("scripts-failed", a), ("input-gone", b)]
+                quiet w
         it "a closed window and an input gone, nothing landed" $
             withWorld $ \w -> do
                 (_, b, c, hash) <- run w late soon
@@ -1218,22 +1528,31 @@ moreThanOneObstacle = describe
                 tipAt w soon
                 e <- goOn w hash
                 stops e 10 "can no longer be finished"
-                listed e [("window-closed", identity c), ("input-gone", identity b)]
-                signatures w `shouldReturn` 0
+                e `blocks` [("window-closed", c), ("input-gone", b)]
+                quiet w
 
 deadAndExpired :: Spec
 deadAndExpired = describe "a bundle given up, or with a window that is over" $ do
+    let stillDead w hash went = do
+            states <- bundleStates <$> readJournal (folderOf w)
+            case lookup hash states of
+                Just (BundleDead _ _ through) ->
+                    sort through `shouldBe` sort (map identity went)
+                other -> expectationFailure ("not dead: " <> show other)
+        linesFrom heading said =
+            [l | l <- said, heading `T.isPrefixOf` l]
     it
         "is complete when all of it is on the chain, whatever an old line says"
         $ withWorld
         $ \w -> do
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
-            forM_ [a, b, c] (lands w)
             givenUp w b "expired, rebuild"
+            forM_ [a, b, c] (lands w)
             e <- goOn w hash
             succeeds e
-            signatures w `shouldReturn` 0
+            quiet w
+            stillDead w hash [a, b, c]
     it "reports what landed and sends nothing when one has expired" $
         withWorld $ \w -> do
             (a, b) <- twoApart w (Just late) (Just soon)
@@ -1242,13 +1561,19 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
             tipAt w soon
             e <- goOn w hash
             stops e 15 "can no longer be finished"
-            signatures w `shouldReturn` 0
-            handed w `shouldReturn` []
-            said <- screenText w
-            forM_
-                ["on the chain:", "not on the chain:", identity a, "(expired)"]
-                $ \part -> said `shouldSatisfy` T.isInfixOf part
-            said `shouldSatisfy` (not . T.isInfixOf "wait before you do:")
+            keeps e hash [(a, "found"), (b, "not-sent")]
+            quiet w
+            deadOf w `shouldReturn` []
+            said <- screen w
+            linesFrom "on the chain:" said `shouldSatisfy` \found ->
+                not (null found)
+                    && all (T.isInfixOf (identity a)) found
+                    && not (any (T.isInfixOf (identity b)) found)
+            linesFrom "not on the chain:" said `shouldSatisfy` \lacking ->
+                not (null lacking)
+                    && all (T.isInfixOf (identity b)) lacking
+                    && all (T.isInfixOf "(expired)") lacking
+            linesFrom "wait before you do:" said `shouldBe` []
     it "says to wait while one of them can still land" $
         withWorld $ \w -> do
             (a, b) <- twoApart w (Just soon) (Just late)
@@ -1256,9 +1581,12 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
             tipAt w soon
             e <- goOn w hash
             stops e 10 "can no longer be finished"
-            handed w `shouldReturn` []
-            said <- screenText w
-            said `shouldSatisfy` T.isInfixOf "wait before you do:"
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            quiet w
+            said <- screen w
+            linesFrom "wait before you do:" said
+                `shouldSatisfy` (not . null)
+            deadOf w `shouldReturn` []
     it "is complete when a refused one landed later" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
@@ -1267,6 +1595,8 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
             forM_ [a, b, c] (lands w)
             e <- goOn w hash
             succeeds e
+            quiet w
+            stillDead w hash [a, b, c]
     it "shows the journal's text for a refused one that is still lacking" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
@@ -1275,20 +1605,26 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
             givenUp w b "the node refused it: no"
             e <- goOn w hash
             stops e 15 "can no longer be finished"
+            keeps e hash [(a, "found"), (b, "not-sent"), (c, "not-sent")]
             said <- screenText w
             said `shouldSatisfy` T.isInfixOf "the node refused it: no"
-            handed w `shouldReturn` []
-
-refusals :: Spec
-refusals = describe "continue never gives a bundle up" $
-    it "writes no dead line when a window is over" $
-        withWorld $ \w -> do
-            (a, b) <- twoApart w (Just late) (Just soon)
-            hash <- saved w [a, b]
-            tipAt w soon
+            quiet w
+            landedOf w `shouldReturn` [identity a]
+            stillDead w hash [a]
+    it
+        "sends nothing of a bundle given up with nothing landed and every window open"
+        $ withWorld
+        $ \w -> do
+            (a, b, c) <- threeOpen w
+            hash <- saved w [a, b, c]
+            givenUp w b "the provider was replaced"
             e <- goOn w hash
             stops e 10 "can no longer be finished"
-            deadOf w `shouldReturn` []
+            keeps e hash [(a, "not-sent"), (b, "not-sent"), (c, "not-sent")]
+            quiet w
+            said <- screenText w
+            said `shouldSatisfy` T.isInfixOf "the provider was replaced"
+            deadOf w `shouldReturn` [identity b]
 
 aReadFails :: Spec
 aReadFails = describe "a read that fails" $ do
@@ -1300,10 +1636,12 @@ aReadFails = describe "a read that fails" $ do
                 (a, b, c) <- threeOpen w
                 hash <- saved w [a, b, c]
                 writeIORef (wFailing w) [reading]
-                before <- journalBytes w
+                before <- snapshot (folderOf w)
                 e <- goOn w hash
                 stops e 12 "nothing is known"
-                untouched w before
+                keeps e hash [(a, "not-sent"), (b, "not-sent"), (c, "not-sent")]
+                quiet w
+                snapshot (folderOf w) `shouldReturn` before
     it "signs nothing when the first look cannot make the history read" $
         withWorld $ \w -> do
             (a, b, c) <- threeOpen w
@@ -1312,7 +1650,8 @@ aReadFails = describe "a read that fails" $ do
             writeIORef (wFailing w) [HistoryRead]
             e <- goOn w hash
             stops e 12 "nothing is known"
-            signatures w `shouldReturn` 0
+            keeps e hash [(a, "found"), (b, "found"), (c, "not-sent")]
+            quiet w
     forM_ [TipRead, PlaceRead, OutputRead] $ \reading ->
         it
             ( "keeps what was sent when a later look cannot make the "
@@ -1328,7 +1667,7 @@ aReadFails = describe "a read that fails" $ do
                 e <- goOn w hash
                 stops e 12 "nothing is known"
                 handed w `shouldReturn` [identity a]
-                lookup (identity a) (hows e) `shouldBe` Just "sent"
+                keeps e hash [(a, "sent"), (b, "not-sent"), (c, "not-sent")]
     it
         "keeps what was sent when a later look cannot make the history read"
         $ withWorld
@@ -1341,8 +1680,7 @@ aReadFails = describe "a read that fails" $ do
             e <- goOn w hash
             stops e 12 "nothing is known"
             handed w `shouldReturn` map identity [a, b]
-            lookup (identity a) (hows e) `shouldBe` Just "sent"
-            lookup (identity b) (hows e) `shouldBe` Just "sent"
+            keeps e hash [(a, "sent"), (b, "sent"), (c, "not-sent")]
     it
         "keeps what was sent when the journal cannot be written after a send"
         $ withWorld
@@ -1357,14 +1695,14 @@ aReadFails = describe "a read that fails" $ do
             e <- goOn w hash
             stops e 15 "journal"
             handed w `shouldReturn` [identity a]
-            lookup (identity a) (hows e) `shouldBe` Just "sent"
+            keeps e hash [(a, "sent"), (b, "not-sent"), (c, "not-sent")]
             landedOf w `shouldReturn` []
             writable True
             writeIORef (wOnConfirm w) []
             again <- goOn w hash
             succeeds again
             handed w `shouldReturn` map identity [a, b, c]
-            lookup (identity a) (hows again) `shouldBe` Just "found"
+            keeps again hash [(a, "found"), (b, "sent"), (c, "sent")]
             landedOf w `shouldReturn` map identity [a, b, c]
 
 theRecord :: Spec
@@ -1373,16 +1711,25 @@ theRecord = describe "a record that does not fit: nothing is signed or written" 
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
             pure (a, b, c, hash)
-        bundleFile w hash =
-            bodiesDir (folderOf w) </> ("bundle-" <> T.unpack hash <> ".bundle")
         bodyFile w tx =
             bodiesDir (folderOf w) </> (T.unpack (identity tx) <> ".cbor.hex")
-        submit = "singular wallet submit"
-        refused w going hash phrases = do
-            before <- journalBytes w
+        -- the folder the command was pointed to is as it was
+        refusedIn w dir going hash phrases = do
+            before <- snapshot dir
             e <- goWith w going hash
             forM_ phrases (stops e 10)
-            untouched w before
+            quiet w
+            snapshot dir `shouldReturn` before
+            pure e
+        refused w hash phrases =
+            void (refusedIn w (folderOf w) (usual w) hash phrases)
+        -- a whole bundle can still be tried by hand
+        byHand =
+            [ "singular wallet submit"
+            , "witnesses"
+            , "unspent"
+            , "expired"
+            ]
         rewrite w change = do
             held <- journalBytes w
             BS.writeFile
@@ -1391,62 +1738,68 @@ theRecord = describe "a record that does not fit: nothing is signed or written" 
         isWaiting tx line =
             BC.pack (T.unpack (identity tx)) `BS.isInfixOf` line
                 && "waiting-for-signatures" `BS.isInfixOf` line
-    it "a hash of no saved bundle" $
-        withWorld $ \w -> do
-            _ <- prepared w
-            refused w (usual w) (T.replicate 64 "0") ["no saved bundle"]
-    it "a hash that is not whole" $
-        withWorld $ \w -> do
-            (_, _, _, hash) <- prepared w
-            refused w (usual w) (T.take 12 hash) ["whole bundle hash"]
-    it "another network in the settings" $
-        withWorld $ \w -> do
-            (_, _, _, hash) <- prepared w
-            refused w (usual w){goingMagic = 1} hash ["no saved bundle"]
-    it "a bundle of another network, moved into this network's folder" $
-        withWorld $ \w -> do
-            (_, _, _, hash) <- prepared w
-            let elsewhere =
-                    managedDir
-                        (wRoot w)
-                        1
-                        (fixedPolicy, AssetName mempty)
-                        (walletPartition (rigWallet (wRig w)))
-            createDirectoryIfMissing True (bodiesDir elsewhere)
-            copyFile (journalPath (folderOf w)) (journalPath elsewhere)
+        moved w destination = do
+            createDirectoryIfMissing True (bodiesDir destination)
+            copyFile (journalPath (folderOf w)) (journalPath destination)
             names <- listDirectory (bodiesDir (folderOf w))
             forM_ names $ \name ->
                 copyFile
                     (bodiesDir (folderOf w) </> name)
-                    (bodiesDir elsewhere </> name)
-            refused w (usual w){goingMagic = 1} hash ["another network"]
+                    (bodiesDir destination </> name)
+    it "a hash of no saved bundle" $
+        withWorld $ \w -> do
+            _ <- prepared w
+            refused w (T.replicate 64 "0") ["no saved bundle"]
+    it "a hash that is not whole" $
+        withWorld $ \w -> do
+            (_, _, _, hash) <- prepared w
+            refused w (T.take 12 hash) ["whole bundle hash"]
+    it "another network in the settings" $
+        withWorld $ \w -> do
+            (_, _, _, hash) <- prepared w
+            void $
+                refusedIn
+                    w
+                    (folderOf w)
+                    (usual w){goingMagic = 1}
+                    hash
+                    ["no saved bundle"]
+    it "a bundle of another network, moved into this network's folder" $
+        withWorld $ \w -> do
+            (_, _, _, hash) <- prepared w
+            let elsewhere = folderUnder 1 (rigWallet (wRig w)) (wRoot w)
+            moved w elsewhere
+            void $
+                refusedIn
+                    w
+                    elsewhere
+                    (usual w){goingMagic = 1}
+                    hash
+                    ["another network"]
     it "another key, which finds no bundle" $
         withWorld $ \w -> do
             (_, _, _, hash) <- prepared w
             other <- otherWallet
-            refused w (usual w){goingWallet = other} hash ["no saved bundle"]
+            void $
+                refusedIn
+                    w
+                    (folderOf w)
+                    (usual w){goingWallet = other}
+                    hash
+                    ["no saved bundle"]
     it "another key, with the bundle moved into its folder" $
         withWorld $ \w -> do
             (_, _, _, hash) <- prepared w
             other <- otherWallet
-            let theirs =
-                    managedDir
-                        (wRoot w)
-                        42
-                        (fixedPolicy, AssetName mempty)
-                        (walletPartition other)
-            createDirectoryIfMissing True (bodiesDir theirs)
-            copyFile (journalPath (folderOf w)) (journalPath theirs)
-            names <- listDirectory (bodiesDir (folderOf w))
-            forM_ names $ \name ->
-                copyFile
-                    (bodiesDir (folderOf w) </> name)
-                    (bodiesDir theirs </> name)
-            refused
-                w
-                (usual w){goingWallet = other}
-                hash
-                ["not signed by this wallet"]
+            let theirs = folderUnder 42 other (wRoot w)
+            moved w theirs
+            void $
+                refusedIn
+                    w
+                    theirs
+                    (usual w){goingWallet = other}
+                    hash
+                    ["not signed by this wallet"]
     it "the same payment key with another stake part passes" $
         withWorld $ \w -> do
             (a, b, c, hash) <- prepared w
@@ -1465,22 +1818,33 @@ theRecord = describe "a record that does not fit: nothing is signed or written" 
     it "a changed bundle" $
         withWorld $ \w -> do
             (_, _, _, hash) <- prepared w
-            BS.appendFile (bundleFile w hash) "\n"
-            before <- journalBytes w
-            e <- goOn w hash
-            stops e 10 "do not have that hash"
-            endedReason e `shouldSatisfy` (not . T.isInfixOf submit)
-            untouched w before
+            BS.appendFile (bundlePathIn (folderOf w) hash) "\n"
+            e <-
+                refusedIn
+                    w
+                    (folderOf w)
+                    (usual w)
+                    hash
+                    ["do not have that hash"]
+            endedReason e
+                `shouldSatisfy` (not . T.isInfixOf "singular wallet submit")
     it "a missing waiting line" $
         withWorld $ \w -> do
             (_, b, _, hash) <- prepared w
             rewrite w (filter (not . isWaiting b))
-            refused w (usual w) hash ["waiting lines", submit]
+            refused w hash ("waiting lines" : byHand)
     it "a doubled waiting line" $
         withWorld $ \w -> do
             (_, b, _, hash) <- prepared w
             rewrite w (concatMap (\l -> if isWaiting b l then [l, l] else [l]))
-            refused w (usual w) hash ["waiting lines", submit]
+            refused w hash ("waiting lines" : byHand)
+    it "two waiting lines in each other's place" $
+        withWorld $ \w -> do
+            (_, _, _, hash) <- prepared w
+            rewrite w $ \case
+                one : two : rest -> two : one : rest
+                other -> other
+            refused w hash ("waiting lines" : byHand)
     it "a journal line cut in half" $
         withWorld $ \w -> do
             (_, _, _, hash) <- prepared w
@@ -1491,7 +1855,6 @@ theRecord = describe "a record that does not fit: nothing is signed or written" 
             count <- length . BC.lines <$> journalBytes w
             refused
                 w
-                (usual w)
                 hash
                 [ T.pack (journalPath (folderOf w))
                 , "line " <> T.pack (show count)
@@ -1500,38 +1863,56 @@ theRecord = describe "a record that does not fit: nothing is signed or written" 
         withWorld $ \w -> do
             (_, b, _, hash) <- prepared w
             removeFile (bodyFile w b)
-            refused w (usual w) hash [identity b, submit]
+            refused w hash (identity b : byHand)
     it "a saved body that is another transaction" $
         withWorld $ \w -> do
             (a, b, _, hash) <- prepared w
             copyFile (bodyFile w a) (bodyFile w b)
-            refused w (usual w) hash [identity b, submit]
-    it "a transaction without an end, last, after one that could be sent" $
-        withWorld $ \w -> do
-            [a, b] <- chain w [Just late, Nothing]
-            hash <- saved w [a, b]
-            refused
-                w
-                (usual w)
-                hash
-                ["has no end to its window", identity b, submit]
-    it "a transaction without an end, first and already on the chain" $
-        withWorld $ \w -> do
-            [a, b] <- chain w [Nothing, Just late]
-            hash <- saved w [a, b]
-            lands w a
-            refused
-                w
-                (usual w)
-                hash
-                ["has no end to its window", identity a, submit]
+            refused w hash (identity b : byHand)
+    forM_
+        [ ("last, after one that could be sent", [Just late, Nothing], 1)
+        , ("first and already on the chain", [Nothing, Just late], 0)
+        ]
+        $ \(name, ends, which) ->
+            it ("a transaction without an end, " <> name) $
+                withWorld $ \w -> do
+                    txs <- chain w ends
+                    hash <- saved w txs
+                    let endless = txs !! which
+                    when (which == 0) (lands w endless)
+                    refused
+                        w
+                        hash
+                        ( ["has no end to its window", identity endless]
+                            <> byHand
+                        )
     it "every transaction of a saved creation has an end" $
         withWorld $ \w -> do
+            let rig = wRig w
+                path = rigDir rig </> "create.bundle"
             first : _ <- map fst <$> wallet w
-            r <- creationSaved w first "create.bundle"
+            r <-
+                runViaHost
+                    standInHost
+                    rig
+                    (plain w)
+                    "bob"
+                    "a saved creation"
+                    ( ["registry", "create"]
+                        <> policyArgs
+                        <> ["--seed", T.unpack (renderOutRef first)]
+                        <> externalArgs rig path
+                    )
             runExit r `shouldBe` ExitFailure 19
-            (_, ends) <- bundleOf r
-            length ends `shouldSatisfy` (>= 2)
+            receiptReason r `shouldBe` Nothing
+            members <- membersOf path
+            length members `shouldSatisfy` (>= 2)
+            forM_ members $ \tx ->
+                case tx ^. bodyTxL . vldtTxBodyL of
+                    ValidityInterval _ (SJust _) -> pure ()
+                    _ ->
+                        expectationFailure
+                            ("no end: " <> T.unpack (identity tx))
 
 theWindowEnd :: Spec
 theWindowEnd = describe
@@ -1541,113 +1922,153 @@ theWindowEnd = describe
                 (a, b) <- twoApart w (Just late) (Just soon)
                 hash <- saved w [a, b]
                 lands w a
-                pure (b, hash)
+                pure (a, b, hash)
+            another w = do
+                _ : _ : third : _ <- wallet w
+                ran <- withAddress w 42 $ \provider ->
+                    vaultRun
+                        w
+                        (plain w)
+                        provider
+                        (Just (wRoot w))
+                        [paying w third 600_000 (Just late)]
+                pure $ case ran of
+                    Left why
+                        | Just (CommandFailure _ reason _) <- fromException why ->
+                            T.pack reason
+                    other -> T.pack (show other)
         it
-            "holds another write back until the tip reaches the end, and says why"
+            "holds another write back until the last missing one's end, and says why"
             $ withWorld
             $ \w -> do
-                first : _ <- map fst <$> wallet w
-                one <- creationSaved w first "one.bundle"
-                (hash, ends) <- bundleOf one
-                tipAt w (minimum ends - 1)
-                held <- creationSaved w first "two.bundle"
-                receiptReason held `shouldSatisfy` holdsBack hash
-                tipAt w (maximum ends)
-                through <- creationSaved w first "three.bundle"
-                runExit through `shouldBe` ExitFailure 19
-                receiptReason through `shouldBe` Nothing
+                (_, _, hash) <- prepared w
+                tipAt w (soon - 1)
+                held <- another w
+                forM_
+                    [ "the journal holds bundle " <> hash
+                    , "waiting for signatures"
+                    , "deadline"
+                    ]
+                    $ \part -> held `shouldSatisfy` T.isInfixOf part
+                length <$> bundlesIn (folderOf w) `shouldReturn` 1
+                tipAt w soon
+                _ <- another w
+                length <$> bundlesIn (folderOf w) `shouldReturn` 2
         it "goes on when an end has no clock time to be read, and says that" $
             withWorld $ \w -> do
-                (b, hash) <- prepared w
+                (_, b, hash) <- prepared w
                 writeIORef (wFailing w) [TimeRead]
                 e <- goOn w hash
                 succeeds e
                 handed w `shouldReturn` [identity b]
                 said <- screenText w
                 said `shouldSatisfy` T.isInfixOf "cannot be read"
-        it "still sends it with the tip one slot under the end" $
+        it "still sends it with the tip open under the end" $
             withWorld $ \w -> do
-                (b, hash) <- prepared w
-                tipAt w (soon - 1)
+                (a, b, hash) <- prepared w
+                tipAt w (soon - 2)
                 e <- goOn w hash
                 succeeds e
+                keeps e hash [(a, "found"), (b, "sent")]
                 handed w `shouldReturn` [identity b]
+                taken w `shouldReturn` map identity [a, b]
         it "does not send it with the tip at the end" $
             withWorld $ \w -> do
-                (_, hash) <- prepared w
+                (a, b, hash) <- prepared w
                 tipAt w soon
                 e <- goOn w hash
                 stops e 15 "can no longer be finished"
-                handed w `shouldReturn` []
+                keeps e hash [(a, "found"), (b, "not-sent")]
+                quiet w
 
 theRest :: Spec
 theRest = do
     describe "another process holds the folder's lock" $
-        it "stops before anything is read or signed" $
+        it "stops before any read or signature, and goes on once released" $
             withWorld $ \w -> do
                 (a, b, c) <- threeOpen w
                 hash <- saved w [a, b, c]
-                before <- journalBytes w
-                e <- holdingTheLock (folderOf w) (goOn w hash)
-                stops e 16 "another singular process"
-                untouched w before
+                before <- snapshot (folderOf w)
+                lockedElsewhere (folderOf w) $ \release -> do
+                    e <- goOn w hash
+                    stops e 16 "another singular process"
+                    readIORef (wReads w) `shouldReturn` 0
+                    quiet w
+                    snapshot (folderOf w) `shouldReturn` before
+                    release
+                    goOn w hash >>= succeeds
+                handed w `shouldReturn` map identity [a, b, c]
     describe "the first command repeated while the bundle waits" $
         it "stops as it does today and sends nothing" $
             withWorld $ \w -> do
-                first : _ <- map fst <$> wallet w
-                one <- creationSaved w first "one.bundle"
-                (hash, _) <- bundleOf one
-                again <- creationSaved w first "two.bundle"
-                receiptReason again `shouldSatisfy` holdsBack hash
-                handed w `shouldReturn` []
+                (a, b, c) <- threeOpen w
+                hash <- saved w [a, b, c]
+                lands w a
+                again <- withAddress w 42 $ \provider ->
+                    vaultRun w (continuing w) provider (Just (wRoot w)) [a, b, c]
+                case again of
+                    Left why
+                        | Just (CommandFailure _ reason _) <- fromException why ->
+                            T.pack reason
+                                `shouldSatisfy` T.isInfixOf
+                                    ("the journal holds bundle " <> hash)
+                    other -> expectationFailure ("not stopped: " <> show other)
+                bundlesIn (folderOf w) `shouldReturn` [hash]
+                entered w `shouldReturn` 0
+                readIORef (wHttp w) `shouldReturn` []
+                readIORef (wDirect w) `shouldReturn` 0
     describe "a continue after one that succeeded" $
         it "sends nothing and adds nothing to the journal" $
             withWorld $ \w -> do
                 (a, b, c) <- threeOpen w
                 hash <- saved w [a, b, c]
                 goOn w hash >>= succeeds
-                held <- journalBytes w
-                goOn w hash >>= succeeds
+                held <- snapshot (folderOf w)
+                again <- goOn w hash
+                succeeds again
+                keeps again hash [(a, "found"), (b, "found"), (c, "found")]
                 handed w `shouldReturn` map identity [a, b, c]
                 signatures w `shouldReturn` 3
-                journalBytes w `shouldReturn` held
-    describe "a signer that fails"
-        $ it
-            "sends nothing for that one, keeps what was sent and says no secret"
-        $ withWorld
-        $ \w -> do
-            (a, b, c) <- threeOpen w
-            hash <- saved w [a, b, c]
-            writeIORef (wSignFails w) (Just 2)
-            e <- goOn w hash
-            stops e 10 "signing failed"
-            handed w `shouldReturn` [identity a]
-            lookup (identity a) (hows e) `shouldBe` Just "sent"
-            lookup (identity b) (hows e) `shouldBe` Just "not-sent"
-            said <- screenText w
-            held <- TE.decodeUtf8 <$> journalBytes w
-            let receipt =
-                    TE.decodeUtf8 . BL.toStrict $
-                        Aeson.encode (endedReceipt e)
-                secret = T.pack (take 32 secretHex)
-            forM_ [said, held, receipt, endedReason e] $ \text ->
-                text `shouldSatisfy` (not . T.isInfixOf secret)
+                snapshot (folderOf w) `shouldReturn` held
+    describe "a signer that fails" $ do
+        it "with something of the run sent: partial, kept, and no secret said" $
+            withWorld $ \w -> do
+                (a, b, c) <- threeOpen w
+                hash <- saved w [a, b, c]
+                writeIORef (wSignFails w) (Just 2)
+                e <- goOn w hash
+                stops e 15 "signing failed"
+                entered w `shouldReturn` 1
+                keeps e hash [(a, "sent"), (b, "not-sent"), (c, "not-sent")]
+                said <- screenText w
+                held <- TE.decodeUtf8 <$> journalBytes w
+                let receipt =
+                        TE.decodeUtf8 . BL.toStrict $
+                            Aeson.encode (endedReceipt e)
+                    secret = T.pack (take 32 secretHex)
+                forM_ [said, held, receipt, endedReason e] $ \text ->
+                    text `shouldSatisfy` (not . T.isInfixOf secret)
+        it "with nothing of the run on the chain: refused, nothing sent" $
+            withWorld $ \w -> do
+                (a, b, c) <- threeOpen w
+                hash <- saved w [a, b, c]
+                writeIORef (wSignFails w) (Just 1)
+                e <- goOn w hash
+                stops e 10 "signing failed"
+                entered w `shouldReturn` 0
+                keeps e hash [(a, "not-sent"), (b, "not-sent"), (c, "not-sent")]
     describe "the state root" $
         it "is the usual one when none is given" $
             withWorld $ \w -> do
                 let home = rigDir (wRig w) </> "xdg"
-                    folder = wToken w (home </> "singular")
+                    folder =
+                        folderUnder 42 (rigWallet (wRig w)) (home </> "singular")
                 withVariable "XDG_STATE_HOME" home $ do
                     (a, b, c) <- threeOpen w
-                    hash <- savedIn w folder [a, b, c]
+                    hash <- savedUnder w Nothing folder [a, b, c]
                     e <- goWith w (usual w){goingRoot = Nothing} hash
                     succeeds e
                     handed w `shouldReturn` map identity [a, b, c]
-
--- | The refusal of a write while this bundle waits.
-holdsBack :: Text -> Maybe Text -> Bool
-holdsBack hash =
-    maybe False (T.isInfixOf ("the journal holds bundle " <> hash))
 
 otherWallet :: IO Wallet
 otherWallet =

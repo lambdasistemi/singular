@@ -74,6 +74,7 @@ module Singular.CLI.Session
     , stageSeedChoice
     , signingWallet
     , readsIn
+    , deadLine
     , readOnce
     , submitBuilt
     , submitBuiltIn
