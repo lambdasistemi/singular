@@ -2760,6 +2760,15 @@ aReadThatFailsOnce = describe "a read that fails once after the send" $ do
                 "accepted, and its window closed: it is not known whether it \
                 \landed"
             keeps e hash [(a, "sent-unknown"), (b, "not-sent")]
+    it "of an input, the transaction gone again, says that much" $
+        withWorld $ \w -> do
+            (a, b, hash, e) <-
+                unreadAfter w $ \a -> do
+                    rolledBack w a
+                    once w OutputRead
+            stops e 12 "not on the chain at the last look, and not every read was"
+            noMayLand e
+            keeps e hash [(a, "sent"), (b, "not-sent")]
     it "of the history is not 'no script result'" $
         withWorld $ \w -> do
             (a, b, hash, e) <-
