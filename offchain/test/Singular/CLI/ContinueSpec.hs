@@ -1424,7 +1424,7 @@ aMemberLandsAlone = describe "one lands by itself while the one before is waited
                     stops e 15 phrase
                     endedReason e `shouldSatisfy` T.isInfixOf (identity b)
                     handed w `shouldReturn` [identity a]
-                    keeps e hash [(a, "sent"), (b, "not-sent")]
+                    keeps e hash [(a, "sent"), (b, "found")]
                     landedOf w `shouldReturn` [identity a]
 
 aMemberIsGone :: Spec
