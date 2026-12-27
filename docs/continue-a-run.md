@@ -73,6 +73,8 @@ time, fixed when the run was built, and the last line says until when the first
 of them can land. The minutes are counted from the chain's tip, not from your
 clock. When a time cannot be read it says so and gives the slot.
 
+The list says what will be sent, not that all of it will get through in time.
+
 The list is what was missing when `continue` looked. It looks again before each
 send, so a transaction that has landed meanwhile is not sent; one that lands
 between that look and the hand-over is handed over once more. A transaction
@@ -110,12 +112,17 @@ unanswered, or that it has not been seen.
 
 It also refuses, with status 10 and nothing sent, when the hash is not the whole
 64 characters, when this wallet has no bundle of that hash on this network, and
-when the saved record was changed or does not fit the run. A command line with no
-`--signing-key-vault` is refused with status 2.
+when the saved record was changed or does not fit the run. With no vault found at
+all, neither on the command line nor configured, it is refused with status 2.
+
+A vault that is configured, by the variable `CWT_SIGNING_KEY_VAULT` or by
+`signing-key-vault` in the wallet configuration file, signs and sends without
+`--signing-key-vault` on the line. You may not expect that: a run with no vault
+flag can still sign and pay.
 
 ### When the run cannot go on
 
-A run that cannot be finished is left as it is. In this order:
+Nothing more is sent for a run that cannot be finished. In this order:
 
 1. wait until the chain has passed the last window of the missing transactions,
    so that nothing of the old run can still land;
@@ -124,11 +131,10 @@ A run that cannot be finished is left as it is. In this order:
 3. only if it is not, run the original command again. It builds anew, costs new
    fees, and says its cost before it sends.
 
-Where to find a window's end: when a missing transaction's time is over,
-`continue` reports what is on the chain with the fees paid, what is missing, and
-until when a missing one can still land. Other stops do not name it. The stopped
-command's receipt lists each transaction's end as a slot, under
-`bundle.transactions[].deadline`.
+Where to find the last window's end: in the receipt of the stopped first command,
+under `bundle.transactions[].deadline`, a slot for each transaction. When a
+missing transaction's time is over, the report `continue` prints on a terminal
+may also give the end, as the slot with its day and time.
 
 ## What it does not do
 
