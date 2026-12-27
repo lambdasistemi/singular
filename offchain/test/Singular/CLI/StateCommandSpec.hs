@@ -94,6 +94,7 @@ import Control.Exception
 import Control.Monad (forM, forM_, void, when)
 import Control.Tracer (Tracer (..), nullTracer)
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
+import Data.Char (isDigit)
 import Data.Aeson qualified as Aeson
     ( Key
     , KeyValue ((.=))
@@ -151,6 +152,7 @@ import Data.Text qualified as T
     , isPrefixOf
     , isSuffixOf
     , length
+    , map
     , null
     , pack
     , splitOn
@@ -3598,8 +3600,11 @@ mayStillCreate program token said =
                     "it may still create the registry " <> token <> ", until "
                 time = T.drop (T.length start) opening
             opening `shouldSatisfy` T.isPrefixOf start
-            time `shouldSatisfy` (not . T.null)
-            time `shouldSatisfy` (not . T.isInfixOf "cannot be read")
+            -- the slot, the day and the time to the second
+            T.map (\c -> if isDigit c then '9' else c) time
+                `shouldSatisfy` \shape ->
+                    "slot 9" `T.isPrefixOf` shape
+                        && ", 9999-99-99 99:99:99 UTC" `T.isSuffixOf` shape
             rest
                 `shouldBe` [ "running this command again now can create a \
                              \second registry"

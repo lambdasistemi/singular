@@ -1072,6 +1072,23 @@ clockOf w slot = do
             "%H:%M UTC"
             (posixSecondsToUTCTime (fromIntegral ms / 1000))
 
+{- | The end of a window as it is shown where the words lead to a new run:
+the slot, and the day and time to the second, never earlier than the end.
+-}
+wholeClockOf :: World -> Word64 -> IO Text
+wholeClockOf w slot = do
+    ms <- msOf w slot
+    pure . T.pack $
+        "slot "
+            <> show slot
+            <> ", "
+            <> formatTime
+                defaultTimeLocale
+                "%Y-%m-%d %H:%M:%S UTC"
+                ( posixSecondsToUTCTime
+                    (fromIntegral ((ms + 999) `div` 1000))
+                )
+
 {- | Another process holding the folder's lock, taken as a write takes it,
 until the row releases it.
 -}
@@ -1769,6 +1786,26 @@ deadAndExpired = describe "a bundle given up, or with a window that is over" $ d
             linesFrom "look whether" said `shouldSatisfy` \advice ->
                 length advice == 1
                     && all (T.isInfixOf "only if it is not") advice
+    it "gives the end a person waits for whole, at second 59 too" $
+        withWorld $ \w -> do
+            at <- msOf w late
+            let end = late + fromIntegral ((59 - at `div` 1000) `mod` 60)
+            (a, b) <- twoApart w (Just soon) (Just end)
+            hash <- saved w [a, b]
+            tipAt w soon
+            e <- goOn w hash
+            stops e 10 "can no longer be finished"
+            shown <- wholeClockOf w end
+            shown `shouldSatisfy` T.isSuffixOf ":59 UTC"
+            said <- screen w
+            said
+                `shouldSatisfy` any
+                    (T.isInfixOf ("(can still land until " <> shown <> ")"))
+            linesFrom "wait until the chain has passed" said
+                `shouldSatisfy` any
+                    ( T.isPrefixOf
+                        ("wait until the chain has passed " <> shown <> ":")
+                    )
     it "says to wait while one of them can still land" $
         withWorld $ \w -> do
             (a, b) <- twoApart w (Just soon) (Just late)
@@ -2891,7 +2928,8 @@ everyObstacle = describe "every obstacle, and the way on" $ do
             said <- screenText w
             said
                 `shouldSatisfy` T.isInfixOf
-                    "look whether the work is already done; only if it is not"
+                    "look whether the work is already done; only if it is not, \
+                    \run the original command, \"probe\", again"
 
 -- ---------------------------------------------------------
 -- A provider of another network
@@ -2957,7 +2995,7 @@ theWords = describe "what the command says of itself" $ do
         says
             "wait until the chain has passed the last window of what is \
             \missing, then look whether the work is already done, and only if \
-            \it is not run the command again"
+            \it is not run the original command again: continue builds nothing"
     it "speaks of the time of one still missing" $
         says "When the time of one still missing is over, it only reports"
     it "says a journal that cannot be written ends partial" $
