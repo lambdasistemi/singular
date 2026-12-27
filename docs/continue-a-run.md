@@ -4,7 +4,7 @@ As Carol, you are creating a registry and signing from your vault. The connectio
 drops after the first transaction, and the command stops. You run `continue` with
 the hash it named. It shows you what is still to be sent and what that costs,
 sends exactly that, and tells you the registry is complete. Nothing is built a
-second time and nothing is paid a second time.
+second time, and a transaction already on the chain is not paid for again.
 
 A command that signs from a vault builds every transaction of its run and saves
 them together, unsigned, before it sends the first one. That saved file is the
@@ -15,30 +15,38 @@ beside it and the public chain.
 flowchart TB
     stop[A vault run stopped] -->|names the hash| go[continue reads the saved<br/>bundle and journal]
     go -->|asks the chain| look{Where is each<br/>transaction?}
-    look -->|all on the chain| done[Report success]
+    look -->|none missing| last{Last look: all there,<br/>scripts successful,<br/>journal written?}
     look -->|some missing| can{Can every missing one<br/>still go through?}
-    can -->|no| report[Report what landed<br/>and why it stops]
+    can -->|no| report[Report why it stops]
     can -->|yes| list[Show the list and fees]
     list -->|one at a time| send[Sign, send, wait<br/>until the chain shows it]
     send -->|look again| look
+    last -->|yes| done[Report success]
+    last -->|no| report
 ```
 
 ## When to use it
 
 Use `continue` when a command that signed from a vault stopped after it saved its
-bundle. On a terminal the stopped command says so and gives the line to run:
+bundle. On a terminal, without a trace option, the stopped command says so and
+gives the line to run:
 
 ```text
-To send what the chain still lacks of this saved run, with the vault that signed it (add --vault-identity if you chose one):
+To check what the chain still lacks of this saved run and send it if it can still go through, use the vault that signed it (add --vault-identity if you chose one).
+Put your own value where there are < >:
   singular registry continue <bundle hash> --signing-key-vault <vault> --koios-url 'https://preprod.koios.rest/api/v1' --network-magic 1 --state-dir '/home/carol/reg'
 ```
 
 The commands of `open-datum` say `open-datum continue`. Put your vault file in
-place of `<vault>`; the rest is filled in from the run that stopped. Use it on the
-machine that ran the command, because the bundle and its journal are in that
-state folder.
+place of `<vault>`. When the provider's address has a part that is never shown,
+such as a password or a key, the line has `<address>` there, and you put your own
+address in. A file or folder name that cannot be written as one word is left for
+you in the same way. Use the line on the machine that ran the command, because the
+bundle and its journal are in its state folder; if you gave that folder as a
+relative path, use it from the same directory.
 
-You will not see that line when `continue` cannot help:
+Without that line, take the hash from the stopped command's receipt, where it is
+`bundle.hash`. The line is not printed when:
 
 - nothing was saved, because the command stopped while it was still building;
 - the run was signed elsewhere, from an exported bundle;
@@ -60,61 +68,67 @@ to pay now: 0.930000 ADA in fees
 the first of these to expire can land until 14:05 UTC (38 minutes after the tip)
 ```
 
-It does not ask you to confirm. The last line says how long you have: each
-transaction is only valid for a limited time, fixed when the run was built. When
-a time cannot be read it says so and gives the slot.
+It does not ask you to confirm. Each transaction is only valid for a limited
+time, fixed when the run was built, and the last line says until when the first
+of them can land. The minutes are counted from the chain's tip, not from your
+clock. When a time cannot be read it says so and gives the slot.
 
-It looks at the chain again before each send, so a transaction that lands in the
-meantime is not sent. A transaction counts as done only when the chain shows it
-with successful scripts. When the last one is done, `continue` reports success. It
-makes the same report when it finds the whole run already on the chain.
+The list is what was missing when `continue` looked. It looks again before each
+send, so a transaction that has landed meanwhile is not sent; one that lands
+between that look and the hand-over is handed over once more. A transaction
+counts as done only when the chain shows it with successful scripts. `continue`
+reports success after one more look at all of them, also when it found the whole
+run already on the chain.
 
 ## When it stops
 
-Every stop says why. Running `continue` again is safe after any of them: it looks
-at the chain before it sends anything.
+Every stop says why. `continue` looks at the chain before it sends anything, so
+running it again does not pay twice for a transaction.
 
 | what it says | exit status | what to do |
 |---|---|---|
 | a transaction's time has not begun; run the same command again later | 15 | wait until the time it names, then run the same command |
-| no answer for a transaction: it may have been taken | 15 | run the same command; it looks for it first |
-| accepted, not seen on the chain yet | 15 | give it some minutes, then run the same command |
-| accepted, and its window closed: it is not known whether it landed | 15 | run the same command; it finds out |
-| accepted, and a read failed | 12 | run the same command when the provider answers |
+| no answer for a transaction: it may have been taken | 15 | run the same command; it looks first |
+| a transaction was accepted and is not confirmed | 12 or 15 | wait, then run the same command; it looks first |
 | nothing is known: a read was not answered | 12 | run the same command when the provider answers |
-| the journal could not be written | 15 | free disk space or fix the folder's permissions, then run the same command |
+| the journal could not be written | 15, or 11 beside a ledger refusal | fix the disk or the folder, then run the same command |
+| signing failed | 10 or 15 | run the same command; if it fails again, check the vault |
 | another run holds this folder | 16 | wait for the other command to end |
 | the ledger refused a transaction, with the ledger's answer | 11 | read the answer; if its cause can pass, run the same command, else the run cannot go on |
-| a transaction is gone from the chain | 15 | the chain went back; run the same command, which looks again |
+| a transaction seen done is gone from the chain | 15 | run the same command; it looks again |
 | the chain shows no script result for a transaction | 15 | run the same command later; nothing more is sent while none is shown |
 | the provider serves another network | 10 or 15 | correct the provider's address or the network number |
 | an input a transaction needs is not unspent | 15 | the run cannot go on; see below |
+| a transaction's time ends before its turn can come | 15 | the run cannot go on; see below |
 | the scripts failed on the chain | 15 | the run cannot go on; see below |
-| the time of a transaction is over, or the run can no longer be finished | 10 or 15 | the run cannot go on; see below |
+| a transaction's time is over, or the run can no longer be finished | 10 or 15 | the run cannot go on; see below |
 
-When a read fails after a send, the message says which of three things is known:
-the transaction's place on the chain could not be read, so it may still land; it
-was seen on the chain and its place could not be read again; or it is on the
-chain and its script result could not be read.
+The message about an accepted transaction says what was last read: that its place
+on the chain could not be read, that it was seen and could not be read again, that
+its script result could not be read, that it was not there while another read went
+unanswered, or that it has not been seen.
 
 It also refuses, with status 10 and nothing sent, when the hash is not the whole
-64 characters, when this wallet has no bundle of that hash on this network, when
-the saved record was changed or does not fit the run, and when you give no signing
-vault.
+64 characters, when this wallet has no bundle of that hash on this network, and
+when the saved record was changed or does not fit the run. A command line with no
+`--signing-key-vault` is refused with status 2.
 
 ### When the run cannot go on
 
-A run that cannot be finished is reported and left as it is. When the time of a
-transaction still missing is over, the report lists what is on the chain with the
-fees paid, what is not, and until when a missing one can still land.
+A run that cannot be finished is left as it is. In this order:
 
-Before you pay for a new run:
+1. wait until the chain has passed the last window of the missing transactions,
+   so that nothing of the old run can still land;
+2. then look on the chain whether the work is already done, perhaps by another
+   run;
+3. only if it is not, run the original command again. It builds anew, costs new
+   fees, and says its cost before it sends.
 
-1. look on the chain whether another run has already done the work;
-2. wait past the time the report gives, so that nothing of the old run can still
-   land;
-3. run the original command again. It builds anew and says its own cost before it
-   sends.
+Where to find a window's end: when a missing transaction's time is over,
+`continue` reports what is on the chain with the fees paid, what is missing, and
+until when a missing one can still land. Other stops do not name it. The stopped
+command's receipt lists each transaction's end as a slot, under
+`bundle.transactions[].deadline`.
 
 ## What it does not do
 
@@ -124,11 +138,10 @@ Before you pay for a new run:
 - It does not finish a run that signed with a key file. Those commands send one
   transaction at a time; see
   [when a command is interrupted](registry-commands.md#when-a-command-is-interrupted).
-- It does not finish a run that was signed elsewhere. Submit that bundle with its
-  witnesses, as in
+- It is not made for a run that was exported to be signed elsewhere, and does not
+  check for one: with a vault that holds the run's payment key it signs the same
+  saved transactions. To finish such a run as intended, see
   [submitting a signed bundle](singular-node.md#submitting-a-signed-bundle).
-- It may hand the same signed transaction to the provider a second time. It is
-  the same transaction, so it is not paid twice.
 
 ## The settings
 

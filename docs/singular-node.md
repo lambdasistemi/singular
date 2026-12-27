@@ -425,7 +425,8 @@ the chain for up to 600 seconds, and tries again when a read fails.
   the outcome in its journal.
 
 Rather than running the command again, [`continue`](continue-a-run.md) takes the
-saved bundle, looks on the chain itself and sends only what is still missing.
+saved bundle, looks on the chain itself and sends only what is still missing, if it can
+still go through.
 
 A later write that uses the same wallet's journal settles the bundle first, and
 stops with status 19 when it finds it still pending. Signing a bundle refuses a
@@ -638,8 +639,10 @@ again, what the submitter reported and what became of the journal's check.
 No moment is called safe.
 
 When the bundle of the run is saved and can still go on, the same stop also
-names `continue` of its own program with the whole hash of the bundle. It sends
-what the chain still lacks of that saved run; see [finish a run that
+names `continue` of its own program with the whole hash of the bundle, on a
+terminal and without a trace option. Otherwise the hash is in the receipt, as
+`bundle.hash`. `continue` checks what the chain still lacks of that saved run
+and sends it if it can still go through; see [finish a run that
 stopped](continue-a-run.md). That is not a new job. When the outcome of a
 transaction is not known, the words about it stay and come first.
 
