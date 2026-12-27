@@ -384,10 +384,12 @@ transaction whose scripts failed is in a block too: it makes nothing and takes
 its collateral, which can be the seed. Without `--seed` the command uses one
 output as both, so running it again with that seed is then refused. So a
 refusal of the seed does not show that the registry is there, and not that it
-is absent; what became of the transaction itself, looked up by its id, tells.
-When the creating transaction was seen in a block and the command stopped after
-that, the command says on a terminal how to look and the one `--seed` to run it
-again with. Do not take another seed because of a refusal alone.
+is absent. Where the provider says whether that transaction's scripts
+succeeded, a failure shows that this transaction made nothing; a later run with
+the same seed can still have made the registry. So look for the registry as
+well. When the creating transaction was seen in a block and the command stopped
+after that, the command says on a terminal how to look and the one `--seed` to
+run it again with. Do not take another seed because of a refusal alone.
 
 A transaction that landed and whose first output has been spent is confirmed,
 and a step that then reads that output back stops the command with status 15,
