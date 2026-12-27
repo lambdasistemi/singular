@@ -55,6 +55,7 @@ the node holds all three first outputs, asked together, and spent none
 each tip is a whole slot above zero and a full block hash
 no tip is before a block its answer must hold
 one chain: no slot has two block hashes, and no block hash two slots
+each of the three is in a later block than the one before
 EOF
   [ "$1" = drop ] || printf '%s\n' "the last tip is after the one before continue" \
     "the look before continue is before the third's block"

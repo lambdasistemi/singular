@@ -288,6 +288,11 @@ for fault in drop lose; do
     rewrite vault.chain.json '.tip.hash = $h' --arg h "$(block 98)"
   broken "a landed line whose block has no hash" "$chain" \
     journal_lines '.[3].journalChainPoint = "80" | .[]'
+  rising="each of the three is in a later block than the one before"
+  broken "the second in the first's own block" "$rising" \
+    journal_lines '.[4].journalChainPoint = $p | .[]' --arg p "80.$(block 80)"
+  broken "the second in a block before the first's" "$rising" \
+    journal_lines '.[4].journalChainPoint = $p | .[]' --arg p "79.$(block 79)"
   broken "the three run together in one string" "$node" rewrite vault.chain.json '.live = (.live | join(" "))'
   broken "one of the three missing" "$node" rewrite vault.chain.json '.live |= .[0:2]'
 
@@ -316,6 +321,7 @@ done
 # `tx`, and the forwarder's record must have gained exactly that one.
 four="$(hex64 d)"
 later_run() {
+  before=2
   run="$scratch/later"
   rm -rf "$run"
   mkdir -p "$run"
@@ -330,7 +336,7 @@ later_run() {
 }
 later_status() {
   status=0
-  bash "$judge" --later "$run/vault-later.json" "$run/vault.submissions.jsonl" 2 \
+  bash "$judge" --later "$run/vault-later.json" "$run/vault.submissions.jsonl" "$before" \
     >"$scratch/said" 2>&1 || status=$?
 }
 later_refused() {
@@ -346,6 +352,21 @@ keep_arrivals() {
   head -n "$1" "$run/vault.submissions.jsonl" >"$run/edited"
   mv "$run/edited" "$run/vault.submissions.jsonl"
 }
+# A count that is not a whole number of zero or more, over a record that the
+# count, read loosely, would cut down to the one transaction.
+counting() {
+  before="$1"
+  shift
+  [ "$#" -eq 0 ] || "$@"
+}
+only_the_new() {
+  tail -n 1 "$run/vault.submissions.jsonl" >"$run/edited"
+  mv "$run/edited" "$run/vault.submissions.jsonl"
+}
+without_the_second() {
+  sed 2d "$run/vault.submissions.jsonl" >"$run/edited"
+  mv "$run/edited" "$run/vault.submissions.jsonl"
+}
 both_empty() {
   rewrite vault-later.json '.submissions[0].tx = ""'
   jq -c 'if .tx == $four then .tx = "" else . end' --arg four "$four" \
@@ -357,6 +378,9 @@ later_run
 later_status
 [ "$status" -eq 0 ] || fail "later creation: a run that went right exited $status: $(cat "$scratch/said")"
 echo "cli-recovery-vault-judge.test: later creation: a run that went right passes"
+later_refused "a count of null" counting null only_the_new
+later_refused "a count below zero" counting -1
+later_refused "a count that is a fraction" counting 1.5 without_the_second
 later_refused "another id in the receipt" rewrite vault-later.json '.submissions[0].tx = $t' --arg t "$three"
 later_refused "a second transaction at the forwarder" add vault.submissions.jsonl "$(arrived 3 "$three" forwarded)"
 later_refused "nothing at the forwarder" keep_arrivals 2

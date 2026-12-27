@@ -22,8 +22,9 @@
 # usage: cli_recovery_vault_judge.sh --later RECEIPT SUBMISSIONS COUNT
 #
 # The second wallet's creation, signed by a key file: what the forwarder has
-# received after its first COUNT records is exactly the one transaction the
-# receipt names (as `tx`), forwarded. Exit 0 when it is.
+# received after its first COUNT records, a whole number of zero or more, is
+# exactly the one transaction the receipt names (as `tx`), forwarded. Exit 0
+# when it is.
 # The questions are jq programs, whose $names are not the shell's; the helpers
 # are called through `clause`, by name.
 # shellcheck disable=SC2016,SC2329
@@ -31,11 +32,13 @@ set -u
 
 if [ "${1:-}" = --later ] && [ "$#" -eq 4 ]; then
   jq -es --slurpfile receipt "$2" --argjson before "$4" \
-    '(.[$before:] | map({tx, fate})) as $new
-     | ($receipt | length) == 1
-       and ($receipt[0].submissions | type == "array" and length == 1)
-       and ($receipt[0].submissions[0].tx | type == "string" and test("^[0-9a-f]{64}$"))
-       and $new == [{tx: $receipt[0].submissions[0].tx, fate: "forwarded"}]' \
+    'if ($before | type == "number" and . >= 0 and . == floor) then
+       (.[$before:] | map({tx, fate})) as $new
+       | ($receipt | length) == 1
+         and ($receipt[0].submissions | type == "array" and length == 1)
+         and ($receipt[0].submissions[0].tx | type == "string" and test("^[0-9a-f]{64}$"))
+         and $new == [{tx: $receipt[0].submissions[0].tx, fate: "forwarded"}]
+     else false end' \
     "$3" >/dev/null
   exit
 fi
@@ -226,6 +229,13 @@ one_chain() {
               and (map(.[1]) | length == (unique | length)))' \
     "${answers[@]}"
 }
+# Each is sent once the one before has landed, so their blocks follow one another.
+one_after_another() {
+  asks_all vault.journal.jsonl \
+    '[.[] | select(.journalEvent == "landed")
+      | .journalChainPoint | split(".")[0] | tonumber] as $slots
+     | ($slots | length) == 3 and $slots[0] < $slots[1] and $slots[1] < $slots[2]'
+}
 # The third is sent by continue, so no block held it when the second was looked for.
 third_after_look() {
   local look
@@ -270,6 +280,7 @@ clause "the node holds all three first outputs, asked together, and spent none" 
 clause "each tip is a whole slot above zero and a full block hash" each_tip_shaped
 clause "no tip is before a block its answer must hold" no_tip_too_early
 clause "one chain: no slot has two block hashes, and no block hash two slots" one_chain
+clause "each of the three is in a later block than the one before" one_after_another
 if [ "$fault" = lose ]; then
   clause "the last tip is after the one before continue" \
     jq -en --slurpfile a "$dir/vault.lost-second.json" --slurpfile b "$dir/vault.chain.json" \

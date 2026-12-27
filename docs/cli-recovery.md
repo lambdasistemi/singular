@@ -130,7 +130,9 @@ node's answers are then judged together:
   the blocks it must hold; where the answer was lost, the last tip is after the
   one before `continue`, and that one is before the third's block;
 - the tips and the landed lines are of one chain: one block hash at a slot, one
-  slot for a hash.
+  slot for a hash;
+- the three are in blocks one after another, each later than the one before, as
+  each is sent only once the one before has landed.
 
 After those, a second wallet creates a registry from the scripts the run
 published, signing with a key file: the forwarder gains exactly the one
