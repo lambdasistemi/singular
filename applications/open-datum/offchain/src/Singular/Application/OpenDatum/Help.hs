@@ -15,6 +15,7 @@ module Singular.Application.OpenDatum.Help
 import Data.Version (Version)
 import Singular.CLI.Declared
     ( blueprint
+    , continueLeaf
     , environmentLog
     , environmentPassphrase
     , environmentState
@@ -56,6 +57,7 @@ openDatumProgram version =
         , programNodes =
             [ stateCreateLeaf
             , stateFoldLeaf
+            , continueLeaf "open-datum"
             , bookLeaf
             , reclaimLeaf
             , cleanupLeaf

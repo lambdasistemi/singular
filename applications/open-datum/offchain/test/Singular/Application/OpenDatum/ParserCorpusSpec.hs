@@ -128,6 +128,7 @@ spec = describe "the command lines in use" $ do
             `shouldBe` sort
                 [ "OpenHelp"
                 , "OpenInspect"
+                , "OpenContinue"
                 , "OpenHoldingUpdate"
                 , "OpenHoldingTerminate"
                 , "OpenRegistrationBook"
@@ -234,8 +235,8 @@ asAddressValue value line =
   where
     width flag = if '=' `elem` flag then 1 else 2
 
-{- | The paths and the file operand an accepted command holds as they were
-typed.
+{- | The paths, the file operand and the bundle hash an accepted command holds
+as they were typed.
 -}
 keptAsTyped :: [String]
 keptAsTyped =
@@ -246,8 +247,10 @@ keptAsTyped =
     , "--payload"
     , "--receipt"
     , "--signing-key"
+    , "--signing-key-vault"
     , "--state-dir"
     , "--trace-to"
+    , "operand"
     ]
 
 {- | The accepted lines, one for each arrangement of command words and flags:

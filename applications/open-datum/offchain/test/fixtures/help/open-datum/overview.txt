@@ -16,6 +16,7 @@ Available settings:
 All commands:
   open-datum create           Create a registry
   open-datum fold             Fold requests found from public approvals
+  open-datum continue         Send what is left of a saved run that stopped
   open-datum insert           Book the registration of a key
   open-datum reclaim          Take back a registration you booked
   open-datum cleanup          Clean up an expired registration

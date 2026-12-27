@@ -57,6 +57,9 @@ module Singular.CLI.Declared
     , writeShape
     , spendingShape
 
+      -- * Commands of both programs
+    , continueLeaf
+
       -- * Words shared by the commands
     , signerParagraph
     , previewParagraph
@@ -76,6 +79,8 @@ import Data.List (intercalate)
 
 import Singular.CLI.Options
     ( Flag (..)
+    , Leaf (..)
+    , Node (..)
     , Shape (..)
     , shared
     , standing
@@ -508,3 +513,40 @@ environmentPassphrase =
         [] -> "no public network"
         [one] -> one
         final : before -> intercalate ", " (reverse before) <> " or " <> final
+
+{- | @continue@, under the words of the program that mounts it: a run saved as
+a bundle, gone on with by the vault that signed for it.
+-}
+continueLeaf :: String -> Node
+continueLeaf command =
+    Runs
+        Leaf
+            { leafName = "continue"
+            , leafSummary = "Send what is left of a saved run that stopped"
+            , leafDescription =
+                [ "A run signed from a vault builds every transaction and saves them together, unsigned, before it sends the first one. When it stops part way, this command sends what the chain still lacks of that saved run, and nothing else: nothing is built anew, and the result fields and files of the first command are not made again."
+                , "Before the first signature it prints the list it will send, with the fees and the time the first of them expires. It looks at the chain again before each send, and once more before it says it succeeded. A transaction counts as done only when the chain shows it with successful scripts. When the time of one still to be sent is over, it only reports what landed and what did not."
+                , "It takes the whole hash of the bundle, as the stopped run named it, and the signing vault of that run."
+                ]
+            , leafShape =
+                Each
+                    [ Takes stateDir
+                    , nodeShape
+                    , Needs signingKeyVault
+                    , Takes vaultIdentity
+                    , Takes passphraseFd
+                    , Takes confirmTimeout
+                    , Takes receipt
+                    , tracingShape
+                    ]
+            , leafWord =
+                Just ("BUNDLE_HASH", "The whole hash of the saved bundle.")
+            , leafEnvironment =
+                [environmentLog, environmentState, environmentPassphrase]
+            , leafExamples =
+                [ command <> " continue <bundle hash> \\"
+                , "    " <> preprodExample <> " \\"
+                , "    --signing-key-vault alice.vault"
+                ]
+            , leafNotes = exitStatuses
+            }

@@ -55,11 +55,13 @@ import System.FilePath ((</>))
 import Test.Hspec hiding (after, before, pending)
 
 import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( feeTxBodyL
     , inputsTxBodyL
     , mintTxBodyL
+    , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
     ( addrTxOutL
@@ -67,7 +69,11 @@ import Cardano.Ledger.Api.Tx.Out
     , mkBasicTxOut
     , valueTxOutL
     )
-import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (TxIx))
+import Cardano.Ledger.BaseTypes
+    ( Network (Testnet)
+    , StrictMaybe (..)
+    , TxIx (TxIx)
+    )
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
 import Cardano.Ledger.Mary.Value
@@ -92,8 +98,10 @@ import Singular.Application.OpenDatum.CommandRunSpec
     , magic
     , outcomeOf
     , runAt
+    , runVaulted
     , runVia
     , runWithKey
+    , savedBundles
     , shouldCarryEvidence
     , submissionsOf
     , textAt
@@ -191,6 +199,7 @@ import Singular.State.Script
     , stateScriptFromBlueprint
     , stateScriptHash
     )
+import Singular.Testing.FakeService (respond, withFakeService)
 
 spec :: Spec
 spec = describe "the registration commands" $ do
@@ -199,6 +208,7 @@ spec = describe "the registration commands" $ do
     lifecycleRows
     holdingLifecycleRows
     publicationRecoveryRows
+    continueRows
     interruptionRows
     exclusionRows
     deadBundleRows
@@ -320,6 +330,13 @@ commandLines =
             <> ["--state-token", aToken, "--holding", aRef]
             <> keyFile
         , "OpenHoldingTerminate"
+        )
+    ,
+        ( "continue"
+        , ["continue", replicate 64 'a']
+            <> dropFlag "--blueprint" node
+            <> ["--signing-key-vault", "alice.vault"]
+        , "OpenContinue"
         )
     ]
 
@@ -494,7 +511,17 @@ releaseBlueprint = do
 withReleaseRig :: (Rig -> IO a) -> IO a
 withReleaseRig use = do
     blueprint <- releaseBlueprint
-    withRigOf blueprint pure use
+    withRigOf blueprint pure $ \rig -> do
+        result <- use rig
+        -- a saved run can be gone on with only when the window of each of
+        -- its transactions ends, so every one these commands send has one
+        sent <- readIORef (rigSubmitted rig)
+        [ txIdHex tx
+          | tx <- sent
+          , ValidityInterval _ SNothing <- [tx ^. bodyTxL . vldtTxBodyL]
+          ]
+            `shouldBe` []
+        pure result
 
 -- | The scripts of the release for the registries the rows create.
 data Scripts = Scripts
@@ -1190,6 +1217,48 @@ publicationRecoveryRows = describe "a half-published application"
           , journalTxId e == first
           ]
             `shouldBe` [first]
+
+-- ---------------------------------------------------------
+-- Going on with a saved run
+-- ---------------------------------------------------------
+
+continueRows :: Spec
+continueRows = describe "going on with a saved run" $ do
+    let line = lineOf "continue"
+    it "reads continue with the whole hash and the vault of the run" $
+        reading line `shouldBe` Right "OpenContinue"
+    it "asks for the hash, and takes no key file in place of the vault" $ do
+        fmap
+            fst
+            (aboutRefusal (reading (take 1 line <> drop 2 line)))
+            `shouldBe` Just "MissingFlag"
+        aboutRefusal (reading (line <> keyFile))
+            `shouldBe` Just ("BadValue", "--signing-key")
+    it
+        "finishes a creation that stopped with its run saved and nothing sent"
+        $ withReleaseRig
+        $ \rig ->
+            -- the provider answers nothing, so the run stops after its
+            -- bundle is saved and before anything is handed over
+            withFakeService (\_ _ -> respond 503 [] "") $ \url _ -> do
+                let vaulted =
+                        runVaulted rig (T.unpack url) "registry"
+                stopped <- vaulted "stopped" (["create"] <> parameterFlags)
+                (runExit stopped, textAt "reason" (runReceipt stopped))
+                    `shouldSatisfy` ((== ExitFailure 12) . fst)
+                readIORef (rigSubmitted rig) `shouldReturn` []
+                bundles <- savedBundles (rigDir rig </> "registry")
+                saved <- case bundles of
+                    [one] -> pure one
+                    other -> fail ("saved bundles: " <> show other)
+                done <- vaulted "continue" ["continue", saved]
+                let receipt = runReceipt done
+                (runExit done, textAt "reason" receipt)
+                    `shouldBe` (ExitSuccess, Nothing)
+                textAt "command" receipt `shouldBe` Just "continue"
+                outcomeOf receipt `shouldBe` Just "success"
+                sent <- readIORef (rigSubmitted rig)
+                length sent `shouldBe` 3
 
 {- | The environment whose node answers the submission the scenario names
 otherwise, counting from the first one of this environment: it applies the

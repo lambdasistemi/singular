@@ -9,8 +9,8 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunS
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs factRecordingEnv readIORef 2
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs foreignRegistryRows readIORef 2
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs registrationLifecycle readIORef 1
-applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs runVia readIORef 2
-applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs runVia writeIORef 1
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs runParsed readIORef 2
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs runParsed writeIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs withRigIn modifyIORef' 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/CommandRunSpec.hs withRigIn newIORef 3
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/PinGateSpec.hs refusalOver newIORef 1
@@ -38,6 +38,7 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/RegistrySta
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs answeringAfter modifyIORef' 2
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs answeringAfter newIORef 2
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs answeringAfter readIORef 2
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs continueRows readIORef 2
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs holdingLifecycleRows readIORef 4
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs interruptionRows async 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs interruptionRows cancel 1
@@ -61,6 +62,7 @@ applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestComm
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs refusingHolding modifyIORef' 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs refusingHolding newIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs refusingHolding readIORef 2
+applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestCommandSpec.hs withReleaseRig readIORef 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestWorld.hs <decl> IORef 2
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestWorld.hs addOutputs modifyIORef' 1
 applications/open-datum/offchain/test/Singular/Application/OpenDatum/RequestWorld.hs applyTransaction modifyIORef' 1

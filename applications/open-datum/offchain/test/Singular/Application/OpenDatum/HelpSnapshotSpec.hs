@@ -79,6 +79,7 @@ spec = describe "the help pages" $ do
             `shouldBe` [ []
                        , ["create"]
                        , ["fold"]
+                       , ["continue"]
                        , ["insert"]
                        , ["reclaim"]
                        , ["cleanup"]
