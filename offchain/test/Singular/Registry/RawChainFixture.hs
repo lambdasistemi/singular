@@ -18,6 +18,9 @@ module Singular.Registry.RawChainFixture
     , originTransaction
     , fundOutputs
     , recordedTransaction
+    , rollBackTransaction
+    , hideFromHistory
+    , chainNow
     ) where
 
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
@@ -50,6 +53,7 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Data.Bits (shiftR)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (forM_)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (find)
 import Data.List.NonEmpty qualified as NE
@@ -159,6 +163,40 @@ recordTransaction chain tx = do
         (known <> [record], ())
     atomicModifyIORef' (chainPlacements chain) $ \placed ->
         (Map.insert txid (height, point) placed, ())
+
+-- | The facts the chain holds now.
+chainNow :: RawChain -> IO ChainFacts
+chainNow = readIORef . chainFacts
+
+{- | Take a recorded transaction back, as a rollback does: its block and place
+are forgotten, its outputs are no longer live, and what it spent is live again.
+-}
+rollBackTransaction :: RawChain -> TxId -> IO ()
+rollBackTransaction chain txid = do
+    held <- recordedTransaction chain txid
+    hideFromHistory chain txid
+    atomicModifyIORef' (chainPlacements chain) $ \placed ->
+        (Map.delete txid placed, ())
+    forM_ held $ \record ->
+        advanceChain chain $ \facts ->
+            facts
+                { csUTxO =
+                    Map.union
+                        (Map.fromList (spentOutputs record))
+                        ( foldr
+                            (Map.delete . fst)
+                            (csUTxO facts)
+                            (createdOutputs record)
+                        )
+                }
+
+{- | Drop a transaction from the public history while its place stays: the
+chain answers that it has it and cannot show what its scripts did.
+-}
+hideFromHistory :: RawChain -> TxId -> IO ()
+hideFromHistory chain txid =
+    atomicModifyIORef' (chainHistory chain) $ \known ->
+        (filter ((/= txid) . historicalId) known, ())
 
 {- | The transaction that makes outputs out of nothing: the @k@-th of its kind
 in a chain, spending an input no output of the chain made. A transaction the

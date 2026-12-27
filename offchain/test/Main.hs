@@ -4,6 +4,7 @@ import Singular.CLI.BudgetSpec qualified (spec)
 import Singular.CLI.BundleCheckSpec qualified (spec)
 import Singular.CLI.BundleProducersSpec qualified (spec)
 import Singular.CLI.CommandRunSpec qualified (spec)
+import Singular.CLI.ContinueSpec qualified (spec)
 import Singular.CLI.CreateFundingSpec qualified (spec)
 import Singular.CLI.FailureSentenceSpec qualified (spec)
 import Singular.CLI.FinishSpec qualified (spec)
@@ -210,6 +211,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.CommandRun" [Cli])
         Singular.CLI.CommandRunSpec.spec
+    describe
+        (tagged "Singular.CLI.Continue" [Cli])
+        Singular.CLI.ContinueSpec.spec
     describe
         (tagged "Singular.CLI.CreateFunding" [Cli, Builders])
         Singular.CLI.CreateFundingSpec.spec

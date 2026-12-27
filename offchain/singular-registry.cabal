@@ -164,6 +164,7 @@ library registry-cli
     Singular.CLI.Budget
     Singular.CLI.BundleProducers
     Singular.CLI.Command
+    Singular.CLI.Continue
     Singular.CLI.Declared
     Singular.CLI.Failure
     Singular.CLI.Finish
@@ -420,6 +421,7 @@ test-suite cage-tests
   other-modules:
     Paths_singular_registry
     Singular.CLI.CommandRunSpec
+    Singular.CLI.ContinueSpec
     Singular.CLI.SyntheticReleaseSpec
     Singular.CLI.CreateFundingSpec
     Singular.CLI.OneOutputCreateSpec
