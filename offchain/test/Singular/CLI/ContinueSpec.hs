@@ -188,6 +188,7 @@ import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
     ( BundleState (..)
     , JournalEntry (..)
+    , OutcomeClass (ClientRefusal)
     , appendJournal
     , bodiesDir
     , bundleStates
@@ -2135,6 +2136,32 @@ theRest = do
                     release
                     goOn w hash >>= succeeds
                 handed w `shouldReturn` map identity [a, b, c]
+    describe "a signer that is not the vault of the run" $
+        it "is refused before any read or signature" $
+            withWorld $ \w -> do
+                (a, b, c) <- threeOpen w
+                hash <- saved w [a, b, c]
+                answer <-
+                    withAddress w 42 $ \provider ->
+                        try @CommandFailure $
+                            continueRun
+                                "registry continue"
+                                (continuing w)
+                                (Just (wRoot w))
+                                (vaultSettings provider (rigWallet (wRig w)))
+                                    { writeSigner =
+                                        SignerKeyFile (rigKey (wRig w))
+                                    }
+                                hash
+                case answer of
+                    Left (CommandFailure ClientRefusal why _) ->
+                        T.pack why
+                            `shouldSatisfy` T.isInfixOf "the signing vault"
+                    Left (CommandFailure class_ why _) ->
+                        expectationFailure (show class_ <> ": " <> why)
+                    Right receipt -> expectationFailure (show receipt)
+                readIORef (wReads w) `shouldReturn` 0
+                quiet w
     describe "the first command repeated while the bundle waits" $
         it "stops as it does today and sends nothing" $
             withWorld $ \w -> do

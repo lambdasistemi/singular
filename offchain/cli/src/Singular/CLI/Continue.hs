@@ -140,7 +140,6 @@ import Singular.CLI.Reconcile
     )
 import Singular.CLI.Session
     ( defaultConfirmSeconds
-    , loadKeyFileWallet
     , openWriteSigner
     , readsIn
     , submissionVerdict
@@ -237,8 +236,6 @@ refuse = failWith ClientRefusal
 signingWallet :: WriteSettings -> IO Wallet
 signingWallet settings = case writeSigner settings of
     SignerVaultOpened (OpenedVault wallet) -> pure wallet
-    SignerKeyFile path ->
-        loadKeyFileWallet (providerMagic (writeProvider settings)) path
     _ ->
         refuse
             "continue signs each transaction as it sends it: give the signing \

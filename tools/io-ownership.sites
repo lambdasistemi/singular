@@ -301,7 +301,7 @@ offchain/test/Singular/CLI/ContinueSpec.hs signatures readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs taken readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theCommand writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theRecorder readIORef 2
-offchain/test/Singular/CLI/ContinueSpec.hs theRest readIORef 3
+offchain/test/Singular/CLI/ContinueSpec.hs theRest readIORef 4
 offchain/test/Singular/CLI/ContinueSpec.hs theRest writeIORef 3
 offchain/test/Singular/CLI/ContinueSpec.hs theScriptResult writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theWindowEnd writeIORef 1
