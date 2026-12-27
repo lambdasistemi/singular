@@ -1234,6 +1234,18 @@ continueRows = describe "going on with a saved run" $ do
             `shouldBe` Just "MissingFlag"
         aboutRefusal (reading (line <> keyFile))
             `shouldBe` Just ("BadValue", "--signing-key")
+    it "offers only the vault when none is named" $ do
+        let without = \case
+                "--signing-key-vault" : _ : rest -> rest
+                given : rest -> given : without rest
+                [] -> []
+        case reading (without line) of
+            Left why -> do
+                let said = show why
+                said `shouldSatisfy` isInfixOf "--signing-key-vault"
+                forM_ ["--signing-key ", "--bundle", "--wallet-address"] $
+                    \other -> said `shouldSatisfy` (not . isInfixOf other)
+            other -> expectationFailure (show other)
     it
         "finishes a creation that stopped with its run saved and nothing sent"
         $ withReleaseRig

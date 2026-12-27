@@ -48,6 +48,7 @@ import Cardano.Ledger.Api.Tx.Out
 import Cardano.Ledger.BaseTypes
     ( StrictMaybe (..)
     , TxIx (..)
+    , strictMaybeToMaybe
     )
 import Cardano.Ledger.Binary (serialize)
 import Cardano.Ledger.Coin (Coin (..))
@@ -101,7 +102,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (isPrefixOf, isSuffixOf, sort)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe, isNothing)
 import Data.Sequence.Strict qualified as StrictSeq
@@ -166,6 +167,7 @@ import Singular.CLI.Command
     , ContinueArgs (..)
     , WriteSettings (..)
     , parseCommand
+    , singularVersion
     )
 import Singular.CLI.CommandRunSpec
     ( Rig (..)
@@ -183,6 +185,7 @@ import Singular.CLI.CommandRunSpec
 import Singular.CLI.Continue (continueRun)
 import Singular.CLI.Failure (CommandFailure (..), Env (..))
 import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
+import Singular.CLI.Help (singularHelp)
 import Singular.CLI.ManagedState (managedDir, walletPartition)
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
@@ -201,11 +204,14 @@ import Singular.CLI.Session (deadLine, readsIn, txIdHex)
 import Singular.CLI.State (neutralHost)
 import Singular.CLI.Steps (sendStep, stateWrite)
 import Singular.Registry.Capabilities (Capabilities (..))
+import Singular.Registry.Confirmation (ConfirmationFailure (..))
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Ledger (ConwayEra)
 import Singular.Registry.LedgerProvider
     ( HistoryFailure (..)
     , LedgerProvider (..)
+    , Network (..)
+    , OutputQuery (..)
     , ReadFailure (..)
     , Session (..)
     , SubmitResult (..)
@@ -255,6 +261,8 @@ data Answer
       TakeFailing
     | -- | taken, with no script result to be had
       TakeUnshown
+    | -- | answered for another network
+      OtherNetwork
 
 -- | A read of the provider that a row can make fail.
 data Reading = TipRead | PlaceRead | OutputRead | HistoryRead | TimeRead
@@ -285,6 +293,10 @@ data World = World
     -- ^ when the confirmation that never returns was asked
     , wOnConfirm :: IORef [(Text, IO ())]
     , wFailing :: IORef [Reading]
+    , wFailOnce :: IORef [Reading]
+    -- ^ reads that fail the next time only
+    , wDownRefs :: IORef [TxIn]
+    -- ^ outputs that cannot be read
     , wSignFails :: IORef (Maybe Int)
     -- ^ the signature, counted from one, that fails
     }
@@ -306,6 +318,8 @@ withWorld use = withRig $ \rig -> do
             <*> newIORef []
             <*> newIORef []
             <*> newIORef Nothing
+            <*> newIORef []
+            <*> newIORef []
             <*> newIORef []
             <*> newIORef []
             <*> newIORef Nothing
@@ -570,9 +584,10 @@ inWindow :: World -> ConwayTx -> IO Bool
 inWindow w tx = do
     facts <- chainNow (rigChain (wRig w))
     let next = maybe 1 (succ . fst) (csTip facts)
-    pure $ case tx ^. bodyTxL . vldtTxBodyL of
-        ValidityInterval _ (SJust end) -> next < end
-        ValidityInterval _ SNothing -> True
+        ValidityInterval start end = tx ^. bodyTxL . vldtTxBodyL
+    pure $
+        maybe True (<= next) (strictMaybeToMaybe start)
+            && maybe True (next <) (strictMaybeToMaybe end)
 
 -- | The chain takes a transaction, as a ledger does.
 lands :: World -> ConwayTx -> IO ()
@@ -673,6 +688,8 @@ handOver w signed = do
             pure (SubmitRefused "the ledger said no")
         TakeFailing -> landsFailing w tx >> pure accepted
         TakeUnshown -> landsUnshown w tx >> pure accepted
+        OtherNetwork ->
+            pure (SubmitWrongNetwork (Network 1) (Network 42))
 
 confirmed :: World -> ConwayTx -> IO ()
 confirmed w tx = do
@@ -705,13 +722,22 @@ watched w provider =
     reading what broke otherwise' = do
         modifyIORef' (wReads w) (+ 1)
         failing <- readIORef (wFailing w)
-        if what `elem` failing then pure (Left broke) else otherwise'
+        now <- atomicModifyIORef' (wFailOnce w) $ \queued ->
+            (filter (/= what) queued, what `elem` queued)
+        if now || what `elem` failing
+            then pure (Left broke)
+            else otherwise'
+    outputsOf session selector = do
+        downed <- readIORef (wDownRefs w)
+        case selector of
+            AtTxIn ref | ref `elem` downed -> pure (Left down)
+            _ -> reading OutputRead down (outputs session selector)
     broken session =
         session
             { tipObservation = reading TipRead down (tipObservation session)
             , networkTime = reading TimeRead down (networkTime session)
             , inclusion = reading PlaceRead down . inclusion session
-            , outputs = reading OutputRead down . outputs session
+            , outputs = outputsOf session
             , transactions =
                 reading HistoryRead (HistoryReadFailure down)
                     . transactions session
@@ -1088,6 +1114,13 @@ spec = describe "going on with a run saved as a bundle" $ do
     theWindowEnd
     theRest
     theCommand
+    theWholeRest
+    notBegunYet
+    keptWhatWasSeen
+    aReadThatFailsOnce
+    everyObstacle
+    anotherNetwork
+    theWords
 
 theRecorder :: Spec
 theRecorder = describe "the recorder itself, without the command"
@@ -1824,17 +1857,13 @@ aReadFails = describe "a read that fails" $ do
         $ \w -> do
             (a, b, c) <- threeOpen w
             hash <- saved w [a, b, c]
-            let journal = journalPath (folderOf w)
-                writable yes = do
-                    held <- getPermissions journal
-                    setPermissions journal (setOwnerWritable yes held)
-            writeIORef (wOnConfirm w) [(identity a, writable False)]
+            writeIORef (wOnConfirm w) [(identity a, writable w False)]
             e <- goOn w hash
             stops e 15 "journal"
             handed w `shouldReturn` [identity a]
             keeps e hash [(a, "sent"), (b, "not-sent"), (c, "not-sent")]
             landedOf w `shouldReturn` []
-            writable True
+            writable w True
             writeIORef (wOnConfirm w) []
             again <- goOn w hash
             succeeds again
@@ -1982,6 +2011,37 @@ theRecord = describe "a record that does not fit: nothing is signed or written" 
                 one : two : rest -> two : one : rest
                 other -> other
             refused w hash ("waiting lines" : byHand)
+    let waitingFor tx e =
+            journalTxId e == identity tx
+                && journalEvent e == "waiting-for-signatures"
+        bodiless e = e{journalBodyHash = Nothing}
+        -- the line of another bundle for the same transaction, put first
+        ahead w tx other own = do
+            entries <- readJournal (folderOf w)
+            let foreign' =
+                    [ other e{journalDetail = Just (T.replicate 64 "a")}
+                    | e <- entries
+                    , waitingFor tx e
+                    ]
+                mine e = if waitingFor tx e then own e else e
+            BS.writeFile (journalPath (folderOf w)) . BC.unlines $
+                map
+                    (BL.toStrict . Aeson.encode)
+                    (foreign' <> map mine entries)
+    it
+        "a broken waiting line of this run, with a good one of another ahead"
+        $ withWorld
+        $ \w -> do
+            (a, _, _, hash) <- prepared w
+            ahead w a id bodiless
+            refused w hash ("cannot be used" : byHand)
+    it "is not stopped by a broken line of another run ahead of its own" $
+        withWorld $ \w -> do
+            (a, b, c, hash) <- prepared w
+            ahead w a bodiless id
+            e <- goOn w hash
+            succeeds e
+            handed w `shouldReturn` map identity [a, b, c]
     it "a journal line cut in half" $
         withWorld $ \w -> do
             (_, _, _, hash) <- prepared w
@@ -2313,6 +2373,26 @@ theCommand = describe "the command a person types" $ do
                 continueReceipt a `shouldBe` Just "out.json"
                 writeConfirmTimeout (continueWrite a) `shouldBe` Just 7
             other -> expectationFailure (show other)
+    forM_ ["--signing-key-vault", "--koios-url", "--network-magic"] $
+        \flag ->
+            it ("offers only the vault when " <> flag <> " is missing") $ do
+                let without = \case
+                        given : value : rest
+                            | given == flag -> rest
+                            | otherwise -> given : without (value : rest)
+                        rest -> rest
+                case parseCommand (take 3 typed <> without (drop 3 typed)) of
+                    Left (UnsafeSettings why) -> do
+                        why `shouldSatisfy` isInfixOf "--signing-key-vault"
+                        forM_
+                            [ "--signing-key "
+                            , "--bundle"
+                            , "--wallet-address"
+                            ]
+                            $ \other ->
+                                why
+                                    `shouldSatisfy` (not . isInfixOf other)
+                    other -> expectationFailure (show other)
     it "asks for the hash when none is given" $
         parseCommand (take 2 typed <> drop 3 typed)
             `shouldBe` Left (MissingFlag "BUNDLE_HASH")
@@ -2350,3 +2430,341 @@ theCommand = describe "the command a person types" $ do
             textOf "command" receipt `shouldBe` "registry continue"
             KeyMap.member "submissions" receipt `shouldBe` True
             handed w `shouldReturn` map identity [a, b]
+
+-- ---------------------------------------------------------
+-- The whole rest of the list, at every look before a send
+-- ---------------------------------------------------------
+
+-- | Two payments of different outputs, saved, both open.
+twoSaved :: World -> IO (ConwayTx, ConwayTx, Text)
+twoSaved w = do
+    (a, b) <- twoApart w (Just late) (Just late)
+    hash <- saved w [a, b]
+    pure (a, b, hash)
+
+theWholeRest :: Spec
+theWholeRest = describe "the rest of the list, before each send" $ do
+    it "stops before the first when a later one's time has ended" $
+        withWorld $ \w -> do
+            (a, b) <- twoApart w (Just late) (Just soon)
+            hash <- saved w [a, b]
+            writeIORef (wOnShown w) (tipAt w soon)
+            e <- goOn w hash
+            stops e 15 "is over"
+            endedReason e `shouldSatisfy` T.isInfixOf (identity b)
+            quiet w
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            blocks e [("window-closed", b)]
+    it "stops before the first when a later one's input is spent" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef (wOnShown w) (mapM_ (spentElsewhere w) (needed b))
+            e <- goOn w hash
+            stops e 15 "is not unspent"
+            endedReason e `shouldSatisfy` T.isInfixOf (identity b)
+            quiet w
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            blocks e [("input-gone", b)]
+    forM_
+        [
+            ( "failed scripts"
+            , landsFailing
+            , "scripts failed"
+            , "scripts-failed"
+            )
+        ,
+            ( "no script result shown"
+            , landsUnshown
+            , "script result is not shown"
+            , "scripts-not-shown"
+            )
+        ]
+        $ \(name, land, phrase, kind) ->
+            it
+                ( "stops before the first when a later one is on the chain with "
+                    <> name
+                )
+                $ withWorld
+                $ \w -> do
+                    (a, b, hash) <- twoSaved w
+                    writeIORef (wOnShown w) (land w b)
+                    e <- goOn w hash
+                    stops e 15 phrase
+                    quiet w
+                    keeps e hash [(a, "not-sent"), (b, "found")]
+                    blocks e [(kind, b)]
+    it
+        "is the control: a later one that landed successfully stops nothing"
+        $ withWorld
+        $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef (wOnShown w) (lands w b)
+            e <- goOn w hash
+            succeeds e
+            handed w `shouldReturn` [identity a]
+            keeps e hash [(a, "sent"), (b, "found")]
+
+-- ---------------------------------------------------------
+-- A window that has not begun
+-- ---------------------------------------------------------
+
+-- | The same payment, not to be taken before this slot.
+starting :: Word64 -> ConwayTx -> ConwayTx
+starting slot =
+    bodyTxL . vldtTxBodyL %~ \(ValidityInterval _ end) ->
+        ValidityInterval (SJust (SlotNo slot)) end
+
+notBegunYet :: Spec
+notBegunYet = describe "one whose time has not begun" $ do
+    it
+        "is the control: the chain of these rows refuses it, as a ledger does"
+        $ withWorld
+        $ \w -> do
+            (a, _) <- twoApart w (Just late) (Just late)
+            let early = signTx (rigWallet (wRig w)) (starting soon a)
+            refusal <- handOver w early
+            refusal
+                `shouldBe` SubmitRefused "an input or the window is gone"
+            tipAt w soon
+            taken' <- handOver w early
+            taken' `shouldBe` SubmitAccepted (txIdTx (signedTx early))
+    it "stops at the first look, and goes on once its time has begun" $
+        withWorld $ \w -> do
+            (first, b) <- twoApart w (Just late) (Just late)
+            let a = starting soon first
+            hash <- saved w [a, b]
+            e <- goOn w hash
+            stops e 15 "cannot be sent yet: its time begins at"
+            stops e 15 "run the same command again later"
+            endedReason e `shouldSatisfy` T.isInfixOf (identity a)
+            quiet w
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            blocks e [("window-not-begun", a)]
+            tipAt w soon
+            again <- goOn w hash
+            succeeds again
+            handed w `shouldReturn` map identity [a, b]
+    it "stops when the chain rolls back to before a later one's time" $
+        withWorld $ \w -> do
+            (a, second) <- twoApart w (Just late) (Just late)
+            let b = starting (soon - 100) second
+            hash <- saved w [a, b]
+            tipAt w soon
+            writeIORef (wOnShown w) (tipAt w 1)
+            e <- goOn w hash
+            stops e 15 "cannot be sent yet"
+            endedReason e `shouldSatisfy` T.isInfixOf (identity b)
+            quiet w
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+            blocks e [("window-not-begun", b)]
+
+-- ---------------------------------------------------------
+-- What a look found is kept
+-- ---------------------------------------------------------
+
+writable :: World -> Bool -> IO ()
+writable w yes = do
+    let journal = journalPath (folderOf w)
+    held <- getPermissions journal
+    setPermissions journal (setOwnerWritable yes held)
+
+keptWhatWasSeen :: Spec
+keptWhatWasSeen = describe "what a look found, when the run stops after it" $ do
+    it "is said when the first signature fails" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef (wOnShown w) (lands w b)
+            writeIORef (wSignFails w) (Just 1)
+            e <- goOn w hash
+            stops e 15 "signing failed"
+            keeps e hash [(a, "not-sent"), (b, "found")]
+            landedOf w `shouldReturn` [identity b]
+    forM_ [("at the first look", True), ("before a send", False)] $
+        \(name, atFirst) ->
+            it
+                ("is said when its journal line cannot be written " <> name)
+                $ withWorld
+                $ \w -> do
+                    (a, b, hash) <- twoSaved w
+                    let meet = lands w b >> writable w False
+                    if atFirst
+                        then meet
+                        else writeIORef (wOnShown w) meet
+                    e <- goOn w hash
+                    writable w True
+                    stops e 15 "journal"
+                    quiet w
+                    keeps e hash [(a, "not-sent"), (b, "found")]
+    it "is journalled and said after a refusal, whose status stays" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef
+                (wAnswers w)
+                [(identity a, Refuse (\w' _ -> lands w' b))]
+            e <- goOn w hash
+            stops e 11 "the ledger refused"
+            keeps e hash [(a, "submission-refused"), (b, "found")]
+            landedOf w `shouldReturn` [identity b]
+
+-- ---------------------------------------------------------
+-- A read that fails once, after the send
+-- ---------------------------------------------------------
+
+aReadThatFailsOnce :: Spec
+aReadThatFailsOnce = describe "a read that fails once after the send" $ do
+    let unreadAfter w hook = do
+            (a, b, hash) <- twoSaved w
+            writeIORef (wOnConfirm w) [(identity a, hook a)]
+            e <- goOn w hash
+            handed w `shouldReturn` [identity a]
+            pure (a, b, hash, e)
+        once w reading = writeIORef (wFailOnce w) [reading]
+        firstOutput tx = TxIn (txIdTx tx) (TxIx 0)
+    it "in the confirmation is not taken for a timeout" $
+        withWorld $ \w -> do
+            (a, b, hash, e) <-
+                unreadAfter w . const . throwIO $
+                    ConfirmationReadFailure
+                        (BackendReadFailure "the provider is down")
+            stops e 12 "accepted, and the chain could not be read"
+            keeps e hash [(a, "sent-unknown"), (b, "not-sent")]
+    it "in the look after the confirmation says it was accepted" $
+        withWorld $ \w -> do
+            (a, b, hash, e) <-
+                unreadAfter w (const (once w PlaceRead))
+            stops e 12 "accepted, and the chain could not be read"
+            keeps e hash [(a, "sent"), (b, "not-sent")]
+    it "of the history is not 'no script result'" $
+        withWorld $ \w -> do
+            (a, b, hash, e) <-
+                unreadAfter w $ \a -> do
+                    spentElsewhere w (firstOutput a)
+                    once w HistoryRead
+            stops e 12 "accepted, and the chain could not be read"
+            keeps e hash [(a, "sent"), (b, "not-sent")]
+            blocks e [("unread", a)]
+    it "of the first output, the history not holding it, is not either" $
+        withWorld $ \w -> do
+            (a, b, hash, e) <-
+                unreadAfter w $ \a -> do
+                    hidden w a
+                    once w OutputRead
+            stops e 12 "accepted, and the chain could not be read"
+            keeps e hash [(a, "sent"), (b, "not-sent")]
+            blocks e [("unread", a)]
+    it
+        "is the control: the history shows what the unread output would have"
+        $ withWorld
+        $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef
+                (wOnConfirm w)
+                [(identity a, once w OutputRead)]
+            e <- goOn w hash
+            succeeds e
+            keeps e hash [(a, "sent"), (b, "sent")]
+
+-- ---------------------------------------------------------
+-- Every obstacle, and the way on
+-- ---------------------------------------------------------
+
+everyObstacle :: Spec
+everyObstacle = describe "every obstacle, and the way on" $ do
+    it "lists a gone input when another input cannot be read" $
+        withWorld $ \w -> do
+            funds <- wallet w
+            (one, two) <- case funds of
+                one : two : _ -> pure (one, two)
+                _ -> fail "two outputs"
+            let a =
+                    paying w one 400_000 (Just late)
+                        & bodyTxL . collateralInputsTxBodyL
+                            .~ Set.singleton (fst two)
+            hash <- saved w [a]
+            spentElsewhere w (fst one)
+            writeIORef (wDownRefs w) [fst two]
+            e <- goOn w hash
+            stops e 12 "nothing is known"
+            quiet w
+            blocks e [("input-gone", a), ("unread", a)]
+    it "lists a dead bundle when its dead member has landed since" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            givenUp w a "the node refused it: no"
+            lands w a
+            e <- goOn w hash
+            stops e 15 "can no longer be finished"
+            quiet w
+            keeps e hash [(a, "found"), (b, "not-sent")]
+            blocks e [("dead", a)]
+    it "says to look for another run's work before a new one is paid for" $
+        withWorld $ \w -> do
+            (a, _, hash) <- twoSaved w
+            givenUp w a "the node refused it: no"
+            _ <- goOn w hash
+            said <- screenText w
+            said
+                `shouldSatisfy` T.isInfixOf
+                    "look first whether another run has already done the work"
+
+-- ---------------------------------------------------------
+-- A provider of another network
+-- ---------------------------------------------------------
+
+anotherNetwork :: Spec
+anotherNetwork = describe "a hand-over answered for another network" $ do
+    it "is the control: nothing of the run is out, so refused" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef (wAnswers w) [(identity a, OtherNetwork)]
+            e <- goOn w hash
+            stops e 10 "another network"
+            keeps e hash [(a, "not-sent"), (b, "not-sent")]
+    it "is partial once one was handed over" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            writeIORef (wAnswers w) [(identity b, OtherNetwork)]
+            e <- goOn w hash
+            stops e 15 "another network"
+            keeps e hash [(a, "sent"), (b, "not-sent")]
+    it "is partial once one is on the chain" $
+        withWorld $ \w -> do
+            (a, b, hash) <- twoSaved w
+            handedBefore w b True
+            writeIORef (wAnswers w) [(identity a, OtherNetwork)]
+            e <- goOn w hash
+            stops e 15 "another network"
+            keeps e hash [(a, "not-sent"), (b, "found")]
+
+-- ---------------------------------------------------------
+-- What the command says of itself
+-- ---------------------------------------------------------
+
+theWords :: Spec
+theWords = describe "what the command says of itself" $ do
+    let page =
+            unwords . words $
+                singularHelp
+                    singularVersion
+                    []
+                    ["registry", "continue"]
+        says phrase = page `shouldSatisfy` isInfixOf phrase
+        silent phrase = page `shouldSatisfy` (not . isInfixOf phrase)
+    it "says when the list is printed" $ do
+        says "on a terminal and without a trace option"
+        says "when it can be read, the time the first of them expires"
+    it "asks for a vault with the key of the run" $
+        says "a vault with the payment key of that run, on the same network"
+    it "says what the time limit does" $ do
+        silent "never resubmits"
+        says "looks for it first and may hand over the same transaction again"
+    it "names the exits it has and no other" $ do
+        mapM_ says ["10 ", "11 ", "12 ", "15 ", "16 "]
+        mapM_
+            silent
+            [ "13 timeout"
+            , "14 stale"
+            , "17 proof"
+            , "18 proof"
+            , "19 waiting"
+            ]
