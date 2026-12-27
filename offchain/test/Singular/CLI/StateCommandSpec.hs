@@ -145,13 +145,19 @@ import Data.Sequence.Strict qualified as StrictSeq
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-    ( isInfixOf
+    ( breakOn
+    , drop
+    , isInfixOf
     , isPrefixOf
     , isSuffixOf
+    , length
+    , null
     , pack
+    , stripPrefix
     , unpack
     )
 import Data.Text.Encoding qualified as TE (decodeUtf8, encodeUtf8)
+import Data.Text.IO qualified as TIO
 import Data.Version (makeVersion)
 import Lens.Micro ((%~), (&), (.~), (^.))
 import Lockness.Submit qualified as L
@@ -220,6 +226,7 @@ import Singular.Provider.Lockness (locknessLedgerProvider)
 import Singular.Registry.Blueprint (loadBlueprint)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Deployment (parseOutRef, renderOutRef)
+import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Evidence
     ( Evidenced (..)
     , NoWitness
@@ -328,7 +335,8 @@ import System.Posix.IO
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Timeout (timeout)
 import Test.Hspec
-    ( Spec
+    ( Expectation
+    , Spec
     , anyErrorCall
     , describe
     , expectationFailure
@@ -352,6 +360,7 @@ spec = describe "singular registry create" $ do
     stagedRefusalRows
     vaultNoticeRows
     costRows
+    unsettledRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -3525,3 +3534,275 @@ startupSession :: Startup -> IO Aeson.Value
 startupSession startup = case valueAt "sessionEvidence" (startupReceipt startup) of
     Just (Aeson.Array sessions) | [one] <- toList sessions -> pure one
     other -> fail ("not one session of evidence: " <> take 200 (show other))
+
+-- ---------------------------------------------------------
+-- A key-file creation whose outcome is not known
+-- ---------------------------------------------------------
+
+-- | The environment with the words said to a person kept.
+listening :: Env -> IO (Env, IO [Text])
+listening env = do
+    screen <- newIORef []
+    pure
+        ( env
+            { envSigningNotice = \make ->
+                make >>= \said -> modifyIORef' screen (<> said)
+            }
+        , readIORef screen
+        )
+
+-- | The environment whose second confirmation is this instead.
+confirmingSecondBy :: Rig -> (ConwayTx -> IO ()) -> IO Env
+confirmingSecondBy rig ending = do
+    count <- newIORef (0 :: Int)
+    let caps = capabilities rig
+        watching =
+            caps
+                { capConfirm = \signed -> do
+                    modifyIORef' count (+ 1)
+                    here <- readIORef count
+                    if here == 2
+                        then ending signed
+                        else capConfirm caps signed
+                }
+    pure (envOf rig){envWrites = \_ k -> k watching}
+
+-- | A wait that gave up in this stage, having seen this of the window.
+gaveUp :: WaitStage -> Maybe Integer -> ConwayTx -> IO a
+gaveUp stage closedAt signed =
+    throwIO
+        WaitFailure
+            { waitStage = stage
+            , waitTxId = txIdTx signed
+            , waitElapsed = 1
+            , waitBound = 1
+            , waitClosedAt = closedAt
+            }
+
+-- | Whether the lines say the creation may still happen.
+saysItMayCreate :: [Text] -> Bool
+saysItMayCreate = any (T.isPrefixOf "it may still create the registry ")
+
+{- | The lines for this registry, in order, with whatever time they give
+said alike both times.
+-}
+mayStillCreate :: Text -> Text -> [Text] -> Expectation
+mayStillCreate program token said =
+    case break (T.isPrefixOf "it may still create the registry ") said of
+        (_, opening : rest) -> do
+            let start =
+                    "it may still create the registry " <> token <> ", until "
+                time = T.drop (T.length start) opening
+            opening `shouldSatisfy` T.isPrefixOf start
+            time `shouldSatisfy` (not . T.null)
+            time `shouldSatisfy` (not . T.isInfixOf "cannot be read")
+            rest
+                `shouldBe` [ "running this command again now can create a \
+                             \second registry"
+                           , "look first: "
+                                <> program
+                                <> " inspect --state-token "
+                                <> token
+                                <> " --koios-url 'http://fixture.invalid' \
+                                   \--network-magic 42"
+                           , "found: the registry is there, do not run it again"
+                           , "not found after "
+                                <> time
+                                <> ", once the chain has passed it: it was not \
+                                   \created, run it again"
+                           ]
+        _ -> expectationFailure ("no such lines: " <> show said)
+
+-- | The words of a printed line, as a shell takes them.
+typedWords :: String -> [String]
+typedWords = go . dropWhile (== ' ')
+  where
+    go "" = []
+    go ('\'' : rest) =
+        let (word, after) = break (== '\'') rest
+        in  word : typedWords (drop 1 after)
+    go text =
+        let (word, after) = break (== ' ') text
+        in  word : typedWords after
+
+{- | Create a registry from the first spare seed in this environment, and
+give the run, its token and what was said to a person.
+-}
+createdListening
+    :: Rig -> Env -> [String] -> IO (Run, Text, [Text])
+createdListening rig given extra = do
+    script <- stateScriptOf rig
+    first : _ <- spareSeeds rig
+    (env, screen) <- listening given
+    r <-
+        runState
+            rig
+            env
+            "alice"
+            "unsettled"
+            (["--seed", T.unpack (renderOutRef first)] <> extra)
+    (r,spellToken (tokenOfSeed script first),) <$> screen
+
+unsettledRows :: Spec
+unsettledRows = describe "a key-file creation not known to have happened" $ do
+    let stops r status = runExit r `shouldBe` ExitFailure status
+    it "says so when the node gave no answer for it" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringWith
+                    rig
+                    (\n -> if n == 2 then Just True else Nothing)
+            (r, token, said) <- createdListening rig env []
+            stops r 15
+            mayStillCreate "singular registry" token said
+    it "says so when the provider does not know what became of it" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (r, token, said) <- createdListening rig env []
+            stops r 15
+            mayStillCreate "singular registry" token said
+    it "says so when it was accepted and not seen in time" $
+        withStateRig $ \rig -> do
+            env <-
+                confirmingSecondBy rig (const (threadDelay 30_000_000))
+            (r, token, said) <-
+                createdListening rig env ["--confirm-timeout", "1"]
+            stops r 13
+            mayStillCreate "singular registry" token said
+    it "says so when the wait for it failed" $
+        withStateRig $ \rig -> do
+            env <-
+                confirmingSecondBy
+                    rig
+                    (const (throwIO (userError "the read broke")))
+            (r, token, said) <- createdListening rig env []
+            stops r 15
+            mayStillCreate "singular registry" token said
+    it "says so when the wait could not tell whether a block took it" $
+        withStateRig $ \rig -> do
+            env <-
+                confirmingSecondBy
+                    rig
+                    (gaveUp UndecidedConfirmationWait Nothing)
+            (r, token, said) <- createdListening rig env []
+            stops r 13
+            mayStillCreate "singular registry" token said
+    it "says nothing of the kind once its window closed without it" $
+        withStateRig $ \rig -> do
+            env <-
+                confirmingSecondBy
+                    rig
+                    (gaveUp SessionConfirmationWait (Just 1))
+            (r, _, said) <- createdListening rig env []
+            stops r 13
+            said `shouldSatisfy` (not . saysItMayCreate)
+    it "says nothing of the kind when the ledger refused it" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondBy rig (refusedByTheService markedRefusal)
+            (r, _, said) <- createdListening rig env []
+            stops r 11
+            said `shouldSatisfy` (not . saysItMayCreate)
+    it "says nothing of the kind when an earlier step stopped" $
+        withStateRig $ \rig -> do
+            (env, sent) <-
+                answeringWith
+                    rig
+                    (\n -> if n == 1 then Just True else Nothing)
+            (r, _, said) <- createdListening rig env []
+            stops r 15
+            length <$> sent `shouldReturn` 1
+            said `shouldSatisfy` (not . saysItMayCreate)
+    it "names the hosting program in the command" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (_, token, said) <-
+                createdListening rig env{envProgram = "open-datum"} []
+            mayStillCreate "open-datum" token said
+    it "prints a command that, typed as it stands, finds the registry" $
+        withStateRig $ \rig -> do
+            (env, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (_, token, said) <- createdListening rig env []
+            typed <- case mapMaybe (T.stripPrefix "look first: ") said of
+                [line] -> pure (typedWords (T.unpack line))
+                other -> fail ("command lines: " <> show other)
+            take 1 typed `shouldBe` ["singular"]
+            command <-
+                either (fail . show) pure (parseCommand (drop 1 typed))
+            (code, out, _) <-
+                captured
+                    ( runHosted
+                        standInHost
+                        "singular"
+                        (envOf rig)
+                        command
+                    )
+            code `shouldBe` ExitSuccess
+            TE.decodeUtf8 out `shouldSatisfy` T.isInfixOf token
+    it "shows no part of a provider address that is never shown" $
+        withStateRig $ \rig -> do
+            first : _ <- spareSeeds rig
+            (answering, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            (env, screen) <- listening answering
+            let secret given
+                    | given == "http://fixture.invalid" =
+                        "http://carol:SECRET@fixture.invalid/v1?key=SECRET"
+                    | otherwise = given
+            command <-
+                either (fail . show) pure $
+                    parseCommand
+                        ( map secret $
+                            commandLine
+                                rig
+                                "alice"
+                                ( ["registry", "create"]
+                                    <> policyArgs
+                                    <> [ "--seed"
+                                       , T.unpack (renderOutRef first)
+                                       ]
+                                )
+                        )
+            _ <- captured (runHosted standInHost "singular" env command)
+            said <- screen
+            said `shouldSatisfy` saysItMayCreate
+            said `shouldSatisfy` (not . any (T.isInfixOf "SECRET"))
+            said
+                `shouldSatisfy` elem
+                    "Put your own value where there are < >:"
+            said
+                `shouldSatisfy` any
+                    (T.isInfixOf " --koios-url <address> ")
+    it "says it after the command's own reason" $
+        withStateRig $ \rig -> do
+            first : _ <- spareSeeds rig
+            (answering, _) <-
+                answeringSecondAs rig (Cage.SubmitUncertain "no word")
+            let env =
+                    answering
+                        { envSigningNotice = \make ->
+                            make >>= mapM_ TIO.putStrLn >> hFlush stdout
+                        }
+            command <-
+                either (fail . show) pure $
+                    parseCommand
+                        ( commandLine
+                            rig
+                            "alice"
+                            ( ["registry", "create"]
+                                <> policyArgs
+                                <> ["--seed", T.unpack (renderOutRef first)]
+                            )
+                        )
+            (_, printed) <-
+                atTerminal
+                    (runHosted standInHost "singular" env command)
+            let (before, after) =
+                    T.breakOn
+                        "it may still create the registry "
+                        (TE.decodeUtf8 printed)
+            before `shouldSatisfy` T.isInfixOf "reason: "
+            after `shouldSatisfy` (not . T.null)
