@@ -11,7 +11,9 @@
 # journal at the end (vault.journal.jsonl); the node's answer about the three
 # first outputs, asked together (vault.chain.json and .exit) and, for `lose`,
 # its answer about the second before `continue` was run
-# (vault.lost-second.json and .exit). The first receipt names the saved bundle.
+# (vault.lost-second.json and .exit); the saved bundle file the runner found
+# after the creation (vault.bundle-found, one path) and what it then gave
+# `continue` (vault.continue-given). The first receipt names the saved bundle.
 #
 # One line per clause on standard output, `holds` or `fails`, a tab, the
 # clause. Exit 0 when all hold, 1 when one fails, 2 for a wrong command line.
@@ -87,7 +89,18 @@ clause "the first run names three different transactions" \
 clause "its bundle lists the same three in the same order" \
   asks vault-create.json --argjson ids "$ids" '[.bundle.transactions[].identity] == $ids'
 clause "and names one saved bundle" jq -en --arg b "$bundle" '$b | test("^[0-9a-f]{64}$")'
-clause "whose file is there" test -f "$saved"
+# The program names a bundle by the BLAKE2b-256 of its file's bytes; reading a
+# bundle with the program itself asks a node, so the bytes are compared here.
+found_file() {
+  [ "$(wc -l <"$dir/vault.bundle-found")" = 1 ] \
+    && [ "$(cat "$dir/vault.bundle-found")" = "$saved" ] \
+    && [ -s "$saved" ]
+}
+file_hash() { [ "$(b2sum -l 256 "$saved" | cut -d' ' -f1)" = "$bundle" ]; }
+clause "its saved file is the one the runner found, and is not empty" found_file
+clause "that file's BLAKE2b-256 is the bundle's hash" file_hash
+clause "continue was given that bundle" \
+  test "$(cat "$dir/vault.continue-given" 2>/dev/null)" = "$bundle"
 clause "its reason: the second's outcome is not known and nothing is sent again" \
   asks vault-create.json --argjson ids "$ids" \
   '.reason | startswith("the outcome of " + $ids[1] + " is not known")
@@ -104,6 +117,17 @@ clause "the journal says landed for exactly the three, once each and in order" \
   '[.[] | select(.journalEvent == "landed") | .journalTxId] == $ids and ($ids | length) == 3'
 clause "no line of the journal calls the bundle dead" \
   asks_all vault.journal.jsonl 'length > 0 and all(.[]; .journalEvent != "dead")'
+clause "and none rejects any of the three" \
+  asks_all vault.journal.jsonl --argjson ids "$ids" \
+  'length > 0 and all(.[];
+     .journalEvent != "rejected" or ([.journalTxId] | inside($ids) | not))'
+clause "each of the three is waiting in the journal before it has landed" \
+  asks_all vault.journal.jsonl --argjson ids "$ids" \
+  'def at($e; $id): [to_entries[] | select(.value.journalEvent == $e and .value.journalTxId == $id) | .key];
+   . as $lines | ($ids | length) == 3 and all($ids[];
+     . as $id | ($lines | at("waiting-for-signatures"; $id)) as $w
+     | ($lines | at("landed"; $id)) as $l
+     | ($w | length) > 0 and ($l | length) > 0 and ($w | max) < ($l | min))'
 
 clause "every submission the forwarder received has a digest and a transaction id" \
   asks_all vault.received.jsonl \
@@ -145,9 +169,29 @@ clause "during continue run again: nothing" \
 # The node's answer at a tip, about exactly these references, all unspent.
 holds_exactly() {
   asks "$1" --argjson want "$2" \
-    '(.live | type) == "array" and (.live | sort) == ($want | sort) and .spent == []
-     and (.tip.slot | type) == "number"
-     and (.tip.hash | type == "string" and test("^[0-9a-f]+$"))'
+    '(.live | type) == "array" and (.live | sort) == ($want | sort) and .spent == []'
+}
+# A tip is a whole slot above zero and a whole block hash.
+tip_shaped() {
+  asks "$1" '(.tip.slot | type == "number" and . > 0 and . == floor)
+    and (.tip.hash | type == "string" and test("^[0-9a-f]{64}$"))'
+}
+each_tip_shaped() {
+  tip_shaped vault.chain.json && { [ "$fault" = drop ] || tip_shaped vault.lost-second.json; }
+}
+# The slot of the block a landed line names, for these transactions, is not
+# after the tip of this answer.
+tip_reaches() {
+  local tip
+  tip="$(jq -e '.tip.slot' "$dir/$1")" || return 1
+  asks_all vault.journal.jsonl --argjson want "$2" --argjson tip "$tip" \
+    '[.[] | select(.journalEvent == "landed" and ([.journalTxId] | inside($want)))
+       | .journalChainPoint | split(".")[0] | tonumber] as $slots
+     | ($slots | length) == ($want | length) and all($slots[]; . <= $tip)'
+}
+no_tip_too_early() {
+  tip_reaches vault.chain.json "$ids" \
+    && { [ "$fault" = drop ] || tip_reaches vault.lost-second.json "$(jq -cn --argjson ids "$ids" '[$ids[1]]')"; }
 }
 outputs="$(jq -cn --argjson ids "$ids" '[$ids[] + "#0"]' 2>/dev/null || echo '[]')"
 second="$(jq -cn --argjson ids "$ids" '[$ids[1] + "#0"]' 2>/dev/null || echo '[]')"
@@ -181,5 +225,12 @@ clause "and succeeds, naming all three as found, the same and in order" \
 
 clause "the node holds all three first outputs, asked together, and spent none" \
   holds_exactly vault.chain.json "$outputs"
+clause "each tip is a whole slot above zero and a full block hash" each_tip_shaped
+clause "no tip is before a block its answer must hold" no_tip_too_early
+if [ "$fault" = lose ]; then
+  clause "the last tip is after the one before continue" \
+    jq -en --slurpfile a "$dir/vault.lost-second.json" --slurpfile b "$dir/vault.chain.json" \
+    '$b[0].tip.slot > $a[0].tip.slot'
+fi
 
 exit "$failed"

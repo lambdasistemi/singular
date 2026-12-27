@@ -795,6 +795,7 @@ elif [ -n "$vault_part" ] && part "$vault_part"; then
   [ "$(wc -l <<<"$vd_bundle")" = 1 ] && [ -f "$vd_bundle" ] || setup_fail "the creation saved no single bundle"
   vd_hash="$(basename "$vd_bundle" .bundle)"
   vd_hash="${vd_hash#bundle-}"
+  printf '%s\n' "$vd_bundle" >"$receipts/vault.bundle-found"
   vd_journal="$(find "$vd_state" -path '*/wallets/*/journal.jsonl' -type f)"
   vd_outputs=()
   mapfile -t vd_outputs < <(field vault-create '.submissions[]?.identity | . + "#0"')
@@ -810,6 +811,7 @@ elif [ -n "$vault_part" ] && part "$vault_part"; then
     done
   fi
 
+  printf '%s\n' "$vd_hash" >"$receipts/vault.continue-given"
   run vault-continue continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
   cp "$vd_log" "$receipts/vault.received-after-continue.jsonl"
   run vault-again continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"

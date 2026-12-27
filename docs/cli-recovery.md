@@ -114,6 +114,10 @@ node's answers are then judged together:
 
 - the first receipt, its bundle, the journal's waiting and landed lines,
   `continue` and its repeat name the same three transactions in the same order;
+- the saved bundle file the receipt names is the one the runner found, is not
+  empty, and has the bundle's hash, which is what `continue` was given;
+- each transaction is waiting in the journal before it has landed, and no line
+  rejects one of them;
 - the first run stops because the second's outcome is not known, `continue`
   and its repeat exit 0, and no journal line calls the bundle dead;
 - each command's arrivals at the forwarder are exactly those expected: the
@@ -121,7 +125,10 @@ node's answers are then judged together:
   answer was lost does not arrive again; the repeat sends nothing;
 - the node, asked for the three first outputs together, holds all three and
   has spent none; where the answer was lost, it showed the second before
-  `continue` was run.
+  `continue` was run;
+- each of the node's answers names its tip, a slot and a block hash, not before
+  the blocks it must hold; where the answer was lost, the last tip is after the
+  one before `continue`.
 
 Which checks there must be is written apart from the judge: a check taken out
 or a judge that stops half way fails the run. Before each partition, the judge

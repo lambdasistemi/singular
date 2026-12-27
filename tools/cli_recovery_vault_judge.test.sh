@@ -26,7 +26,9 @@ hex64() { printf "$1%.0s" {1..64}; }
 one="$(hex64 a)"
 two="$(hex64 b)"
 three="$(hex64 c)"
-bundle="$(hex64 d)"
+# made up, and named as the program names a bundle: by the hash of its bytes
+bundle_bytes="a made-up saved bundle"
+bundle="$(printf '%s' "$bundle_bytes" | b2sum -l 256 | cut -d' ' -f1)"
 
 # receipt NAME EXIT OUTCOME HOW HOW HOW
 receipt() {
@@ -40,11 +42,16 @@ receipt() {
         {identity: $three, how: $h3}]}' >"$run/$name.json"
 }
 
-journal_line() { jq -nc --arg e "$1" --arg t "$2" --arg d "${3:-}" '{journalEvent: $e, journalTxId: $t, journalDetail: $d}'; }
+journal_line() {
+  jq -nc --arg e "$1" --arg t "$2" --arg d "${3:-}" --arg p "90.$(hex64 e)" \
+    '{journalEvent: $e, journalTxId: $t, journalDetail: $d, journalChainPoint: $p}'
+}
 arrived() { jq -nc --arg s "$(hex64 "$1")" --arg t "$2" --arg f "$3" '{sha256: $s, tx: $t, fate: $f}'; }
+# asked NAME SLOT OUTPUT...: an answer at a made-up tip
 asked() {
   printf '0\n' >"$run/$1.exit"
-  jq -n '{tip: {slot: 100, hash: "ab12"}, live: $ARGS.positional, spent: []}' --args "${@:2}" >"$run/$1.json"
+  jq -n --argjson slot "$2" --arg hash "$(hex64 f)" \
+    '{tip: {slot: $slot, hash: $hash}, live: $ARGS.positional, spent: []}' --args "${@:3}" >"$run/$1.json"
 }
 
 # The files of a run that went right, broken at the second submission as FAULT says.
@@ -53,7 +60,9 @@ right_run() {
   run="$scratch/run"
   rm -rf "$run"
   mkdir -p "$run"
-  : >"$run/saved.bundle"
+  printf '%s' "$bundle_bytes" >"$run/saved.bundle"
+  printf '%s\n' "$run/saved.bundle" >"$run/vault.bundle-found"
+  printf '%s\n' "$bundle" >"$run/vault.continue-given"
   receipt vault-create 15 partial sent sent-unknown not-sent
   rewrite vault-create.json '. + {bundle: {hash: $b, saved: $saved,
       transactions: [.submissions[] | {identity}]},
@@ -78,7 +87,7 @@ right_run() {
     } >"$run/vault.received-after-create.jsonl"
     cp "$run/vault.received-after-create.jsonl" "$run/vault.received-after-continue.jsonl"
     arrived 3 "$three" forwarded >>"$run/vault.received-after-continue.jsonl"
-    asked vault.lost-second "$two#0"
+    asked vault.lost-second 95 "$two#0"
   fi
   cp "$run/vault.received-after-continue.jsonl" "$run/vault.received.jsonl"
   receipt vault-again 0 success found found found
@@ -89,7 +98,7 @@ right_run() {
     for id in "$one" "$two" "$three"; do journal_line waiting-for-signatures "$id" "$bundle"; done
     for id in "$one" "$two" "$three"; do journal_line landed "$id"; done
   } >"$run/vault.journal.jsonl"
-  asked vault.chain "$one#0" "$two#0" "$three#0"
+  asked vault.chain 100 "$one#0" "$two#0" "$three#0"
 }
 
 # rewrite FILE PROGRAM [JQ-ARGUMENT...]
@@ -163,7 +172,13 @@ for fault in drop lose; do
   broken "a bundle that lists them in another order" "its bundle lists the same three in the same order" \
     rewrite vault-create.json '.bundle.transactions |= reverse'
   broken "no bundle hash" "and names one saved bundle" rewrite vault-create.json '.bundle.hash = ""'
-  broken "no saved bundle file" "whose file is there" rm "$scratch/run/saved.bundle"
+  found="its saved file is the one the runner found, and is not empty"
+  broken "no saved bundle file" "$found" rm "$scratch/run/saved.bundle"
+  broken "an empty saved bundle" "$found" put saved.bundle ''
+  broken "another file found by the runner" "$found" put vault.bundle-found '/elsewhere.bundle\n'
+  broken "two files found by the runner" "$found" add vault.bundle-found '/elsewhere.bundle'
+  broken "other bytes in the saved file" "that file's BLAKE2b-256 is the bundle's hash" put saved.bundle 'other'
+  broken "continue given another bundle" "continue was given that bundle" put vault.continue-given 'other\n'
   broken "another stop reason" "its reason: the second's outcome is not known and nothing is sent again" \
     rewrite vault-create.json '.reason = "the ledger refused it"'
   broken "another account of what was sent" "it reports them sent, sent-unknown and not-sent, in that order" \
@@ -176,6 +191,11 @@ for fault in drop lose; do
   broken "a foreign landed line" "$landed" journal_lines '. + [.[5] | .journalTxId = "ff"] | .[]'
   broken "a dead line" "no line of the journal calls the bundle dead" \
     add vault.journal.jsonl '{"journalEvent":"dead"}'
+  broken "a rejected line for one of the three" "and none rejects any of the three" \
+    add vault.journal.jsonl "$(journal_line rejected "$two")"
+  broken "a landed line before its waiting line" \
+    "each of the three is waiting in the journal before it has landed" \
+    journal_lines '[.[3], .[0], .[1], .[2], .[4], .[5]] | .[]'
   broken "absent digests" "every submission the forwarder received has a digest and a transaction id" \
     rewrite_arrivals 'del(.sha256)'
   broken "one digest for all" "three different transactions arrived under three different digests" \
@@ -213,7 +233,19 @@ for fault in drop lose; do
     rewrite vault-again.json '.submissions = []'
   node="the node holds all three first outputs, asked together, and spent none"
   broken "one of the three also spent" "$node" rewrite vault.chain.json '.spent = [$o]' --arg o "$two#0"
-  broken "an answer with no tip" "$node" rewrite vault.chain.json 'del(.tip)'
+  shaped="each tip is a whole slot above zero and a full block hash"
+  broken "an answer with no tip" "$shaped" rewrite vault.chain.json 'del(.tip)'
+  broken "a tip at slot zero" "$shaped" rewrite vault.chain.json '.tip.slot = 0'
+  broken "a tip at a fraction of a slot" "$shaped" rewrite vault.chain.json '.tip.slot = 100.5'
+  broken "a short block hash" "$shaped" rewrite vault.chain.json '.tip.hash = "ab12"'
+  early="no tip is before a block its answer must hold"
+  broken "a last tip before a landed block" "$early" rewrite vault.chain.json '.tip.slot = 89'
+  if [ "$fault" = lose ]; then
+    broken "a look before continue with a tip before the block it shows" "$early" \
+      rewrite vault.lost-second.json '.tip.slot = 89'
+    broken "a last tip no later than the one before continue" \
+      "the last tip is after the one before continue" rewrite vault.chain.json '.tip.slot = 95'
+  fi
   broken "the three run together in one string" "$node" rewrite vault.chain.json '.live = (.live | join(" "))'
   broken "one of the three missing" "$node" rewrite vault.chain.json '.live |= .[0:2]'
 
