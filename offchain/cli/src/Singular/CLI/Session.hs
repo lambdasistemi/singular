@@ -367,6 +367,7 @@ serviceEnv tracer =
     Env
         { envTracer = tracer
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "singular registry"
         , envSource = serviceSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)

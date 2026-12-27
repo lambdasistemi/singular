@@ -74,6 +74,7 @@ spec = do
                         Env
                             { envTracer = nullTracer
                             , envSigningNotice = \_ -> pure ()
+                            , envProgram = "open-datum"
                             , envSource = "fixture"
                             , envReaderReads = \_ _ -> ioError (userError "provider disconnected")
                             , envReads = \_ _ -> fail "inspect opened builder startup"

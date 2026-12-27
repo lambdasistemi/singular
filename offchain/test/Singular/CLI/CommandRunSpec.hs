@@ -371,6 +371,7 @@ envOf rig =
     Env
         { envTracer = rigTracer rig
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "singular registry"
         , envSource = "fixture"
         , envReads = \_ k -> k (capabilities rig)
         , envReaderReads = \_ k -> k (capabilities rig)

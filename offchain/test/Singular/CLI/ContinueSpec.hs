@@ -86,6 +86,7 @@ import Control.Exception
     , try
     )
 import Control.Monad (forM, forM_, unless, void, when)
+import Control.Tracer (nullTracer)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -115,13 +116,14 @@ import Data.Time.Format (defaultTimeLocale, formatTime)
 import Data.Word (Word32, Word64)
 import GHC.Clock (getMonotonicTime)
 import Lens.Micro ((%~), (&), (.~), (^.))
-import Network.HTTP.Types (status500)
-import Network.Wai (rawPathInfo, responseLBS)
+import Network.HTTP.Types (status200, status400, status500)
+import Network.Wai (rawPathInfo, responseLBS, strictRequestBody)
 import Network.Wai.Handler.Warp (testWithApplication)
 import System.Directory
     ( copyFile
     , createDirectoryIfMissing
     , doesDirectoryExist
+    , doesFileExist
     , getPermissions
     , listDirectory
     , removeFile
@@ -200,7 +202,7 @@ import Singular.CLI.Receipt
     , readJournal
     )
 import Singular.CLI.Reconcile (reconcileBundles)
-import Singular.CLI.Session (deadLine, readsIn, txIdHex)
+import Singular.CLI.Session (deadLine, readsIn, serviceEnv, txIdHex)
 import Singular.CLI.State (neutralHost)
 import Singular.CLI.Steps (sendStep, stateWrite)
 import Singular.Registry.Capabilities (Capabilities (..))
@@ -216,7 +218,10 @@ import Singular.Registry.LedgerProvider
     , Session (..)
     , SubmitResult (..)
     )
-import Singular.Registry.ProviderAddress (providerAddress)
+import Singular.Registry.ProviderAddress
+    ( providerAddress
+    , shownAddress
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.RawChainFixture
     ( ChainFacts (..)
@@ -233,6 +238,7 @@ import Singular.Registry.Signing (SignedTx, signTx, signedTx)
 import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Wallet
     ( Wallet (..)
+    , bech32Address
     , parseSignKey
     , walletFromSignKey
     )
@@ -475,6 +481,7 @@ plain w =
     Env
         { envTracer = rigTracer rig
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "singular registry"
         , envSource = "fixture"
         , envReads = \_ k -> k (capabilities rig)
         , envReaderReads = \_ k -> k (capabilities rig)
@@ -493,14 +500,25 @@ vaultRun
     -> Maybe FilePath
     -> [ConwayTx]
     -> IO (Either SomeException Aeson.Value)
-vaultRun w env provider root txs =
+vaultRun w =
+    vaultRunAs (rigWallet (wRig w)) w
+
+vaultRunAs
+    :: Wallet
+    -> World
+    -> Env
+    -> ProviderSettings
+    -> Maybe FilePath
+    -> [ConwayTx]
+    -> IO (Either SomeException Aeson.Value)
+vaultRunAs signer _ env provider root txs =
     try
         $ stateWrite
             env
             root
             (fixedPolicy, AssetName mempty)
             "probe"
-            (vaultSettings provider (rigWallet (wRig w)))
+            (vaultSettings provider signer)
         $ \wc _ -> do
             let absent = HoldsToken fixedPolicy (AssetName "absent")
             forM_ txs $ \tx ->
@@ -1114,6 +1132,7 @@ spec = describe "going on with a run saved as a bundle" $ do
     theWindowEnd
     theRest
     theCommand
+    theFirstStop
     theWholeRest
     notBegunYet
     keptWhatWasSeen
@@ -2778,3 +2797,279 @@ theWords = describe "what the command says of itself" $ do
             , "18 proof"
             , "19 waiting"
             ]
+
+-- ---------------------------------------------------------
+-- What the first run says when it stops
+-- ---------------------------------------------------------
+
+-- | The command the stopped run names, as the person reads it.
+goingOnLine :: Text -> FilePath -> Text -> Text
+goingOnLine url root hash =
+    "  singular registry continue "
+        <> hash
+        <> " --signing-key-vault <vault> --koios-url '"
+        <> url
+        <> "' --network-magic 42 --state-dir '"
+        <> T.pack root
+        <> "'"
+
+{- | A first run of these transactions at a plain terminal: what it left
+saved, if anything, and the address it spoke to. What it asked of the
+provider is its own.
+-}
+firstRun
+    :: World
+    -> (ProviderSettings -> IO a)
+    -> IO (Text, a)
+firstRun w run =
+    withAddress w 42 $ \provider -> do
+        done <- run provider
+        writeIORef (wHttp w) []
+        pure (T.pack (shownAddress (providerUrl provider)), done)
+
+stoppedAtSending :: World -> [ConwayTx] -> IO (Text, Text)
+stoppedAtSending w txs = do
+    (url, ran) <- firstRun w $ \provider ->
+        vaultRun w (continuing w) provider (Just (wRoot w)) txs
+    case ran of
+        Left _ -> pure ()
+        Right done -> fail ("the first run did not stop: " <> show done)
+    bundlesIn (folderOf w) >>= \case
+        [hash] -> pure (url, hash)
+        other -> fail ("saved bundles: " <> show other)
+
+-- | Whether a line names the command that goes on with a saved run.
+namesGoingOn :: Text -> Bool
+namesGoingOn = T.isInfixOf " registry continue "
+
+-- | The words of a printed line, as a shell takes them.
+shellWords :: String -> [String]
+shellWords = go . dropWhile (== ' ')
+  where
+    go "" = []
+    go ('\'' : rest) =
+        let (word, after) = break (== '\'') rest
+        in  word : shellWords (drop 1 after)
+    go text =
+        let (word, after) = break (== ' ') text
+        in  word : shellWords after
+
+theFirstStop :: Spec
+theFirstStop = describe "the first run's stop" $ do
+    it "names continue with the whole hash, after what it already says" $
+        withWorld $ \w -> do
+            (a, b) <- twoApart w (Just late) (Just late)
+            (url, hash) <- stoppedAtSending w [a, b]
+            said <- screen w
+            let named = goingOnLine url (wRoot w) hash
+            T.length hash `shouldBe` 64
+            said `shouldSatisfy` elem named
+            takeWhile (/= named) said
+                `shouldSatisfy` elem "Not sent by this run:"
+    it "prints a line that, typed as it stands, finishes the run" $
+        withWorld $ \w -> do
+            (a, b) <- twoApart w (Just late) (Just late)
+            (url, hash) <- stoppedAtSending w [a, b]
+            said <- screen w
+            typed <- case filter namesGoingOn said of
+                [line] -> pure (shellWords (T.unpack line))
+                other -> fail ("lines naming continue: " <> show other)
+            take 1 typed `shouldBe` ["singular"]
+            args <- case parseCommand (drop 1 typed) of
+                Right (RegistryContinue parsed) -> pure parsed
+                other -> fail ("the printed line reads as " <> show other)
+            continueBundleHash args `shouldBe` hash
+            continueStateDir args `shouldBe` Just (wRoot w)
+            let provider = writeProvider (continueWrite args)
+            T.pack (shownAddress (providerUrl provider)) `shouldBe` url
+            providerMagic provider `shouldBe` 42
+            e <-
+                goWith
+                    w
+                    (usual w){goingRoot = continueStateDir args}
+                    (continueBundleHash args)
+            endedStatus e `shouldBe` 0
+            handed w `shouldReturn` map identity [a, b]
+    it "names it when a signature fails, with nothing sent" $
+        withWorld $ \w -> do
+            (a, b) <- twoApart w (Just late) (Just late)
+            writeIORef (wSignFails w) (Just 1)
+            (url, ran) <- firstRun w $ \provider ->
+                vaultRunAs
+                    (counted w (rigWallet (wRig w)))
+                    w
+                    (continuing w)
+                    provider
+                    (Just (wRoot w))
+                    [a, b]
+            either (const (pure ())) (fail . show) ran
+            hash <-
+                bundlesIn (folderOf w) >>= \case
+                    [hash] -> pure hash
+                    other -> fail ("saved bundles: " <> show other)
+            said <- screen w
+            said `shouldSatisfy` elem (goingOnLine url (wRoot w) hash)
+    it "names nothing after a refusal, which ends the saved run" $
+        withWorld $ \w -> do
+            (funding, a, b) <- funded w
+            ran <- withRefusing w funding $ \provider ->
+                vaultRun w (continuing w) provider (Just (wRoot w)) [a, b]
+            either (const (pure ())) (fail . show) ran
+            said <- screen w
+            said
+                `shouldSatisfy` any (T.isPrefixOf "Refused by the ledger: ")
+            said `shouldSatisfy` (not . any namesGoingOn)
+            events (folderOf w)
+                >>= (`shouldSatisfy` any ((== "dead") . snd))
+    it "names nothing for a run that is signed elsewhere" $
+        withWorld $ \w -> do
+            (a, _) <- twoApart w (Just late) (Just late)
+            let address =
+                    T.pack (bech32Address (walletAddr (rigWallet (wRig w))))
+                bundle = wRoot w </> "elsewhere.bundle"
+            (_, ran) <- firstRun w $ \provider ->
+                try @SomeException
+                    $ stateWrite
+                        (continuing w)
+                        (Just (wRoot w))
+                        (fixedPolicy, AssetName mempty)
+                        "probe"
+                        (vaultSettings provider (rigWallet (wRig w)))
+                            { writeSigner = SignerExternal address bundle
+                            }
+                    $ \wc _ -> do
+                        let absent =
+                                HoldsToken fixedPolicy (AssetName "absent")
+                        void . sendStep wc "probe" ["wallet"] (const absent) $
+                            \_ -> pure (a, ())
+                        pure
+                            ( Aeson.object
+                                ["command" Aeson..= ("probe" :: Text)]
+                            )
+            either (fail . show) (const (pure ())) ran
+            doesFileExist bundle `shouldReturn` True
+            said <- screen w
+            said `shouldSatisfy` (not . null)
+            said `shouldSatisfy` (not . any namesGoingOn)
+    it "names nothing when nothing was saved" $
+        withWorld $ \w -> do
+            (_, ran) <- firstRun w $ \provider ->
+                vaultRun w (continuing w) provider (Just (wRoot w)) []
+            either (const (pure ())) (fail . show) ran
+            bundlesIn (folderOf w) `shouldReturn` []
+            said <- screen w
+            said `shouldSatisfy` (not . any namesGoingOn)
+    it "is named under singular's own words by its packaged environment" $
+        envProgram (serviceEnv nullTracer) `shouldBe` "singular registry"
+
+{- | Two payments spending two outputs of a transaction the chain holds, so
+that a provider can show what made their inputs.
+-}
+funded :: World -> IO (ConwayTx, ConwayTx, ConwayTx)
+funded w = do
+    first@(_, held) : _ <- wallet w
+    let spent = paying w first 200_000 (Just late)
+        funding =
+            gifting (walletAddr (rigWallet (wRig w))) 5_000_000 spent
+        output ix out = (TxIn (txIdTx funding) (TxIx ix), out ^. coinTxOutL)
+    (one, two) <-
+        case toList (funding ^. bodyTxL . outputsTxBodyL) of
+            [x, y] -> pure (output 0 x, output 1 y)
+            _ -> fail ("two outputs of " <> show held)
+    lands w funding
+    pure
+        ( funding
+        , paying w one 400_000 (Just late)
+        , paying w two 500_000 (Just late)
+        )
+
+cborOf :: ConwayTx -> Text
+cborOf =
+    TE.decodeUtf8
+        . B16.encode
+        . BL.toStrict
+        . serialize (eraProtVerHigh @ConwayEra)
+
+{- | A provider at which every output asked for is unspent, no transaction
+is found and whatever is submitted is refused by the ledger.
+-}
+withRefusing
+    :: World -> ConwayTx -> (ProviderSettings -> IO a) -> IO a
+withRefusing w funding use =
+    testWithApplication (pure endpoint) $ \port ->
+        use
+            ( ProviderSettings
+                ( fromJust
+                    (providerAddress ("http://127.0.0.1:" <> show port))
+                )
+                42
+                Nothing
+                Nothing
+            )
+  where
+    endpoint request answer = do
+        atomicModifyIORef' (wHttp w) $ \seen ->
+            (seen <> [rawPathInfo request], ())
+        sent <- strictRequestBody request
+        let asked name =
+                [ text
+                | Just (Aeson.Object o) <- [Aeson.decode sent]
+                , Just (Aeson.Array values) <- [KeyMap.lookup name o]
+                , Aeson.String text <- toList values
+                ]
+            json code value =
+                answer $
+                    responseLBS
+                        code
+                        [("content-type", "application/json")]
+                        (Aeson.encode (value :: Aeson.Value))
+            rows = json status200 . Aeson.toJSON
+        case rawPathInfo request of
+            "/genesis" ->
+                rows [Aeson.object ["networkmagic" Aeson..= (42 :: Int)]]
+            "/tip" ->
+                rows
+                    [ Aeson.object
+                        [ "hash" Aeson..= T.replicate 64 "1"
+                        , "abs_slot" Aeson..= (1000 :: Int)
+                        , "block_height" Aeson..= (10 :: Int)
+                        , "block_time" Aeson..= (1796431400 :: Int)
+                        ]
+                    ]
+            "/tx_status" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "num_confirmations" Aeson..= Aeson.Null
+                        ]
+                    | txid <- asked "_tx_hashes"
+                    ]
+            "/utxo_info" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "tx_index"
+                            Aeson..= (read (T.unpack (T.drop 1 index)) :: Int)
+                        , "is_spent" Aeson..= False
+                        ]
+                    | ref <- asked "_utxo_refs"
+                    , let (txid, index) = T.breakOn "#" ref
+                    ]
+            "/tx_cbor" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "block_hash" Aeson..= T.replicate 64 "2"
+                        , "absolute_slot" Aeson..= (900 :: Int)
+                        , "cbor" Aeson..= cborOf funding
+                        ]
+                    | txid <- asked "_tx_hashes"
+                    , txid == identity funding
+                    ]
+            "/submittx" ->
+                answer $
+                    responseLBS
+                        status400
+                        [("content-type", "application/json")]
+                        "{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayMempoolFailure \\\"fee too small\\\"\"],\"kind\":\"ShelleyTxValidationError\"},\"tag\":\"TxValidationErrorInCardanoMode\"},\"tag\":\"TxCmdTxSubmitValidationError\"},\"tag\":\"TxSubmitFail\"}"
+            _ -> answer (responseLBS status500 [] "")

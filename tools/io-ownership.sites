@@ -286,6 +286,7 @@ offchain/test/Singular/CLI/ContinueSpec.hs counted unsafePerformIO 1
 offchain/test/Singular/CLI/ContinueSpec.hs counted writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs entered readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs everyObstacle writeIORef 1
+offchain/test/Singular/CLI/ContinueSpec.hs firstRun writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs goWith readIORef 2
 offchain/test/Singular/CLI/ContinueSpec.hs handOver atomicModifyIORef' 1
 offchain/test/Singular/CLI/ContinueSpec.hs handOver modifyIORef' 4
@@ -306,6 +307,7 @@ offchain/test/Singular/CLI/ContinueSpec.hs screen readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs signatures readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs taken readIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theCommand writeIORef 1
+offchain/test/Singular/CLI/ContinueSpec.hs theFirstStop writeIORef 1
 offchain/test/Singular/CLI/ContinueSpec.hs theRecorder readIORef 2
 offchain/test/Singular/CLI/ContinueSpec.hs theRest readIORef 4
 offchain/test/Singular/CLI/ContinueSpec.hs theRest writeIORef 3
@@ -316,6 +318,7 @@ offchain/test/Singular/CLI/ContinueSpec.hs watched atomicModifyIORef' 1
 offchain/test/Singular/CLI/ContinueSpec.hs watched modifyIORef' 2
 offchain/test/Singular/CLI/ContinueSpec.hs watched readIORef 2
 offchain/test/Singular/CLI/ContinueSpec.hs withAddress atomicModifyIORef' 1
+offchain/test/Singular/CLI/ContinueSpec.hs withRefusing atomicModifyIORef' 1
 offchain/test/Singular/CLI/ContinueSpec.hs withWorld newIORef 18
 offchain/test/Singular/CLI/InspectSpec.hs inspectAfter newIORef 2
 offchain/test/Singular/CLI/InspectSpec.hs inspectAfter readIORef 2

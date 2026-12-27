@@ -487,6 +487,7 @@ envReaching reached =
     Env
         { envTracer = nullTracer
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "singular registry"
         , envSource = "fixture"
         , envReads = reaching reached
         , envReaderReads = reaching reached

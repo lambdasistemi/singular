@@ -108,12 +108,18 @@ import Data.ByteString qualified as BS
     , breakSubstring
     , hGetSome
     , isInfixOf
+    , length
     , null
     , readFile
     , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
-import Data.ByteString.Char8 qualified as BC (lines, replicate)
+import Data.ByteString.Char8 qualified as BC
+    ( drop
+    , lines
+    , replicate
+    , take
+    )
 import Data.ByteString.Lazy qualified as BL (writeFile)
 import Data.ByteString.Short qualified as SBS
     ( ShortByteString
@@ -369,6 +375,16 @@ costNoticeRows = describe "the cost, said by the packaged command" $ do
             said `shouldNotSatisfy` BS.isInfixOf ": signed"
             code `shouldBe` Just (ExitFailure 12)
             asked `shouldSatisfy` (> 0)
+    it "names open-datum's continue for the run it saved and stopped" $
+        withRig $ \rig -> do
+            (_, said, _) <- vaultCreate rig True
+            let (_, after) = BS.breakSubstring "/bundle-" said
+                hash = BC.take 64 (BC.drop 8 after)
+            BS.length hash `shouldBe` 64
+            said
+                `shouldSatisfy` BS.isInfixOf
+                    ("  open-datum continue " <> hash <> " --signing-key-vault <vault> ")
+            said `shouldNotSatisfy` BS.isInfixOf "registry continue"
     it "on an export at a terminal, says the cost and no signature" $
         withRig $ \rig -> do
             (code, said) <- exportedCreate rig True
@@ -1429,6 +1445,7 @@ envOf rig =
     Env
         { envTracer = rigTracer rig
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "open-datum"
         , envSource = "fixture"
         , envReads = \_ k -> k (capabilities rig)
         , envReaderReads = \_ k -> k (capabilities rig)

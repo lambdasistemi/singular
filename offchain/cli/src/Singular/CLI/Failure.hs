@@ -103,6 +103,10 @@ data Env = Env
     stop leaves. The action making them runs only when there is such a
     person.
     -}
+    , envProgram :: Text
+    {- ^ the words that name the program's commands to a person: what a
+    command it prints begins with
+    -}
     , envSource :: Text
     -- ^ The name the provider's reads report as
     , envReads
