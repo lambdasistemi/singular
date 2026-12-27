@@ -24,8 +24,10 @@ import Singular.CLI.BundleCheck (bundleCheck)
 import Singular.CLI.Command
     ( BundleCheckArgs (..)
     , Command (..)
+    , ContinueArgs (..)
     , StateCreateArgs (..)
     )
+import Singular.CLI.Continue (continueRun)
 import Singular.CLI.Finish (finishFor)
 import Singular.CLI.Inspect (neutralInspection, runReader)
 import Singular.CLI.Session (Env (..), withOpenedSigner)
@@ -62,7 +64,20 @@ runHosted host program env = \case
                     host
                     a{stateCreateWrite = ws}
             )
-    RegistryContinue _ -> fail "continue is not wired"
+    RegistryContinue a ->
+        finishFor
+            program
+            (envTracer env)
+            "registry continue"
+            (continueReceipt a)
+            ( withOpenedSigner (continueWrite a) $ \ws ->
+                continueRun
+                    "registry continue"
+                    env
+                    (continueStateDir a)
+                    ws
+                    (continueBundleHash a)
+            )
     BundleCheck a ->
         bundleCheck
             program

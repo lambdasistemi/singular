@@ -369,6 +369,13 @@ commandOver program environment (Raw ws allFlags) = do
                             ["registry", "create"] ->
                                 refuseOutside "registry create" stateCreateAllowed flags
                                     >> (StateCreate <$> stateCreateArgs flags)
+                            ["registry", "continue", hash] ->
+                                refuseOutside "registry continue" continueAllowed flags
+                                    >> ( RegistryContinue
+                                            <$> continueArgs hash flags
+                                       )
+                            ["registry", "continue"] ->
+                                Left (MissingFlag "BUNDLE_HASH")
                             _ -> Left (UnknownCommand (map shownWord ws))
   where
     refuseReadSwitches words' flags =
@@ -405,7 +412,7 @@ commandOver program environment (Raw ws allFlags) = do
     -- @--bundle@ is where a write's run goes for signing elsewhere; a
     -- command that writes nothing refuses it by name rather than ignore it.
     refuseWalletSettings words' flags =
-        unless (words' `elem` registryWrites)
+        unless (signs words')
             $ forM_
                 [ "--signing-key"
                 , "--signing-key-vault"
@@ -419,7 +426,43 @@ commandOver program environment (Raw ws allFlags) = do
                             flag
                             "is a signer flag: only the registry writes read it"
                         )
-    registryWrites = [["registry", "create"]]
+    -- the commands that sign
+    signs = \case
+        ["registry", "create"] -> True
+        "registry" : "continue" : _ -> True
+        _ -> False
+    -- it takes the vault of the run and no other signer
+    continueAllowed =
+        [ "--state-dir"
+        , "--receipt"
+        , "--koios-url"
+        , "--network-magic"
+        , "--koios-token-file"
+        , "--network-time"
+        , "--signing-key-vault"
+        , "--vault-identity"
+        , "--passphrase-fd"
+        , "--confirm-timeout"
+        , "--trace"
+        , "--trace-to"
+        , "--trace-format"
+        ]
+    continueArgs hash flags = do
+        settings <-
+            parseFlagGroup
+                MissingFlag
+                BadValue
+                UnsafeSettings
+                WriteSettings
+                environment
+                flags
+        pure
+            ContinueArgs
+                { continueStateDir = optional "--state-dir" flags
+                , continueBundleHash = T.pack hash
+                , continueWrite = settings
+                , continueReceipt = optional "--receipt" flags
+                }
     -- @--application-policy@ pins what @registry create@ boots; any other
     -- command refuses it by name rather than ignore it.
     applicationPolicyFrom flags = case optional "--application-policy" flags of

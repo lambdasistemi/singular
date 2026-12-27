@@ -14,6 +14,7 @@ Available settings:
 
 All commands:
   singular registry create    Create the registry of an application
+  singular registry continue  Send what is left of a saved run that stopped
   singular registry inspect   Read a key and identify its application
   singular wallet             Cardano wallet operator: keep a signing key in an age vault, check and sign
   singular bundle-check       Check an unsigned bundle against the chain, print its report

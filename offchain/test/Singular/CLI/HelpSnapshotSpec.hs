@@ -80,12 +80,13 @@ spec = describe "the help pages" $ do
             `shouldSatisfy` \paths ->
                 [] `elem` paths
                     && ["registry", "create"] `elem` paths
+                    && ["registry", "continue"] `elem` paths
                     && ["wallet"] `elem` paths
                     && ["submit"] `notElem` paths
                     && ["bundle-check"] `elem` paths
                     && ["registry"] `elem` paths
                     && ["registry", "create"] `elem` paths
-                    && length paths == 6
+                    && length paths == 7
     it "refuses the removed registry address command" $
         parseCommand ["registry", "address"]
             `shouldBe` Left (UnknownCommand ["registry", "address"])
@@ -165,7 +166,8 @@ spec = describe "the help pages" $ do
         resolvePath program ["registry", "create", "extra"]
             `shouldBe` (["registry", "create"], ["extra"])
     it "complete command and flag names" $ do
-        completionsFor program ["registry", "c"] 1 `shouldReturn` ["create"]
+        completionsFor program ["registry", "c"] 1
+            `shouldReturn` ["create", "continue"]
         completionsFor program ["registry", "create", "--bl"] 2
             `shouldReturn` ["--blueprint"]
         completionsFor program ["w"] 0 `shouldReturn` ["wallet"]
@@ -179,4 +181,4 @@ spec = describe "the help pages" $ do
     collect prefix = \case
         Runs leaf -> [(prefix <> [leafName leaf], leaf)]
         Group name _ _ kids -> concatMap (collect (prefix <> [name])) kids
-    writes = [["registry", "create"]]
+    writes = [["registry", "create"], ["registry", "continue"]]

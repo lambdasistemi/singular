@@ -18,20 +18,24 @@ import Cardano.Wallet.Tools.Wallet (walletSummary)
 import Data.Version (Version)
 import Singular.CLI.Declared
     ( blueprint
+    , confirmTimeout
     , environmentLog
     , environmentPassphrase
     , environmentState
     , exitStatuses
     , keyShape
     , nodeShape
+    , passphraseFd
     , preprodExample
     , receipt
     , registryNodeShape
     , registryShape
     , seed
     , signerParagraph
+    , signingKeyVault
     , stateDir
     , tracingShape
+    , vaultIdentity
     , writeShape
     )
 import Singular.CLI.Options
@@ -75,15 +79,50 @@ registryGroup :: Node
 registryGroup =
     Group
         "registry"
-        "Create a registry and read its keys"
+        "Create a registry, read its keys, go on with a saved run"
         [ "Creation makes the registry of an application: its state, a single \
           \output that holds the registry's token and the root of its keys. The \
           \registry is named by its seed, an output of your wallet, and by the \
           \application whose policy the state validator is made for. Creation \
           \takes the compiled validators of the release (--blueprint) and a single \
           \signer. Inspect reads a registry address and a key without either."
+        , "Continue sends what is left of a run that was saved and stopped."
         ]
-        [stateCreateLeaf, inspectLeaf]
+        [stateCreateLeaf, continueLeaf, inspectLeaf]
+
+continueLeaf :: Node
+continueLeaf =
+    Runs
+        Leaf
+            { leafName = "continue"
+            , leafSummary = "Send what is left of a saved run that stopped"
+            , leafDescription =
+                [ "A run signed from a vault builds every transaction and saves them together, unsigned, before it sends the first one. When it stops part way, this command sends what the chain still lacks of that saved run, and nothing else: nothing is built anew, and the result fields and files of the first command are not made again."
+                , "Before the first signature it prints the list it will send, with the fees and the time the first of them expires. It looks at the chain again before each send, and once more before it says it succeeded. A transaction counts as done only when the chain shows it with successful scripts. When the time of one still to be sent is over, it only reports what landed and what did not."
+                , "It takes the whole hash of the bundle, as the stopped run named it, and the signing vault of that run."
+                ]
+            , leafShape =
+                Each
+                    [ Takes stateDir
+                    , nodeShape
+                    , Needs signingKeyVault
+                    , Takes vaultIdentity
+                    , Takes passphraseFd
+                    , Takes confirmTimeout
+                    , Takes receipt
+                    , tracingShape
+                    ]
+            , leafWord =
+                Just ("BUNDLE_HASH", "The whole hash of the saved bundle.")
+            , leafEnvironment =
+                [environmentLog, environmentState, environmentPassphrase]
+            , leafExamples =
+                [ "singular registry continue <bundle hash> \\"
+                , "    " <> preprodExample <> " \\"
+                , "    --signing-key-vault alice.vault"
+                ]
+            , leafNotes = exitStatuses
+            }
 
 walletLeaf :: Node
 walletLeaf =
