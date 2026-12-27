@@ -39,6 +39,7 @@ module Singular.CLI.FlagGroup
     , traceRequestFrom
     , readProviderSettings
     , parseFlagGroup
+    , vaultRunNeeds
     , payloadSchemaFrom
     ) where
 
@@ -618,6 +619,20 @@ parseFlagGroup missing bad unsafe mkWrite environment flags = do
             _ ->
                 Left (bad "--confirm-timeout" "is not a whole number of seconds")
     pure (mkWrite settings signer confirmationTimeout)
+
+{- | What @continue@ needs, refused before the settings of a write are read, so
+that no other signer is ever offered: it signs as it sends, from a vault.
+-}
+vaultRunNeeds :: [(String, Maybe String)] -> Either String ()
+vaultRunNeeds flags =
+    forM_ ["--koios-url", "--network-magic", "--signing-key-vault"] $ \name ->
+        when (isNothing (flagValue name flags)) $
+            Left
+                ( "continue needs --koios-url, --network-magic and \
+                  \--signing-key-vault FILE, a vault with the payment key of \
+                  \that run; missing "
+                    <> name
+                )
 
 {- | What a write needs, said the same way whichever part is missing: the node
 and a signer, the vault (recommended) first and the key file, a supported

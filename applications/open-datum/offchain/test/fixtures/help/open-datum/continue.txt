@@ -14,14 +14,19 @@ sends what the chain still lacks of that saved run, and nothing else: nothing
 is built anew, and the result fields and files of the first command are not
 made again.
 
-Before the first signature it prints the list it will send, with the fees and
-the time the first of them expires. It looks at the chain again before each
-send, and once more before it says it succeeded. A transaction counts as done
-only when the chain shows it with successful scripts. When the time of one
-still to be sent is over, it only reports what landed and what did not.
+Before the first signature, on a terminal and without a trace option, it
+prints the list it will send, with the fees and, when it can be read, the time
+the first of them expires. It looks at the chain again before each send, and
+once more before it says it succeeded. A transaction counts as done only when
+the chain shows it with successful scripts.
 
-It takes the whole hash of the bundle, as the stopped run named it, and the
-signing vault of that run.
+It sends nothing more once one still to be sent can be seen not to go through:
+its time is over or has not begun, something it needs is spent, or it is on
+the chain with failed scripts or with no script result shown. When the time of
+one is over, it only reports what landed and what did not.
+
+It takes the whole hash of the bundle, as the stopped run named it, and a
+vault with the payment key of that run, on the same network.
 
 Available settings:
   Show this help text
@@ -80,8 +85,9 @@ Available settings:
   default: CWT_PASSPHRASE on a development network, else ask on the terminal
   with the echo off
 
-  How long each submission may take to confirm; past it the command stops,
-  journalled, and never resubmits.
+  How long each send may take to be seen on the chain; past it the command
+  stops. Nothing is sent again by itself: the same command run again looks for
+  it first and may hand over the same transaction again.
   option: --confirm-timeout SECONDS
   default: 600
 
@@ -153,8 +159,8 @@ Example:
 
 Output and exit status:
   Prints one JSON receipt on standard output (--receipt also writes it).
-  Exit status 0 on success, 2 for a command line it refused, otherwise the
-  outcome class the receipt names: 10 refused before anything was sent,
-  11 refused by the ledger, 12 node unavailable, 13 timeout, 14 stale state,
-  15 partial, 16 another writer, 17 proof missing, 18 proof inconsistent,
-  19 waiting for signatures.
+  Exit status 0 when the whole run is on the chain with successful scripts,
+  2 for a command line it refused, 10 refused before anything was sent,
+  11 refused by the ledger, 12 a read failed, 15 stopped before the run was
+  complete, with something of it out or one that cannot be sent now,
+  16 another run holds this folder.

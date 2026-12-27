@@ -34,7 +34,11 @@ import Cardano.Ledger.Api.Tx.Body
     , referenceInputsTxBodyL
     , vldtTxBodyL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (..))
+import Cardano.Ledger.BaseTypes
+    ( StrictMaybe (..)
+    , TxIx (..)
+    , strictMaybeToMaybe
+    )
 import Cardano.Ledger.Binary (serialize)
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Core (eraProtVerHigh)
@@ -67,7 +71,15 @@ import Control.Exception
     , try
     , tryJust
     )
-import Control.Monad (filterM, forM, forM_, unless, when, (>=>))
+import Control.Monad
+    ( filterM
+    , forM
+    , forM_
+    , guard
+    , unless
+    , when
+    , (>=>)
+    )
 import Control.Tracer (Tracer)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
@@ -79,6 +91,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Char (isHexDigit)
 import Data.Either (fromRight)
 import Data.Foldable (toList)
+import Data.Functor ((<&>))
 import Data.IORef
     ( IORef
     , modifyIORef'
@@ -86,7 +99,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (nub)
+import Data.List (nub, partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -166,8 +179,9 @@ import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.SessionIO qualified as Cage
 import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Signing (signTx, signedTx)
-import Singular.Registry.Standing (Standing (..), standingOf)
+import Singular.Registry.Standing (Standing (..), includedStanding)
 import Singular.Registry.Trace (timedTrace)
+import Singular.Registry.WaitTypes (WaitFailure (..))
 import Singular.Registry.Wallet (Wallet (..))
 
 -- ---------------------------------------------------------
@@ -180,6 +194,8 @@ data Member = Member
     , memberId :: Text
     , memberTx :: ConwayTx
     , memberEnd :: SlotNo
+    , memberStart :: Maybe SlotNo
+    -- ^ the slot its window begins at, when it names one
     , memberIdentityBytes :: BS.ByteString
     , memberWaiting :: JournalEntry
     , memberDead :: Maybe Text
@@ -343,7 +359,9 @@ readSaved dir magic wallet hash = do
     members <-
         forM (zip3 [1 ..] waiting transactions) $
             \(position, line, (name, identityBytes, tx)) -> do
-                waitingBody entries name >>= \case
+                -- the line this run selected, and no other one of the same
+                -- transaction
+                waitingBody [line] name >>= \case
                     Right _ -> pure ()
                     Left why ->
                         unfit
@@ -352,9 +370,10 @@ readSaved dir magic wallet hash = do
                                 <> " cannot be used: "
                                 <> T.unpack why
                             )
-                end <- case tx ^. bodyTxL . vldtTxBodyL of
-                    ValidityInterval _ (SJust end) -> pure end
-                    ValidityInterval _ SNothing ->
+                let ValidityInterval start upper = tx ^. bodyTxL . vldtTxBodyL
+                end <- case upper of
+                    SJust end -> pure end
+                    SNothing ->
                         unfit
                             ( "transaction "
                                 <> T.unpack name
@@ -366,6 +385,7 @@ readSaved dir magic wallet hash = do
                         , memberId = name
                         , memberTx = tx
                         , memberEnd = end
+                        , memberStart = strictMaybeToMaybe start
                         , memberIdentityBytes = identityBytes
                         , memberWaiting = line
                         , memberDead =
@@ -530,17 +550,17 @@ data Seen
     | ScriptsUnshown
     | -- | on the chain, its script result not read
       ResultUnread
-    | {- | not on the chain; the outputs it needs that are not unspent and
-      that no member still lacking before it makes, or nothing when they
-      could not be read
+    | {- | not on the chain; the outputs it needs that were read as not
+      unspent and that no member still lacking before it makes, and whether
+      one of what it needs could not be read
       -}
-      Lacking (Maybe [TxIn])
+      Lacking [TxIn] Bool
     | -- | where it is could not be read
       PlaceUnread
 
 onChain :: Seen -> Bool
 onChain = \case
-    Lacking _ -> False
+    Lacking _ _ -> False
     PlaceUnread -> False
     _ -> True
 
@@ -552,7 +572,7 @@ landed = \case
 unread :: Seen -> Bool
 unread = \case
     ResultUnread -> True
-    Lacking Nothing -> True
+    Lacking _ failed -> failed
     PlaceUnread -> True
     _ -> False
 
@@ -639,26 +659,18 @@ judge session = go Set.empty
                             <> (body ^. referenceInputsTxBodyL)
             answers <- mapM unspent needed
             let gone =
-                    fmap
-                        ( \live ->
-                            [ ref
-                            | (ref, False) <- zip needed live
-                            , ref `Set.notMember` lacking
-                            ]
-                        )
-                        (sequence answers)
+                    [ ref
+                    | (ref, Just False) <- zip needed answers
+                    , ref `Set.notMember` lacking
+                    ]
                 made = Set.union lacking (outputRefs (memberTx m))
-            ((m, Lacking gone) :) <$> go made rest
+            ((m, Lacking gone (any isNothing answers)) :) <$> go made rest
     scriptsOf tx point confirmations =
-        standingOf session tx (Right (point, confirmations)) >>= \case
-            Succeeded at count -> pure (Landed at count)
-            Failed _ _ -> pure ScriptsFailed
-            _ ->
-                -- not shown: whether the provider has no result or did
-                -- not answer is asked apart
-                Cage.transactions session (txIdTx tx :| []) >>= \case
-                    Right _ -> pure ScriptsUnshown
-                    Left _ -> pure ResultUnread
+        includedStanding session tx point confirmations <&> \case
+            Right (Succeeded at count) -> Landed at count
+            Right (Failed _ _) -> ScriptsFailed
+            Right _ -> ScriptsUnshown
+            Left _ -> ResultUnread
     unspent ref =
         Cage.outputs session (Cage.AtTxIn ref) >>= \case
             Right fact ->
@@ -682,6 +694,15 @@ closed seen m =
         ((>= memberEnd m) . Cage.observedSlot)
         (lookTip seen)
 
+{- | The slot a member's window begins at, when the chain has not reached it.
+A chain can roll back to before a window it had passed.
+-}
+notBegun :: Look -> Member -> Maybe SlotNo
+notBegun seen m = do
+    start <- memberStart m
+    tip <- lookTip seen
+    start <$ guard (Cage.observedSlot tip < start)
+
 -- | Every thing a look puts in the way, not only the first.
 obstaclesOf :: Run -> Look -> [(Text, Maybe Text)]
 obstaclesOf run seen =
@@ -689,28 +710,43 @@ obstaclesOf run seen =
         [("unread", Nothing) | isNothing (lookTip seen)]
             <> concatMap one (lookSeen seen)
   where
+    unfinished =
+        or [True | (_, Lacking _ _) <- lookSeen seen]
     one (m, state) =
         let about kind = (kind, Just (memberId m))
-        in  case state of
+            own = case state of
                 PlaceUnread -> [("unread", Nothing)]
                 ResultUnread -> [about "unread"]
                 ScriptsFailed -> [about "scripts-failed"]
                 ScriptsUnshown -> [about "scripts-not-shown"]
                 Landed _ _ -> []
-                Lacking needed ->
-                    [about "unread" | isNothing needed]
+                Lacking gone failed ->
+                    [about "unread" | failed]
                         <> [about "window-closed" | closed seen m]
-                        <> [about "input-gone" | Just (_ : _) <- [needed]]
-                        <> [ about "dead"
-                           | savedGivenUp (runSaved run)
-                           , isJust (memberDead m)
+                        <> [ about "window-not-begun"
+                           | isJust (notBegun seen m)
                            ]
+                        <> [about "input-gone" | not (null gone)]
+        in  own
+                <> [ about "dead"
+                   | savedGivenUp (runSaved run)
+                   , unfinished
+                   , isJust (memberDead m)
+                   ]
 
-{- | Keep what a look saw done, and journal @landed@ for each such member
+{- | Keep what a look saw: a member on the chain that this run did not hand
+over was found; and journal @landed@ for each one done
 that has no such line. A journal that cannot be written keeps what was sent.
 -}
 record :: Run -> Look -> IO ()
-record run seen =
+record run seen = do
+    -- all of them first: a journal line that cannot be written stops here,
+    -- and what was found has to be said by that stop too
+    forM_ (lookSeen seen) $ \(m, state) ->
+        when (onChain state) $
+            modifyIORef'
+                (runHow run)
+                (Map.insertWith (\_ before -> before) (memberId m) "found")
     forM_ (lookSeen seen) $ \case
         (m, Landed point confirmations) -> do
             modifyIORef' (runDone run) (Set.insert (memberId m))
@@ -765,7 +801,7 @@ badScripts run m = \case
 -- | Stop when a member that has to be done is not.
 mustBeDone :: Run -> Look -> Member -> IO ()
 mustBeDone run seen m = case seenOf seen m of
-    Lacking _ ->
+    Lacking _ _ ->
         stop
             run
             Partial
@@ -782,11 +818,9 @@ goOn :: Run -> IO Value
 goOn run = do
     first <- look run
     record run first
-    forM_ (lookSeen first) $ \(m, state) ->
-        when (onChain state) $ setHow run m "found"
     when (incomplete first) $ nothingKnown run
     forM_ (lookSeen first) $ uncurry (badScripts run)
-    let toSend = [m | (m, Lacking _) <- lookSeen first]
+    let toSend = [m | (m, Lacking _ _) <- lookSeen first]
     if null toSend
         then
             say run . pure $
@@ -797,10 +831,7 @@ goOn run = do
                     || any (closed first) toSend
                 )
                 $ tooLate run first
-            forM_ (lookSeen first) $ \case
-                (m, Lacking (Just (ref : _))) ->
-                    stop run Partial (inputGone m ref)
-                _ -> pure ()
+            forM_ toSend $ sendable run first
             showList' run first toSend
             forM_ toSend $ sendOne run
     -- before success, the whole bundle once more
@@ -847,7 +878,7 @@ chain, what is not, and whether anything of it can still land.
 tooLate :: Run -> Look -> IO ()
 tooLate run seen = do
     let done = [m | (m, state) <- lookSeen seen, landed state]
-        lacking = [m | (m, Lacking _) <- lookSeen seen]
+        lacking = [m | (m, Lacking _ _) <- lookSeen seen]
         expired = filter (closed seen) lacking
         open = filter (not . closed seen) lacking
         members = savedMembers (runSaved run)
@@ -890,7 +921,8 @@ tooLate run seen = do
                 <> map missing lacking
                 <> [ "its fees were "
                         <> adaText (sum (map feeOf members))
-                        <> " in all. \""
+                        <> " in all. Before paying for a new run, look first \
+                           \whether another run has already done the work. \""
                         <> command
                         <> "\" run again builds anew and says its own cost \
                            \before it sends."
@@ -920,7 +952,7 @@ showList' run seen toSend = say run $ do
                 <> " "
                 <> memberId m
                 <> case state of
-                    Lacking _ ->
+                    Lacking _ _ ->
                         ": will be sent, fee " <> adaText (feeOf m)
                     _ -> ": on the chain, not sent again"
         minutes = do
@@ -981,8 +1013,36 @@ costOf run toSend = either ("no amount is shown: " <>) id $ do
 -- Sending
 -- ---------------------------------------------------------
 
-{- | Look again, and send this one if it is still to be sent: every member
-seen done still is, its window is open and all it needs is unspent.
+{- | Stop unless a member that is not done yet can still be sent: it is on the
+chain with successful scripts, or its window is open and everything it needs
+is unspent or made by a member still to be sent before it.
+-}
+sendable :: Run -> Look -> Member -> IO ()
+sendable run seen m = case seenOf seen m of
+    Landed _ _ -> pure ()
+    Lacking gone _
+        | closed seen m ->
+            stop
+                run
+                Partial
+                (named m <> " cannot be sent any more: its time is over")
+        | Just start <- notBegun seen m -> do
+            timeOf <- clockReader run [start]
+            stop
+                run
+                Partial
+                ( named m
+                    <> " cannot be sent yet: its time begins at "
+                    <> T.unpack (clockOf timeOf start)
+                    <> "; run the same command again later"
+                )
+        | ref : _ <- gone -> stop run Partial (inputGone m ref)
+        | otherwise -> pure ()
+    state -> badScripts run m state
+
+{- | Look again, and send this one if it is still to be sent. Every member
+seen done must still be, and every one not done yet must still be sendable:
+nothing is paid for a run that can be seen not to finish.
 -}
 sendOne :: Run -> Member -> IO ()
 sendOne run m = do
@@ -990,23 +1050,17 @@ sendOne run m = do
     seen <- look run
     record run seen
     when (incomplete seen) $ nothingKnown run
-    forM_ (savedMembers (runSaved run)) $ \other ->
-        when
-            ( memberPosition other < memberPosition m
-                || (memberId other `Set.member` done)
-            )
-            $ mustBeDone run seen other
+    let (before, rest) =
+            partition
+                ( \other ->
+                    memberPosition other < memberPosition m
+                        || memberId other `Set.member` done
+                )
+                (savedMembers (runSaved run))
+    mapM_ (mustBeDone run seen) before
+    mapM_ (sendable run seen) rest
     case seenOf seen m of
-        Landed _ _ -> setHow run m "found"
-        Lacking needed
-            | closed seen m ->
-                stop
-                    run
-                    Partial
-                    (named m <> " cannot be sent any more: its time is over")
-            | Just (ref : _) <- needed ->
-                stop run Partial (inputGone m ref)
-            | otherwise -> submit run m seen
+        Lacking _ _ -> submit run m seen
         state -> badScripts run m state
 
 {- | Sign one transaction, hand it over and wait until it is done. What a
@@ -1074,10 +1128,12 @@ submit run m before = do
                     awaitDone run m (signedTx ready)
                 Right (Cage.SubmitRefused why) -> refused run m why
                 Right (Cage.SubmitWrongNetwork _ _) -> do
-                    setHow run m "not-sent"
+                    -- this one went nowhere: what counts is the rest
+                    modifyIORef' (runHow run) (Map.delete (memberId m))
+                    others <- readIORef (runHow run)
                     stop
                         run
-                        ClientRefusal
+                        (if Map.null others then ClientRefusal else Partial)
                         "the provider serves another network"
                 _ ->
                     stop
@@ -1119,15 +1175,29 @@ awaitDone run m signed = do
                 )
     case waited of
         Right (Just ()) -> setHow run m "sent"
-        _ -> notSeen
+        -- the time given ran out, or the wait said so itself
+        Right Nothing -> notSeen
+        Left thrown
+            | Just (_ :: WaitFailure) <- fromException thrown -> notSeen
+            | otherwise -> unreadAfter
     seen <- look run
+    record run seen
     case seenOf seen m of
         state
-            | unread state -> nothingKnown run
-            | Lacking _ <- state -> notSeen
-            | otherwise -> do
-                record run seen
-                badScripts run m state
+            | unread state -> unreadAfter
+            | Lacking _ _ <- state -> notSeen
+            | otherwise -> badScripts run m state
+  where
+    unreadAfter :: IO a
+    unreadAfter =
+        stop
+            run
+            NodeUnavailable
+            ( named m
+                <> ": accepted, and the chain could not be read: nothing is \
+                   \known of it since. It may land; the same command looks for \
+                   \it before it sends it again"
+            )
 
 {- | A refusal: look once more, because an earlier copy may have landed. No
 @dead@ line is written, for a copy may still land.
@@ -1137,10 +1207,11 @@ refused run m why = do
     setHow run m "submission-refused"
     modifyIORef' (runAnswers run) (Map.insert (memberId m) why)
     seen <- look run
+    record run seen
     case seenOf seen m of
         state
             | unread state -> nothingKnown run
-            | Lacking _ <- state ->
+            | Lacking _ _ <- state ->
                 stop
                     run
                     LedgerRefusal
@@ -1149,7 +1220,6 @@ refused run m why = do
                         <> ": "
                         <> T.unpack why
                     )
-            | Landed _ _ <- state -> do
-                setHow run m "found"
-                record run seen
+            -- an earlier copy is there: this one is found, not refused
+            | Landed _ _ <- state -> setHow run m "found"
             | otherwise -> badScripts run m state

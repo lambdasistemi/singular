@@ -95,6 +95,7 @@ import Singular.CLI.FlagGroup
     , payloadSchemaFrom
     , traceFlags
     , traceRequestFrom
+    , vaultRunNeeds
     )
 import Singular.CLI.Inspect (ReaderArgs, readerArgs)
 import Singular.CLI.Key
@@ -420,6 +421,7 @@ commandFrom environment (Raw ws allFlags) = do
         , "--trace-format"
         ]
     continueArgs hash flags = do
+        either (Left . UnsafeSettings) pure (vaultRunNeeds flags)
         settings <-
             parseFlagGroup
                 MissingFlag

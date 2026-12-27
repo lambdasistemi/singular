@@ -9,6 +9,7 @@ module Singular.Registry.Standing
     , Place
     , placesOf
     , standingOf
+    , includedStanding
     , windowShut
     , windowClosed
     , windowMargin
@@ -111,6 +112,37 @@ standingOf session tx (Right (point, confirmations)) =
                         | archivedScriptValid held -> pure Succeeded
                         | otherwise -> pure Failed
                     _ -> pure Unshown
+
+{- | 'standingOf' for a transaction the chain has, keeping a read that was
+not answered apart from a script result the provider does not show. A
+caller that must not take a failed read for a missing result asks this one.
+-}
+includedStanding
+    :: (Monad m)
+    => Session w m
+    -> ConwayTx
+    -> ChainPoint
+    -> Word64
+    -> m (Either HistoryFailure Standing)
+includedStanding session tx point confirmations = do
+    first <- case toList (tx ^. bodyTxL . outputsTxBodyL) of
+        [] -> pure (Right False)
+        _ : _ -> unspentIn session (TxIn (txIdTx tx) (TxIx 0))
+    case first of
+        Right True -> shown Succeeded
+        _ ->
+            transactions session (txIdTx tx :| []) >>= \case
+                Left failure -> pure (Left failure)
+                Right (HeldByArchive held :| [])
+                    | archivedScriptValid held -> shown Succeeded
+                    | otherwise -> shown Failed
+                -- the history has no result: the output that would have
+                -- shown one has to have been read
+                Right _ -> case first of
+                    Left failure -> pure (Left (HistoryReadFailure failure))
+                    Right _ -> shown Unshown
+  where
+    shown standing = pure (Right (standing point confirmations))
 
 unspentIn
     :: (Monad m) => Session w m -> TxIn -> m (Either ReadFailure Bool)
