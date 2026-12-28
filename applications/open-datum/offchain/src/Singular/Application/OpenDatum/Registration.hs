@@ -28,6 +28,7 @@ module Singular.Application.OpenDatum.Registration
 import Control.Exception
     ( SomeAsyncException
     , SomeException
+    , catch
     , fromException
     , throwIO
     , try
@@ -92,8 +93,12 @@ import Singular.Application.OpenDatum.Requests.Holding
     , buildUpdate
     )
 import Singular.Application.OpenDatum.Requests.Pending
-    ( buildCleanup
-    , buildReclaim
+    ( PendingRegistration
+    , buildCleanupOf
+    , buildReclaimOf
+    , pendingLovelace
+    , pendingRegistry
+    , readPendingRegistration
     )
 import Singular.Application.OpenDatum.Requests.Records
     ( RegistrationData (..)
@@ -336,18 +341,18 @@ refuseRuledOutKey view magic registry key = do
 
 -- | Take a pending registration back inside its reclaim window.
 runReclaim :: Env -> PendingArgs -> IO Value
-runReclaim = runPending "reclaim" "reclaim" buildReclaim
+runReclaim = runPending "reclaim" "reclaim" buildReclaimOf
 
 -- | Clean up a pending registration after its reclaim window.
 runCleanup :: Env -> PendingArgs -> IO Value
-runCleanup = runPending "cleanup" "cleanup" buildCleanup
+runCleanup = runPending "cleanup" "cleanup" buildCleanupOf
 
 runPending
     :: Text
     -> Text
     -> ( Session NoWitness IO
          -> RequestScript
-         -> TxIn
+         -> PendingRegistration
          -> Addr
          -> IO (Either Refusal ConwayTx)
        )
@@ -359,7 +364,12 @@ runPending command step build env a = do
     script <- requestScriptIn blueprint
     let ws = pendingArgsWrite a
         magic = providerMagic (writeProvider ws)
-        token = accessToken (pendingArgsAccess a)
+        token@(PolicyID statePolicy, stateName) =
+            accessToken (pendingArgsAccess a)
+        named =
+            RegistryIdentity
+                (StatePolicyId (scriptHashBytes statePolicy))
+                stateName
         pending = pendingArgsPending a
     refuseUnservedRegistry blueprint token
     stateWrite env (pendingArgsStateDir a) token command ws $ \wc reconciled -> do
@@ -371,21 +381,26 @@ runPending command step build env a = do
                 ["wallet outputs", "pending registration", "reference scripts"]
                 (paidTo . fst)
                 $ \view -> do
+                    -- compared before the reference scripts are looked for; the
+                    -- build and the amount use this same decoded booking
+                    booking <-
+                        readPendingRegistration
+                            view
+                            (RequestScript script Attached)
+                            pending
+                            `catch` unread
+                            >>= requested
+                    unless (pendingRegistry booking == named) $
+                        failWith ClientRefusal $
+                            ofAnotherRegistry pending (pendingRegistry booking)
                     source <- sourceOf view payer script
-                    held <- readOutputs view (AtTxIn pending)
                     tx <-
-                        build view (RequestScript script source) pending payer
+                        build view (RequestScript script source) booking payer
                             >>= requested
                     refund <- case toList (tx ^. bodyTxL . outputsTxBodyL) of
                         first : _ -> pure (first ^. addrTxOutL)
                         [] -> failWith ClientRefusal "the transaction pays nobody"
-                    pure
-                        ( tx
-                        ,
-                            ( refund
-                            , case held of Right [(_, out)] -> Just (coinOf out); _ -> Nothing
-                            )
-                        )
+                    pure (tx, (refund, pendingLovelace booking))
         (output, out) <- observeOutput wc step confirmed 0 (paidTo refund)
         pure . receipt command Success $
             registryFields magic token
@@ -405,6 +420,46 @@ runPending command step build env a = do
   where
     coinOf :: TxOut ConwayEra -> Integer
     coinOf out = let Coin c = out ^. coinTxOutL in c
+    -- at the reading of the booking only: a later failure of the provider may
+    -- follow a transaction that was sent
+    unread :: ReadFailure -> IO a
+    unread =
+        failWith ClientRefusal . unreadBooking command (pendingArgsPending a)
+
+{- | What a command says when the chain service refuses the reading of the
+booking. Nothing is built at that point, so this run sent nothing for the
+booking; an earlier run may have. The provider's own words stay withheld, as
+the failure shows itself.
+-}
+unreadBooking :: Text -> TxIn -> ReadFailure -> String
+unreadBooking command pending failure =
+    "the booking "
+        <> T.unpack (txInText pending)
+        <> " could not be read from the chain service ("
+        <> show failure
+        <> "): this run sent nothing for the booking; run the same command again"
+        <> window
+  where
+    window
+        | command == "reclaim" = ", while its reclaim window is open"
+        | otherwise = ""
+
+{- | The refusal of a booking made in a registry other than the one the command
+names. A reclaim has a window that ends, so it gives the state token of the
+booking's own registry, as @--state-token@ takes it. It is reached only for a
+registry this program serves, after the command has settled what an earlier run
+under the named token left open.
+-}
+ofAnotherRegistry :: TxIn -> RegistryIdentity -> String
+ofAnotherRegistry pending (RegistryIdentity (StatePolicyId policy) (AssetName name)) =
+    T.unpack $
+        "the booking "
+            <> txInText pending
+            <> " belongs to another registry than the one named; in its place, \
+               \give --state-token "
+            <> hexOf policy
+            <> "."
+            <> hexOf (SBS.fromShort name)
 
 -- | Replace only the payload of the chosen live holding.
 runHoldingUpdate

@@ -13,6 +13,14 @@ Both burn the approval the registration holds.
 module Singular.Application.OpenDatum.Requests.Pending
     ( buildReclaim
     , buildCleanup
+
+      -- * A pending registration, read and decoded
+    , PendingRegistration
+    , readPendingRegistration
+    , pendingRegistry
+    , pendingLovelace
+    , buildReclaimOf
+    , buildCleanupOf
     ) where
 
 import Control.Exception (throwIO)
@@ -77,12 +85,14 @@ import Singular.Registry.SessionIO
     ( ceilingSlot
     , floorSlot
     )
+import Singular.Registry.TrieState (RegistryIdentity)
 
-{- | A pending registration read from the chain: the output, the
+{- | A pending registration read from the chain: where it is, the output, the
 registration its datum carries and the approval token it holds.
 -}
-data Held = Held
-    { heldOutput :: TxOut ConwayEra
+data PendingRegistration = PendingRegistration
+    { heldAt :: TxIn
+    , heldOutput :: TxOut ConwayEra
     , heldRegistration :: RegistrationData
     , heldApproval :: AssetName
     }
@@ -100,9 +110,23 @@ buildReclaim
     -> Addr
     -- ^ The payer
     -> IO (Either Refusal ConwayTx)
-buildReclaim session script pending payerAddress = runExceptT $ do
-    held <- ExceptT (readPending session script pending)
-    let registration = heldRegistration held
+buildReclaim session script pending payerAddress =
+    readPendingRegistration session script pending
+        >>= either
+            (pure . Left)
+            (\held -> buildReclaimOf session script held payerAddress)
+
+-- | 'buildReclaim' of a pending registration already read.
+buildReclaimOf
+    :: Session NoWitness IO
+    -> RequestScript
+    -> PendingRegistration
+    -> Addr
+    -- ^ The payer
+    -> IO (Either Refusal ConwayTx)
+buildReclaimOf session script held payerAddress = runExceptT $ do
+    let pending = heldAt held
+        registration = heldRegistration held
     refundKey <- case rdRefundAddress registration of
         Addr _ (KeyHashObj key) _ -> pure key
         _ -> throwE RefundAddressIsScript
@@ -155,9 +179,23 @@ buildCleanup
     -> Addr
     -- ^ The payer
     -> IO (Either Refusal ConwayTx)
-buildCleanup session script pending payerAddress = runExceptT $ do
-    held <- ExceptT (readPending session script pending)
-    let registration = heldRegistration held
+buildCleanup session script pending payerAddress =
+    readPendingRegistration session script pending
+        >>= either
+            (pure . Left)
+            (\held -> buildCleanupOf session script held payerAddress)
+
+-- | 'buildCleanup' of a pending registration already read.
+buildCleanupOf
+    :: Session NoWitness IO
+    -> RequestScript
+    -> PendingRegistration
+    -> Addr
+    -- ^ The payer
+    -> IO (Either Refusal ConwayTx)
+buildCleanupOf session script held payerAddress = runExceptT $ do
+    let pending = heldAt held
+        registration = heldRegistration held
     payer <- ExceptT (resolvePayer session payerAddress)
     now <- lift (tipSlot session)
     opens <- lift (ceilingSlot session (rdReclaimEnd registration))
@@ -187,7 +225,8 @@ buildCleanup session script pending payerAddress = runExceptT $ do
             )
 
 -- | Burn the approval a pending registration holds.
-burnApproval :: RequestScript -> Held -> Tx.TxBuild q e ()
+burnApproval
+    :: RequestScript -> PendingRegistration -> Tx.TxBuild q e ()
 burnApproval script held =
     Tx.mint
         (requestPolicy script)
@@ -196,14 +235,15 @@ burnApproval script held =
 
 {- | The pending registration at an output of the chain: an output at the
 address of the script that holds the approval its datum commits, with the
-registration inline. Anything else is no pending registration.
+registration inline. Anything else is no pending registration. Only the
+script's hash and policy are looked at, not where its code is taken from.
 -}
-readPending
+readPendingRegistration
     :: Session NoWitness IO
     -> RequestScript
     -> TxIn
-    -> IO (Either Refusal Held)
-readPending session script pending =
+    -> IO (Either Refusal PendingRegistration)
+readPendingRegistration session script pending =
     readOutputs session (AtTxIn pending) >>= \case
         Left (MissingOutput _) -> pure (Left (PendingNotFound pending))
         Left failure -> throwIO failure
@@ -219,6 +259,16 @@ readPending session script pending =
                         inlineDatumOf output >>= decodeRegistration net
                 approval <- maybe declined Right (approvalNameOf registration)
                 if holdsOnly (requestPolicy script) approval output
-                    then Right (Held output registration approval)
+                    then
+                        Right
+                            (PendingRegistration pending output registration approval)
                     else declined
         _ -> declined
+
+-- | The registry a pending registration was booked in.
+pendingRegistry :: PendingRegistration -> RegistryIdentity
+pendingRegistry = rdRegistry . heldRegistration
+
+-- | The lovelace a pending registration holds.
+pendingLovelace :: PendingRegistration -> Integer
+pendingLovelace held = let Coin c = heldOutput held ^. coinTxOutL in c
