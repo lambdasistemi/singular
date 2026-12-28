@@ -4148,8 +4148,8 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
             (env, _) <-
                 answeringSecondAs rig (Cage.SubmitUncertain "no word")
             (_, made, said) <-
-                createdListening rig env{envProgram = "open-datum"} []
-            mayStillCreate "open-datum" made said
+                createdListening rig env{envProgram = "another-program"} []
+            mayStillCreate "another-program" made said
     it
         "prints a command that is accepted as it stands and reaches the read"
         $ withStateRig
