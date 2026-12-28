@@ -6,7 +6,7 @@
 # named singular-<version>-<system>.tar.gz and listed in the release's one
 # SHA256SUMS. Releases up to LAST_WITHOUT were published before bundles
 # existed and keep their old rule. The platforms are the ones the flake's
-# release-bundle output and the release-bundles workflow's matrix build; a
+# release-bundle output and the release-bundles workflow's bundle jobs; a
 # platform missing from either one fails the publisher, which refuses to
 # publish a release without every bundle listed here.
 #

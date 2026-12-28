@@ -1,16 +1,18 @@
 name: Release bundles
-# The release artifacts of every platform (#695, #707), at the organisation's
+# The release artifacts (#695, #707), at the organisation's
 # binary distribution standard (the dev-assets helpers and actions): the
 # relocatable bundles of singular, open-datum and the development node, built
 # from the flake's release-bundle output and smoke-tested on their own platform
 # from the extracted tarball; for Linux an AppImage per command and one DEB and
 # one RPM with every command, smoke-tested extracted and installed on machines
-# without Nix; for macOS the Homebrew formula, installed from a local tap on a
-# pull request. The bundle job builds and smoke-tests; the jobs after it play
-# what it produced (#747): the registration journey from the unpacked Linux
-# bundle and from the installed Debian package on machines without Nix, and the
-# release assembled from the built bundles verified as a tag run verifies the
-# published one. Nothing here
+# without Nix; for macOS the Homebrew formula. The macOS bundle is built for a
+# release tag and for a manual run only: a pull request and a push to main
+# build the Linux one alone. The bundle jobs build and smoke-test; the jobs
+# after them play what they produced (#747): the registration journey from the
+# unpacked Linux bundle and from the installed Debian package on machines
+# without Nix, and the release assembled from the built bundles verified as a
+# tag run verifies the published one, told when no macOS bundle was built here.
+# Nothing here
 # publishes on a pull request, a push to main or the tag run that calls this
 # one (the release workflow publishes what it uploaded); a manual run with
 # dev_channels publishes the dev channels (dev-linux assets, the singular-dev
@@ -44,17 +46,27 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       bundles: ${{ steps.scope.outputs.bundles }}
+      macos: ${{ steps.scope.outputs.macos }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-      - name: Decide whether the bundles are built
+      - name: Decide which bundles are built
         id: scope
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
         run: |
+          # A release ships a macOS bundle: the tag run, and a manual run that
+          # can publish the dev channels, build it. Nothing else does.
+          macos=false
+          if [ "$EVENT" = workflow_dispatch ] || [[ "$REF" == refs/tags/v* ]]; then
+            macos=true
+          fi
+          echo "A macOS bundle is asked for: $macos"
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" != pull_request ]; then
             echo "Every non-pull-request run builds the bundles"
             echo "bundles=true" >> "$GITHUB_OUTPUT"
@@ -72,49 +84,27 @@ jobs:
   bundle:
     needs: changes
     if: needs.changes.outputs.bundles == 'true'
-    name: Release bundle (${{ matrix.system }})
-    runs-on: ${{ matrix.runner }}
+    name: Release bundle (x86_64-linux)
+    runs-on: nixos
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: x86_64-linux
-            runner: nixos
-          - system: aarch64-darwin
-            runner: macos-15
     env:
-      SYSTEM: ${{ matrix.system }}
+      SYSTEM: x86_64-linux
       # a tag run builds and checks the release outputs; every other run the dev ones
       RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
     steps:
       - name: Isolate Nix cache
-        if: runner.os == 'Linux'
         run: |
           cache_dir="$RUNNER_TEMP/nix-cache-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-bundle"
           mkdir -p "$cache_dir"
           printf 'XDG_CACHE_HOME=%s\n' "$cache_dir" >> "$GITHUB_ENV"
-      - name: Free runner disk
-        if: runner.os == 'macOS'
-        run: |
-          df -h /
-          sudo rm -rf /Library/Developer/CoreSimulator /Users/runner/Library/Android 2>/dev/null || true
-          df -h /
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      # The self-hosted runner carries Nix and reads and writes the cache; a
-      # GitHub-hosted macOS machine gets both from the shared setup action,
-      # which pushes what it builds so the next run starts warm.
+      # The self-hosted runner carries Nix and reads and writes the cache.
       - uses: cachix/cachix-action@v17
-        if: runner.os == 'Linux'
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - uses: paolino/dev-assets/setup-nix@03598aca12f569acb7c21556806b16887272634b
-        if: runner.os == 'macOS'
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - name: Build the bundle
         run: nix build --quiet --print-out-paths --out-link bundle .#release-bundle
       - name: Print the release and commit through the Nix route
@@ -149,7 +139,7 @@ jobs:
       # its extracted form with --version, kept as a workflow artifact for the
       # install test below. A manual run publishes nothing here (see dev-channels).
       - name: Linux packages
-        if: runner.os == 'Linux' && github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch'
         uses: paolino/dev-assets/linux-release@ecc41cee5d4c18ac4a8a2527c07cf33cba300a11
         with:
           mode: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dev-linux' }}
@@ -164,11 +154,73 @@ jobs:
           dev-tag: dev-linux
           release-version-command: cat version.txt
           retention-days: "7"
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-bundle-${{ env.SYSTEM }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+  # The macOS bundle: asked for by a release tag and by a manual run.
+  bundle-macos:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    name: Release bundle (aarch64-darwin)
+    runs-on: macos-15
+    timeout-minutes: 360
+    env:
+      SYSTEM: aarch64-darwin
+      # a tag run builds and checks the release outputs; every other run the dev ones
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+    steps:
+      - name: Free runner disk
+        run: |
+          df -h /
+          sudo rm -rf /Library/Developer/CoreSimulator /Users/runner/Library/Android 2>/dev/null || true
+          df -h /
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # A GitHub-hosted macOS machine gets Nix and the cache from the shared
+      # setup action, which pushes what it builds so the next run starts warm.
+      - uses: paolino/dev-assets/setup-nix@03598aca12f569acb7c21556806b16887272634b
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build the bundle
+        run: nix build --quiet --print-out-paths --out-link bundle .#release-bundle
+      - name: Print the release and commit through the Nix route
+        run: |
+          version="$(cat version.txt)"
+          commit="$(git rev-parse HEAD)"
+          # Each program prints its own line, then the wallet library's.
+          wallet_line='^cardano-wallet-tools [0-9]+\.[0-9]+\.[0-9]+-commit-[0-9a-f]{40}$'
+          printed="$(nix run --quiet .#singular -- --version)"
+          printf '%s\n' "$printed"
+          [ "$(printf '%s\n' "$printed" | wc -l)" -eq 2 ]
+          [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "singular ${version} (commit ${commit})" ]
+          printf '%s\n' "$printed" | sed -n 2p | grep -Eq "$wallet_line"
+          printed="$(nix run --quiet .#open-datum -- --version)"
+          printf '%s\n' "$printed"
+          [ "$(printf '%s\n' "$printed" | wc -l)" -eq 2 ]
+          [ "$(printf '%s\n' "$printed" | sed -n 1p)" = "open-datum ${version} (commit ${commit})" ]
+          printf '%s\n' "$printed" | sed -n 2p | grep -Eq "$wallet_line"
+      - name: Smoke-test the bundle on this platform
+        run: |
+          version="$(cat version.txt)"
+          commit="$(git rev-parse HEAD)"
+          mkdir -p dist
+          cp -L "bundle/singular-${version}-${SYSTEM}.tar.gz" dist/
+          tarball="dist/singular-${version}-${SYSTEM}.tar.gz"
+          # the platform smoke, its controls and the controls of the check a
+          # published release's bundles pass, with the tools they need carried
+          # by the app, not read from the runner
+          nix run --quiet .#release-bundle-checks -- "$tarball" "$version" "$commit"
       # #707: the Homebrew formula of the distribution standard, built from this
-      # macOS bundle, the tarball smoked unpacked and, on a pull request,
-      # installed through a local tap pointing at it and tested with brew test.
+      # macOS bundle, the tarball smoked unpacked. The shared action installs a
+      # formula from a local tap only on a pull_request event, so this one is
+      # first installed and tested after the release run has put it in the tap.
       - name: Homebrew formula
-        if: runner.os == 'macOS' && github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch'
         uses: paolino/dev-assets/darwin-homebrew-release@ecc41cee5d4c18ac4a8a2527c07cf33cba300a11
         with:
           mode: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dev-homebrew' }}
@@ -193,7 +245,7 @@ jobs:
       - name: Keep the bundle
         uses: actions/upload-artifact@v7
         with:
-          name: release-bundle-${{ matrix.system }}
+          name: release-bundle-${{ env.SYSTEM }}
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
@@ -308,16 +360,19 @@ jobs:
           retention-days: 7
   # #747: the verifier a tag run applies to the published release, applied
   # beforehand to the release this run assembled and the bundles it built. The
-  # release is assembled as the pipeline does (`release-artifacts`), both
-  # bundles are added to it and to its SHA256SUMS, and `verify-release` checks
-  # it: the sums, the model revision, the members, the bundle checks, the
-  # archive's own builds and the registration journey played from the
-  # downloaded bundle of this platform. The refusal control of that journey
-  # (a bundle that names its release and then fails every command) runs
-  # against the same bundles.
+  # release is assembled as the pipeline does (`release-artifacts`), the bundles
+  # this run built are added to it and to its SHA256SUMS, and `verify-release`
+  # checks it, told so when there is no macOS bundle: the sums, the model
+  # revision, the members, the bundle checks, the archive's own builds and the
+  # registration journey played from the downloaded bundle of this platform. The
+  # refusal control of that journey (a bundle that names its release and then
+  # fails every command) runs against the same bundles.
   verify:
-    needs: [changes, bundle]
-    if: needs.changes.outputs.bundles == 'true' && github.event_name != 'workflow_dispatch'
+    needs: [changes, bundle, bundle-macos]
+    # the macOS job is skipped where no macOS bundle is asked for, and a job
+    # whose need was skipped runs only when its condition says so
+    if: >-
+      !cancelled() && needs.changes.outputs.bundles == 'true' && github.event_name != 'workflow_dispatch' && needs.bundle.result == 'success' && needs.bundle-macos.result == (needs.changes.outputs.macos == 'true' && 'success' || 'skipped')
     name: Release verified from its built bundles
     runs-on: nixos
     timeout-minutes: 90
@@ -357,7 +412,7 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Download the bundles of every platform
+      - name: Download the bundles this run built
         uses: actions/download-artifact@v8
         with:
           pattern: release-bundle-*
@@ -373,11 +428,20 @@ jobs:
             && sha256sum "singular-docs-$version.tar.gz" "singular-onchain-$version.tar.gz" "singular-$version-"*.tar.gz >SHA256SUMS)
           cat "$RUNNER_TEMP/release-with-bundles/SHA256SUMS"
       - name: Verify the release with its bundles
+        env:
+          MACOS_ASKED: ${{ needs.changes.outputs.macos }}
         run: |
+          told=()
+          if [ "$MACOS_ASKED" = false ]; then told=(--without-macos-bundle); fi
           VERIFY_RELEASE_TAG_COMMIT="$(git rev-parse HEAD)" nix run --quiet .#verify-release -- \
-            --assets "$RUNNER_TEMP/release-with-bundles" --work "$RUNNER_TEMP/verify-work" "v$(cat version.txt)"
+            --assets "$RUNNER_TEMP/release-with-bundles" "${told[@]}" --work "$RUNNER_TEMP/verify-work" "v$(cat version.txt)"
       - name: A bundle whose commands fail the journey is refused
-        run: nix run --quiet .#verify-release-controls -- "$RUNNER_TEMP/release" --bundles "$RUNNER_TEMP/bundles"
+        env:
+          MACOS_ASKED: ${{ needs.changes.outputs.macos }}
+        run: |
+          told=()
+          if [ "$MACOS_ASKED" = false ]; then told=(--without-macos-bundle); fi
+          nix run --quiet .#verify-release-controls -- "$RUNNER_TEMP/release" --bundles "$RUNNER_TEMP/bundles" "${told[@]}"
       - name: Keep the verdicts, the measurement and the receipts
         if: always()
         uses: actions/upload-artifact@v7
@@ -479,7 +543,7 @@ jobs:
           tap-token: ${{ steps.tap-token.outputs.token }}
   bundles:
     name: Release bundles
-    needs: [changes, bundle, install, journey, verify]
+    needs: [changes, bundle, bundle-macos, install, journey, verify]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -487,12 +551,15 @@ jobs:
         env:
           SCOPE: ${{ needs.changes.result }}
           BUNDLES: ${{ needs.bundle.result }}
+          LINUX_ASKED: ${{ needs.changes.outputs.bundles }}
+          MACOS: ${{ needs.bundle-macos.result }}
+          MACOS_ASKED: ${{ needs.changes.outputs.macos }}
           INSTALL: ${{ needs.install.result }}
           JOURNEY: ${{ needs.journey.result }}
           VERIFY: ${{ needs.verify.result }}
           EVENT: ${{ github.event_name }}
         run: |
-          echo "scope=$SCOPE bundles=$BUNDLES install=$INSTALL journey=$JOURNEY verify=$VERIFY event=$EVENT"
+          echo "scope=$SCOPE bundles=$BUNDLES linux-asked=$LINUX_ASKED macos=$MACOS asked=$MACOS_ASKED install=$INSTALL journey=$JOURNEY verify=$VERIFY event=$EVENT"
           [ "$SCOPE" = success ] || { echo "the scope decision did not succeed"; exit 1; }
           for result in "$BUNDLES" "$INSTALL" "$JOURNEY" "$VERIFY"; do
             case "$result" in
@@ -500,6 +567,17 @@ jobs:
               *) echo "a bundle check did not pass: $result"; exit 1 ;;
             esac
           done
+          # The Linux bundle: asked for and built, or not asked for and skipped.
+          # A lost answer of the scope job is neither.
+          case "$LINUX_ASKED/$BUNDLES" in
+            true/success | false/skipped) ;;
+            *) echo "the Linux bundle check did not pass: asked=$LINUX_ASKED result=$BUNDLES"; exit 1 ;;
+          esac
+          # The macOS bundle: asked for and built, or not asked for and skipped.
+          case "$MACOS_ASKED/$MACOS" in
+            true/success | false/skipped) ;;
+            *) echo "the macOS bundle check did not pass: asked=$MACOS_ASKED result=$MACOS"; exit 1 ;;
+          esac
           # The install test, the installed journey and the verified release run
           # with the bundles, except on a manual run, which builds no packages.
           if [ "$EVENT" != workflow_dispatch ]; then
@@ -510,7 +588,8 @@ jobs:
             [ "$BUNDLES" = "$VERIFY" ] \
               || { echo "the verified release disagrees: $BUNDLES $VERIFY"; exit 1; }
           fi
-          case "$BUNDLES" in
-            success) echo "every bundle and package was built and tested, the journey played from the release's files, the release verified from its bundles" ;;
-            skipped) echo "no release or packaging file changed" ;;
+          case "$EVENT/$BUNDLES" in
+            workflow_dispatch/success) echo "manual run: the Linux bundle and the macOS bundle were built and smoke-tested" ;;
+            */success) echo "every bundle asked for and every package was built and tested, the journey played from the release's files, the release verified from its bundles (macOS asked: $MACOS_ASKED)" ;;
+            */skipped) echo "no release or packaging file changed" ;;
           esac
