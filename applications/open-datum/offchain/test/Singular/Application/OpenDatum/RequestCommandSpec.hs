@@ -1122,10 +1122,22 @@ otherRegistryRows =
                                \validator"
                         )
         forM_
-            [ ("reclaim", rdProcessDeadline, reclaimingThrough)
-            , ("cleanup", rdReclaimEnd, cleaningThrough)
+            [
+                ( "reclaim"
+                , rdProcessDeadline
+                , reclaimingThrough
+                , ", while its reclaim window is open"
+                )
+            , ("cleanup", rdReclaimEnd, cleaningThrough, "")
             ]
-            $ \(verb, opens, act) ->
+            $ \(verb, opens, act, window) -> do
+                let unread booked =
+                        "the booking "
+                            <> renderOutRef (bookedRef booked)
+                            <> " could not be read from the chain service ("
+                            <> busy
+                            <> "): nothing was sent for it; run the same command again"
+                            <> window
                 forM_
                     [ ("another registry's", givenToken)
                     , ("its own registry's", ownToken)
@@ -1141,16 +1153,32 @@ otherRegistryRows =
                             $ withReleaseRig
                             $ \rig -> do
                                 booked <- bookedElsewhere rig opens
-                                once <- refusedOnce (bookedRef booked)
+                                once <- refusedOnce 0 (bookedRef booked)
                                 (r, did) <- act once rig booked (token booked)
                                 ( did
                                     , textAt "reason" (runReceipt r)
                                     , successSays booked r
                                     )
-                                    `shouldBe` (failedReading, Just busy, Nothing)
+                                    `shouldBe` (failedReading, Just (unread booked), Nothing)
+                it
+                    ( "says only what the provider said when a later reading of the "
+                        <> verb
+                        <> "'s booking is refused"
+                    )
+                    $ withReleaseRig
+                    $ \rig -> do
+                        booked <- bookedElsewhere rig opens
+                        later <- refusedOnce 1 (bookedRef booked)
+                        (r, (outcome, _, _, handed, live)) <-
+                            act later rig booked (ownToken booked)
+                        ( (outcome, handed, live)
+                            , textAt "reason" (runReceipt r)
+                            )
+                            `shouldBe` ((Just "client-refusal", 0, True), Just busy)
         it
-            "says the registry is wrong before the reference scripts are planned" $
-            withReleaseRig $ \rig -> do
+            "says the registry is wrong before the reference scripts are planned"
+            $ withReleaseRig
+            $ \rig -> do
                 booked <- bookedElsewhere rig rdProcessDeadline
                 let wrong = do
                         (r, did) <- reclaiming rig booked (givenToken booked)
@@ -1245,25 +1273,33 @@ didOn rig ref change act = do
     pure
         (r, (outcomeOf (runReceipt r), built, began, after - before, live))
 
-{- | A provider that refuses the first read of this output, in passing, and
-answers every read after it as the chain does.
+{- | A provider that answers this many reads naming this output as the chain
+does, refuses the next one in passing, and answers every read after it. A read
+names an output by asking for it alone or among others, as the evaluation of
+the scripts does.
 -}
-refusedOnce :: TxIn -> IO Change
-refusedOnce ref = do
-    asked <- newIORef False
+refusedOnce :: Int -> TxIn -> IO Change
+refusedOnce answered ref = do
+    asked <- newIORef (0 :: Int)
     pure $ \session ->
         session
-            { Cage.outputs = \query -> case query of
-                AtTxIn out | out == ref -> do
-                    again <- readIORef asked
-                    writeIORef asked True
-                    if again
-                        then Cage.outputs session query
-                        else
-                            pure . Left . Cage.ProviderUnavailable $
-                                Cage.WithheldText "the provider is busy"
-                _ -> Cage.outputs session query
+            { Cage.outputs = \query ->
+                if not (names query)
+                    then Cage.outputs session query
+                    else do
+                        before <- readIORef asked
+                        writeIORef asked (before + 1)
+                        if before /= answered
+                            then Cage.outputs session query
+                            else
+                                pure . Left . Cage.ProviderUnavailable $
+                                    Cage.WithheldText "the provider is busy"
             }
+  where
+    names = \case
+        AtTxIn out -> out == ref
+        AnyOf queries -> any names queries
+        _ -> False
 
 -- | Take every output this picks off the chain.
 removing :: Rig -> (TxOut ConwayEra -> Bool) -> IO ()

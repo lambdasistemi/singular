@@ -13,6 +13,7 @@ test/Singular/Application/OpenDatum/RecoverySpec.hs	answering	update	1	double	an
 test/Singular/Application/OpenDatum/RecoverySpec.hs	pendingBundleRows	update	1	double	finds no output reference; settling a bundle asks inclusion alone
 test/Singular/Application/OpenDatum/RecoverySpec.hs	withSyntheticSavedRegistry	update	1	double	answers the fold's first output and one asset's holder; recovery asks one reference at a time
 test/Singular/Application/OpenDatum/RequestCommandSpec.hs	holdersAnswering	update	1	answers-alike	only the holders of one policy answer differently
+test/Singular/Application/OpenDatum/RequestCommandSpec.hs	refusedOnce	update	1	double	refuses one read naming one output and answers every other as the chain does; reclaim and cleanup never make the several-reference read
 test/Singular/Application/OpenDatum/RequestCommandSpec.hs	refusingHolding	update	1	answers-alike	only the reads that ask for one output are failed, every other answer is the chain's
 test/Singular/Application/OpenDatum/RequestTerminationFoldSpec.hs	publicOnly	update	1	answers-alike	only address queries are checked
 test/Singular/Application/OpenDatum/RequestWorld.hs	chainSession	update	1	carries

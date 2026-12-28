@@ -14,7 +14,7 @@ module Singular.Application.OpenDatum.Requests.Pending
     ( buildReclaim
     , buildCleanup
 
-      -- * One reading of the pending registration
+      -- * A pending registration, read and decoded
     , PendingRegistration
     , readPendingRegistration
     , pendingRegistry

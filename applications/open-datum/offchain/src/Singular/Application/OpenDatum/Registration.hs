@@ -28,6 +28,7 @@ module Singular.Application.OpenDatum.Registration
 import Control.Exception
     ( SomeAsyncException
     , SomeException
+    , catch
     , fromException
     , throwIO
     , try
@@ -380,12 +381,14 @@ runPending command step build env a = do
                 ["wallet outputs", "pending registration", "reference scripts"]
                 (paidTo . fst)
                 $ \view -> do
-                    -- one reading, compared before anything is planned or built
+                    -- compared before the reference scripts are looked for; the
+                    -- build and the amount use this same decoded booking
                     booking <-
                         readPendingRegistration
                             view
                             (RequestScript script Attached)
                             pending
+                            `catch` unread
                             >>= requested
                     unless (pendingRegistry booking == named) $
                         failWith ClientRefusal $
@@ -417,6 +420,28 @@ runPending command step build env a = do
   where
     coinOf :: TxOut ConwayEra -> Integer
     coinOf out = let Coin c = out ^. coinTxOutL in c
+    -- at the reading of the booking only: a later failure of the provider may
+    -- follow a transaction that was sent
+    unread :: ReadFailure -> IO a
+    unread =
+        failWith ClientRefusal . unreadBooking command (pendingArgsPending a)
+
+{- | What a command says when the chain service refuses the reading of the
+booking. Nothing is built at that point, so nothing was sent for the booking.
+The provider's own words stay withheld, as the failure shows itself.
+-}
+unreadBooking :: Text -> TxIn -> ReadFailure -> String
+unreadBooking command pending failure =
+    "the booking "
+        <> T.unpack (txInText pending)
+        <> " could not be read from the chain service ("
+        <> show failure
+        <> "): nothing was sent for it; run the same command again"
+        <> window
+  where
+    window
+        | command == "reclaim" = ", while its reclaim window is open"
+        | otherwise = ""
 
 {- | The refusal of a booking made in a registry other than the one the command
 names. A reclaim has a window that ends, so it gives the state token of the
