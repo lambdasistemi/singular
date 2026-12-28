@@ -171,6 +171,7 @@ test-suite open-datum-tests
     Singular.Application.OpenDatum.HelpSnapshotSpec
     Singular.Application.OpenDatum.ManagedStateSpec
     Singular.Application.OpenDatum.RecoverySpec
+    Singular.Application.OpenDatum.RefusalSecretsSpec
     Singular.Application.OpenDatum.RefundAddressSpec
     Singular.Application.OpenDatum.PointerBookingSpec
     Singular.Application.OpenDatum.AddressPursesSpec

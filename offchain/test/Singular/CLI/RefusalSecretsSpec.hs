@@ -10,7 +10,9 @@ A provider address may carry a user, a password, a query or a fragment, and
 any of them may be a secret. These rows put such an address, each part marked,
 wherever an address can be given: on the command line, in the environment, in
 the wallet configuration file and in the program's own file. Whatever is then
-refused, the refusal repeats no mark.
+refused while the settings are read, the refusal repeats no mark. A refusal
+made while a vault or a key file is opened is not covered: it can print the
+path as given (#925).
 
 A shared setting given twice on the line is refused with the setting's name
 and the fact that it was given twice, and nothing else.
@@ -31,6 +33,7 @@ import Data.Char (chr, digitToInt, isDigit, isHexDigit, toUpper)
 import Data.Either (fromLeft)
 import Data.List (isInfixOf, isPrefixOf, nub, subsequences, (\\))
 import Data.Maybe (fromJust, maybeToList)
+import Data.Text qualified as T
 import Data.Word (Word8)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -42,6 +45,7 @@ import Singular.CLI.Command
     ( ApplicationPolicy (..)
     , BundleCheckArgs (..)
     , Command (..)
+    , ContinueArgs (..)
     , InvocationBinary (..)
     , StateCreateArgs (..)
     , WriteSettings (..)
@@ -180,6 +184,18 @@ inspect =
         ]
         providerFlags
 
+runHash :: String
+runHash = replicate 64 'e'
+
+continuing :: Shared
+continuing =
+    Shared
+        "registry continue"
+        ["registry", "continue", runHash]
+        ( providerFlags
+            <> ["--signing-key-vault", "--vault-identity", "--passphrase-fd"]
+        )
+
 pairs :: [(String, String)] -> [String]
 pairs = concatMap (\(name, given) -> [name, given])
 
@@ -310,8 +326,15 @@ inspecting =
         )
 checking = Complete ["bundle-check"] ["a.bundle"] chain
 
+continuingRun :: Complete
+continuingRun =
+    Complete
+        ["registry", "continue"]
+        [runHash]
+        (chain <> [("--signing-key-vault", "a.age")])
+
 completes :: [Complete]
-completes = [creating, inspecting, checking]
+completes = [creating, inspecting, checking, continuingRun]
 
 completeName :: Complete -> String
 completeName = unwords . completePath
@@ -411,7 +434,7 @@ placed command name place value act =
         lineOf
             command
             [ setting
-            | setting@(other, _) <- completeSettings command <> needed name
+            | setting@(other, _) <- nub (completeSettings command <> needed name)
             , other `notElem` (name : displaced name)
             ]
 
@@ -597,7 +620,7 @@ spec = describe "a refusal made while the settings are read" $ do
                 , marked
                 ]
                 >>= saysGivenTwice "--koios-url"
-        forM_ [create, inspect] $ \command ->
+        forM_ [create, inspect, continuing] $ \command ->
             forM_ (sharedTakes command) $ \flag -> do
                 let base = lineWithout [flag] command
                 it (sharedName command <> ", " <> flag <> ", apart") $
@@ -831,6 +854,7 @@ spec = describe "a refusal made while the settings are read" $ do
             , ("after an unknown command", ["state", "fold"])
             , ("after bundle-check and its file", ["bundle-check", "a.bundle"])
             , ("as the only word", [])
+            , ("after continue and its hash", ["registry", "continue", runHash])
             ]
         $ \(what, words') ->
             it what $
@@ -927,6 +951,73 @@ spec = describe "a refusal made while the settings are read" $ do
                     tracing `shouldBe` noTraceRequest
                     show readerRequest `shouldBe` inspectedRequest
                 _ -> expectationFailure (fromLeft "another command" answer)
+        it "continue, the vault of the run with its identity and descriptor" $
+            readAs
+                []
+                ( ["registry", "continue", runHash]
+                    <> pairs chain
+                    <> [ "--signing-key-vault"
+                       , "a.age"
+                       , "--vault-identity"
+                       , "alice"
+                       , "--passphrase-fd"
+                       , "3"
+                       , "--confirm-timeout"
+                       , "7"
+                       , "--receipt"
+                       , "a.receipt"
+                       , "--state-dir"
+                       , "a.state"
+                       ]
+                )
+                ( RegistryContinue
+                    ( ContinueArgs
+                        (Just "a.state")
+                        (T.pack runHash)
+                        ( WriteSettings
+                            (provider Nothing Nothing)
+                            (SignerVault "a.age" (Just 3) (Just "alice") Nothing)
+                            (Just 7)
+                        )
+                        (Just "a.receipt")
+                    )
+                )
+    -- the word continue takes is refused here by whatever stops the run
+    -- first, the missing vault; its own sentence repeats no word
+    describe "an address given as the bundle hash of continue" $
+        it "is not repeated" $
+            forM_ addresses $ \address -> do
+                -- the run's own refusal is a result, on the output
+                (code, out, errors) <-
+                    captured
+                        ( try
+                            ( runSingular
+                                neutralPackaged
+                                (Just stderr)
+                                []
+                                ( ["registry", "continue", address]
+                                    <> pairs
+                                        (chain <> [("--signing-key-vault", "a.age")])
+                                )
+                            )
+                        )
+                either id id code `shouldNotBe` ExitSuccess
+                refusesWithoutMarks (said out <> said errors)
+    describe "no combination of continue's settings repeats a value" $
+        it "every subset of them, on the line" $
+            withFile "wallet.yaml" "network-time: times\n" $ \file -> do
+                answers <- forM (subsequences (sharedLine file)) $ \chosen -> do
+                    text <-
+                        printed
+                            []
+                            (["registry", "continue", runHash] <> pairs chosen)
+                    pure (map fst chosen, text)
+                filter (not . null . snd) answers `shouldNotBe` []
+                [ named
+                  | (named, text) <- answers
+                  , "Unrecognised" `isInfixOf` text || not (null (found text))
+                  ]
+                    `shouldBe` []
     describe "the check for a mark rejects each part in each form" $ do
         forM_ (marks <> concatMap both escapedParts) $ \form ->
             it form $

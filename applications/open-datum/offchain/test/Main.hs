@@ -23,6 +23,7 @@ import Singular.Application.OpenDatum.PinGateSpec qualified
 import Singular.Application.OpenDatum.PointerBookingSpec qualified
 import Singular.Application.OpenDatum.RecoverySpec qualified
 import Singular.Application.OpenDatum.RefundAddressSpec qualified
+import Singular.Application.OpenDatum.RefusalSecretsSpec qualified
 import Singular.Application.OpenDatum.RegistryAddressSpec qualified
 import Singular.Application.OpenDatum.RegistryStateTokenSpec qualified
 import Singular.Application.OpenDatum.RequestBookingSpec qualified
@@ -192,6 +193,9 @@ main = hspec $ do
     describe
         (tagged "Singular.Application.OpenDatum.RefundAddress" [Cli])
         Singular.Application.OpenDatum.RefundAddressSpec.spec
+    describe
+        (tagged "Singular.Application.OpenDatum.RefusalSecrets" [Cli])
+        Singular.Application.OpenDatum.RefusalSecretsSpec.spec
     describe
         (tagged "Singular.Application.OpenDatum.PointerBooking" [Cli])
         Singular.Application.OpenDatum.PointerBookingSpec.spec
