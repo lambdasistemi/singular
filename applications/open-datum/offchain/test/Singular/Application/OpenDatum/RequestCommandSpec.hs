@@ -1136,7 +1136,7 @@ otherRegistryRows =
                             <> renderOutRef (bookedRef booked)
                             <> " could not be read from the chain service ("
                             <> busy
-                            <> "): nothing was sent for it; run the same command again"
+                            <> "): this run sent nothing for the booking; run the same command again"
                             <> window
                 forM_
                     [ ("another registry's", givenToken)
@@ -1169,12 +1169,17 @@ otherRegistryRows =
                     $ \rig -> do
                         booked <- bookedElsewhere rig opens
                         later <- refusedOnce 1 (bookedRef booked)
-                        (r, (outcome, _, _, handed, live)) <-
-                            act later rig booked (ownToken booked)
-                        ( (outcome, handed, live)
-                            , textAt "reason" (runReceipt r)
-                            )
-                            `shouldBe` ((Just "client-refusal", 0, True), Just busy)
+                        (r, did) <- act later rig booked (ownToken booked)
+                        (did, textAt "reason" (runReceipt r))
+                            `shouldBe` (
+                                           ( Just "client-refusal"
+                                           , 0
+                                           , True
+                                           , 0
+                                           , True
+                                           )
+                                       , Just busy
+                                       )
         it
             "says the registry is wrong before the reference scripts are planned"
             $ withReleaseRig

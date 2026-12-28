@@ -427,8 +427,9 @@ runPending command step build env a = do
         failWith ClientRefusal . unreadBooking command (pendingArgsPending a)
 
 {- | What a command says when the chain service refuses the reading of the
-booking. Nothing is built at that point, so nothing was sent for the booking.
-The provider's own words stay withheld, as the failure shows itself.
+booking. Nothing is built at that point, so this run sent nothing for the
+booking; an earlier run may have. The provider's own words stay withheld, as
+the failure shows itself.
 -}
 unreadBooking :: Text -> TxIn -> ReadFailure -> String
 unreadBooking command pending failure =
@@ -436,7 +437,7 @@ unreadBooking command pending failure =
         <> T.unpack (txInText pending)
         <> " could not be read from the chain service ("
         <> show failure
-        <> "): nothing was sent for it; run the same command again"
+        <> "): this run sent nothing for the booking; run the same command again"
         <> window
   where
     window
