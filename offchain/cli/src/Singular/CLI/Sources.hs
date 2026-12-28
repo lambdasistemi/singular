@@ -149,7 +149,7 @@ sourced (Sources environment config) file f =
         ]
     fileValue =
         [ ( value
-          , ("the " <> show key <> " key of " <> file, "remove the key")
+          , ("the " <> show key <> " key of " <> shownWord file, "remove the key")
           )
         | Just key <- [flagConfig f]
         , Right pairs <- [config]
@@ -237,23 +237,23 @@ readConfig program path = do
     bytes <- try (BL.readFile path)
     pure $ case bytes of
         Left (e :: IOException)
-            | isDoesNotExistError e ->
-                Left ("the config file " <> path <> " does not exist")
-            | isPermissionError e ->
-                Left
-                    ("the config file " <> path <> " cannot be read: permission denied")
+            | isDoesNotExistError e -> unusable "does not exist"
+            | isPermissionError e -> unusable "cannot be read: permission denied"
             | otherwise ->
-                Left
-                    ( "the config file "
-                        <> path
-                        <> " cannot be read: "
-                        <> ioeGetErrorString e
-                    )
+                unusable ("cannot be read: " <> ioeGetErrorString e)
         Right content -> case eitherDecode content of
             -- the parser's own reason quotes the file, which may hold
             -- what must not be repeated
-            Left _ -> Left ("the config file " <> path <> " is not JSON")
+            Left _ -> unusable "is not JSON"
             Right value -> configFromValue program path value
+  where
+    unusable why = Left (aboutConfigFile path why)
+
+{- | A sentence about a settings file. Its path is said as any word of a line
+is: an address given where a file is named loses its secret parts.
+-}
+aboutConfigFile :: FilePath -> String -> String
+aboutConfigFile path why = "the config file " <> shownWord path <> " " <> why
 
 {- | A file's settings: one JSON object whose keys are setting names without
 their dashes and whose values are text or numbers. A key the file may not
@@ -266,7 +266,7 @@ configFromValue program path = \case
     Object o -> traverse entry (KeyMap.toList o)
     _ -> Left (here "must hold one JSON object of settings")
   where
-    here why = "the config file " <> path <> " " <> why
+    here = aboutConfigFile path
     everyFlag = nub (concatMap (shapeFlags . leafShape) (programLeaves program))
     keys = sort (nub [k | f <- everyFlag, Just k <- [flagConfig f]])
     sharedVariable name =
