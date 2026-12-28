@@ -92,9 +92,12 @@ import Singular.Application.OpenDatum.Requests.Holding
     , buildUpdate
     )
 import Singular.Application.OpenDatum.Requests.Pending
-    ( bookedRegistry
-    , buildCleanup
-    , buildReclaim
+    ( PendingRegistration
+    , buildCleanupOf
+    , buildReclaimOf
+    , pendingLovelace
+    , pendingRegistry
+    , readPendingRegistration
     )
 import Singular.Application.OpenDatum.Requests.Records
     ( RegistrationData (..)
@@ -337,18 +340,18 @@ refuseRuledOutKey view magic registry key = do
 
 -- | Take a pending registration back inside its reclaim window.
 runReclaim :: Env -> PendingArgs -> IO Value
-runReclaim = runPending "reclaim" "reclaim" buildReclaim
+runReclaim = runPending "reclaim" "reclaim" buildReclaimOf
 
 -- | Clean up a pending registration after its reclaim window.
 runCleanup :: Env -> PendingArgs -> IO Value
-runCleanup = runPending "cleanup" "cleanup" buildCleanup
+runCleanup = runPending "cleanup" "cleanup" buildCleanupOf
 
 runPending
     :: Text
     -> Text
     -> ( Session NoWitness IO
          -> RequestScript
-         -> TxIn
+         -> PendingRegistration
          -> Addr
          -> IO (Either Refusal ConwayTx)
        )
@@ -377,26 +380,24 @@ runPending command step build env a = do
                 ["wallet outputs", "pending registration", "reference scripts"]
                 (paidTo . fst)
                 $ \view -> do
+                    -- one reading, compared before anything is planned or built
+                    booking <-
+                        readPendingRegistration
+                            view
+                            (RequestScript script Attached)
+                            pending
+                            >>= requested
+                    unless (pendingRegistry booking == named) $
+                        failWith ClientRefusal $
+                            ofAnotherRegistry pending (pendingRegistry booking)
                     source <- sourceOf view payer script
-                    held <- readOutputs view (AtTxIn pending)
-                    let request = RequestScript script source
-                    case held of
-                        Right [(_, out)]
-                            | Just booked <- bookedRegistry request out
-                            , booked /= named ->
-                                failWith ClientRefusal (ofAnotherRegistry pending booked)
-                        _ -> pure ()
-                    tx <- build view request pending payer >>= requested
+                    tx <-
+                        build view (RequestScript script source) booking payer
+                            >>= requested
                     refund <- case toList (tx ^. bodyTxL . outputsTxBodyL) of
                         first : _ -> pure (first ^. addrTxOutL)
                         [] -> failWith ClientRefusal "the transaction pays nobody"
-                    pure
-                        ( tx
-                        ,
-                            ( refund
-                            , case held of Right [(_, out)] -> Just (coinOf out); _ -> Nothing
-                            )
-                        )
+                    pure (tx, (refund, pendingLovelace booking))
         (output, out) <- observeOutput wc step confirmed 0 (paidTo refund)
         pure . receipt command Success $
             registryFields magic token
@@ -419,7 +420,9 @@ runPending command step build env a = do
 
 {- | The refusal of a booking made in a registry other than the one the command
 names. A reclaim has a window that ends, so it gives the state token of the
-booking's own registry, as @--state-token@ takes it.
+booking's own registry, as @--state-token@ takes it. It is reached only for a
+registry this program serves, after the command has settled what an earlier run
+under the named token left open.
 -}
 ofAnotherRegistry :: TxIn -> RegistryIdentity -> String
 ofAnotherRegistry pending (RegistryIdentity (StatePolicyId policy) (AssetName name)) =

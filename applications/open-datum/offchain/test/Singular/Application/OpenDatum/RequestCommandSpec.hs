@@ -36,7 +36,7 @@ import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.Either (fromLeft)
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (find, isInfixOf, nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
@@ -65,9 +65,14 @@ import Cardano.Ledger.Api.Tx.Out
     ( addrTxOutL
     , coinTxOutL
     , mkBasicTxOut
+    , referenceScriptTxOutL
     , valueTxOutL
     )
-import Cardano.Ledger.BaseTypes (Network (Testnet), TxIx (TxIx))
+import Cardano.Ledger.BaseTypes
+    ( Network (Testnet)
+    , StrictMaybe (..)
+    , TxIx (TxIx)
+    )
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
 import Cardano.Ledger.Mary.Value
@@ -152,7 +157,9 @@ import Singular.Registry.LedgerProvider (OutputQuery (..), Session)
 import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.PlainJson (PayloadSchema (..))
 import Singular.Registry.RawChainFixture
-    ( fundOutputs
+    ( ChainFacts (..)
+    , advanceChain
+    , fundOutputs
     , jumpChainTo
     , originTransaction
     , rawChainProvider
@@ -1114,6 +1121,53 @@ otherRegistryRows =
                             <> " is not a pending registration of this request \
                                \validator"
                         )
+        forM_
+            [ ("reclaim", rdProcessDeadline, reclaimingThrough)
+            , ("cleanup", rdReclaimEnd, cleaningThrough)
+            ]
+            $ \(verb, opens, act) ->
+                forM_
+                    [ ("another registry's", givenToken)
+                    , ("its own registry's", ownToken)
+                    ]
+                    $ \(whose, token) ->
+                        it
+                            ( "ends the "
+                                <> verb
+                                <> " when the reading of the booking is refused once, given "
+                                <> whose
+                                <> " token"
+                            )
+                            $ withReleaseRig
+                            $ \rig -> do
+                                booked <- bookedElsewhere rig opens
+                                once <- refusedOnce (bookedRef booked)
+                                (r, did) <- act once rig booked (token booked)
+                                ( did
+                                    , textAt "reason" (runReceipt r)
+                                    , successSays booked r
+                                    )
+                                    `shouldBe` (failedReading, Just busy, Nothing)
+        it
+            "says the registry is wrong before the reference scripts are planned" $
+            withReleaseRig $ \rig -> do
+                booked <- bookedElsewhere rig rdProcessDeadline
+                let wrong = do
+                        (r, did) <- reclaiming rig booked (givenToken booked)
+                        did `shouldBe` nothingDone
+                        tokenNamed r `shouldReturn` ownToken booked
+                let held = liveAt rig (walletAddr (rigWallet rig))
+                    copies = filter (carriesScript . snd) <$> held
+                copies >>= (`shouldNotBe` [])
+                removing rig carriesScript
+                copies `shouldReturn` []
+                wrong
+                removing rig ((== walletAddr (rigWallet rig)) . (^. addrTxOutL))
+                held `shouldReturn` []
+                wrong
+                (poor, _) <- reclaiming rig booked (ownToken booked)
+                textAt "reason" (runReceipt poor)
+                    `shouldSatisfy` maybe False (T.isPrefixOf noFunding)
         forM_ ["update", "terminate"] $ \verb ->
             it
                 ( "refuses to "
@@ -1126,13 +1180,14 @@ otherRegistryRows =
                     (_, given) <- createdRegistry rig
                     writeFile (rigDir rig </> "payload.json") "{\"updated\":42}"
                     (r, did) <-
-                        didOn rig ref . run' rig verb $
-                            [verb]
-                                <> holdingFlags given ref
-                                <> [ flag
-                                   | verb == "update"
-                                   , flag <- ["--payload", rigDir rig </> "payload.json"]
-                                   ]
+                        didOn rig ref id $ \env ->
+                            runVia rig env "registry" verb $
+                                [verb]
+                                    <> holdingFlags given ref
+                                    <> [ flag
+                                       | verb == "update"
+                                       , flag <- ["--payload", rigDir rig </> "payload.json"]
+                                       ]
                     (did, textAt "reason" (runReceipt r))
                         `shouldBe` (nothingDone, Just "the holding belongs to another registry")
 
@@ -1145,23 +1200,89 @@ tokenNamed r =
                 pure (T.unpack token)
         said -> fail ("the refusal names no state token: " <> show said)
 
-{- | What a command did: its answer, the transactions it built and handed
-over, and whether the output it named is still live.
+{- | What a command did: its answer, the transactions it built, whether it
+began to assemble any (every assembly reads the protocol parameters, also one
+whose step is refused afterwards), how many it handed over, and whether the
+output it named is still live.
 -}
-type Did = (Maybe T.Text, Int, Int, Bool)
+type Did = (Maybe T.Text, Int, Bool, Int, Bool)
 
-nothingDone, done :: Did
-nothingDone = (Just "client-refusal", 0, 0, True)
-done = (Just "success", 1, 1, False)
+nothingDone, done, failedReading :: Did
+nothingDone = (Just "client-refusal", 0, False, 0, True)
+done = (Just "success", 1, True, 1, False)
+failedReading = (Just "client-refusal", 0, False, 0, True)
 
-didOn :: Rig -> TxIn -> IO Run -> IO (Run, Did)
-didOn rig ref act = do
+-- | What a session is made to answer instead, for one command.
+type Change = Session NoWitness IO -> Session NoWitness IO
+
+-- | The rig's environment, with every session of a write changed.
+changing :: Rig -> Change -> Env
+changing rig change = (envOf rig){envWrites = \_ k -> k changed}
+  where
+    caps = capabilities rig
+    (network, provider) = capReads caps
+    acquiring acquisition use =
+        Cage.acquire provider acquisition (use . change)
+    changed =
+        caps{capReads = (network, provider{Cage.acquire = acquiring})}
+
+didOn
+    :: Rig -> TxIn -> Change -> (Env -> IO Run) -> IO (Run, Did)
+didOn rig ref change act = do
+    assembled <- newIORef False
+    let noting session =
+            session
+                { Cage.protocolParameters = do
+                    writeIORef assembled True
+                    Cage.protocolParameters session
+                }
     before <- length <$> readIORef (rigSubmitted rig)
-    r <- act
+    r <- act (changing rig (noting . change))
     after <- length <$> readIORef (rigSubmitted rig)
+    began <- readIORef assembled
     live <- isLive rig ref
     let built = length [() | Trace _ (How (Tx (TxBuilt _ _ Done))) <- runEvents r]
-    pure (r, (outcomeOf (runReceipt r), built, after - before, live))
+    pure
+        (r, (outcomeOf (runReceipt r), built, began, after - before, live))
+
+{- | A provider that refuses the first read of this output, in passing, and
+answers every read after it as the chain does.
+-}
+refusedOnce :: TxIn -> IO Change
+refusedOnce ref = do
+    asked <- newIORef False
+    pure $ \session ->
+        session
+            { Cage.outputs = \query -> case query of
+                AtTxIn out | out == ref -> do
+                    again <- readIORef asked
+                    writeIORef asked True
+                    if again
+                        then Cage.outputs session query
+                        else
+                            pure . Left . Cage.ProviderUnavailable $
+                                Cage.WithheldText "the provider is busy"
+                _ -> Cage.outputs session query
+            }
+
+-- | Take every output this picks off the chain.
+removing :: Rig -> (TxOut ConwayEra -> Bool) -> IO ()
+removing rig picked =
+    advanceChain (rigChain rig) $ \facts ->
+        facts{csUTxO = Map.filter (not . picked) (csUTxO facts)}
+
+carriesScript :: TxOut ConwayEra -> Bool
+carriesScript out = case out ^. referenceScriptTxOutL of
+    SNothing -> False
+    SJust _ -> True
+
+-- | How the refusal of a wallet with nothing to pay from begins.
+noFunding :: T.Text
+noFunding = "the wallet holds no ada-only output"
+
+-- | The reason of a step that ends because a read was refused.
+busy :: T.Text
+busy = "ProviderUnavailable <not published>"
 
 {- | A booking of one registry, with a second registry beside it that the
 booking has nothing to do with.
@@ -1200,18 +1321,27 @@ bookedElsewhere rig opens = do
             }
 
 reclaiming, cleaning :: Rig -> Elsewhere -> String -> IO (Run, Did)
-reclaiming rig booked token =
-    didOn rig (bookedRef booked) $
-        run'
+reclaiming = reclaimingThrough id
+cleaning = cleaningThrough id
+
+reclaimingThrough
+    , cleaningThrough
+        :: Change -> Rig -> Elsewhere -> String -> IO (Run, Did)
+reclaimingThrough change rig booked token =
+    didOn rig (bookedRef booked) change $ \env ->
+        runVia
             rig
+            env
+            "registry"
             "reclaim"
             (["reclaim"] <> pendingFlags token (bookedRef booked))
-cleaning rig booked token = do
+cleaningThrough change rig booked token = do
     (keyPath, _) <- secondWallet rig
-    didOn rig (bookedRef booked) $
-        runWithKey
-            keyPath
+    didOn rig (bookedRef booked) change $ \env ->
+        runKeyed
             rig
+            env
+            keyPath
             "cleanup"
             (["cleanup"] <> pendingFlags token (bookedRef booked))
 

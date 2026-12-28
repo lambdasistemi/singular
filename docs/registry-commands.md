@@ -313,9 +313,12 @@ open-datum cleanup --blueprint plutus.json \
 
 The deposit returns to the refund address, the wallet that runs the command keeps
 what the request holds above the deposit, and the approval is burned. Both
-commands name exactly one pending registration. The registry you give is the one
-the booking was made in: given another, both refuse and say which state token to
-give.
+commands name exactly one pending registration.
+
+The registry you give is the one the booking was made in. Given another registry
+of the contracts this program serves, both refuse to build the transaction and
+say which state token to give. As before any write, they first settle what an
+earlier run left open under the registry you gave.
 
 A booking made by an earlier release with a pointer refund address is taken back
 the same way; [what to do with the ada afterwards](singular-node.md#a-booking-made-earlier-with-a-pointer-refund-address)
