@@ -3,12 +3,14 @@
 # produced by the verifier itself, by its own failure, and matched by its
 # name.
 #
-# usage: verify_release_controls.sh RELEASE-DIR [--bundles BUNDLES-DIR]
+# usage: verify_release_controls.sh RELEASE-DIR
+#          [--bundles BUNDLES-DIR [--without-macos-bundle]]
 #
 # RELEASE-DIR holds a release as the pipeline assembles it (`nix run
 # .#release-artifacts -- RELEASE-DIR`): the documentation archive, the
 # on-chain archive and SHA256SUMS. It is never modified. With --bundles,
-# BUNDLES-DIR holds the release's bundles, one per platform, and only the
+# BUNDLES-DIR holds the release's bundles, one per platform (the Linux one alone
+# with --without-macos-bundle, which the verifier is then told), and only the
 # control of the bundle path runs (see its comment below).
 #
 #   enabled test build      compiled hooks refused as harness-code-present
@@ -42,6 +44,13 @@
 #                            refused as sum-mismatch. The flag without `--assets`
 #                            is a usage refusal (exit 2): a published release
 #                            is never read without its bundles
+#   macOS bundle, three ways a release with the Linux bundle alone, not said to
+#                            have no macOS one, refused as download-failed
+#                            naming it; a release said to have none but
+#                            carrying one refused as bundle-unexpected;
+#                            `--without-macos-bundle` without `--assets` a
+#                            usage refusal (exit 2), and so is the flag
+#                            together with `--without-bundles`
 #
 # Each variant is a copy of RELEASE-DIR, mutated, with the checksum
 # manifests recomputed so that only the intended check can refuse it, and
@@ -54,12 +63,17 @@
 set -euo pipefail
 
 bundles=""
+bundle_flags=()
+if [ "$#" -eq 4 ] && [ "$2" = --bundles ] && [ "$4" = --without-macos-bundle ]; then
+  bundle_flags=("$4")
+  set -- "$1" "$2" "$3"
+fi
 if [ "$#" -eq 3 ] && [ "$2" = --bundles ]; then
   bundles="$3"
   set -- "$1"
 fi
 [ "$#" -eq 1 ] || {
-  echo "usage: $0 RELEASE-DIR [--bundles BUNDLES-DIR]" >&2
+  echo "usage: $0 RELEASE-DIR [--bundles BUNDLES-DIR [--without-macos-bundle]]" >&2
   exit 2
 }
 release="$(cd "$1" && pwd)"
@@ -192,7 +206,7 @@ if [ -n "$bundles" ]; then
   tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$tree" -cf - "$top" \
     | gzip -n >"$scratch/bundle-journey-fails/$top.tar.gz"
   (cd "$scratch/bundle-journey-fails" && sha256sum "$docs" "$onchain" singular-"$version"-*.tar.gz >SHA256SUMS)
-  staged_flags=()
+  staged_flags=(${bundle_flags[@]+"${bundle_flags[@]}"})
   check bundle-journey-fails command-failed "the journey exited" "sums model_revision members bundles build release_build" "journey"
   [ "$(sha256sum "$bundles"/* | sha256sum)" = "$bundles_before" ] || fail "the bundles were modified"
   [ "$(sha256sum "$release"/* | sha256sum)" = "$before" ] || fail "the assembled release was modified"
@@ -276,10 +290,18 @@ staged_flags=()
 check macos-missing download-failed "singular-99.0.0-aarch64-darwin.tar.gz" "" "sums"
 staged_version="$version"
 
+# no bundles at all and no macOS bundle are two different things to be told
+status=0
+"$verify" --assets "$release" --without-bundles --without-macos-bundle "v$version" \
+  >"$scratch/both-flags.log" 2>&1 || status=$?
+[ "$status" -eq 2 ] \
+  || fail "--without-bundles with --without-macos-bundle exited $status, not 2: $(tail -n 3 "$scratch/both-flags.log" | tr '\n' ' ')"
+echo "control: both-flags -> usage refusal (exit 2)"
+
 copy with-macos-bundle
 printf 'x' >"$scratch/with-macos-bundle/singular-$version-aarch64-darwin.tar.gz"
 staged_flags=(--without-macos-bundle)
 check with-macos-bundle bundle-unexpected "singular-$version-aarch64-darwin.tar.gz" "" "sums"
 
 [ "$(sha256sum "$release"/* | sha256sum)" = "$before" ] || fail "the assembled release was modified"
-echo "verify-release-controls: PASS — the published v0.7.0 and fourteen mutated copies of the v$version assets each refused by name, and the flag refused without --assets, after every check before its own passed; the assembled release unmodified"
+echo "verify-release-controls: PASS — the published v0.7.0 and sixteen mutated copies of the v$version assets each refused by name, after every check before its own passed, and each of the two flags refused without --assets, and both together; the assembled release unmodified"
