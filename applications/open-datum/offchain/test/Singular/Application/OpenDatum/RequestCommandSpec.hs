@@ -1058,6 +1058,62 @@ otherRegistryRows =
                 booked <- bookedElsewhere rig rdReclaimEnd
                 (r, did) <- cleaning rig booked (ownToken booked)
                 (did, successSays booked r) `shouldBe` (done, Just namesItsOwn)
+        forM_
+            [ ("reclaims", rdProcessDeadline, reclaiming, pure . rigWallet)
+            , ("cleans up", rdReclaimEnd, cleaning, fmap snd . secondWallet)
+            ]
+            $ \(verb, opens, act, signer) ->
+                it
+                    ( "says which state token to give, and given it, "
+                        <> verb
+                        <> " that booking"
+                    )
+                    $ withReleaseRig
+                    $ \rig -> do
+                        booked <- bookedElsewhere rig opens
+                        (refused, _) <- act rig booked (givenToken booked)
+                        named <- tokenNamed refused
+                        wallet <- signer rig
+                        let journalOf token = do
+                                registry <- registryOf token
+                                readJournal (registryJournal rig registry wallet)
+                        journalOf (givenToken booked) `shouldReturn` []
+                        (r, did) <- act rig booked named
+                        (did, successSays booked r)
+                            `shouldBe` (done, Just namesItsOwn)
+                        journalOf named >>= (`shouldNotBe` [])
+        it "keeps the words for an output that is not there or is no booking" $
+            withReleaseRig $ \rig -> do
+                booked <- bookedElsewhere rig rdProcessDeadline
+                (_, wallet) <- secondWallet rig
+                let TxIn made _ = bookedRef booked
+                    missing = TxIn made (TxIx 99)
+                    plain = bobFunding wallet
+                    said ref = do
+                        before <- length <$> readIORef (rigSubmitted rig)
+                        r <-
+                            run' rig "reclaim" $
+                                ["reclaim"] <> pendingFlags (givenToken booked) ref
+                        after <- length <$> readIORef (rigSubmitted rig)
+                        pure
+                            ( outcomeOf (runReceipt r)
+                            , textAt "reason" (runReceipt r)
+                            , after - before
+                            )
+                    refused reason = (Just "client-refusal", Just reason, 0)
+                said missing
+                    `shouldReturn` refused
+                        ( "the pending registration "
+                            <> renderOutRef missing
+                            <> " is not on the chain"
+                        )
+                said plain
+                    `shouldReturn` refused
+                        ( "the output "
+                            <> renderOutRef plain
+                            <> " is not a pending registration of this request \
+                               \validator"
+                        )
         forM_ ["update", "terminate"] $ \verb ->
             it
                 ( "refuses to "
@@ -1079,6 +1135,15 @@ otherRegistryRows =
                                    ]
                     (did, textAt "reason" (runReceipt r))
                         `shouldBe` (nothingDone, Just "the holding belongs to another registry")
+
+-- | The state token a refusal says to give.
+tokenNamed :: Run -> IO String
+tokenNamed r =
+    case T.words <$> textAt "reason" (runReceipt r) of
+        Just said
+            | token : _ <- drop 1 (dropWhile (/= "--state-token") said) ->
+                pure (T.unpack token)
+        said -> fail ("the refusal names no state token: " <> show said)
 
 {- | What a command did: its answer, the transactions it built and handed
 over, and whether the output it named is still live.

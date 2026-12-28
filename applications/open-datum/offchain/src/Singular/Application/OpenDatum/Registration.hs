@@ -92,7 +92,8 @@ import Singular.Application.OpenDatum.Requests.Holding
     , buildUpdate
     )
 import Singular.Application.OpenDatum.Requests.Pending
-    ( buildCleanup
+    ( bookedRegistry
+    , buildCleanup
     , buildReclaim
     )
 import Singular.Application.OpenDatum.Requests.Records
@@ -359,7 +360,12 @@ runPending command step build env a = do
     script <- requestScriptIn blueprint
     let ws = pendingArgsWrite a
         magic = providerMagic (writeProvider ws)
-        token = accessToken (pendingArgsAccess a)
+        token@(PolicyID statePolicy, stateName) =
+            accessToken (pendingArgsAccess a)
+        named =
+            RegistryIdentity
+                (StatePolicyId (scriptHashBytes statePolicy))
+                stateName
         pending = pendingArgsPending a
     refuseUnservedRegistry blueprint token
     stateWrite env (pendingArgsStateDir a) token command ws $ \wc reconciled -> do
@@ -373,9 +379,14 @@ runPending command step build env a = do
                 $ \view -> do
                     source <- sourceOf view payer script
                     held <- readOutputs view (AtTxIn pending)
-                    tx <-
-                        build view (RequestScript script source) pending payer
-                            >>= requested
+                    let request = RequestScript script source
+                    case held of
+                        Right [(_, out)]
+                            | Just booked <- bookedRegistry request out
+                            , booked /= named ->
+                                failWith ClientRefusal (ofAnotherRegistry pending booked)
+                        _ -> pure ()
+                    tx <- build view request pending payer >>= requested
                     refund <- case toList (tx ^. bodyTxL . outputsTxBodyL) of
                         first : _ -> pure (first ^. addrTxOutL)
                         [] -> failWith ClientRefusal "the transaction pays nobody"
@@ -405,6 +416,21 @@ runPending command step build env a = do
   where
     coinOf :: TxOut ConwayEra -> Integer
     coinOf out = let Coin c = out ^. coinTxOutL in c
+
+{- | The refusal of a booking made in a registry other than the one the command
+names. A reclaim has a window that ends, so it gives the state token of the
+booking's own registry, as @--state-token@ takes it.
+-}
+ofAnotherRegistry :: TxIn -> RegistryIdentity -> String
+ofAnotherRegistry pending (RegistryIdentity (StatePolicyId policy) (AssetName name)) =
+    T.unpack $
+        "the booking "
+            <> txInText pending
+            <> " belongs to another registry than the one named; in its place, \
+               \give --state-token "
+            <> hexOf policy
+            <> "."
+            <> hexOf (SBS.fromShort name)
 
 -- | Replace only the payload of the chosen live holding.
 runHoldingUpdate

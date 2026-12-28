@@ -13,6 +13,7 @@ Both burn the approval the registration holds.
 module Singular.Application.OpenDatum.Requests.Pending
     ( buildReclaim
     , buildCleanup
+    , bookedRegistry
     ) where
 
 import Control.Exception (throwIO)
@@ -77,6 +78,7 @@ import Singular.Registry.SessionIO
     ( ceilingSlot
     , floorSlot
     )
+import Singular.Registry.TrieState (RegistryIdentity)
 
 {- | A pending registration read from the chain: the output, the
 registration its datum carries and the approval token it holds.
@@ -194,10 +196,30 @@ burnApproval script held =
         (Map.singleton (heldApproval held) (-1))
         (AsData (mintRedeemer [ApprovalBurn]))
 
-{- | The pending registration at an output of the chain: an output at the
-address of the script that holds the approval its datum commits, with the
-registration inline. Anything else is no pending registration.
+{- | The registry the pending registration at an output was booked in; nothing
+for an output that is no pending registration of the script.
 -}
+bookedRegistry
+    :: RequestScript -> TxOut ConwayEra -> Maybe RegistryIdentity
+bookedRegistry script =
+    fmap (rdRegistry . heldRegistration) . asPending script
+
+{- | An output as a pending registration: at the address of the script,
+holding the approval its datum commits, with the registration inline.
+Anything else is no pending registration.
+-}
+asPending :: RequestScript -> TxOut ConwayEra -> Maybe Held
+asPending script output = case output ^. addrTxOutL of
+    Addr net (ScriptHashObj hash) _
+        | hash == requestScriptHash script -> do
+            registration <- inlineDatumOf output >>= decodeRegistration net
+            approval <- approvalNameOf registration
+            if holdsOnly (requestPolicy script) approval output
+                then Just (Held output registration approval)
+                else Nothing
+    _ -> Nothing
+
+-- | The pending registration at an output of the chain.
 readPending
     :: Session NoWitness IO
     -> RequestScript
@@ -207,18 +229,11 @@ readPending session script pending =
     readOutputs session (AtTxIn pending) >>= \case
         Left (MissingOutput _) -> pure (Left (PendingNotFound pending))
         Left failure -> throwIO failure
-        Right [(_, output)] -> pure (shaped output)
+        Right [(_, output)] ->
+            pure
+                ( maybe
+                    (Left (NotAPendingRegistration pending))
+                    Right
+                    (asPending script output)
+                )
         Right _ -> pure (Left (PendingNotFound pending))
-  where
-    declined = Left (NotAPendingRegistration pending)
-    shaped output = case output ^. addrTxOutL of
-        Addr net (ScriptHashObj hash) _
-            | hash == requestScriptHash script -> do
-                registration <-
-                    maybe declined Right $
-                        inlineDatumOf output >>= decodeRegistration net
-                approval <- maybe declined Right (approvalNameOf registration)
-                if holdsOnly (requestPolicy script) approval output
-                    then Right (Held output registration approval)
-                    else declined
-        _ -> declined
