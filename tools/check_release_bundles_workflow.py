@@ -65,6 +65,7 @@ SCOPE = [
 PASSED = {
     "SCOPE": "success",
     "BUNDLES": "success",
+    "LINUX_ASKED": "true",
     "MACOS": "success",
     "MACOS_ASKED": "true",
     "INSTALL": "success",
@@ -75,6 +76,20 @@ PASSED = {
 NOT_ASKED = {"MACOS": "skipped", "MACOS_ASKED": "false", "EVENT": "pull_request"}
 NOTHING_RAN = {"INSTALL": "skipped", "JOURNEY": "skipped", "VERIFY": "skipped"}
 MANUAL = {"EVENT": "workflow_dispatch", **NOTHING_RAN}
+NO_BUNDLE = {"BUNDLES": "skipped", **NOTHING_RAN}
+
+# the line a green verdict ends on: a manual run names only what it ran
+BUILT = (
+    "every bundle asked for and every package was built and tested, the journey "
+    "played from the release's files, the release verified from its bundles "
+)
+SAID = {
+    "a release run where everything passed": BUILT + "(macOS asked: true)",
+    "a pull request without a macOS bundle": BUILT + "(macOS asked: false)",
+    "a pull request that builds no bundle": "no release or packaging file changed",
+    "a manual run": "manual run: the Linux bundle and the macOS bundle were built "
+    "and smoke-tested",
+}
 
 # label, green, what differs from a release run where everything passed
 VERDICT = [
@@ -101,8 +116,15 @@ VERDICT = [
     (
         "a pull request that builds no bundle",
         True,
-        {**NOT_ASKED, **NOTHING_RAN, "BUNDLES": "skipped"},
+        {**NOT_ASKED, **NO_BUNDLE, "LINUX_ASKED": "false"},
     ),
+    ("a run whose Linux bundle was asked for and skipped", False, NO_BUNDLE),
+    (
+        "a run with no answer about the Linux bundle",
+        False,
+        {**NOT_ASKED, **NO_BUNDLE, "LINUX_ASKED": ""},
+    ),
+    ("a run that built a Linux bundle unasked", False, {"LINUX_ASKED": "false"}),
     (
         "a pull request whose Linux bundle failed",
         False,
@@ -126,6 +148,7 @@ VERDICT = [
             **NOTHING_RAN,
             "SCOPE": "failure",
             "BUNDLES": "skipped",
+            "LINUX_ASKED": "",
             "MACOS_ASKED": "",
         },
     ),
@@ -182,9 +205,10 @@ def verdict_rows(jobs: dict, root: Path):
         done = run(script, {**PASSED, **differs}, root)
         want = "green" if green else "red"
         last = (done.stdout + done.stderr).strip().splitlines()[-1:]
+        said = not green or last == [SAID[label]]
         yield (
             f"verdict, {label}: {want}",
-            (done.returncode == 0) == green,
+            (done.returncode == 0) == green and said,
             f"exit {done.returncode}: {' '.join(last)}",
         )
 
@@ -258,6 +282,11 @@ def wiring_rows(jobs: dict):
         "the final job reads the Linux result",
         env.get("BUNDLES"),
         "${{ needs.bundle.result }}",
+    )
+    yield row(
+        "the final job reads whether the Linux bundle was asked for",
+        env.get("LINUX_ASKED"),
+        "${{ needs.changes.outputs.bundles }}",
     )
     yield row(
         "the final job reads the macOS result",

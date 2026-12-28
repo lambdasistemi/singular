@@ -51,6 +51,12 @@
 #                            `--without-macos-bundle` without `--assets` a
 #                            usage refusal (exit 2), and so is the flag
 #                            together with `--without-bundles`
+#   release without bundles, two ways
+#                            a release of v0.12.0, which shipped none, read the
+#                            ordinary way, passing its sums and refused at its
+#                            model revision; and `--without-macos-bundle` for it
+#                            a usage refusal (exit 2) that says why, before
+#                            anything is announced
 #
 # Each variant is a copy of RELEASE-DIR, mutated, with the checksum
 # manifests recomputed so that only the intended check can refuse it, and
@@ -303,5 +309,26 @@ printf 'x' >"$scratch/with-macos-bundle/singular-$version-aarch64-darwin.tar.gz"
 staged_flags=(--without-macos-bundle)
 check with-macos-bundle bundle-unexpected "singular-$version-aarch64-darwin.tar.gz" "" "sums"
 
+# a release up to the last without bundles keeps its old rule, and has no Linux
+# bundle of its own to check alone
+mkdir -p "$scratch/old-release"
+cp "$scratch/no-revision/$onchain" "$scratch/old-release/singular-onchain-0.12.0.tar.gz"
+cp "$scratch/no-revision/$docs" "$scratch/old-release/singular-docs-0.12.0.tar.gz"
+(cd "$scratch/old-release" && sha256sum singular-docs-0.12.0.tar.gz singular-onchain-0.12.0.tar.gz >SHA256SUMS)
+staged_version=0.12.0
+staged_flags=()
+check old-release model-revision-missing "states no MODEL-REVISION" "sums" "model_revision"
+staged_version="$version"
+status=0
+"$verify" --assets "$scratch/old-release" --without-macos-bundle v0.12.0 \
+  >"$scratch/old-release-flag.log" 2>&1 || status=$?
+[ "$status" -eq 2 ] \
+  || fail "--without-macos-bundle for v0.12.0 exited $status, not 2: $(tail -n 3 "$scratch/old-release-flag.log" | tr '\n' ' ')"
+grep -qF 'v0.12.0 ships no bundles' "$scratch/old-release-flag.log" \
+  || fail "--without-macos-bundle for v0.12.0 did not say why: $(tail -n 3 "$scratch/old-release-flag.log" | tr '\n' ' ')"
+! grep -qF 'no macOS bundle was built here' "$scratch/old-release-flag.log" \
+  || fail "--without-macos-bundle for v0.12.0 announced a Linux bundle before refusing"
+echo "control: old-release --without-macos-bundle -> usage refusal (exit 2)"
+
 [ "$(sha256sum "$release"/* | sha256sum)" = "$before" ] || fail "the assembled release was modified"
-echo "verify-release-controls: PASS — the published v0.7.0 and sixteen mutated copies of the v$version assets each refused by name, after every check before its own passed, and each of the two flags refused without --assets, and both together; the assembled release unmodified"
+echo "verify-release-controls: PASS — the published v0.7.0 and seventeen mutated copies of the v$version assets each refused by name, after every check before its own passed; each of the two flags refused without --assets, both together, and the macOS one for a release without bundles; the assembled release unmodified"

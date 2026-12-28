@@ -112,11 +112,11 @@ directory; every check after the download is the same:
 nix run github:lambdasistemi/singular/v0.12.0#verify-release -- --assets ./downloads v0.12.0
 ```
 
-Every published release carries a bundle for each platform, and a missing one is
-refused. A release assembled but not yet published can hold the Linux bundle
+Every published release after v0.12.0 carries a bundle for each platform, and a
+missing one is refused. A release assembled but not yet published can hold the Linux bundle
 alone, as the one a pull request builds does, because the macOS bundle is built
 only for a release tag and a manual run. `--without-macos-bundle` says so: it is
-accepted only with `--assets` and not together with `--without-bundles`, the Linux bundle alone is checked, the verifier
+accepted only for releases after v0.12.0, only with `--assets` and not together with `--without-bundles`, the Linux bundle alone is checked, the verifier
 prints that no macOS bundle was built, and a macOS bundle that is there or listed
 is refused.
 

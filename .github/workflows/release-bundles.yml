@@ -551,6 +551,7 @@ jobs:
         env:
           SCOPE: ${{ needs.changes.result }}
           BUNDLES: ${{ needs.bundle.result }}
+          LINUX_ASKED: ${{ needs.changes.outputs.bundles }}
           MACOS: ${{ needs.bundle-macos.result }}
           MACOS_ASKED: ${{ needs.changes.outputs.macos }}
           INSTALL: ${{ needs.install.result }}
@@ -558,7 +559,7 @@ jobs:
           VERIFY: ${{ needs.verify.result }}
           EVENT: ${{ github.event_name }}
         run: |
-          echo "scope=$SCOPE bundles=$BUNDLES macos=$MACOS asked=$MACOS_ASKED install=$INSTALL journey=$JOURNEY verify=$VERIFY event=$EVENT"
+          echo "scope=$SCOPE bundles=$BUNDLES linux-asked=$LINUX_ASKED macos=$MACOS asked=$MACOS_ASKED install=$INSTALL journey=$JOURNEY verify=$VERIFY event=$EVENT"
           [ "$SCOPE" = success ] || { echo "the scope decision did not succeed"; exit 1; }
           for result in "$BUNDLES" "$INSTALL" "$JOURNEY" "$VERIFY"; do
             case "$result" in
@@ -566,6 +567,12 @@ jobs:
               *) echo "a bundle check did not pass: $result"; exit 1 ;;
             esac
           done
+          # The Linux bundle: asked for and built, or not asked for and skipped.
+          # A lost answer of the scope job is neither.
+          case "$LINUX_ASKED/$BUNDLES" in
+            true/success | false/skipped) ;;
+            *) echo "the Linux bundle check did not pass: asked=$LINUX_ASKED result=$BUNDLES"; exit 1 ;;
+          esac
           # The macOS bundle: asked for and built, or not asked for and skipped.
           case "$MACOS_ASKED/$MACOS" in
             true/success | false/skipped) ;;
@@ -581,7 +588,8 @@ jobs:
             [ "$BUNDLES" = "$VERIFY" ] \
               || { echo "the verified release disagrees: $BUNDLES $VERIFY"; exit 1; }
           fi
-          case "$BUNDLES" in
-            success) echo "every bundle asked for and every package was built and tested, the journey played from the release's files, the release verified from its bundles (macOS asked: $MACOS_ASKED)" ;;
-            skipped) echo "no release or packaging file changed" ;;
+          case "$EVENT/$BUNDLES" in
+            workflow_dispatch/success) echo "manual run: the Linux bundle and the macOS bundle were built and smoke-tested" ;;
+            */success) echo "every bundle asked for and every package was built and tested, the journey played from the release's files, the release verified from its bundles (macOS asked: $MACOS_ASKED)" ;;
+            */skipped) echo "no release or packaging file changed" ;;
           esac

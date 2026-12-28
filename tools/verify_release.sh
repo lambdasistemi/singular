@@ -21,7 +21,8 @@
 # to main) holds the Linux one alone: `--without-macos-bundle`, accepted only
 # with `--assets` too, says so, and then a macOS bundle that is there or listed
 # is refused. Without it a missing macOS bundle is refused. It is not accepted
-# together with `--without-bundles`.
+# together with `--without-bundles`, nor for a release up to the last one that
+# shipped no bundles: it has no Linux bundle to check alone (exit 2).
 # Then, in order, each check stopping the run on refusal:
 #
 #   sums            SHA256SUMS lists exactly the archives and bundles the release
@@ -118,6 +119,12 @@ bundle_smoke="${VERIFY_RELEASE_BUNDLE_SMOKE:?verify-release needs VERIFY_RELEASE
 bundle_controls="${VERIFY_RELEASE_BUNDLE_CONTROLS:?verify-release needs VERIFY_RELEASE_BUNDLE_CONTROLS}"
 # shellcheck source=/dev/null
 . "$bundle_conf"
+
+# a release up to LAST_WITHOUT ships no bundles: there is no Linux one to check alone
+if [ "${#without_macos[@]}" -gt 0 ] && ! bundles_required "$version"; then
+  echo "verify-release: --without-macos-bundle is for releases after v$LAST_WITHOUT: v$version ships no bundles" >&2
+  exit 2
+fi
 
 refuse() {
   echo "verify-release: REFUSED $1: $2"
