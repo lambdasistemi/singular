@@ -97,6 +97,7 @@ exit status is 1.
 | `member-missing` | a file the verification needs is absent from the archive | the archive is incomplete; do not use it |
 | `bundle-missing`, `bundle-sum-mismatch`, `bundle-layout`, `bundle-blueprint-mismatch`, `bundle-commit-mismatch`, `bundle-run-failed` | a bundle is absent, differs from `SHA256SUMS`, lacks a member, carries another blueprint than the on-chain archive, names another release or commit than the tag, or does not run on your platform | do not use the bundle; the detail names the platform and the check |
 | `command-failed` | building `singular` from the archive, or one of the commands of the journey, failed | the detail names the step and, for the journey, where its programs came from; with `--work DIR` the receipts of every command are kept there |
+| `bundle-unexpected` | a macOS bundle is in the directory, or listed, although the verifier was told with `--without-macos-bundle` that none was built | drop the option: check the release with both bundles |
 | `harness-code-present` | a compiled executable contains hidden test inputs, its resolved flag does not disable them, or the ordinary journey receives a hidden input or leaves a hold marker | the artifact does not meet the ordinary release boundary; do not use it |
 
 A release that passes prints its tag, both archive checksums, the model
@@ -110,6 +111,14 @@ directory; every check after the download is the same:
 ```sh
 nix run github:lambdasistemi/singular/v0.12.0#verify-release -- --assets ./downloads v0.12.0
 ```
+
+Every published release after v0.12.0 carries a bundle for each platform, and a
+missing one is refused. A release assembled but not yet published can hold the Linux bundle
+alone, as the one a pull request builds does, because the macOS bundle is built
+only for a release tag and a manual run. `--without-macos-bundle` says so: it is
+accepted only for releases after v0.12.0, only with `--assets` and not together with `--without-bundles`, the Linux bundle alone is checked, the verifier
+prints that no macOS bundle was built, and a macOS bundle that is there or listed
+is refused.
 
 From v0.8.0 on, every release is verified this way by the release workflow
 itself, right after it is published.

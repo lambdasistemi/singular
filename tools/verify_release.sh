@@ -2,7 +2,8 @@
 # verify-release (#326): check a published Singular release from its
 # downloaded bytes alone.
 #
-# usage: verify-release [--assets DIR [--without-bundles]] [--work DIR] TAG
+# usage: verify-release [--assets DIR [--without-bundles | --without-macos-bundle]]
+#                       [--work DIR] TAG
 #
 # TAG is a release tag, vX.Y.Z. The release's assets —
 # singular-docs-X.Y.Z.tar.gz, singular-onchain-X.Y.Z.tar.gz, SHA256SUMS and,
@@ -16,6 +17,12 @@
 # then SHA256SUMS must list the two archives and nothing else. Without it a
 # release of a version that ships bundles is refused when one is missing,
 # however it is read, and a published tag can never be verified with it.
+# A release assembled where no macOS bundle was built (a pull request or a push
+# to main) holds the Linux one alone: `--without-macos-bundle`, accepted only
+# with `--assets` too, says so, and then a macOS bundle that is there or listed
+# is refused. Without it a missing macOS bundle is refused. It is not accepted
+# together with `--without-bundles`, nor for a release up to the last one that
+# shipped no bundles: it has no Linux bundle to check alone (exit 2).
 # Then, in order, each check stopping the run on refusal:
 #
 #   sums            SHA256SUMS lists exactly the archives and bundles the release
@@ -51,17 +58,18 @@
 # The names: download-failed, sum-mismatch, model-revision-missing,
 # model-revision-mismatch, member-missing, command-failed,
 # harness-code-present, bundle-missing, bundle-sum-mismatch, bundle-layout,
-# bundle-commit-mismatch, bundle-run-failed. Exit 2 on usage.
+# bundle-commit-mismatch, bundle-run-failed, bundle-unexpected. Exit 2 on usage.
 set -euo pipefail
 
 usage() {
-  echo "usage: verify-release [--assets DIR [--without-bundles]] [--work DIR] TAG" >&2
+  echo "usage: verify-release [--assets DIR [--without-bundles | --without-macos-bundle]] [--work DIR] TAG" >&2
   exit 2
 }
 assets=""
 work=""
 tag=""
 without_bundles=false
+without_macos=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --assets)
@@ -78,6 +86,10 @@ while [ "$#" -gt 0 ]; do
       without_bundles=true
       shift
       ;;
+    --without-macos-bundle)
+      without_macos=(--without-macos-bundle)
+      shift
+      ;;
     -*) usage ;;
     *)
       [ -z "$tag" ] || usage
@@ -88,7 +100,11 @@ while [ "$#" -gt 0 ]; do
 done
 [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || usage
 # a published release is never read without its bundles
-if $without_bundles && [ -z "$assets" ]; then
+if { $without_bundles || [ "${#without_macos[@]}" -gt 0 ]; } && [ -z "$assets" ]; then
+  usage
+fi
+# no bundles at all, or the Linux one alone: not both
+if $without_bundles && [ "${#without_macos[@]}" -gt 0 ]; then
   usage
 fi
 version="${BASH_REMATCH[1]}"
@@ -103,6 +119,12 @@ bundle_smoke="${VERIFY_RELEASE_BUNDLE_SMOKE:?verify-release needs VERIFY_RELEASE
 bundle_controls="${VERIFY_RELEASE_BUNDLE_CONTROLS:?verify-release needs VERIFY_RELEASE_BUNDLE_CONTROLS}"
 # shellcheck source=/dev/null
 . "$bundle_conf"
+
+# a release up to LAST_WITHOUT ships no bundles: there is no Linux one to check alone
+if [ "${#without_macos[@]}" -gt 0 ] && ! bundles_required "$version"; then
+  echo "verify-release: --without-macos-bundle is for releases after v$LAST_WITHOUT: v$version ships no bundles" >&2
+  exit 2
+fi
 
 refuse() {
   echo "verify-release: REFUSED $1: $2"
@@ -134,7 +156,21 @@ onchain="singular-onchain-$version.tar.gz"
 # a release after the last one without bundles ships one per platform
 bundle_names=""
 if bundles_required "$version" && ! $without_bundles; then
-  for system in $SYSTEMS; do bundle_names="$bundle_names singular-$version-$system.tar.gz"; done
+  for system in $SYSTEMS; do
+    [[ "${#without_macos[@]}" -gt 0 && "$system" == *-darwin ]] && continue
+    bundle_names="$bundle_names singular-$version-$system.tar.gz"
+  done
+fi
+# no macOS bundle was built here, so none may be in what is verified
+if [ "${#without_macos[@]}" -gt 0 ]; then
+  for system in $SYSTEMS; do
+    [[ "$system" == *-darwin ]] || continue
+    name="singular-$version-$system.tar.gz"
+    [ ! -e "$assets/$name" ] \
+      || refuse bundle-unexpected "$name is in $assets, and no macOS bundle was built here (--without-macos-bundle)"
+    ! grep -qsF "  $name" "$assets/SHA256SUMS" \
+      || refuse bundle-unexpected "SHA256SUMS lists $name, and no macOS bundle was built here (--without-macos-bundle)"
+  done
 fi
 # shellcheck disable=SC2086
 for name in SHA256SUMS "$docs" "$onchain" $bundle_names; do
@@ -150,6 +186,9 @@ done
 echo "verify-release: $tag from ${assets:-github.com/$repo}"
 if $without_bundles; then
   echo "verify-release: bundles: not part of this release (--without-bundles); SHA256SUMS must list the two archives only"
+fi
+if [ "${#without_macos[@]}" -gt 0 ]; then
+  echo "verify-release: bundles: no macOS bundle was built here (--without-macos-bundle); the Linux bundle alone is checked"
 fi
 
 # sums
@@ -200,7 +239,7 @@ if [ -n "$bundle_names" ]; then
   [ "$(cat "$extracted/RELEASE-COMMIT" 2>/dev/null)" = "$tag_commit" ] \
     || refuse bundle-commit-mismatch "$tag names $tag_commit, $onchain states $(cat "$extracted/RELEASE-COMMIT" 2>/dev/null || echo nothing)"
   status=0
-  bash "$bundle_verifier" "$bundle_conf" "$bundle_smoke" "$bundle_controls" "$download" "$version" "$tag_commit" \
+  bash "$bundle_verifier" ${without_macos[@]+"${without_macos[@]}"} "$bundle_conf" "$bundle_smoke" "$bundle_controls" "$download" "$version" "$tag_commit" \
     >"$work/bundles.out" 2>&1 || status=$?
   cat "$work/bundles.out"
   [ "$status" -eq 0 ] || exit 1

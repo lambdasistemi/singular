@@ -19,6 +19,7 @@ import Singular.CLI.ParserCorpusSpec qualified (spec)
 import Singular.CLI.PayloadSpec qualified (spec)
 import Singular.CLI.PinGateSpec qualified (spec)
 import Singular.CLI.PrintedPayloadSpec qualified (spec)
+import Singular.CLI.RefusalSecretsSpec qualified (spec)
 import Singular.CLI.RelaySpec qualified (spec)
 import Singular.CLI.ResumeSpec qualified (spec)
 import Singular.CLI.SignerAddressSpec qualified (spec)
@@ -297,6 +298,9 @@ main = hspec $ do
     describe
         (tagged "Singular.CLI.Version" [Cli])
         Singular.CLI.VersionSpec.spec
+    describe
+        (tagged "Singular.CLI.RefusalSecrets" [Cli])
+        Singular.CLI.RefusalSecretsSpec.spec
     describe
         (tagged "Singular.CLI.WalletMount" [Cli, Wallet])
         Singular.CLI.WalletMountSpec.spec

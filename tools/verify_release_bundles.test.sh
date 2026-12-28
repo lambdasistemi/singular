@@ -143,6 +143,40 @@ for system in $SYSTEMS; do
   must_refuse "the $system bundle without its executable" bundle-layout run_verify "$commit"
 done
 
+# no macOS bundle built here (a pull request or a push to main): the Linux
+# bundle alone passes only when the check is told so, and being told is refused
+# when a macOS bundle is there or listed
+run_told() { bash "$verify" --without-macos-bundle "$conf" "$smoke" "$controls" "$work/download" "$version" "$1"; }
+for system in $SYSTEMS; do
+  case "$system" in *-darwin) ;; *) continue ;; esac
+  name="singular-$version-$system.tar.gz"
+  download
+  rm "$work/download/$name"
+  grep -v " $name\$" "$work/download/SHA256SUMS" >"$work/sums"
+  mv "$work/sums" "$work/download/SHA256SUMS"
+  must_refuse "no $system bundle, and the check not told" bundle-missing run_verify "$commit"
+  run_told "$commit" >"$work/out" 2>&1 \
+    || {
+      echo "verify-release-bundles-controls: FAIL the Linux bundle alone is refused when told: $(tail -n 1 "$work/out")"
+      exit 1
+    }
+  grep -q 'no macOS bundle was built here' "$work/out" \
+    || {
+      echo "verify-release-bundles-controls: FAIL the check does not say that no macOS bundle was built"
+      exit 1
+    }
+  echo "verify-release-bundles-controls: the Linux bundle alone passes when told, and says so"
+  download
+  must_refuse "told of no $system bundle, one there and listed" bundle-unexpected run_told "$commit"
+  download
+  grep -v " $name\$" "$work/download/SHA256SUMS" >"$work/sums"
+  mv "$work/sums" "$work/download/SHA256SUMS"
+  must_refuse "told of no $system bundle, one there and not listed" bundle-unexpected run_told "$commit"
+  download
+  rm "$work/download/$name"
+  must_refuse "told of no $system bundle, one listed and not there" bundle-unexpected run_told "$commit"
+done
+
 # the development node (#707): a release after the limit must carry it in every
 # bundle. The rule is read again with the limit moved below this version, so it
 # applies whatever version this build has; this runs last, because it changes
