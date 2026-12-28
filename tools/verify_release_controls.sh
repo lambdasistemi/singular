@@ -257,11 +257,29 @@ printf 'x' >"$scratch/with-bundle/singular-$version-x86_64-linux.tar.gz"
 (cd "$scratch/with-bundle" && sha256sum "$docs" "$onchain" "singular-$version-x86_64-linux.tar.gz" >SHA256SUMS)
 check with-bundle sum-mismatch "singular-$version-x86_64-linux.tar.gz" "" "sums"
 
-status=0
-"$verify" --without-bundles "v$version" >"$scratch/flag-alone.log" 2>&1 || status=$?
-[ "$status" -eq 2 ] \
-  || fail "--without-bundles without --assets exited $status, not 2: $(tail -n 3 "$scratch/flag-alone.log" | tr '\n' ' ')"
-echo "control: flag-alone -> usage refusal (exit 2)"
+for flag in --without-bundles --without-macos-bundle; do
+  status=0
+  "$verify" "$flag" "v$version" >"$scratch/flag-alone.log" 2>&1 || status=$?
+  [ "$status" -eq 2 ] \
+    || fail "$flag without --assets exited $status, not 2: $(tail -n 3 "$scratch/flag-alone.log" | tr '\n' ' ')"
+  echo "control: flag-alone $flag -> usage refusal (exit 2)"
+done
+
+# a release with the Linux bundle alone: refused unless said to have no macOS
+# bundle, and said to have none it must carry none
+mkdir -p "$scratch/macos-missing"
+cp "$scratch/bundles-missing"/* "$scratch/macos-missing/"
+printf 'x' >"$scratch/macos-missing/singular-99.0.0-x86_64-linux.tar.gz"
+(cd "$scratch/macos-missing" && sha256sum singular-docs-99.0.0.tar.gz singular-onchain-99.0.0.tar.gz singular-99.0.0-x86_64-linux.tar.gz >SHA256SUMS)
+staged_version=99.0.0
+staged_flags=()
+check macos-missing download-failed "singular-99.0.0-aarch64-darwin.tar.gz" "" "sums"
+staged_version="$version"
+
+copy with-macos-bundle
+printf 'x' >"$scratch/with-macos-bundle/singular-$version-aarch64-darwin.tar.gz"
+staged_flags=(--without-macos-bundle)
+check with-macos-bundle bundle-unexpected "singular-$version-aarch64-darwin.tar.gz" "" "sums"
 
 [ "$(sha256sum "$release"/* | sha256sum)" = "$before" ] || fail "the assembled release was modified"
 echo "verify-release-controls: PASS — the published v0.7.0 and fourteen mutated copies of the v$version assets each refused by name, and the flag refused without --assets, after every check before its own passed; the assembled release unmodified"
