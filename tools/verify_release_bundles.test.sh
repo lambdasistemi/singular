@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The controls of verify_release_bundles.sh (#695), against a real bundle
 # built for this platform: every way a published bundle can be wrong is
-# refused, for its own reason.
+# refused, for its own reason. The smoke script and its controls run a
+# development node, so their starts are counted: each release that passes runs
+# this platform's bundle once, and no refusal starts a run before every bundle
+# has been checked.
 #
 # usage: verify_release_bundles.test.sh VERIFY CONF SMOKE CONTROLS TARBALL VERSION COMMIT
 set -Eeuo pipefail
@@ -23,6 +26,18 @@ commit="$7"
 work="$(mktemp -d "${TMPDIR:-/tmp}/verify-bundles-test.XXXXXX")"
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 native="$(native_system)"
+
+# the smoke script and the controls, each recording its starts
+for part in smoke controls; do
+  real="$smoke"
+  [ "$part" = smoke ] || real="$controls"
+  printf 'echo start >>%q\nexec bash %q "$@"\n' "$work/$part.starts" "$real" >"$work/$part-counted.sh"
+  : >"$work/$part.starts"
+done
+smoke="$work/smoke-counted.sh"
+controls="$work/controls-counted.sh"
+# the releases that passed and ran this platform's bundle
+runs=0
 
 # whether the stand-ins carry the development node (#707): they do when the
 # release the rule is read from requires it
@@ -107,6 +122,42 @@ run_verify "$commit" >"$work/out" 2>&1 \
     exit 1
   }
 echo "verify-release-bundles-controls: the good release passes: $(tail -n 1 "$work/out" | cut -c1-100)"
+runs=$((runs + 1))
+
+# a bundle that fails its run, by the smoke script or by its controls
+printf 'echo "stand-in: FAIL"\nexit 1\n' >"$work/fails.sh"
+printf 'exit 0\n' >"$work/succeeds.sh"
+download
+must_refuse "a bundle that fails its smoke run" bundle-run-failed \
+  bash "$verify" "$conf" "$work/fails.sh" "$work/succeeds.sh" "$work/download" "$version" "$commit"
+must_refuse "a bundle whose controls fail" bundle-run-failed \
+  bash "$verify" "$conf" "$work/succeeds.sh" "$work/fails.sh" "$work/download" "$version" "$commit"
+grep -q 'the controls on ' "$work/out" \
+  || {
+    echo "verify-release-bundles-controls: FAIL the failing controls are not named: $(tail -n 1 "$work/out")"
+    exit 1
+  }
+# a wrong bundle of another platform is refused before this platform's is run
+printf 'echo start >>%q\necho "stand-in: FAIL"\nexit 1\n' "$work/started" >"$work/would-fail.sh"
+for system in $SYSTEMS; do
+  [ "$system" != "$native" ] || continue
+  name="singular-$version-$system.tar.gz"
+  download
+  rm -f "$work/started"
+  flip_byte "$work/download/$name"
+  must_refuse "a wrong $system bundle beside one that would fail its run" bundle-sum-mismatch \
+    bash "$verify" "$conf" "$work/would-fail.sh" "$work/would-fail.sh" "$work/download" "$version" "$commit"
+  grep -qF "REFUSED bundle-sum-mismatch: $name " "$work/out" \
+    || {
+      echo "verify-release-bundles-controls: FAIL the refusal does not name $name: $(tail -n 1 "$work/out")"
+      exit 1
+    }
+  [ ! -e "$work/started" ] \
+    || {
+      echo "verify-release-bundles-controls: FAIL a run was started before every bundle was checked"
+      exit 1
+    }
+done
 
 for system in $SYSTEMS; do
   name="singular-$version-$system.tar.gz"
@@ -166,6 +217,8 @@ for system in $SYSTEMS; do
       exit 1
     }
   echo "verify-release-bundles-controls: the Linux bundle alone passes when told, and says so"
+  # on macOS the bundle left out is this platform's own: nothing is run
+  case "$native" in *-darwin) ;; *) runs=$((runs + 1)) ;; esac
   download
   must_refuse "told of no $system bundle, one there and listed" bundle-unexpected run_told "$commit"
   download
@@ -201,6 +254,7 @@ if [[ "$listing" == */bin/devnet* ]]; then
       exit 1
     }
   echo "verify-release-bundles-controls: a release whose bundles carry the development node passes"
+  runs=$((runs + 1))
   for system in $SYSTEMS; do
     [ "$system" != "$native" ] || continue
     for missing in libexec/cardano-node bin/devnet share/devnet/genesis/node-config.json share/plutus.json; do
@@ -225,4 +279,13 @@ if [[ "$listing" == */bin/devnet* ]]; then
   (cd "$work/download" && sha256sum ./*.tar.gz | sed 's|  \./|  |' >SHA256SUMS)
   must_refuse "bundles whose blueprint is not the on-chain archive's" bundle-blueprint-mismatch run_verify "$commit"
 fi
+for part in smoke controls; do
+  started="$(wc -l <"$work/$part.starts")"
+  [ "$started" -eq "$runs" ] \
+    || {
+      echo "verify-release-bundles-controls: FAIL the $part script was started $started times, not once for each of the $runs releases that passed and ran"
+      exit 1
+    }
+  echo "verify-release-bundles-controls: the $part script was started $runs times, once for each release that passed and ran"
+done
 echo "verify-release-bundles-controls: PASS"
