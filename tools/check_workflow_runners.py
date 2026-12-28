@@ -3,7 +3,8 @@
 Jobs run on the self-hosted `nixos` runner, which carries Nix and the binary
 cache. Two workflows may also use a GitHub-hosted runner, each for a reason:
 the release bundles are built and tested on the platform they are for, and
-macOS is not a machine the self-hosted runner can be; the release workflow
+macOS is not a machine the self-hosted runner can be, so its bundle is built
+on a hosted one, for a release tag or a manual run; the release workflow
 runs the published macOS bundle on macOS. A job that calls a workflow of this
 repository has no runner of its own.
 

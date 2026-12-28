@@ -3,12 +3,15 @@
 # published release from the downloaded bytes alone. It needs no Nix, so a
 # macOS machine runs it on the macOS bundle.
 #
-# usage: verify_release_bundles.sh CONF SMOKE CONTROLS DIR VERSION TAG_COMMIT
+# usage: verify_release_bundles.sh [--without-macos-bundle] CONF SMOKE CONTROLS DIR VERSION TAG_COMMIT
 #
 # CONF is release_bundles.sh, SMOKE and CONTROLS the bundle smoke script
 # and its controls, DIR the directory the release's assets were downloaded
 # into (SHA256SUMS and the bundles), TAG_COMMIT the commit the release's tag
-# names. For every platform in CONF, in order:
+# names. With --without-macos-bundle, which only a release assembled where no
+# macOS bundle was built is checked with, the macOS platform is left out and a
+# macOS bundle that is in DIR or listed is refused. For every other platform in
+# CONF, in order:
 #
 #   listed      the bundle is in DIR and SHA256SUMS lists it
 #   sum         its recorded checksum is its actual one
@@ -27,7 +30,7 @@
 # Exit 0 and `verify-release: bundles: PASS`; exit 1 and one
 # `verify-release: REFUSED <name>: <detail>` line otherwise. The names:
 # bundle-missing, bundle-sum-mismatch, bundle-layout, bundle-blueprint-mismatch,
-# bundle-commit-mismatch, bundle-run-failed. Exit 2 on usage.
+# bundle-commit-mismatch, bundle-run-failed, bundle-unexpected. Exit 2 on usage.
 set -euo pipefail
 
 # a missing tool is a failed setup, never a pass
@@ -38,8 +41,13 @@ for tool in tar gzip grep sed awk find basename tr wc cut head sort sha256sum mk
   }
 done
 
+without_macos=false
+if [ "${1:-}" = --without-macos-bundle ]; then
+  without_macos=true
+  shift
+fi
 [ "$#" -eq 6 ] || {
-  echo "usage: verify_release_bundles.sh CONF SMOKE CONTROLS DIR VERSION TAG_COMMIT" >&2
+  echo "usage: verify_release_bundles.sh [--without-macos-bundle] CONF SMOKE CONTROLS DIR VERSION TAG_COMMIT" >&2
   exit 2
 }
 conf="$1"
@@ -61,9 +69,19 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/verify-bundles.XXXXXX")"
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 native="$(native_system)"
 checked=""
+if $without_macos; then
+  echo "verify-release: bundles: no macOS bundle was built here (--without-macos-bundle); the Linux bundle alone is checked"
+fi
 
 for system in $SYSTEMS; do
   name="singular-$version-$system.tar.gz"
+  if $without_macos && [[ "$system" == *-darwin ]]; then
+    [ ! -e "$dir/$name" ] \
+      || refuse bundle-unexpected "$name is there, and no macOS bundle was built here"
+    [ -z "$(awk -v n="$name" '$2 == n' "$dir/SHA256SUMS")" ] \
+      || refuse bundle-unexpected "SHA256SUMS lists $name, and no macOS bundle was built here"
+    continue
+  fi
   [ -f "$dir/$name" ] || refuse bundle-missing "$name was not downloaded from the release"
   recorded="$(awk -v n="$name" '$2 == n { print $1 }' "$dir/SHA256SUMS")"
   [ -n "$recorded" ] || refuse bundle-missing "SHA256SUMS does not list $name"
