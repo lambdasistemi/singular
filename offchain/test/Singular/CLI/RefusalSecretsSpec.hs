@@ -103,7 +103,7 @@ import Singular.CLI.Packaged
     , readPackaged
     )
 import Singular.CLI.Root (runSingular)
-import Singular.CLI.Session (signerWallet)
+import Singular.CLI.Session (signerWallet, vaultRefusal)
 import Singular.CLI.Trace (TraceRequest, noTraceRequest)
 import Singular.CLI.WalletMount (providerFlags, signerFlags)
 import Singular.Registry.ProviderAddress (providerAddress)
@@ -1413,6 +1413,48 @@ shownRows =
                                     <> ": cannot read the vault file"
                                )
 
+{- | The wallet library's reason ends with the path it was given. That ending
+is taken off; a reason that holds the path anywhere else is not repeated.
+-}
+reasonRows :: Spec
+reasonRows =
+    forM_
+        [
+            ( "the ending is taken off"
+            , "keys/mine.age"
+            , "cannot read the vault file: keys/mine.age"
+            , "keys/mine.age: cannot read the vault file"
+            )
+        ,
+            ( "a path in the middle of a reason"
+            , "keys/mine.age"
+            , "cannot read keys/mine.age as a vault"
+            , "keys/mine.age: cannot be opened"
+            )
+        ,
+            ( "a path in the middle and at the end"
+            , "keys/mine.age"
+            , "keys/mine.age is locked: keys/mine.age"
+            , "keys/mine.age: cannot be opened"
+            )
+        ,
+            ( "an address in the middle of a reason"
+            , marked
+            , "cannot read " <> marked <> " as a vault"
+            , "https://example.invalid:9/path: cannot be opened"
+            )
+        ,
+            ( "a reason without the path"
+            , "keys/mine.age"
+            , "wrong passphrase"
+            , "keys/mine.age: wrong passphrase"
+            )
+        ]
+        $ \(name, path, why, shown) ->
+            it name $
+                vaultRefusal path why
+                    `shouldBe` ("--signing-key-vault " <> shown)
+
 {- | A command that did not open its vault refuses to sign from it, naming it
 as any refusal does.
 -}
@@ -1465,5 +1507,6 @@ openingSpec = describe "a vault that cannot be opened" $ do
     openingRows openingCreate vaultSetting unopenableVaults
     openingRows openingContinue vaultSetting unopenableVaults
     describe "what is shown of the value given" shownRows
+    describe "a reason of the wallet library" reasonRows
     describe "a vault the command did not open" unopenedRows
     describe "and one that can be opens" opensRows

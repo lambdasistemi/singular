@@ -58,6 +58,7 @@ module Singular.CLI.Session
     , walletOfOpenedKey
     , loadKeyFileWallet
     , openKeyFileWallet
+    , vaultRefusal
     , openWriteSigner
     , withOpenedSigner
     , reportSeen
@@ -141,7 +142,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (nub)
+import Data.List (isInfixOf, isSuffixOf, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
@@ -324,7 +325,7 @@ import Singular.Registry.ChainedView
 import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence qualified as Cage
 import Singular.Registry.LedgerProvider qualified as Cage
-import Singular.Registry.ProviderAddress (shownAddress)
+import Singular.Registry.ProviderAddress (shownAddress, shownPath)
 import Singular.Registry.ServiceEvidence (serviceSource)
 import Singular.Registry.SessionIO qualified as Cage
 import Singular.Registry.SessionServices qualified as Services
@@ -800,22 +801,23 @@ signer like every other key a write signs with. The library's own key reader
 takes the @cardano-cli@ text envelope alone; the file is read as a write has
 always read it, in the three spellings the documentation names (the envelope,
 its @cborHex@ value as bare hex, the 32 raw key bytes), and the key it holds
-is handed to the library as the envelope it reads. The refusals are the same
-sentences as before; the key is never printed.
+is handed to the library as the envelope it reads. A refusal names the
+setting and shows the value given as 'shownPath' does; the key is never
+printed.
 -}
 openKeyFileWallet :: Word32 -> FilePath -> IO (Either String Wallet)
 openKeyFileWallet magic path =
     try @IOException (BS.readFile path) <&> \case
-        Left io -> Left (path <> ": " <> ioReason io)
+        Left io -> Left (refusal (ioReason io))
         Right raw -> do
-            key <- Bifunctor.first prefixed (parseSignKey raw)
+            key <- Bifunctor.first refusal (parseSignKey raw)
             opened <-
                 Bifunctor.first
-                    (const (prefixed "not a payment signing key"))
+                    (const (refusal "not a payment signing key"))
                     (parseSigningKeyEnvelope (envelopeOf key))
             Right (walletOfOpenedKey magic (OpenedPlain opened))
   where
-    prefixed msg = "wallet signing key " <> path <> ": " <> msg
+    refusal why = "--signing-key " <> shownPath path <> ": " <> why
     envelopeOf key =
         "{\"type\":\"PaymentSigningKeyShelley_ed25519\",\"cborHex\":\"5820"
             <> B16.encode (rawSerialiseSignKeyDSIGN key)
@@ -835,9 +837,25 @@ unopenedVault vault =
     failWith
         ClientRefusal
         ( "this command does not sign from the vault "
-            <> vault
+            <> shownPath vault
             <> ": name a key file, or an address with a bundle file"
         )
+
+{- | The refusal of a vault that did not open: the setting, the value given as
+it may be shown, and the wallet library's reason without the path it ends
+with. A reason that still holds the path is not repeated.
+-}
+vaultRefusal :: FilePath -> String -> String
+vaultRefusal path why =
+    "--signing-key-vault " <> shownPath path <> ": " <> unnamed
+  where
+    ending = ": " <> path
+    reason
+        | ending `isSuffixOf` why = take (length why - length ending) why
+        | otherwise = why
+    unnamed
+        | not (null path), path `isInfixOf` reason = "cannot be opened"
+        | otherwise = reason
 
 {- | The signer a write names, ready to sign, with its payment address; or the
 sentence that refuses it. A vault is opened once: the passphrase is read from
@@ -865,7 +883,7 @@ openSigner magic = \case
                 Left <$> variableRefusal [passphraseVariable] refusal
             Right resolved ->
                 Lib.openSigner resolved >>= \case
-                    Left why -> pure (Left (vault <> ": " <> T.unpack why))
+                    Left why -> pure (Left (vaultRefusal vault (T.unpack why)))
                     Right (key, _) ->
                         let wallet = walletOfOpenedKey magic key
                         in  pure
