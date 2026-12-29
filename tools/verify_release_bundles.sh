@@ -11,7 +11,7 @@
 # names. With --without-macos-bundle, which only a release assembled where no
 # macOS bundle was built is checked with, the macOS platform is left out and a
 # macOS bundle that is in DIR or listed is refused. For every other platform in
-# CONF, in order:
+# CONF, in order, and for every bundle before anything is run:
 #
 #   listed      the bundle is in DIR and SHA256SUMS lists it
 #   sum         its recorded checksum is its actual one
@@ -22,10 +22,17 @@
 #   blueprint   that blueprint is the on-chain archive's onchain/plutus.json,
 #               byte for byte, when the archive is in DIR
 #   identity    its VERSION is the release's and its COMMIT is the tag's
+#
+# Then, when every bundle has passed those:
+#
 #   run         on the platform this runs on: the smoke script and its
 #               controls, so `--version` names the tag commit from the
 #               executable itself; a bundle of another platform is checked
 #               up to identity and is run by its own platform's job
+#
+# The run comes last because it starts development nodes and takes minutes: a
+# bundle that is wrong on its face is refused without it. A release with two
+# faults may therefore be refused for another of them than the first platform's.
 #
 # Exit 0 and `verify-release: bundles: PASS`; exit 1 and one
 # `verify-release: REFUSED <name>: <detail>` line otherwise. The names:
@@ -69,6 +76,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/verify-bundles.XXXXXX")"
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 native="$(native_system)"
 checked=""
+native_bundle=""
 if $without_macos; then
   echo "verify-release: bundles: no macOS bundle was built here (--without-macos-bundle); the Linux bundle alone is checked"
 fi
@@ -123,13 +131,16 @@ for system in $SYSTEMS; do
     || refuse bundle-commit-mismatch "$name was built from $(cat "$tree/$top/COMMIT"), the tag names $tag_commit"
 
   if [ "$system" = "$native" ]; then
-    bash "$smoke" "$dir/$name" "$version" "$tag_commit" >"$work/smoke.out" 2>&1 \
-      || refuse bundle-run-failed "$name on $native: $(grep 'FAIL' "$work/smoke.out" | head -n 1)"
-    bash "$controls" "$dir/$name" "$version" "$tag_commit" >"$work/controls.out" 2>&1 \
-      || refuse bundle-run-failed "the controls on $name: $(grep 'FAIL' "$work/controls.out" | head -n 1)"
+    native_bundle="$name"
     checked="$checked $system(run)"
   else
     checked="$checked $system(identity)"
   fi
 done
+if [ -n "$native_bundle" ]; then
+  bash "$smoke" "$dir/$native_bundle" "$version" "$tag_commit" >"$work/smoke.out" 2>&1 \
+    || refuse bundle-run-failed "$native_bundle on $native: $(grep 'FAIL' "$work/smoke.out" | head -n 1)"
+  bash "$controls" "$dir/$native_bundle" "$version" "$tag_commit" >"$work/controls.out" 2>&1 \
+    || refuse bundle-run-failed "the controls on $native_bundle: $(grep 'FAIL' "$work/controls.out" | head -n 1)"
+fi
 echo "verify-release: bundles: PASS —$checked name $version and $tag_commit"
