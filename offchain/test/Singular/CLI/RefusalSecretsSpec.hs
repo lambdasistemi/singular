@@ -10,9 +10,15 @@ A provider address may carry a user, a password, a query or a fragment, and
 any of them may be a secret. These rows put such an address, each part marked,
 wherever an address can be given: on the command line, in the environment, in
 the wallet configuration file and in the program's own file. Whatever is then
-refused while the settings are read, the refusal repeats no mark. A refusal
-made while a vault or a key file is opened is not covered: it can print the
-path as given (#925).
+refused while the settings are read, the refusal repeats no mark.
+
+The same holds where a vault belongs: an address given there is taken for the
+path of a file, and the refusal made while a registry command opens that file
+repeats no mark, names the setting and says why. An ordinary path is shown,
+one with an @\@@ in it included, and a right vault opens.
+
+The lines of @singular wallet@ are the wallet library's own and are not
+covered: they can print the path as given.
 
 A shared setting given twice on the line is refused with the setting's name
 and the fact that it was given twice, and nothing else.
@@ -25,18 +31,40 @@ A setting added later is covered without a row written for it.
 module Singular.CLI.RefusalSecretsSpec (spec) where
 
 import Cardano.Ledger.BaseTypes (Network (..))
+import Cardano.Wallet.Tools.Vault.File (createVaultFile)
+import Cardano.Wallet.Tools.Vault.Passphrase (mkPassphrase)
+import Cardano.Wallet.Tools.Vault.Payload (generatePaymentSigningKey)
+import Cardano.Wallet.Tools.Vault.Scrypt
+    ( sealVault
+    , vaultWorkFactorCap
+    )
 import Control.Exception (try)
 import Control.Monad (forM, forM_, (>=>))
+import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
 import Data.Char (chr, digitToInt, isDigit, isHexDigit, toUpper)
 import Data.Either (fromLeft)
-import Data.List (isInfixOf, isPrefixOf, nub, subsequences, (\\))
-import Data.Maybe (fromJust, maybeToList)
+import Data.List
+    ( isInfixOf
+    , isPrefixOf
+    , nub
+    , sort
+    , subsequences
+    , (\\)
+    )
+import Data.Maybe (fromJust, mapMaybe, maybeToList)
 import Data.Text qualified as T
 import Data.Word (Word8)
+import System.Directory
+    ( createDirectoryIfMissing
+    , doesFileExist
+    , withCurrentDirectory
+    )
 import System.Exit (ExitCode (..))
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO (stderr)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -57,6 +85,7 @@ import Singular.CLI.Command
     , singularBinary
     , singularVersion
     )
+import Singular.CLI.Failure (CommandFailure (..))
 import Singular.CLI.FlagGroup (Signer (..))
 import Singular.CLI.Help (singularProgram)
 import Singular.CLI.Inspect (ReaderArgs (..))
@@ -74,6 +103,7 @@ import Singular.CLI.Packaged
     , readPackaged
     )
 import Singular.CLI.Root (runSingular)
+import Singular.CLI.Session (signerWallet)
 import Singular.CLI.Trace (TraceRequest, noTraceRequest)
 import Singular.CLI.WalletMount (providerFlags, signerFlags)
 import Singular.Registry.ProviderAddress (providerAddress)
@@ -215,17 +245,22 @@ settingValue = \case
     _ -> "a.file"
 
 {- | A command line read as the packaged program reads it: the command and
-its tracing, or everything printed in refusing it.
+its tracing, or everything printed in refusing it. Read or refused, neither
+stream holds a mark.
 -}
 reading
     :: [(String, String)]
     -> [String]
     -> IO (Either String (Command, TraceRequest))
 reading environment args = do
-    (returned, _, errors) <- captured (try parsed)
+    (returned, out, errors) <- captured (try parsed)
+    showsNoMark (said errors <> said out)
     pure $ case returned of
-        Left code -> Left (said errors <> "left with " <> show (code :: ExitCode))
-        Right (Left refusal) -> Left (said errors <> "singular: " <> refusal)
+        Left code ->
+            Left
+                (said errors <> "left with " <> show (code :: ExitCode) <> said out)
+        Right (Left refusal) ->
+            Left (said errors <> "singular: " <> refusal <> said out)
         Right (Right result) -> Right result
   where
     parsed = case composePackaged neutralPackaged of
@@ -260,10 +295,10 @@ refused = refusedIn []
 
 refusedIn :: [(String, String)] -> [String] -> IO (ExitCode, String)
 refusedIn environment args = do
-    (code, _, errors) <-
+    (code, out, errors) <-
         captured
             (try (runSingular neutralPackaged (Just stderr) environment args))
-    pure (either id id code, said errors)
+    pure (either id id code, said errors <> said out)
 
 {- | The setting is named as given twice on the first line, which holds no
 value; the usage lines below it repeat no mark.
@@ -606,7 +641,10 @@ inspectedRequest =
     "ReaderRequest {requestedNetwork = Network 42, readerRegistry = RegistryIdentity (StatePolicyId \"\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\\170\") \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", readerKey = \"reader-key\"}"
 
 spec :: Spec
-spec = describe "a refusal made while the settings are read" $ do
+spec = settingsSpec >> openingSpec
+
+settingsSpec :: Spec
+settingsSpec = describe "a refusal made while the settings are read" $ do
     describe "a shared setting given twice is named, and nothing repeated" $ do
         it "the address, as reported" $
             refused
@@ -982,27 +1020,23 @@ spec = describe "a refusal made while the settings are read" $ do
                         (Just "a.receipt")
                     )
                 )
-    -- the word continue takes is refused here by whatever stops the run
-    -- first, the missing vault; its own sentence repeats no word
+    -- past an opened vault, so that what refuses is the check of the hash
     describe "an address given as the bundle hash of continue" $
-        it "is not repeated" $
-            forM_ addresses $ \address -> do
-                -- the run's own refusal is a result, on the output
-                (code, out, errors) <-
-                    captured
-                        ( try
-                            ( runSingular
-                                neutralPackaged
-                                (Just stderr)
-                                []
-                                ( ["registry", "continue", address]
-                                    <> pairs
-                                        (chain <> [("--signing-key-vault", "a.age")])
-                                )
+        it "is not repeated" $ do
+            sealed <- sealedVault
+            inScratch $ do
+                BS.writeFile "right.age" sealed
+                forM_ addresses $ \address -> do
+                    (code, text) <-
+                        refusedIn
+                            [("CWT_PASSPHRASE", rightPassphrase)]
+                            ( ["registry", "continue", address]
+                                <> pairs
+                                    (chain <> [("--signing-key-vault", "right.age")])
                             )
-                        )
-                either id id code `shouldNotBe` ExitSuccess
-                refusesWithoutMarks (said out <> said errors)
+                    code `shouldNotBe` ExitSuccess
+                    refusesWithoutMarks text
+                    text `shouldSatisfy` (notAHash `isInfixOf`)
     describe "no combination of continue's settings repeats a value" $
         it "every subset of them, on the line" $
             withFile "wallet.yaml" "network-time: times\n" $ \file -> do
@@ -1058,3 +1092,378 @@ spec = describe "a refusal made while the settings are read" $ do
         , ("--vault-identity", marked)
         , ("--passphrase-fd", "3")
         ]
+
+-- | What @continue@ says of a word that is no bundle hash.
+notAHash :: String
+notAHash = "give the whole bundle hash"
+
+-- * Opening a vault
+
+-- | A setting that names a file holding a signing key.
+data Named = Named
+    { namedFlag :: String
+    , namedVariable :: String
+    , namedKey :: String
+    }
+
+vaultSetting :: Named
+vaultSetting =
+    Named
+        "--signing-key-vault"
+        "CWT_SIGNING_KEY_VAULT"
+        "signing-key-vault"
+
+-- | The three ways to give such a setting.
+data Way = ByFlag | ByVariable | ByWalletFile
+    deriving stock (Bounded, Enum, Show)
+
+ways :: [Way]
+ways = [minBound .. maxBound]
+
+wayName :: Named -> Way -> String
+wayName Named{..} = \case
+    ByFlag -> "as " <> namedFlag
+    ByVariable -> "in " <> namedVariable
+    ByWalletFile -> "as " <> namedKey <> " in the wallet file"
+
+-- | A file that cannot be opened, and why the refusal says so.
+data Unopenable = Unopenable
+    { unopenableName :: String
+    , unopenableMake :: BS.ByteString -> FilePath -> IO ()
+    -- ^ Given a sealed vault, make the file at this path
+    , unopenableVariables :: [(String, String)]
+    , unopenableArguments :: [String]
+    , unopenableWhy :: String
+    }
+
+rightPassphrase :: String
+rightPassphrase = "the right passphrase"
+
+-- | The bytes of a vault sealed under 'rightPassphrase', holding one new key.
+sealedVault :: IO BS.ByteString
+sealedVault = do
+    key <- generatePaymentSigningKey
+    passphrase <-
+        either (fail . show) pure (mkPassphrase "the right passphrase")
+    sealed <-
+        sealVault vaultWorkFactorCap passphrase key
+            >>= either (fail . show) pure
+    withSystemTempDirectory "sealed-vault" $ \dir -> do
+        createVaultFile (dir </> "v.age") sealed
+            >>= either (fail . show) pure
+        BS.readFile (dir </> "v.age")
+
+-- | A file at a path, its folders made first.
+making :: BS.ByteString -> FilePath -> IO ()
+making contents path = do
+    createDirectoryIfMissing True (takeDirectory path)
+    BS.writeFile path contents
+
+unopenableVaults :: [Unopenable]
+unopenableVaults =
+    [ Unopenable
+        "a vault that is not there"
+        (\_ _ -> pure ())
+        []
+        []
+        "cannot read the vault file"
+    , Unopenable
+        "a file that is no vault"
+        (\_ -> making "junk\n")
+        [("CWT_PASSPHRASE", rightPassphrase)]
+        []
+        "wrong passphrase, corrupt file, or not a vault"
+    , Unopenable
+        "a wrong passphrase"
+        making
+        [("CWT_PASSPHRASE", "another passphrase")]
+        []
+        "wrong passphrase, corrupt file, or not a vault"
+    , Unopenable
+        "a passphrase descriptor that cannot be read"
+        making
+        []
+        ["--passphrase-fd", "97"]
+        "cannot read the passphrase from descriptor 97"
+    , Unopenable
+        "an identity the vault does not hold"
+        making
+        [("CWT_PASSPHRASE", rightPassphrase)]
+        ["--vault-identity", "bob"]
+        "vault identity `bob` was chosen"
+    ]
+
+{- | An empty folder as the working directory, so that a relative path, an
+address among them, can name a file made for the row.
+-}
+inScratch :: IO a -> IO a
+inScratch act =
+    withSystemTempDirectory "registry-opening" $ \dir ->
+        withCurrentDirectory dir act
+
+-- | What a run of a command left: its status, all it wrote, and its receipt.
+data Attempt = Attempt
+    { attemptCode :: ExitCode
+    , attemptPrinted :: String
+    -- ^ Standard error and output
+    , attemptKept :: String
+    -- ^ The receipt file and the trace file
+    , attemptReceipt :: Maybe Aeson.Object
+    , attemptTrace :: [Aeson.Object]
+    -- ^ The events of the trace file
+    }
+
+-- | The trace file holds the client's refusal and the end of this command.
+tracedRefusal :: String -> Attempt -> Expectation
+tracedRefusal command Attempt{attemptTrace} = do
+    attemptTrace
+        `shouldSatisfy` any (holds [("event", "refused"), ("kind", "client")])
+    attemptTrace
+        `shouldSatisfy` any
+            ( holds
+                [ ("event", "command-ended")
+                , ("command", T.pack command)
+                , ("outcome", "client-refusal")
+                ]
+            )
+  where
+    holds fields event =
+        all
+            (\(key, value) -> KeyMap.lookup key event == Just (Aeson.String value))
+            fields
+
+-- | A command that opens the vault a setting names.
+data Opening = Opening
+    { openingName :: String
+    , openingWords :: [String]
+    }
+
+openingCreate, openingContinue :: Opening
+openingCreate =
+    Opening
+        "registry create"
+        [ "registry"
+        , "create"
+        , "--application-policy"
+        , policy
+        , "--blueprint"
+        , "plutus.json"
+        ]
+openingContinue = Opening "registry continue" ["registry", "continue", runHash]
+
+-- | One command, naming this file in this way, in the working directory.
+attempt
+    :: Opening
+    -> Named
+    -> Way
+    -> [(String, String)]
+    -> [String]
+    -> FilePath
+    -> IO Attempt
+attempt Opening{openingWords} Named{..} way variables arguments path = do
+    (environment, given) <- case way of
+        ByFlag -> pure ([], [namedFlag, path])
+        ByVariable -> pure ([(namedVariable, path)], [])
+        ByWalletFile -> do
+            writeFile "wallet.yaml" (namedKey <> ": " <> show path <> "\n")
+            pure ([], ["--wallet-config", "wallet.yaml"])
+    (code, printed') <-
+        refusedIn
+            (environment <> variables)
+            ( openingWords
+                <> pairs chain
+                <> given
+                <> arguments
+                <> ["--receipt", "receipt.json"]
+                <> ["--trace", "how", "--trace-to", "file:trace.log"]
+            )
+    receipt <- kept "receipt.json"
+    trace <- kept "trace.log"
+    pure
+        Attempt
+            { attemptCode = code
+            , attemptPrinted = printed'
+            , attemptKept = receipt <> trace
+            , attemptReceipt = Aeson.decodeStrict (BC.pack receipt)
+            , attemptTrace =
+                mapMaybe (Aeson.decodeStrict . BC.pack) (lines trace)
+            }
+  where
+    kept name = do
+        there <- doesFileExist name
+        if there then BC.unpack <$> BS.readFile name else pure ""
+
+-- | The receipt's reason, when it has one.
+reasonOf :: Attempt -> String
+reasonOf Attempt{attemptReceipt} =
+    case attemptReceipt >>= KeyMap.lookup "reason" of
+        Just (Aeson.String why) -> T.unpack why
+        _ -> ""
+
+{- | Refused by the client, the reason beginning with the setting and saying
+why.
+-}
+refusedOpening
+    :: Opening -> Named -> Unopenable -> Attempt -> Expectation
+refusedOpening Opening{openingName} Named{namedFlag} Unopenable{unopenableWhy} result = do
+    attemptCode result `shouldBe` ExitFailure 10
+    (attemptReceipt result >>= KeyMap.lookup "command")
+        `shouldBe` Just (Aeson.String (T.pack openingName))
+    fmap (sort . map show . KeyMap.keys) (attemptReceipt result)
+        `shouldBe` Just (map show ["command", "outcome", "reason" :: String])
+    (attemptReceipt result >>= KeyMap.lookup "outcome")
+        `shouldBe` Just (Aeson.String "client-refusal")
+    reasonOf result `shouldSatisfy` ((namedFlag <> " ") `isPrefixOf`)
+    reasonOf result `shouldSatisfy` (unopenableWhy `isInfixOf`)
+
+openingRows :: Opening -> Named -> [Unopenable] -> Spec
+openingRows opening named@Named{namedFlag} unopenables =
+    forM_ unopenables $ \unopenable@Unopenable{..} ->
+        forM_ ways $ \way -> do
+            let name =
+                    openingName opening
+                        <> ", "
+                        <> unopenableName
+                        <> ", "
+                        <> wayName named way
+                at sealed path = do
+                    unopenableMake sealed path
+                    attempt
+                        opening
+                        named
+                        way
+                        unopenableVariables
+                        unopenableArguments
+                        path
+            it (name <> ": repeats no secret of an address") $ do
+                sealed <- sealedVault
+                forM_ addresses $ \address -> inScratch $ do
+                    result <- at sealed address
+                    tracedRefusal (openingName opening) result
+                    showsNoMark
+                        (attemptPrinted result <> attemptKept result)
+                    refusedOpening opening named unopenable result
+            it (name <> ": names the setting, the path and why") $ do
+                sealed <- sealedVault
+                inScratch $ do
+                    result <- at sealed "keys/mine.file"
+                    tracedRefusal (openingName opening) result
+                    refusedOpening opening named unopenable result
+                    reasonOf result
+                        `shouldSatisfy` ((namedFlag <> " keys/mine.file: ") `isPrefixOf`)
+
+{- | What is shown of a value given as a vault's file: a path as it is, an
+address without its secret parts or not at all. An @\@@ alone, with no @:@
+before it, does not make a value an address.
+-}
+shownVaults :: [(String, String, String)]
+shownVaults =
+    [ asGiven
+        "a path with an @ in a folder's name"
+        "/home/name@domain.invalid/vault.age"
+    , asGiven
+        "a relative path with an @"
+        "keys/name@domain.invalid/vault.age"
+    , asGiven
+        "a user without a password, a limit: shown as a path"
+        "name@host.invalid"
+    , hidden
+        "a password with a slash"
+        "USERMARK:PASS/MARK@example.invalid"
+    , hidden
+        "an address joined to a folder"
+        "keys/https://USERMARK:PASSMARK@example.invalid/path"
+    , hidden
+        "http: inside a value"
+        "/home/name/http:USERMARK@example.invalid"
+    , hidden
+        "any scheme inside a value"
+        "keys/ftp://USERMARK@example.invalid"
+    , hidden
+        "the scheme in capitals"
+        "HTTPS:USERMARK@example.invalid"
+    , hidden
+        "a path with a colon before an @, a limit: not shown"
+        "keys/a:b/name@domain.invalid"
+    , hidden
+        "the same, of a folder named after a year"
+        "/home/archive:2026/name@domain.invalid/vault.age"
+    ,
+        ( "an address, without its secret parts"
+        , marked
+        , "https://example.invalid:9/path"
+        )
+    ]
+  where
+    asGiven name value = (name, value, value)
+    hidden name value = (name, value, "(an address, not shown)")
+
+shownRows :: Spec
+shownRows =
+    forM_ shownVaults $ \(name, value, shown) ->
+        it name $
+            inScratch $ do
+                result <-
+                    attempt openingContinue vaultSetting ByFlag [] [] value
+                tracedRefusal (openingName openingContinue) result
+                showsNoMark (attemptPrinted result <> attemptKept result)
+                reasonOf result
+                    `shouldBe` ( "--signing-key-vault "
+                                    <> shown
+                                    <> ": cannot read the vault file"
+                               )
+
+{- | A command that did not open its vault refuses to sign from it, naming it
+as any refusal does.
+-}
+unopenedRows :: Spec
+unopenedRows =
+    forM_
+        [ ("an address", marked, "https://example.invalid:9/path")
+        , ("a path", "keys/mine.age", "keys/mine.age")
+        ]
+        $ \(name, value, shown) ->
+            it name $ do
+                outcome <-
+                    try $
+                        signerWallet
+                            "unused"
+                            42
+                            (SignerVault value Nothing Nothing Nothing)
+                case outcome of
+                    Left (CommandFailure _ why _) ->
+                        why
+                            `shouldBe` ( "this command does not sign from the vault "
+                                            <> shown
+                                            <> ": name a key file, or an address with a \
+                                               \bundle file"
+                                       )
+                    Right _ -> expectationFailure "it signed from the vault"
+
+-- | A right vault is opened: what follows is not its refusal.
+opensRows :: Spec
+opensRows =
+    forM_ ways $ \way ->
+        it ("a right vault for continue, " <> wayName vaultSetting way) $ do
+            sealed <- sealedVault
+            inScratch $ do
+                making sealed "keys/right.age"
+                result <-
+                    attempt
+                        openingContinue{openingWords = ["registry", "continue", "short"]}
+                        vaultSetting
+                        way
+                        [("CWT_PASSPHRASE", rightPassphrase)]
+                        []
+                        "keys/right.age"
+                tracedRefusal (openingName openingContinue) result
+                attemptCode result `shouldBe` ExitFailure 10
+                reasonOf result `shouldSatisfy` (notAHash `isInfixOf`)
+
+openingSpec :: Spec
+openingSpec = describe "a vault that cannot be opened" $ do
+    openingRows openingCreate vaultSetting unopenableVaults
+    openingRows openingContinue vaultSetting unopenableVaults
+    describe "what is shown of the value given" shownRows
+    describe "a vault the command did not open" unopenedRows
+    describe "and one that can be opens" opensRows
