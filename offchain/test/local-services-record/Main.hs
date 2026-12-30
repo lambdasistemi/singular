@@ -278,7 +278,7 @@ capture output sock magic@(NetworkMagic networkMagic) = do
                                 , "systemStartMs" .= startMs
                                 , "eraCount" .= length eras
                                 , "source"
-                                    .= ( "cardano-node-clients 0e73121dc1df516b69d69bdd554b12bebd28d072"
+                                    .= ( "cardano-node-clients e881947d45421dea6ed92e9c70f43fbff8948975"
                                             :: String
                                        )
                                 ]
