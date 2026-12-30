@@ -3398,15 +3398,31 @@ creating w funds seeds end =
         | byte <- [1 ..]
         ]
 
--- | Two outputs of the wallet.
+-- | Two outputs of the wallet, the one the ledger orders first first.
 twoOutputs :: World -> IO (Funds, Funds)
 twoOutputs w =
     wallet w >>= \case
-        first : second : _ -> pure (first, second)
+        first : second : _
+            | fst first < fst second -> pure (first, second)
+            | otherwise -> pure (second, first)
         _ -> fail "two outputs"
 
+{- | A publication of the run that pays the wallet at its second output, and
+that output.
+-}
+publishing :: World -> Funds -> Word64 -> (ConwayTx, Funds)
+publishing w funds end = (made, (TxIn (txIdTx made) (TxIx 1), Coin gift))
+  where
+    gift = 1_000_000
+    made =
+        gifting
+            (walletAddr (rigWallet (wRig w)))
+            gift
+            (paying w funds 400_000 (Just end))
+
 {- | Go on with a run past the end of what is missing, as this program's
-@continue@, and give the last line said.
+@continue@, and give the last line said. No line before it says anything of a
+seed, of the original command or of a registry.
 -}
 advised :: Text -> World -> Text -> IO Text
 advised program w hash = do
@@ -3416,113 +3432,168 @@ advised program w hash = do
     quiet w
     said <- screen w
     case reverse said of
-        line : _ -> pure line
+        line : before -> do
+            forM_ before $ \earlier ->
+                forM_ ["--seed", "original command", "registry", "again"] $
+                    \word -> earlier `shouldSatisfy` not . T.isInfixOf word
+            pure line
         [] -> fail "nothing was said"
 
-lookOnly, againOnly, itBuilds :: Text
-lookOnly =
-    "look whether the work is already done; only if it is not, run the \
-    \original command, \"probe\", again"
-againOnly = lookOnly <> ", only with --seed "
+itBuilds :: Text
 itBuilds = " It builds anew and says its own cost before it sends."
 
-withSeedOf :: TxIn -> Text
-withSeedOf seed =
-    againOnly
+-- | How the advice for a creation begins, up to the command to run.
+creationOpening :: Text -> Text
+creationOpening opening =
+    opening
+        <> " whether the registry was made; only if it was not, run the \
+           \original command, \"probe\", again, only with --seed"
+
+withSeedOf :: Text -> TxIn -> Text
+withSeedOf opening seed =
+    creationOpening opening
+        <> " "
         <> renderOutRef seed
         <> ": without it a second registry can be made."
         <> itBuilds
+        <> " If the seed is refused, do not take another for that alone: look \
+           \again later."
+
+-- | The advice for a seed made by a transaction the chain does not show.
+unshownSeed :: Text -> ConwayTx -> TxIn -> Text
+unshownSeed opening made seed =
+    withSeedOf opening seed
+        <> " This seed is an output of transaction "
+        <> identity made
+        <> " (probe), which the chain did not show. If it never landed the \
+           \seed is refused, and nothing is spent. Run \"probe\" without \
+           \--seed only when you are sure that this transaction and the \
+           \registry are not on the chain."
 
 aCreationThatCannotGoOn :: Spec
 aCreationThatCannotGoOn =
     describe "a creation that can no longer be finished" $
         forM_ ["registry continue", "continue"] $
             \program -> describe (T.unpack program) $ do
-                it "names the seed of the saved creation" $ withWorld $ \w -> do
-                    (one, two) <- twoOutputs w
-                    let published = paying w one 400_000 (Just late)
-                        create = creating w two [fst two] soon
-                    creationSeeds [create] `shouldBe` [fst two]
-                    hash <- saved w [published, create]
-                    lands w published
-                    advised program w hash
-                        `shouldReturn` withSeedOf (fst two)
+                it "names the seed its redeemer names, not the first input" $
+                    withWorld $ \w -> do
+                        (low, high) <- twoOutputs w
+                        let create = creating w low [fst high] soon
+                        Set.lookupMin (create ^. bodyTxL . inputsTxBodyL)
+                            `shouldBe` Just (fst low)
+                        creationSeeds [create] `shouldBe` [fst high]
+                        hash <- saved w [create]
+                        advised program w hash
+                            `shouldReturn` withSeedOf "look" (fst high)
                 it "names a seed that a landed transaction of the run made" $
-                    withWorld $
-                        \w -> do
-                            (one, _) <- twoOutputs w
-                            let published = paying w one 400_000 (Just late)
-                                made = following published one
-                                create = creating w made [fst made] soon
-                            creationSeeds [create] `shouldBe` [fst made]
-                            hash <- saved w [published, create]
-                            lands w published
-                            advised program w hash
-                                `shouldReturn` withSeedOf (fst made)
-                it "says a seed is not there while its transaction is not" $
-                    withWorld $
-                        \w -> do
-                            (one, _) <- twoOutputs w
-                            let published = paying w one 400_000 (Just soon)
-                                made = following published one
-                                create = creating w made [fst made] soon
-                            creationSeeds [create] `shouldBe` [fst made]
-                            hash <- saved w [published, create]
-                            advised program w hash
-                                `shouldReturn` lookOnly
-                                    <> ": only with --seed "
-                                    <> renderOutRef (fst made)
-                                    <> " if probe "
-                                    <> identity published
-                                    <> ", which makes that output, is on the chain, \
-                                       \as without it a second registry can be made; \
-                                       \without --seed if that transaction never \
-                                       \landed, as no registry can then come of this \
-                                       \run."
-                                    <> itBuilds
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one late
+                            create = creating w made [fst made] soon
+                        creationSeeds [create] `shouldBe` [fst made]
+                        hash <- saved w [published, create]
+                        lands w published
+                        advised program w hash
+                            `shouldReturn` withSeedOf "look" (fst made)
+                it "keeps the seed while the chain does not show what made it" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one soon
+                            create = creating w made [fst made] soon
+                        creationSeeds [create] `shouldBe` [fst made]
+                        hash <- saved w [published, create]
+                        advised program w hash
+                            `shouldReturn` unshownSeed "look" published (fst made)
+                it "says the wait first while that transaction can still land" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one late
+                            create = creating w made [fst made] soon
+                        creationSeeds [create] `shouldBe` [fst made]
+                        hash <- saved w [published, create]
+                        advised program w hash
+                            `shouldReturn` unshownSeed "then look" published (fst made)
+                        said <- screen w
+                        take 1 (drop 1 (reverse said))
+                            `shouldSatisfy` any
+                                (T.isPrefixOf "wait until the chain has passed ")
+                it "keeps the seed where both landed and the provider lags" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one soon
+                            create = creating w made [fst made] soon
+                        hash <- saved w [published, create]
+                        -- the provider shows the input spent and neither of them
+                        spentElsewhere w (fst one)
+                        advised program w hash
+                            `shouldReturn` unshownSeed "look" published (fst made)
+                        lands w published
+                        lands w create
+                        e <- goAs program w (usual w) hash
+                        succeeds e
+                        quiet w
                 it "gives no seed where the saved body names two" $
-                    withWorld $
-                        \w -> do
-                            (one, two) <- twoOutputs w
-                            let create = creating w one [fst one, fst two] soon
-                            creationSeeds [create] `shouldBe` [fst one, fst two]
-                            hash <- saved w [create]
-                            line <- advised program w hash
-                            said <- screenText w
-                            forM_ [fst one, fst two] $ \seed ->
-                                said
-                                    `shouldSatisfy` not
-                                        . T.isInfixOf (renderOutRef seed)
-                            line
-                                `shouldBe` againOnly
-                                    <> "and the first creation's seed: without it a second \
-                                       \registry can be made."
-                                    <> itBuilds
-                                    <> " The seed is expected.seed in the receipt of the \
-                                       \original \"probe\"; without that receipt, do not \
-                                       \run it again: it can create a second registry."
+                    withWorld $ \w -> do
+                        (one, two) <- twoOutputs w
+                        let create = creating w one [fst one, fst two] soon
+                        creationSeeds [create] `shouldBe` [fst one, fst two]
+                        hash <- saved w [create]
+                        line <- advised program w hash
+                        said <- screenText w
+                        forM_ [fst one, fst two] $ \seed ->
+                            said `shouldSatisfy` not . T.isInfixOf (renderOutRef seed)
+                        line
+                            `shouldBe` creationOpening "look"
+                                <> " and the first creation's seed: without it a \
+                                   \second registry can be made."
+                                <> itBuilds
+                                <> " The seed is expected.seed in the receipt of \
+                                   \the original \"probe\"; without that receipt, \
+                                   \do not run it again: it can create a second \
+                                   \registry."
                 it "says not to create again where the creation is on the chain" $
-                    withWorld $
-                        \w -> do
-                            (one, two) <- twoOutputs w
-                            let other = paying w one 400_000 (Just soon)
-                                create = creating w two [fst two] late
-                            creationSeeds [create] `shouldBe` [fst two]
-                            hash <- saved w [other, create]
-                            lands w create
-                            advised program w hash
-                                `shouldReturn` "its creation is on the chain, so the \
-                                               \registry is made: do not run \
-                                               \\"probe\" again."
+                    withWorld $ \w -> do
+                        (one, two) <- twoOutputs w
+                        let other = paying w one 400_000 (Just soon)
+                            create = creating w two [fst two] late
+                        creationSeeds [create] `shouldBe` [fst two]
+                        hash <- saved w [other, create]
+                        lands w create
+                        advised program w hash
+                            `shouldReturn` "its creation is on the chain, so the \
+                                           \registry is made: do not run \
+                                           \\"probe\" again."
+                forM_
+                    [ ("failed", landsFailing, "the scripts failed on the chain for ")
+                    , ("is unknown", landsUnshown, "the script result is not shown for ")
+                    ]
+                    $ \(how, arrives, stop') ->
+                        it ("gives no advice where its script result " <> how) $
+                            withWorld $ \w -> do
+                                (one, two) <- twoOutputs w
+                                let other = paying w one 400_000 (Just soon)
+                                    create = creating w two [fst two] late
+                                creationSeeds [create] `shouldBe` [fst two]
+                                hash <- saved w [other, create]
+                                arrives w create
+                                tipAt w soon
+                                e <- goAs program w (usual w) hash
+                                stops e 15 stop'
+                                quiet w
+                                said <- screenText w
+                                forM_ ["registry is made", "--seed", "original command"] $
+                                    \phrase ->
+                                        said `shouldSatisfy` not . T.isInfixOf phrase
                 it "says what it said before of a run that creates nothing" $
-                    withWorld $
-                        \w -> do
-                            (one, two) <- twoOutputs w
-                            let paid = paying w one 400_000 (Just late)
-                                other = paying w two 500_000 (Just soon)
-                            hash <- saved w [paid, other]
-                            lands w paid
-                            advised program w hash
-                                `shouldReturn` lookOnly
-                                    <> ": it builds anew and says its own cost before \
-                                       \it sends."
+                    withWorld $ \w -> do
+                        (one, two) <- twoOutputs w
+                        let paid = paying w one 400_000 (Just late)
+                            other = paying w two 500_000 (Just soon)
+                        hash <- saved w [paid, other]
+                        lands w paid
+                        advised program w hash
+                            `shouldReturn` "look whether the work is already done; \
+                                           \only if it is not, run the original \
+                                           \command, \"probe\", again: it builds \
+                                           \anew and says its own cost before it \
+                                           \sends."
