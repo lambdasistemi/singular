@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>pre { white-space: pre-wrap; word-break: break-all; }</style>
+<title>Create a Singular registry on a local devnet</title>
+<h1>Create a Singular registry on a local devnet</h1>
+<p>Everything Cardano on this page is Singular's Haskell code, compiled to WebAssembly. The script on this page only sends the
+HTTP requests that code asks for. The key below is a throwaway devnet key.</p>
+<p><label>Signing key (hex) <input id="key" size="70" autocomplete="off"></label></p>
+<p>Address: <code id="address"></code></p>
+<p><button id="prepare" disabled>Prepare the next transaction</button>
+<button id="submit" disabled>Sign and submit</button></p>
+<p id="status" role="status">Loading the WebAssembly file…</p>
+<h2>Prepared transaction</h2>
+<pre id="prepared"></pre>
+<h2>Done so far</h2>
+<ol id="done"></ol>
+<script type="module" src="page.js"></script>
+</html>
