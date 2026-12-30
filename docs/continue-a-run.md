@@ -161,6 +161,7 @@ singular registry continue <bundle hash> \
 The vault must hold the payment key of the run, and the network must be the
 run's. Give the same `--state-dir` as the stopped command, or leave it out if you
 left it out then. `--confirm-timeout SECONDS` says how long each send may take to
-be seen; the default is 600. On a terminal the command prints a short summary and
-the path of the receipt; with standard output redirected it prints the receipt as
-JSON. The `--help` of `singular registry continue` lists every setting.
+be seen; the default is 600. On a terminal the command prints a short summary and,
+if the receipt was written to a file, its path; with standard output redirected it
+prints the receipt as JSON. The `--help` of `singular registry continue` lists
+every setting.
