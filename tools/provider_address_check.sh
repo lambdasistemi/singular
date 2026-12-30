@@ -13,6 +13,10 @@
 # commands are read from each program's own help, so a command without a case
 # fails.
 #
+# `continue` of either program is the exception: it is run with the vault of a
+# run but the check holds no saved run, so it stops before it contacts the
+# provider. What it says once a provider has answered is not looked at here.
+#
 # The local server also records the requests each kind of address produces:
 # what is sent to the provider does not depend on what is shown.
 #
@@ -437,6 +441,40 @@ run registry-create.flag "${create[@]}" --koios-url "$marked"
 hides "registry creation needs an application"
 run registry-create.flag-unparsed "${create[@]}" --koios-url "$unparsed"
 hides "--koios-url $refused"
+
+# --- going on with a saved run. `continue` takes the vault of the run and no
+# other signer. The vault is made in the check's own folder, on the development
+# network, with a passphrase that protects nothing. It holds no saved run, so
+# every case here stops before the provider is contacted.
+(cd "$in" && env -i "PATH=$PATH" "HOME=$in" CWT_PASSPHRASE=weak \
+  "$S" wallet create --out "$in/continue.vault" --network-magic 42 \
+  >/dev/null 2>&1 </dev/null) || true
+[ -s "$in/continue.vault" ] || fail "the vault of the continue cases was not made"
+printf 'koios-url: "%s"\nnetwork-magic: 42\n' "$marked" >"$in/marked-development.yaml"
+saved=$(printf 'ab%.0s' {1..32})
+unsaved="no saved bundle of that hash for this wallet on network 42"
+for program in "singular registry continue" "open-datum continue"; do
+  covered[$program]=1
+  if [ "${program%% *}" = singular ]; then
+    again=("$S" registry continue "$saved")
+  else
+    again=("$O" continue "$saved")
+  fi
+  again+=(--signing-key-vault "$in/continue.vault" --state-dir state
+    --receipt receipt.json --trace how --trace-to file:trace.log)
+  p=${program// /-}
+
+  run "$p.flag" CWT_PASSPHRASE=weak "${again[@]}" --network-magic 42 --koios-url "$marked"
+  writes "$unsaved"
+  run "$p.variable" CWT_PASSPHRASE=weak CWT_KOIOS_URL="$marked" "${again[@]}" --network-magic 42
+  writes "$unsaved"
+  run "$p.file" CWT_PASSPHRASE=weak "${again[@]}" --wallet-config "$in/marked-development.yaml"
+  writes "$unsaved"
+  run "$p.flag-unparsed" CWT_PASSPHRASE=weak "${again[@]}" --network-magic 42 --koios-url "$unparsed"
+  hides "--koios-url $refused"
+  run "$p.variable-unparsed" CWT_PASSPHRASE=weak CWT_KOIOS_URL="$unparsed" "${again[@]}" --network-magic 42
+  hides "CWT_KOIOS_URL $refused"
+done
 
 # --- the wallet commands that reach the provider
 covered["singular wallet submit"]=1
