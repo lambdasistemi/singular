@@ -84,7 +84,10 @@ def control(devnet, root, case):
             except json.JSONDecodeError:
                 return None
 
-        settings = wait_for(published, process, work / "stderr")
+        # The start only: longer than the longest start cardano-node-clients allows before it gives up and says why (its socket and
+        # first block limits of 180 s, its one second start): first start 5 + 180 + 180, stopping that node 20, second start
+        # (1.5 * 185 + 5) + 180 + 180: 1028 s. 1200 s; the rest is for what devnet does next.
+        settings = wait_for(published, process, work / "stderr", seconds=1200)
         if case != "ordinary-unexpected-death":
             wait_for(lambda: (markers / "ready.0").is_file(), process, work / "stderr")
         node = find_owned_node(work, settings["privateProbeSocket"], process.pid)
