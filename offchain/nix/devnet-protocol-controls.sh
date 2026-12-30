@@ -11,12 +11,19 @@ fail() {
   failed=$((failed + 1))
 }
 
+# A chain that printed no settings: say so as the answer read, and show the end of what it wrote to standard error.
+unstarted() {
+  echo "first-line-is-not-the-settings"
+  printf 'no settings from the chain; the last lines of its standard error:\n' >&2
+  tail -n 20 "$1" >&2
+}
+
 # utxos <args...>: start the chain with the arguments (a funded address among them), read the outputs of that address over HTTP, stop the chain
 utxos() {
-  local address=$1 out home pid url first
+  local address=$1 out err home pid url first
   shift
-  out=$(mktemp) home=$(mktemp -d)
-  (cd "$home" && TMPDIR=$home exec "$devnet" "$@") >"$out" 2>/dev/null &
+  out=$(mktemp) err=$(mktemp) home=$(mktemp -d)
+  (cd "$home" && TMPDIR=$home exec "$devnet" "$@") >"$out" 2>"$err" &
   pid=$!
   for _ in $(seq 1 120); do
     [[ -s $out ]] && break
@@ -26,13 +33,13 @@ utxos() {
   first=$(head -n 1 "$out")
   url=$(printf '%s' "$first" | jq -r '.providerUrl // empty' 2>/dev/null)
   if [[ -z $url ]]; then
-    echo "first-line-is-not-the-settings"
+    unstarted "$err"
   else
     curl -s -m 20 -X POST -H 'content-type: application/json' -d "{\"_addresses\":[\"$address\"]}" "$url/address_utxos" | jq -r 'length'
   fi
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
-  rm -rf "$out" "$home"
+  rm -rf "$out" "$err" "$home"
 }
 
 # major <args...>: start the chain, read the protocol major version the provider answers for the current epoch, stop the chain
@@ -52,7 +59,7 @@ major() {
   first=$(head -n 1 "$out")
   url=$(printf '%s' "$first" | jq -r '.providerUrl // empty' 2>/dev/null)
   if [[ -z $url ]]; then
-    echo "first-line-is-not-the-settings"
+    unstarted "$err"
   else
     epoch=$(curl -s -m 20 "$url/tip" | jq -r '.[0].epoch_no')
     answer=$(curl -s -m 20 "$url/epoch_params?_epoch_no=$epoch" | jq -r '.[0] | "\(.protocol_major) \(.max_tx_ex_mem) \(.max_tx_ex_steps) \(.cost_models.PlutusV3 // [] | length)"')

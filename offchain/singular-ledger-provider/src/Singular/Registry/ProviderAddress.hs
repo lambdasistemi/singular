@@ -17,6 +17,7 @@ module Singular.Registry.ProviderAddress
     , wholeAddress
     , shownAddressValue
     , shownWord
+    , shownPath
     , notAnAddress
     ) where
 
@@ -111,6 +112,21 @@ shownWord word
     | any (`isInfixOf` map toLower word) ["http:", "https:", "://", "@"] =
         shownAddressValue word
     | otherwise = word
+
+{- | A value given as the path of a file, as a refusal may repeat it:
+'shownWord' with one exception. A value whose only sign of an address is an
+@\@@ with no @:@ before it is a path, as of a folder named after an account,
+and is repeated as it is.
+-}
+shownPath :: String -> String
+shownPath value
+    | onlyAnAt = value
+    | otherwise = shownWord value
+  where
+    onlyAnAt =
+        not (any (`isInfixOf` map toLower value) ["http:", "https:", "://"])
+            && ':' `notElem` beforeTheLastAt
+    beforeTheLastAt = reverse (drop 1 (dropWhile (/= '@') (reverse value)))
 
 -- | What a refusal says of a setting whose value 'providerAddress' does not read.
 notAnAddress :: String
