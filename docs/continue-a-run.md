@@ -130,10 +130,10 @@ Nothing more is sent for a run that cannot be finished. In this order:
    run;
 3. only if it is not, run the original command again. It builds anew, costs new
    fees, and says its cost before it sends. For a creation, give `--seed` with
-   the seed of the stopped run, `expected.seed` in the stopped command's receipt:
-   if you overlooked that the first creation is on the chain, its seed is spent
-   and the program refuses, where without it you get a second registry. Do not
-   take another seed because of that refusal alone; see
+   the seed of the stopped run, `expected.seed` in the receipt of the original
+   `create`: if you overlooked that the first creation is on the chain, its seed
+   is spent and the program refuses, where without it you can get a second
+   registry. Do not take another seed because of that refusal alone; see
    [when a command is interrupted](registry-commands.md#when-a-command-is-interrupted).
 
 Where to find the last window's end: in the receipt of the stopped first command,

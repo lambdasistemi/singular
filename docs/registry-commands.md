@@ -10,9 +10,9 @@ it back inside its reclaim window, and when that window has passed anyone can
 clean it up and your deposit goes back to the refund address you chose. When a
 command is interrupted, the next write that uses the same journal, from the same
 wallet and state directory, settles what it left or stops on it, and never sends
-the interrupted transaction again; only [`continue`](continue-a-run.md) does
-that, for a dropped transaction of a run signed from a vault. Running `create`
-again without the first creation's seed can
+the interrupted transaction again; only [`continue`](continue-a-run.md) can hand
+over a saved transaction of a run signed from a vault again, when the chain still
+does not show it. Running `create` again without the first creation's seed can
 [make a second registry](#when-a-command-is-interrupted).
 
 ```mermaid
