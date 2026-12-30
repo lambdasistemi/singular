@@ -24,6 +24,7 @@ module Singular.Application.OpenDatum.Command
     , InspectArgs (..)
     , StateCreateArgs (..)
     , StateFoldArgs (..)
+    , ContinueArgs (..)
     , BookArgs (..)
     , PendingArgs (..)
     , HoldingArgs (..)
@@ -76,7 +77,8 @@ import Singular.Application.OpenDatum.Requests.Records
     ( RequestParameters (..)
     )
 import Singular.CLI.Command
-    ( InspectArgs (..)
+    ( ContinueArgs (..)
+    , InspectArgs (..)
     , Key (..)
     , RegistryAccess (..)
     , StateCreateArgs (..)
@@ -93,6 +95,7 @@ import Singular.CLI.FlagGroup
     , payloadSchemaFrom
     , traceFlags
     , traceRequestFrom
+    , vaultRunNeeds
     )
 import Singular.CLI.Inspect (ReaderArgs, readerArgs)
 import Singular.CLI.Key
@@ -146,6 +149,7 @@ data OpenDatumCommand
     | OpenInspect ReaderArgs
     | OpenStateCreate StateCreateArgs RequestParameters
     | OpenStateFold StateFoldArgs
+    | OpenContinue ContinueArgs
     | OpenRegistrationBook BookArgs
     | OpenRegistrationReclaim PendingArgs
     | OpenRegistrationCleanup PendingArgs
@@ -310,6 +314,10 @@ commandFrom environment (Raw ws allFlags) = do
                     ["fold"] ->
                         refuseOutside "fold" stateFoldAllowed flags
                             >> (OpenStateFold <$> (registryFlags flags >>= stateFoldArgs environment))
+                    ["continue", hash] ->
+                        refuseOutside "continue" continueAllowed flags
+                            >> (OpenContinue <$> continueArgs hash flags)
+                    ["continue"] -> Left (MissingFlag "BUNDLE_HASH")
                     ["update"] ->
                         refuseOutside
                             "update"
@@ -396,6 +404,39 @@ commandFrom environment (Raw ws allFlags) = do
         ]
             <> registryNaming
             <> stateWriteFlags
+    -- it takes the vault of the run and no other signer
+    continueAllowed =
+        [ "--state-dir"
+        , "--receipt"
+        , "--koios-url"
+        , "--network-magic"
+        , "--koios-token-file"
+        , "--network-time"
+        , "--signing-key-vault"
+        , "--vault-identity"
+        , "--passphrase-fd"
+        , "--confirm-timeout"
+        , "--trace"
+        , "--trace-to"
+        , "--trace-format"
+        ]
+    continueArgs hash flags = do
+        either (Left . UnsafeSettings) pure (vaultRunNeeds flags)
+        settings <-
+            parseFlagGroup
+                MissingFlag
+                BadValue
+                UnsafeSettings
+                WriteSettings
+                environment
+                flags
+        pure
+            ContinueArgs
+                { continueStateDir = optional "--state-dir" flags
+                , continueBundleHash = T.pack hash
+                , continueWrite = settings
+                , continueReceipt = optional "--receipt" flags
+                }
     holdingAllowed =
         ["--state-dir", "--blueprint", "--holding", "--receipt"]
             <> registryNaming

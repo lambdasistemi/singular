@@ -62,7 +62,7 @@ setup_fail() {
   echo "recovery: SETUP: $*" >&2
   exit 3
 }
-known_parts="state-line holding-update holding-terminate termination-fold shared-publications"
+known_parts="state-line holding-update holding-terminate termination-fold shared-publications vault-dropped vault-lost"
 for requested in ${CLI_RECOVERY_PARTS:-}; do
   [[ " $known_parts " == *" $requested "* ]] || setup_fail "CLI_RECOVERY_PARTS names an unknown part: $requested (known: $known_parts)"
 done
@@ -91,6 +91,22 @@ hexkey() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
 hexkey >"$work/alice.skey"
 hexkey >"$work/bob.skey"
 
+# A run signed from a vault needs a vault wallet, funded when the node starts,
+# and a node with nothing published: a creation is then three transactions.
+# Such a part runs alone.
+vault_passphrase='recovery drill vault'
+vault_part=""
+for requested in ${CLI_RECOVERY_PARTS:-}; do
+  case "$requested" in vault-dropped | vault-lost) vault_part="$requested" ;; esac
+done
+funded_vault=()
+if [ -n "$vault_part" ]; then
+  [ "$CLI_RECOVERY_PARTS" = "$vault_part" ] || setup_fail "$vault_part needs a node of its own: name it alone"
+  vault_address="$("$singular" wallet create --out "$work/carol.vault" --network-magic 42 --passphrase-fd 3 3<<<"$vault_passphrase")" \
+    || setup_fail "no vault wallet could be made"
+  funded_vault=(--fund-address "$vault_address:3:2000000000")
+fi
+
 # ------------------------------------------------------------------
 # One development node
 # ------------------------------------------------------------------
@@ -103,6 +119,10 @@ harness_started=$(date +%s)
 finish() {
   local code=$?
   trap - EXIT
+  if [ -n "${forwarder_pid:-}" ]; then
+    kill "$forwarder_pid" 2>/dev/null || true
+    wait "$forwarder_pid" 2>/dev/null || true
+  fi
   if [ -n "${devnet_pid:-}" ]; then
     if [ -f "$work/devnet-process.json" ]; then
       if ! python3 "$process_control" stop "$work/devnet-process.json" --signal TERM --seconds 30; then
@@ -154,7 +174,7 @@ pending_cancel=0
 trap 'pending_cancel=143' TERM
 trap 'pending_cancel=130' INT
 "$devnet" --fund-skey "$work/alice.skey" --fund-skey "$work/bob.skey" --fund-outputs 10 --fund-lovelace 2000000000 \
-  >"$work/devnet.out" 2>"$work/devnet.err" &
+  "${funded_vault[@]}" >"$work/devnet.out" 2>"$work/devnet.err" &
 devnet_pid=$!
 devnet_start=""
 if IFS= read -r devnet_stat <"/proc/$devnet_pid/stat"; then
@@ -737,6 +757,87 @@ if part state-line || part holding-update || part holding-terminate || part term
     fi
   done
 
+fi
+
+# ------------------------------------------------------------------
+# A run signed from a vault, interrupted, and gone on with by `continue`
+# ------------------------------------------------------------------
+# The wallet library sends such a run itself, so the interruption is made in
+# front of the provider: the forwarder breaks the second submission, and counts
+# every transaction it receives. What it receives is not what the node took:
+# that is asked of the node. The run's files are kept and judged together.
+if [ -z "${CLI_RECOVERY_PARTS:-}" ]; then
+  say "vault-dropped and vault-lost: not run among all parts; each needs a node of its own"
+elif [ -n "$vault_part" ] && part "$vault_part"; then
+  control="$vault_part"
+  case "$vault_part" in vault-dropped) vd_fault=drop ;; vault-lost) vd_fault=lose ;; esac
+  vd_state="$work/state-line/vault"
+  vd_log="$receipts/vault.submissions.jsonl"
+  : >"$vd_log"
+  python3 "$(dirname "$0")/submission_faults.py" "$provider_url" "$work/forwarder.port" "$vd_log" "$vd_fault" 2 \
+    2>"$work/forwarder.err" &
+  forwarder_pid=$!
+  for _ in $(seq 1 300); do
+    [ -s "$work/forwarder.port" ] && break
+    sleep 0.1
+  done
+  [ -s "$work/forwarder.port" ] || setup_fail "the submission forwarder never said its port"
+  forwarder_url="http://127.0.0.1:$(cat "$work/forwarder.port")$(sed -E 's|^[a-z]+://[^/]*||' <<<"$provider_url")"
+  vd_node=(--koios-url "$forwarder_url" --network-time "$time_directory" --network-magic "$network_magic")
+  vd_signer=(--signing-key-vault "$work/carol.vault" --passphrase-fd 3)
+  vd_params=(--process-time 60000 --reclaim-time 300000 --booking-width 60000)
+  received() { jq -s "length" "$vd_log"; }
+
+  run vault-create create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" \
+    "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  cp "$vd_log" "$receipts/vault.received-after-create.jsonl"
+  vd_bundle="$(find "$vd_state" -path '*/submissions/bundle-*.bundle' -type f)"
+  [ "$(wc -l <<<"$vd_bundle")" = 1 ] && [ -f "$vd_bundle" ] || setup_fail "the creation saved no single bundle"
+  vd_hash="$(basename "$vd_bundle" .bundle)"
+  vd_hash="${vd_hash#bundle-}"
+  printf '%s\n' "$vd_bundle" >"$receipts/vault.bundle-found"
+  vd_journal="$(find "$vd_state" -path '*/wallets/*/journal.jsonl' -type f)"
+  vd_outputs=()
+  mapfile -t vd_outputs < <(field vault-create '.submissions[]?.identity | . + "#0"')
+  [ "${#vd_outputs[@]}" = 3 ] || setup_fail "the creation names ${#vd_outputs[@]} transactions, not three"
+  if [ "$vault_part" = vault-lost ]; then
+    # the node may have taken the second: go on only once it shows it
+    for _ in $(seq 1 120); do
+      vd_probed=0
+      probe_ins "${vd_outputs[1]}" >"$receipts/vault.lost-second.json" || vd_probed=$?
+      echo "$vd_probed" >"$receipts/vault.lost-second.exit"
+      jq -e --arg o "${vd_outputs[1]}" '.live | index($o) != null' "$receipts/vault.lost-second.json" >/dev/null 2>&1 && break
+      sleep 1
+    done
+  fi
+
+  printf '%s\n' "$vd_hash" >"$receipts/vault.continue-given"
+  run vault-continue continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  cp "$vd_log" "$receipts/vault.received-after-continue.jsonl"
+  run vault-again continue "$vd_hash" --state-dir "$vd_state" "${vd_node[@]}" "${vd_signer[@]}" 3<<<"$vault_passphrase"
+  cp "$vd_log" "$receipts/vault.received.jsonl"
+  cp "$vd_journal" "$receipts/vault.journal.jsonl"
+  vd_probed=0
+  probe_ins "${vd_outputs[@]}" >"$receipts/vault.chain.json" || vd_probed=$?
+  echo "$vd_probed" >"$receipts/vault.chain.exit"
+  vd_status=0
+  bash "$(dirname "$0")/cli_recovery_vault_verdict.sh" "$vd_fault" "$receipts" \
+    "$(dirname "$0")/cli_recovery_vault_judge.sh" >"$receipts/vault.verdicts" || vd_status=$?
+  while IFS=$'\t' read -r vd_verdict vd_text; do
+    clause "$vd_text" test "$vd_verdict" = holds
+  done <"$receipts/vault.verdicts"
+  clause "the verdict on the kept files exits 0" test "$vd_status" -eq 0
+
+  # A second wallet creates another registry from the scripts the run published:
+  # one transaction, which the forwarder receives like any other.
+  vd_before="$(received)"
+  run vault-later create "${vd_params[@]}" --state-dir "$vd_state" --blueprint "$blueprint" "${vd_node[@]}" "${bob[@]}"
+  clause "a second wallet creates a registry from the published scripts" outcome_is vault-later success
+  clause "and exits 0" exit_is vault-later 0
+  clause "with one transaction" is_equal "$(field vault-later '[.submissions[].step] | tojson')" '["create"]'
+  clause "which the forwarder received, and nothing else" \
+    bash "$(dirname "$0")/cli_recovery_vault_judge.sh" --later \
+    "$receipts/vault-later.json" "$vd_log" "$vd_before"
 fi
 
 for ran in "${!part_clauses[@]}"; do

@@ -557,6 +557,10 @@
           cp ${./tools/applied_application_hash.py} $out/applied_application_hash.py
           cp ${./tools/compatibility_record.py} $out/compatibility_record.py
           cp ${./tools/cli_recovery_receipt_cap.test.sh} $out/cli_recovery_receipt_cap.test.sh
+          cp ${./tools/submission_faults.py} $out/submission_faults.py
+          cp ${./tools/cli_recovery_vault_judge.sh} $out/cli_recovery_vault_judge.sh
+          cp ${./tools/cli_recovery_vault_verdict.sh} $out/cli_recovery_vault_verdict.sh
+          cp ${./tools/cli_recovery_vault_judge.test.sh} $out/cli_recovery_vault_judge.test.sh
         '';
       commandControls =
         system:
@@ -590,6 +594,8 @@
             holding-update = "holding-update";
             holding-terminate = "holding-terminate";
             termination-fold = "termination-fold";
+            vault-dropped = "vault-dropped";
+            vault-lost = "vault-lost";
           };
           cliRecoveryPartitionNames = {
             shared-publications = "shared script publications before and after interruption, and uncertain creation recovery";
@@ -597,6 +603,8 @@
             holding-update = "controller holding updates interrupted three ways";
             holding-terminate = "permanent termination bookings interrupted three ways";
             termination-fold = "public termination folds by a second wallet interrupted three ways";
+            vault-dropped = "a creation signed from a vault, one submission dropped, finished by continue";
+            vault-lost = "a creation signed from a vault, one answer lost, finished by continue";
           };
           # #451 re-cut: the shared collector derivation, exposed as an
           # app; its buildable package form lives in packages.
@@ -617,6 +625,8 @@
                   parts="$(jq -r --arg k "$key" '.[$k] // empty' <<<"$staticParts")"
                   [ -n "$parts" ] || { echo "cli-recovery-partition: unknown partition: $key" >&2; exit 2; }
                   bash ${managedScripts}/cli_recovery_receipt_cap.test.sh ${managedScripts}/cli_recovery_controls.sh
+                  bash ${managedScripts}/cli_recovery_vault_judge.test.sh \
+                    ${managedScripts}/cli_recovery_vault_verdict.sh ${managedScripts}/cli_recovery_vault_judge.sh
                   CLI_RECOVERY_PARTS="$parts" CLI_RECOVERY_CONTROLS=${managedScripts}/cli_recovery_controls.sh bash ${./tools/cli_recovery_controls_check.sh} "$PWD"
                 '';
               }

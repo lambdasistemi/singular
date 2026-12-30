@@ -587,6 +587,7 @@ commandRead application world registry key extra = do
             Env
                 { envTracer = nullTracer
                 , envSigningNotice = \_ -> pure ()
+                , envProgram = "open-datum"
                 , envSource = "builder fixture"
                 , envReaderReads = \_ use ->
                     use
@@ -734,6 +735,7 @@ inspectPolicy json policy = do
             Env
                 { envTracer = nullTracer
                 , envSigningNotice = \_ -> pure ()
+                , envProgram = "open-datum"
                 , envSource = "guidance fixture"
                 , envReaderReads = \_ use ->
                     use

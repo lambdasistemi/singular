@@ -18,6 +18,7 @@ import Cardano.Wallet.Tools.Wallet (walletSummary)
 import Data.Version (Version)
 import Singular.CLI.Declared
     ( blueprint
+    , continueLeaf
     , environmentLog
     , environmentPassphrase
     , environmentState
@@ -75,15 +76,16 @@ registryGroup :: Node
 registryGroup =
     Group
         "registry"
-        "Create a registry and read its keys"
+        "Create a registry, read its keys, go on with a saved run"
         [ "Creation makes the registry of an application: its state, a single \
           \output that holds the registry's token and the root of its keys. The \
           \registry is named by its seed, an output of your wallet, and by the \
           \application whose policy the state validator is made for. Creation \
           \takes the compiled validators of the release (--blueprint) and a single \
           \signer. Inspect reads a registry address and a key without either."
+        , "Continue sends what is left of a run that was saved and stopped."
         ]
-        [stateCreateLeaf, inspectLeaf]
+        [stateCreateLeaf, continueLeaf "singular registry", inspectLeaf]
 
 walletLeaf :: Node
 walletLeaf =

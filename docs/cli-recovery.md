@@ -7,6 +7,8 @@ commands are described in [the registry command guide](registry-commands.md).
 
 The former reader has replacement: none, issue 744. Recovery is performed by the
 next write using its journal and the public chain.
+A run signed from a vault can also be finished from its saved bundle with
+[`continue`](continue-a-run.md).
 
 ## The commands that create a registry and register keys
 
@@ -70,7 +72,7 @@ and the command prepares a transaction without sending it. The checks read the
 process receipts, managed journals and saved signed bodies. The node's own
 `devnet probe` confirms the outputs used to reach each holding.
 
-The root flake declares the four retained partitions. Discovery prints their
+The root flake declares the retained partitions. Discovery prints their
 complete list for the workflow matrix; the census refuses empty discovery,
 unknown parts, duplicate parts and missing parts. Each partition runs by key:
 
@@ -80,6 +82,8 @@ nix run --quiet .#cli-recovery-partition -- state-line
 nix run --quiet .#cli-recovery-partition -- holding-update
 nix run --quiet .#cli-recovery-partition -- holding-terminate
 nix run --quiet .#cli-recovery-partition -- termination-fold
+nix run --quiet .#cli-recovery-partition -- vault-dropped
+nix run --quiet .#cli-recovery-partition -- vault-lost
 ```
 
 | Partition | Commands exercised |
@@ -88,6 +92,8 @@ nix run --quiet .#cli-recovery-partition -- termination-fold
 | Holding update | A registered holding is updated by its controller |
 | Termination booking | The controller books a registered holding's permanent termination |
 | Termination fold | A second wallet folds a booked termination from chain data |
+| Dropped submission of a vault run | A creation signed from a vault loses its second transaction on the way, and `continue` finishes it |
+| Lost answer of a vault run | A creation signed from a vault gets no answer for its second transaction, which the node took, and `continue` finishes it |
 
 Each interrupted transaction keeps exactly one prepared identity and a saved
 body whose hash matches its journal entry. A later write by the same wallet
@@ -96,6 +102,45 @@ remains unresolved, the next write stops with that identity and case; its
 journal does not move and it builds or sends nothing. No command automatically
 resubmits the interrupted transaction.
 
+The two vault partitions are the exception, by the person's own choice: the
+creation stops, and [`continue`](continue-a-run.md) is run. Each runs on a node
+with nothing published, so that the creation is three transactions. A forwarder
+in front of the provider breaks the second submission and records, for every
+submission it receives, a digest of the body and the transaction's id. That
+record shows what reached the forwarder, not what the node took, so the node is
+asked for the three outputs as well. The record is taken after each of the
+three commands. The run's receipts, the signer's journal, the records and the
+node's answers are then judged together:
+
+- the first receipt, its bundle, the journal's waiting and landed lines,
+  `continue` and its repeat name the same three transactions in the same order;
+- the saved bundle file the receipt names is the one the runner found, is not
+  empty, and has the bundle's hash, which is what `continue` was given;
+- all three are waiting in the journal before the first has landed, and no
+  line rejects one of them;
+- the first run stops because the second's outcome is not known, `continue`
+  and its repeat exit 0, and no journal line calls the bundle dead;
+- each command's arrivals at the forwarder are exactly those expected: the
+  dropped transaction arrives once more, as the same bytes; the one whose
+  answer was lost does not arrive again; the repeat sends nothing;
+- the node, asked for the three first outputs together, holds all three and
+  has spent none; where the answer was lost, it showed the second before
+  `continue` was run;
+- each of the node's answers names its tip, a slot and a block hash, not before
+  the blocks it must hold; where the answer was lost, the last tip is after the
+  one before `continue`, and that one is before the third's block;
+- the tips and the landed lines are of one chain: one block hash at a slot, one
+  slot for a hash;
+- the three are in blocks one after another, each later than the one before, as
+  each is sent only once the one before has landed.
+
+After those, a second wallet creates a registry from the scripts the run
+published, signing with a key file: the forwarder gains exactly the one
+transaction its receipt names, forwarded.
+
+Which checks there must be is written apart from the judge: a check taken out
+or a judge that stops half way fails the run. Before each partition, the judge
+is run over files made to be wrong, and must refuse each on its own check.
 Every partition retains its original receipts, journals and signed bodies
 under their source-relative paths, with a manifest binding the candidate, run,
 partition and file hashes. The workflow verifies those hashes and records from

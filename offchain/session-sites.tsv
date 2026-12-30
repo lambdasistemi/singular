@@ -18,6 +18,7 @@ singular-ledger-provider/src/Singular/Registry/ChainedView.hs	chainedSession	upd
 singular-ledger-provider/src/Singular/Registry/ProviderTrace.hs	tracedLedgerProvider	update	1	carries
 singular-ledger-provider/src/Singular/Registry/SessionEvidence.hs	observeSession	update	1	carries
 test/Singular/CLI/BundleCheckSpec.hs	capabilitiesOf	update	1	double	counts the exact queries a bundle check makes
+test/Singular/CLI/ContinueSpec.hs	watched	update	1	double	fails the reads a row names, and counts them
 test/Singular/CLI/InspectSpec.hs	inspectPolicy	update	1	world	its exact read answers no output reference
 test/Singular/CLI/InspectSpec.hs	withReaderHolding	update	1	world	its exact read answers no output reference
 test/Singular/Registry/ConfirmationRefusalSpec.hs	confirming	update	1	double	makes the first exact read of the awaited output fail

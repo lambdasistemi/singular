@@ -1,4 +1,6 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 {- |
 Module      : Singular.CLI.State
@@ -27,34 +29,52 @@ module Singular.CLI.State
     ( -- * What a program hosts
       Host (..)
     , neutralHost
+    , releaseInspects
 
       -- * The commands
     , runStateCreate
     , runStateFold
     ) where
 
-import Control.Monad (unless)
+import Control.Exception
+    ( SomeAsyncException
+    , SomeException
+    , annotateIO
+    , fromException
+    , throwIO
+    , tryJust
+    )
+import Control.Monad (forM_, unless)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Short qualified as SBS
+import Data.Either (fromRight)
+import Data.Functor ((<&>))
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (nub)
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Lens.Micro ((^.))
+import System.Timeout (timeout)
 
 import Cardano.Crypto.Hash (hashFromBytes)
 import Cardano.Ledger.Address (Addr)
+import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
+import Cardano.Ledger.Api.Tx (bodyTxL)
+import Cardano.Ledger.Api.Tx.Body (vldtTxBodyL)
 import Cardano.Ledger.Api.Tx.Out (coinTxOutL)
-import Cardano.Ledger.BaseTypes (Network (Testnet))
+import Cardano.Ledger.BaseTypes (Network (Testnet), StrictMaybe (..))
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Core (Script, hashScript)
 import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Mary.Value (PolicyID (..))
 import Cardano.Ledger.TxIn (TxIn)
+import Cardano.Slotting.Slot (SlotNo (..))
 
+import Singular.CLI.Budget (wholeEnd)
 import Singular.CLI.Command
     ( ApplicationPolicy (..)
     , RegistryAccess (..)
@@ -62,16 +82,22 @@ import Singular.CLI.Command
     , StateFoldArgs (..)
     , WriteSettings (..)
     )
+import Singular.CLI.Failure
+    ( OfACreation (..)
+    , SayAfterwards (..)
+    , reportedOf
+    )
 import Singular.CLI.Live (receipt, txInText)
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.Registry (registryFields)
 import Singular.CLI.Session
-    ( Env
+    ( Env (..)
     , WriteContext (..)
     , failWith
     , failWithFields
     , readStep
+    , readsIn
     , stageSeedChoice
     )
 import Singular.CLI.Steps
@@ -86,17 +112,36 @@ import Singular.CLI.Steps
     , sendStep
     , stateWrite
     )
+import Singular.CLI.Stop
+    ( Saw (..)
+    , Unsettled (..)
+    , creationSeeds
+    , creations
+    , mayStillCreateLines
+    , seenCreatingLines
+    )
 import Singular.Registry.Blueprint (Blueprint)
+import Singular.Registry.Capabilities (Capabilities (..))
+import Singular.Registry.ContractTable
+    ( applicationRows
+    , appliedStatePolicy
+    , loadContractTable
+    )
+import Singular.Registry.Deployment (renderOutRef)
 import Singular.Registry.Evidence (NoWitness)
 import Singular.Registry.Ledger (ConwayEra, TxOut)
-import Singular.Registry.LedgerProvider (Session)
+import Singular.Registry.LedgerProvider (Session, SubmitResult (..))
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
+import Singular.Registry.SessionIO qualified as Cage
+import Singular.Registry.SessionServices qualified as Services
+import Singular.Registry.Signing (signedTx)
 import Singular.Registry.StateToken (renderStateToken)
 import Singular.Registry.TrieState
     ( RegistryIdentity (..)
     , StatePolicyId (..)
     )
 import Singular.Registry.TxBuilder.Internal (scriptHashBytes)
+import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.State.Assemble
     ( Payer (..)
     , Program
@@ -156,7 +201,22 @@ data Host = Host
     {- ^ What the application contributes to a fold, given where each
     validator it owns is taken from
     -}
+    , hostInspects :: ScriptHash -> IO Bool
+    {- ^ Whether the program's own @inspect@ answers for a registry of the
+    state validator of this hash
+    -}
     }
+
+{- | Whether @inspect@ answers for a registry of this state validator: the
+table of releases names it.
+-}
+releaseInspects :: ScriptHash -> IO Bool
+releaseInspects hash =
+    loadContractTable <&> \case
+        Left _ -> False
+        Right table ->
+            scriptHashBytes hash
+                `elem` map appliedStatePolicy (applicationRows table)
 
 {- | The program that knows no application beyond the policy it is given: it
 creates a registry with no step of its own and folds nothing.
@@ -171,6 +231,7 @@ neutralHost =
                 Just hash -> Right (PolicyID (ScriptHash hash), [])
                 Nothing -> Left "the application policy is not a 28-byte hash"
         , hostCreation = \_ _ _ -> pure ()
+        , hostInspects = releaseInspects
         , hostFold = \_ _ _ ->
             pure
                 (Left "this program composes no application, so it folds nothing")
@@ -201,12 +262,15 @@ runStateCreate command env host a = do
     let ws = stateCreateWrite a
         magic = providerMagic (writeProvider ws)
         scripts = stateScript : own
-    stateWrite
-        env
-        (stateCreateStateDir a)
-        (creationToken (hashScript stateScript))
-        command
-        ws
+    kept <- newIORef (pure [])
+    creating <- newIORef Nothing
+    sayingUnsettled env kept creating
+        . stateWrite
+            env
+            (stateCreateStateDir a)
+            (creationToken (hashScript stateScript))
+            command
+            ws
         $ \wc reconciled -> do
             -- a stop may say this create can be run again with --seed
             stageSeedChoice wc
@@ -217,33 +281,46 @@ runStateCreate command env host a = do
                 stateSource = sourceOf stateScript
                 ownSources = [(script, sourceOf script) | script <- own]
             (confirmed, (registry, seed)) <-
-                sendStep
+                keepingOutcome
+                    env
+                    Keeping
+                        { keepingPolicy = PolicyID (hashScript stateScript)
+                        , keepingSeedGiven = isJust (stateCreateSeed a)
+                        , keepingLook =
+                            (\answers -> if answers then Just (writeProvider ws) else Nothing)
+                                <$> hostInspects host (hashScript stateScript)
+                        , keepingSaid = kept
+                        , keepingCreating = creating
+                        }
                     wc
-                    "create"
-                    ["wallet outputs"]
-                    ( \(RegistryIdentity _ name, _) -> HoldsToken (PolicyID (hashScript stateScript)) name
-                    )
-                    $ \view -> do
-                        funded <- resolvePayer view payer >>= refusing
-                        let seed = fromMaybe (fst (payerFunding funded)) (stateCreateSeed a)
-                        carriers <-
-                            concat
-                                <$> traverse
-                                    ( \(script, source) ->
-                                        referenceOutputs view script source >>= refusing
-                                    )
-                                    ownSources
-                        (tx, registry) <-
-                            buildGenesis
-                                view
-                                (StateScript stateScript stateSource)
-                                seed
-                                application
-                                payer
-                                carriers
-                                (hostCreation host ownSources seed)
-                                >>= refusing
-                        pure (tx, (registry, seed))
+                    $ \sending ->
+                        sendStep
+                            sending
+                            "create"
+                            ["wallet outputs"]
+                            ( \(RegistryIdentity _ name, _) -> HoldsToken (PolicyID (hashScript stateScript)) name
+                            )
+                            $ \view -> do
+                                funded <- resolvePayer view payer >>= refusing
+                                let seed = fromMaybe (fst (payerFunding funded)) (stateCreateSeed a)
+                                carriers <-
+                                    concat
+                                        <$> traverse
+                                            ( \(script, source) ->
+                                                referenceOutputs view script source >>= refusing
+                                            )
+                                            ownSources
+                                (tx, registry) <-
+                                    buildGenesis
+                                        view
+                                        (StateScript stateScript stateSource)
+                                        seed
+                                        application
+                                        payer
+                                        carriers
+                                        (hostCreation host ownSources seed)
+                                        >>= refusing
+                                pure (tx, (registry, seed))
             let RegistryIdentity _ name = registry
                 token = (PolicyID (hashScript stateScript), name)
             (output, out) <-
@@ -272,6 +349,163 @@ runStateCreate command env host a = do
                        ]
   where
     policyHash (PolicyID hash) = hash
+
+-- | What the step that creates a registry needs to speak of its outcome.
+data Keeping = Keeping
+    { keepingPolicy :: PolicyID
+    -- ^ the policy of the registry's state token
+    , keepingSeedGiven :: Bool
+    , keepingLook :: IO (Maybe ProviderSettings)
+    {- ^ the settings to look with, where the program's inspect answers for
+    this contract
+    -}
+    , keepingSaid :: IORef (IO [Text])
+    -- ^ where the lines for a person wait until the command has stopped
+    , keepingCreating :: IORef (Maybe (Maybe Text))
+    {- ^ once the creation was handed over: the one seed its body names, for
+    the reason of any later stop
+    -}
+    }
+
+{- | Run the step that creates the registry, noting in memory the transaction
+just before it is handed over, and that the chain showed it in a block. That
+does not show the registry was made: its scripts may have failed. Once seen,
+the lines of a later stop say what was seen. When the step stops with it
+handed over and not seen, keep what a person has to read: the journal is not
+asked, the chain is read for the time only when the lines will be shown, and
+nothing done here takes the place of the stop.
+-}
+keepingOutcome
+    :: Env
+    -> Keeping
+    -> WriteContext
+    -> (WriteContext -> IO a)
+    -> IO a
+keepingOutcome env keeping wc step = do
+    handed <- newIORef Nothing
+    seen <- newIORef False
+    let caps = wcCapabilities wc
+        noting signed = do
+            handOver (Just (signedTx signed))
+            answer <- capSubmit caps signed
+            -- these two answers say it is not on the chain through this
+            case answer of
+                SubmitRefused _ -> handOver Nothing
+                SubmitWrongNetwork _ _ -> handOver Nothing
+                _ -> pure ()
+            pure answer
+        handOver sent = do
+            writeIORef handed sent
+            writeIORef (keepingCreating keeping) (seedOf <$> sent)
+        confirming signed = do
+            capConfirm caps signed
+            -- a run that hands nothing over has nothing to say was seen
+            readIORef handed >>= mapM_ sawIt
+        sawIt tx = do
+            writeIORef seen True
+            writeIORef (keepingSaid keeping) (seenLines tx)
+        watched =
+            caps{capSubmit = noting, capConfirm = confirming}
+    tryJust thrownBy (step wc{wcCapabilities = watched}) >>= \case
+        Right done -> pure done
+        Left failure -> do
+            _ <- tryJust thrownBy $ do
+                sent <- readIORef handed
+                shown <- readIORef seen
+                unless shown $ forM_ sent (notice failure)
+            throwIO failure
+  where
+    -- the lines are made only for a person who will see them
+    notice failure tx =
+        envSigningNotice env $ do
+            unsettledLines failure tx
+                >>= writeIORef (keepingSaid keeping) . pure
+            pure []
+    seedOf tx = case creationSeeds [tx] of
+        [seed] -> Just (renderOutRef seed)
+        _ -> Nothing
+    -- asking whether inspect answers never costs the lines
+    looking =
+        fromRight Nothing <$> tryJust thrownBy (keepingLook keeping)
+    seenLines tx = case tokenOf tx of
+        Nothing -> pure []
+        Just token ->
+            seenCreatingLines
+                (envProgram env)
+                (renderStateToken token)
+                (seedOf tx)
+                (keepingSeedGiven keeping)
+                <$> looking
+    unsettledLines failure tx = case tokenOf tx of
+        Nothing -> pure []
+        Just token -> do
+            saw <- sawOf failure (endOf tx)
+            look <- looking
+            pure $
+                mayStillCreateLines
+                    (envProgram env)
+                    Unsettled
+                        { unsettledToken = renderStateToken token
+                        , unsettledSaw = saw
+                        , unsettledSeed = seedOf tx
+                        , unsettledSeedGiven = keepingSeedGiven keeping
+                        , unsettledLook = look
+                        }
+    tokenOf tx =
+        case [ (policy, name)
+             | (policy, _, name) <- creations [tx]
+             , policy == keepingPolicy keeping
+             ] of
+            [token] -> Just token
+            _ -> Nothing
+    -- the time is read only for a window that is named in the lines
+    sawOf failure end = case waitOf failure of
+        Just waited
+            | waitStage waited == SessionConfirmationWait
+            , isJust (waitClosedAt waited) ->
+                pure ClosedWithout
+            | waitStage waited == UndecidedConfirmationWait ->
+                ClosedUnknown <$> untilWhen end
+        _ -> MayStillLand <$> untilWhen end
+    waitOf failure = fromException (snd (reportedOf failure))
+    endOf tx = case tx ^. bodyTxL . vldtTxBodyL of
+        ValidityInterval _ (SJust end) -> Just end
+        _ -> Nothing
+    untilWhen = \case
+        Nothing -> pure "its end, which cannot be read"
+        Just end@(SlotNo number) -> do
+            at <-
+                tryJust thrownBy
+                    . timeout (10 * 1000000)
+                    . Cage.withLatest
+                        ( readsIn
+                            (wcSource wc)
+                            (wcTracer wc)
+                            (wcCapabilities wc)
+                        )
+                    $ \view -> Services.slotStart view end
+            pure . wholeEnd (toInteger number) $ case at of
+                Right (Just (Right time)) -> Just time
+                _ -> Nothing
+
+-- | What a call threw, a cancellation left to pass.
+thrownBy :: SomeException -> Maybe SomeException
+thrownBy failure = case fromException failure of
+    Just (_ :: SomeAsyncException) -> Nothing
+    Nothing -> Just failure
+
+{- | The command's stop, with what was kept for a person to read after it
+noted on it.
+-}
+sayingUnsettled
+    :: Env
+    -> IORef (IO [Text])
+    -> IORef (Maybe (Maybe Text))
+    -> IO a
+    -> IO a
+sayingUnsettled env kept creating =
+    annotateIO (SayAfterwards (readIORef kept >>= envSigningNotice env))
+        . annotateIO (OfACreation (readIORef creating))
 
 {- | Publish one missing script at a time. Confirmation and readback finish
 before the next fresh chain view chooses funding or a missing script. A rerun

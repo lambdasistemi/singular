@@ -367,8 +367,34 @@ looks once more, for the transaction by its id and for the inputs it spends:
 | what the chain shows | how the confirmation ends |
 |---|---|
 | the transaction is on the chain | it landed, even if its first output has since been spent |
-| it is not, the chain is still past the window, and an input it spends is unspent | status 13: it is not on the chain and nothing was spent by it, so run the command again |
+| it is not, the chain is still past the window, and an input it spends is unspent | status 13: it is not on the chain and nothing was spent by it, so run the command again; a creation, only with its seed |
 | anything else, a failed read or a chain that went back included | status 13: it may be on the chain, so look for it before running the command again |
+
+A creation needs more care than a second look. A registry is made only by
+spending its seed, and its name comes from the seed, so a creation run again
+without its seed can make a second registry. Run again with `--seed` and that
+seed, the same command can create that registry and no other. So the reason of
+a creation that was not seen on the chain, its window closed or not, says to run
+it again only with that seed: the chain can still change to a branch that holds
+the first. Every other stop of a creation signed with a key file says the same
+in its reason, when its transaction was handed over, the node did not refuse
+it, and its body names exactly one seed. On a terminal, without a trace option,
+the command also names the registry and the seed, and, where it cannot tell
+whether the transaction landed, until when it can land and a way to look. A
+look that finds nothing does not show that there is no registry: the provider
+may not have seen the block yet.
+
+A transaction in a block does not by itself show that the registry was made. A
+transaction whose scripts failed is in a block too: it makes nothing and takes
+its collateral, which can be the seed. Without `--seed` the command uses one
+output as both, so running it again with that seed is then refused. So a
+refusal of the seed does not show that the registry is there, and not that it
+is absent. Where the provider says whether that transaction's scripts
+succeeded, a failure shows that this transaction made nothing; a later run with
+the same seed can still have made the registry. So look for the registry as
+well. When the creating transaction was seen in a block and the command stopped
+after that, the command says on a terminal how to look and the one `--seed` to
+run it again with. Do not take another seed because of a refusal alone.
 
 A transaction that landed and whose first output has been spent is confirmed,
 and a step that then reads that output back stops the command with status 15,
@@ -378,6 +404,10 @@ has its own endings, linked above.
 `--state-dir` names the root of the journals, and the default is the per-user
 state directory. [Recovering a registry command](cli-recovery.md) shows each of
 these interruptions on a development network.
+
+A run signed from a vault has one more way on: [finish a run that
+stopped](continue-a-run.md) with `continue`, which sends what is still missing of
+its saved transactions.
 
 
 ## Read a key

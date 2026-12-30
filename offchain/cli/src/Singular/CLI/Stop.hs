@@ -20,8 +20,14 @@ module Singular.CLI.Stop
     , Doubt (..)
     , stopFacts
     , creationSeeds
+    , creations
     , stopLines
     , factsOfReason
+    , goingOnLines
+    , mayStillCreateLines
+    , seenCreatingLines
+    , Saw (..)
+    , Unsettled (..)
     ) where
 
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
@@ -36,7 +42,11 @@ import Cardano.Ledger.Api.Tx.Body
 import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
-import Cardano.Ledger.Mary.Value (MultiAsset (..))
+import Cardano.Ledger.Mary.Value
+    ( AssetName
+    , MultiAsset (..)
+    , PolicyID
+    )
 import Cardano.Ledger.TxIn (TxIn)
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle (bodyDeadline, bodyIdentity)
@@ -45,7 +55,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Base16 qualified as B16
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -55,6 +65,8 @@ import Lens.Micro ((^.))
 import Singular.CLI.Budget (adaText)
 import Singular.CLI.Trace (onItsLine)
 import Singular.Registry.Deployment (renderOutRef)
+import Singular.Registry.ProviderAddress (wholeAddress)
+import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.State.Preimage (stateTokenName)
 import Singular.State.Records (decodeGenesisRedeemer)
 
@@ -123,19 +135,24 @@ stopFacts bundle time takesSeed members reported =
         , stopTime = time
         }
 
-{- | The seed of every creation among these bodies: the output a mint redeemer
-names as a genesis, which the same body spends and whose state token it
-mints under that redeemer's own policy. The shape alone does not say which
-policy is a registry's state policy, so a caller that finds more than one has
-no seed to name.
+{- | The seed of every creation among these bodies. The shape alone does not
+say which policy is a registry's state policy, so a caller that finds more
+than one has no seed to name.
 -}
 creationSeeds :: [ConwayTx] -> [TxIn]
-creationSeeds bodies =
-    [ seed
+creationSeeds bodies = [seed | (_, seed, _) <- creations bodies]
+
+{- | Every creation among these bodies: the policy that mints it, the seed a
+mint redeemer of that policy names as a genesis and which the same body
+spends, and the name of the state token it mints under it.
+-}
+creations :: [ConwayTx] -> [(PolicyID, TxIn, AssetName)]
+creations bodies =
+    [ (policy, seed, stateTokenName seed application)
     | body <- bodies
     , let MultiAsset minted = body ^. bodyTxL . mintTxBodyL
           Redeemers declared = body ^. witsTxL . rdmrsTxWitsL
-    , (position, names) <- zip [0 ..] (Map.elems minted)
+    , (position, (policy, names)) <- zip [0 ..] (Map.toList minted)
     , Just (datum, _) <-
         [Map.lookup (ConwayMinting (AsIx position)) declared]
     , Just (seed, application) <-
@@ -355,14 +372,253 @@ stopLines facts = case stopDoubt facts of
             "and only once you have looked up the transactions that may still \
             \land, "
 
-    -- one word to a shell: a character a line cannot show would be printed as
-    -- other characters and name another file
-    unshowable = onItsLine path /= path
-    path = T.pack (stopBundle facts)
-    savedPath
-        | unshowable = "<bundle.saved>"
-        | otherwise =
-            "'" <> T.replace "'" "'\\''" path <> "'"
+    unshowable = isNothing (oneWord (stopBundle facts))
+    savedPath = fromMaybe "<bundle.saved>" (oneWord (stopBundle facts))
+
+{- | A text quoted as one word to a shell. 'Nothing' when a line cannot show
+one of its characters: it would be printed as other characters and name
+another thing.
+-}
+oneWord :: String -> Maybe Text
+oneWord given
+    | onItsLine text /= text = Nothing
+    | otherwise = Just ("'" <> T.replace "'" "'\\''" text <> "'")
+  where
+    text = T.pack given
+
+{- | The lines that name the command going on with a saved run, said after
+everything else a stop says: the program's own words, the whole hash of the
+bundle, and the provider and state folder this run used. The vault is left
+for the person to name.
+-}
+goingOnLines
+    :: Text
+    -- ^ the words of the program, as @singular registry@
+    -> Text
+    -- ^ the hash of the saved bundle
+    -> ProviderSettings
+    -> FilePath
+    -- ^ the state folder of the run
+    -> [Text]
+goingOnLines program hash provider root =
+    [ "To check what the chain still lacks of this saved run and send it if \
+      \it can still go through, use the vault that signed it (add \
+      \--vault-identity if you chose one)."
+    , "Put your own value where there are < >:"
+    , "  "
+        <> T.unwords
+            ( [program, "continue", hash, "--signing-key-vault", "<vault>"]
+                <> providerWords provider
+                <> ["--state-dir", word "<state folder>" root]
+            )
+    ]
+
+{- | The settings of this provider as words of a command line a person can
+type: an address with a part that is never shown, or a name that is no one
+word, is left for the person.
+-}
+providerWords :: ProviderSettings -> [Text]
+providerWords provider =
+    [ "--koios-url"
+    , maybe
+        "<address>"
+        (word "<address>")
+        (wholeAddress (providerUrl provider))
+    , "--network-magic"
+    , T.pack (show (providerMagic provider))
+    ]
+        <> concat
+            [ ["--koios-token-file", word "<token file>" file]
+            | Just file <- [providerTokenFile provider]
+            ]
+        <> concat
+            [ ["--network-time", word "<time folder>" folder]
+            | Just folder <- [providerTimeDirectory provider]
+            ]
+
+-- | The name as one word of a command line, or what stands for it.
+word :: Text -> String -> Text
+word placeholder = fromMaybe placeholder . oneWord
+
+-- | What is known of a creation handed over whose outcome is not known.
+data Unsettled = Unsettled
+    { unsettledToken :: Text
+    -- ^ the registry, as its state token
+    , unsettledSaw :: Saw
+    -- ^ what the run saw of the transaction's window
+    , unsettledSeed :: Maybe Text
+    -- ^ the one seed its body names, when there is exactly one
+    , unsettledSeedGiven :: Bool
+    -- ^ the command was run with that seed
+    , unsettledLook :: Maybe ProviderSettings
+    {- ^ the settings to look with, where the program's inspect answers for
+    this contract
+    -}
+    }
+
+-- | What a run saw of a transaction it handed over and did not see land.
+data Saw
+    = -- | it can still land, until then
+      MayStillLand Text
+    | -- | its window closed then, and nothing is known of it
+      ClosedUnknown Text
+    | -- | its window closed and the chain did not show it
+      ClosedWithout
+
+{- | What a person reads when the transaction that creates a registry was
+handed over and it is not known whether it landed, or its window closed with
+the chain not showing it. The chain lets a creation through only if it spends
+its seed, and the registry's name is made from the seed: run again with the
+same seed there is at most one registry, and run again without it there can
+be two. No answer of a look shows that there is no registry.
+-}
+mayStillCreateLines
+    :: Text
+    -- ^ the words of the program, as @singular registry@
+    -> Unsettled
+    -> [Text]
+mayStillCreateLines program u = case unsettledSaw u of
+    MayStillLand time ->
+        looking
+            ( "it may still create, or may already have created, the \
+              \registry "
+                <> token
+                <> "; it can land until "
+                <> time
+            )
+    ClosedUnknown time ->
+        looking
+            ( "it may already have landed and created the registry "
+                <> token
+                <> "; its window closed at "
+                <> time
+            )
+    ClosedWithout ->
+        ( "when its window closed, the chain did not show the creation of \
+          \the registry "
+            <> token
+        )
+            : maybe
+                [noSeed]
+                (again "to run it again")
+                (unsettledSeed u)
+  where
+    looking outcome =
+        [outcome, warning]
+            <> lookLines program token (unsettledLook u)
+            <> maybe [] withSeed (unsettledSeed u)
+    token = unsettledToken u
+    warning = case unsettledSeed u of
+        Nothing -> noSeed
+        Just seed
+            | unsettledSeedGiven u ->
+                "run this command again only with --seed "
+                    <> seed
+                    <> ", as it has: without that seed it can create a second \
+                       \registry"
+            | otherwise ->
+                "do not run this command again as it was: without --seed "
+                    <> seed
+                    <> " it can create a second registry"
+    withSeed seed =
+        ("The registry's seed is " <> seed <> ".")
+            : again "to try again safely" seed
+    again how seed =
+        [ how
+            <> ": the same command, with the same scripts and --seed "
+            <> seed
+            <> (if unsettledSeedGiven u then " as you gave it" else "")
+            <> ". It can only create this same registry."
+        , "if it is refused because the seed \"is not an unspent output\" of \
+          \the wallet, that shows neither that the registry is there nor that \
+          \it is not: the first transaction may have spent it, with or without \
+          \making the registry, so look for the registry, and do not take \
+          \another seed because of that refusal alone"
+        ]
+
+{- | What a person reads when the transaction that creates a registry was seen
+in a block and the command then stopped. A block can hold a transaction whose
+scripts failed: it makes no registry and takes its collateral, which can be
+the seed. So these lines claim nothing about the registry, give the one way to
+run again, and do not read a refusal of the seed as an answer.
+-}
+seenCreatingLines
+    :: Text
+    -- ^ the words of the program
+    -> Text
+    -- ^ the registry, as its state token
+    -> Maybe Text
+    -- ^ the one seed its body names, when there is exactly one
+    -> Bool
+    -- ^ the command was run with that seed
+    -> Maybe ProviderSettings
+    -- ^ the settings to look with, where the program's inspect answers
+    -> [Text]
+seenCreatingLines program token seed given look =
+    [ "the transaction that creates the registry "
+        <> token
+        <> " was seen in a block; the command stopped after that"
+    , "a transaction in a block does not by itself show that the registry \
+      \was made: look for it"
+    ]
+        <> lookLines program token look
+        <> [maybe noSeed again seed]
+  where
+    again named =
+        "if it has to be run again: only the same command, with the same \
+        \scripts and --seed "
+            <> named
+            <> (if given then " as you gave it" else "")
+            <> ". If the registry is there, that is refused; a refusal does \
+               \not by itself show that it is there, or that it is not."
+
+-- | What is said where the body names no one seed.
+noSeed :: Text
+noSeed = "do not run this command again: it can create a second registry"
+
+{- | How to look for a registry: the program's inspect where it answers for
+this contract, the token on the chain where it does not.
+-}
+lookLines :: Text -> Text -> Maybe ProviderSettings -> [Text]
+lookLines program token = maybe elsewhere withInspect
+  where
+    elsewhere =
+        [ "to look, find the token "
+            <> token
+            <> " on the chain: "
+            <> program
+            <> " inspect does not answer for this contract"
+        , "found: the chain holds the token. The registry is there, do not run \
+          \it again"
+        , "anything else, an empty answer included, shows nothing: it is not \
+          \proof that the registry is not there"
+        ]
+    withInspect provider =
+        let command = inspectCommand program token provider
+        in  ownValues command
+                <> [ "look first: " <> command
+                   , "found: the answer has a \"State output\" line. The \
+                     \registry is there, do not run it again \
+                     \(\"never-registered\" is said of the key 00, not of the \
+                     \registry)"
+                   , "anything else, \"locator was not found\" included, shows \
+                     \nothing: it is not proof that the registry is not there"
+                   ]
+
+-- | The inspect of a registry: any key will do, it is read for the registry.
+inspectCommand :: Text -> Text -> ProviderSettings -> Text
+inspectCommand program token provider =
+    T.unwords $
+        [program, "inspect", "--state-token", token]
+            <> providerWords provider
+            <> ["--key-hex", "00"]
+
+-- | The line said first when a command holds a value this run cannot spell.
+ownValues :: Text -> [Text]
+ownValues command =
+    [ "Put your own value where there are < >:"
+    | T.any (== '<') command
+    ]
 
 {- | A reason as a person at the terminal reads it. The wallet's reason for a
 transaction accepted and not seen on the chain in time ends by advising submit

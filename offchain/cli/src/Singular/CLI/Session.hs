@@ -74,6 +74,8 @@ module Singular.CLI.Session
     , stageSeedChoice
     , signingWallet
     , readsIn
+    , deadLine
+    , defaultConfirmSeconds
     , readOnce
     , submitBuilt
     , submitBuiltIn
@@ -83,6 +85,8 @@ module Singular.CLI.Session
     , Building (..)
     , readStep
     , timedRead
+    , submissionVerdict
+    , validityOf
     , inScopes
     , Expectation (..)
     , expecting
@@ -93,6 +97,7 @@ module Singular.CLI.Session
     , txIdHex
 
       -- * The target's lock
+    , withTargetLock
     , withTargetLockOr
 
       -- * Test harness points
@@ -125,6 +130,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.Functor.Identity (runIdentity)
@@ -144,7 +150,7 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Lens.Micro ((^.))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO (Handle, SeekMode (..))
 import System.Posix.IO
     ( LockRequest (..)
@@ -279,6 +285,7 @@ import Singular.CLI.Stop
     ( Doubt (..)
     , StopFacts (..)
     , StopMember (..)
+    , goingOnLines
     , stopFacts
     , stopLines
     )
@@ -331,6 +338,7 @@ import Singular.Registry.Terminal
     )
 import Singular.Registry.Trace
     ( BackendEvent
+    , ErrorClass
     , Evaluation (..)
     , ReadEvent
     , errorClassOf
@@ -361,6 +369,7 @@ serviceEnv tracer =
     Env
         { envTracer = tracer
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "singular registry"
         , envSource = serviceSource
         , envReads = withReads (backendUnder tracer) (readsUnder tracer)
         , envReaderReads = withReaderReads (backendUnder tracer)
@@ -1532,13 +1541,7 @@ journalledSubmit tracer wc step ex scope unsigned = do
                                 , submitTip = tip
                                 , submitElapsed = ms
                                 , submitFee = Just fee
-                                , submitVerdict = case end of
-                                    Right (Cage.SubmitAccepted _) -> Accepted
-                                    Right (Cage.SubmitRefused _) -> LedgerRefusedIt
-                                    Right (Cage.SubmitFailed _) -> ProviderFailed
-                                    Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
-                                    Right (Cage.SubmitUncertain _) -> SubmitNotKnown
-                                    Left c -> SubmitThrew c
+                                , submitVerdict = submissionVerdict end
                                 }
                         )
                         (capSubmit caps sealed)
@@ -1650,6 +1653,17 @@ tipAtSubmission source tracer caps =
             Left (e :: SomeException)
                 | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
                 | otherwise -> pure TipUnreadable
+
+-- | What a provider's answer to a submission says in the narration.
+submissionVerdict
+    :: Either ErrorClass Cage.SubmitResult -> SubmitVerdict
+submissionVerdict = \case
+    Right (Cage.SubmitAccepted _) -> Accepted
+    Right (Cage.SubmitRefused _) -> LedgerRefusedIt
+    Right (Cage.SubmitFailed _) -> ProviderFailed
+    Right (Cage.SubmitWrongNetwork _ _) -> WrongNetwork
+    Right (Cage.SubmitUncertain _) -> SubmitNotKnown
+    Left c -> SubmitThrew c
 
 -- | The slots a transaction's validity interval names, each when it has one.
 validityOf :: ConwayTx -> (Maybe Word64, Maybe Word64)
@@ -1925,6 +1939,36 @@ endStagedRun env settings caps magic fields staged = do
                         then pure Nothing
                         else tipSlot env caps
                 pure $ stopLines facts{stopTip = at, stopDoubt = doubt}
+    -- What stops a vault run once its bundle is saved leaves a way to go
+    -- on, unless a dead line has ended the bundle. Said after the stop's own
+    -- words, to a person only.
+    let wayOn = do
+            -- a journal that cannot be read ends nothing: the command named
+            -- says which line it cannot read
+            journal <- tryJust thrown (readJournal (srDir staged))
+            let ran =
+                    [hexT (bodyIdentity (stagedBody tx)) | (_, tx) <- inOrder]
+                dead entry =
+                    journalEvent entry == "dead"
+                        && journalTxId entry `elem` ran
+                -- the folder of one wallet is four below the state folder
+                root = iterate takeDirectory (srDir staged) !! 4
+            pure
+                [ line
+                | not (any dead (fromRight [] journal))
+                , line <- goingOnLines (envProgram env) bundleHash settings root
+                ]
+        -- what a call threw, a cancellation left to pass
+        thrown failure = case fromException failure of
+            Just (_ :: SomeAsyncException) -> Nothing
+            Nothing -> Just (failure :: SomeException)
+        namingTheWayOn act =
+            tryJust thrown act >>= \case
+                Right done -> pure done
+                Left failure -> do
+                    -- saying it never takes the place of the run's failure
+                    _ <- tryJust thrown (envSigningNotice env wayOn)
+                    throwIO failure
     case srEnd staged of
         WriteBundleFile bundlePath -> do
             created <- writeBundleExclusively bundlePath bytes
@@ -1951,22 +1995,23 @@ endStagedRun env settings caps magic fields staged = do
                     <> [ ("expected", Object own)
                        , ("bundle", summaryWith ["written" .= T.pack bundlePath])
                        ]
-        SignFromVault wallet -> do
-            endFromVault
-                env
-                settings
-                caps
-                staged
-                inOrder
-                command
-                bundle
-                bytes
-                bundleHash
-                wallet
-                (KeyMap.toList own)
-                (summaryWith [])
-                reconciled
-                stopping
+        SignFromVault wallet ->
+            namingTheWayOn $
+                endFromVault
+                    env
+                    settings
+                    caps
+                    staged
+                    inOrder
+                    command
+                    bundle
+                    bytes
+                    bundleHash
+                    wallet
+                    (KeyMap.toList own)
+                    (summaryWith [])
+                    reconciled
+                    stopping
 
 -- | The slot the chain is at, when the provider says within ten seconds.
 tipSlot :: Env -> Capabilities Cage.NoWitness IO -> IO (Maybe Word64)

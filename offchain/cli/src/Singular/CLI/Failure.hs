@@ -15,6 +15,8 @@ session, the submit core and the reconciliation can all stand on it.
 module Singular.CLI.Failure
     ( CommandFailure (..)
     , Reported (..)
+    , SayAfterwards (..)
+    , OfACreation (..)
     , reportedOf
     , markedLike
     , failWith
@@ -29,6 +31,7 @@ import Control.Exception
     , SomeException (..)
     , throwIO
     )
+import Control.Exception.Annotation (ExceptionAnnotation (..))
 import Control.Tracer (Tracer)
 import Data.Aeson (Value)
 import Data.Text (Text)
@@ -58,6 +61,24 @@ instance Exception CommandFailure where
         Nothing -> case cast inner of
             Just (Reported failure) -> fromException failure
             Nothing -> Nothing
+
+{- | Something more to tell a person, said once the command has said its own
+words. It rides on a failure as a note, so what a caller catches, by its type,
+is the failure itself.
+-}
+newtype SayAfterwards = SayAfterwards (IO ())
+
+instance ExceptionAnnotation SayAfterwards where
+    displayExceptionAnnotation _ = ""
+
+{- | Noted on a stop whose handed-over transaction creates a registry: the
+seed it is made from, where its body names exactly one. The reason of a wait
+that gave up then advises running again only with that seed.
+-}
+newtype OfACreation = OfACreation (IO (Maybe (Maybe Text)))
+
+instance ExceptionAnnotation OfACreation where
+    displayExceptionAnnotation _ = ""
 
 {- | A failure whose refusal was already reported where it happened, in the
 scopes it happened in: a build that failed, a submission refused or
@@ -102,6 +123,10 @@ data Env = Env
     everything before it sends: what it costs, each signature, and what a
     stop leaves. The action making them runs only when there is such a
     person.
+    -}
+    , envProgram :: Text
+    {- ^ the words that name the program's commands to a person: what a
+    command it prints begins with
     -}
     , envSource :: Text
     -- ^ The name the provider's reads report as

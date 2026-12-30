@@ -14,11 +14,13 @@ module Singular.Registry.ProviderAddress
     , providerAddress
     , addressAsGiven
     , shownAddress
+    , wholeAddress
     , shownAddressValue
     , shownWord
     , notAnAddress
     ) where
 
+import Control.Monad (guard)
 import Data.Char (toLower)
 import Data.List (isInfixOf)
 import Network.URI
@@ -49,6 +51,14 @@ addressAsGiven (ProviderAddress given _) = given
 -- | The address as given without user, password, query and fragment.
 shownAddress :: ProviderAddress -> String
 shownAddress (ProviderAddress _ shown) = shown
+
+{- | The address when showing it leaves nothing out: 'Nothing' for one that
+holds a part that is not shown, which cannot be typed again from what is
+shown.
+-}
+wholeAddress :: ProviderAddress -> Maybe String
+wholeAddress (ProviderAddress given shown) =
+    shown <$ guard (given == shown)
 
 {- | Read an http or https address. 'Nothing' for a text the provider's HTTP
 client would not take, and for one with an @\@@ left after its host: a

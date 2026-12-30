@@ -41,6 +41,8 @@ module Singular.CLI.Reconcile
     , reconciledJson
     , recoveryJson
     , renderPoint
+    , chainPointText
+    , recoveryLine
     ) where
 
 import Control.Exception (IOException, try)

@@ -21,9 +21,11 @@ module Singular.CLI.Budget
     , runBudget
     , budgetLines
     , budgetSummary
+    , walletSaid
     , budgetValue
     , adaText
     , shownClock
+    , wholeEnd
     , WalletBalance (..)
     , UnknownInput (..)
     , walletBalance
@@ -322,13 +324,15 @@ amountLine :: Budget -> Text
 amountLine budget =
     "fees " <> adaText (budgetFees budget) <> "; " <> case budgetWallet budget of
         Left why -> "no amount is shown: " <> why
-        Right balance ->
-            said (leavesWallet balance)
-                <> if walletHoldsTokens balance
-                    then
-                        "; outputs that carry tokens are counted as your \
-                        \wallet's"
-                    else ""
+        Right balance -> walletSaid balance
+
+-- | What leaves or comes back to the wallet besides the fees, in words.
+walletSaid :: WalletBalance -> Text
+walletSaid balance =
+    said (leavesWallet balance)
+        <> if walletHoldsTokens balance
+            then "; outputs that carry tokens are counted as your wallet's"
+            else ""
   where
     said leaves
         | leaves < 0 =
@@ -388,6 +392,22 @@ adaText lovelace =
 -- | A time of day as a person reads it, from milliseconds since 1970.
 shownClock :: Integer -> Text
 shownClock = utc "%H:%M UTC"
+
+{- | The end of a window where the words lead to a new run: its slot, then the
+day and the time to the second, never earlier than the end itself, so that
+nobody looks too early. The first argument is the slot, the second its start in
+milliseconds where that could be read.
+-}
+wholeEnd :: Integer -> Maybe Integer -> Text
+wholeEnd slot time =
+    "slot "
+        <> T.pack (show slot)
+        <> maybe
+            " (its time cannot be read)"
+            (\ms -> ", " <> utc "%Y-%m-%d %H:%M:%S UTC" (wholeSecond ms))
+            time
+  where
+    wholeSecond ms = ((ms + 999) `div` 1000) * 1000
 
 utc :: String -> Integer -> Text
 utc form ms =

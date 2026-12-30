@@ -38,6 +38,7 @@ module Singular.Application.OpenDatum.CommandRunSpec
     , Run (..)
     , capabilities
     , captured
+    , commandLine
     , envOf
     , evidenceOf
     , factRecordingEnv
@@ -45,7 +46,9 @@ module Singular.Application.OpenDatum.CommandRunSpec
     , magic
     , outcomeOf
     , runAt
+    , runVaulted
     , runVia
+    , savedBundles
     , runWithKey
     , shouldCarryEvidence
     , submissionsOf
@@ -80,7 +83,9 @@ import Cardano.Wallet.Tools.Vault.Scrypt
     ( sealVault
     , vaultWorkFactorCap
     )
+import Control.Applicative ((<|>))
 import Control.Exception (IOException, bracket, throwIO, try)
+import Control.Monad (forM)
 import Control.Tracer (Tracer (..))
 import Data.Aeson (KeyValue ((.=)))
 import Data.Aeson qualified as Aeson
@@ -103,12 +108,18 @@ import Data.ByteString qualified as BS
     , breakSubstring
     , hGetSome
     , isInfixOf
+    , length
     , null
     , readFile
     , writeFile
     )
 import Data.ByteString.Base16 qualified as B16 (encode)
-import Data.ByteString.Char8 qualified as BC (lines, replicate)
+import Data.ByteString.Char8 qualified as BC
+    ( drop
+    , lines
+    , replicate
+    , take
+    )
 import Data.ByteString.Lazy qualified as BL (writeFile)
 import Data.ByteString.Short qualified as SBS
     ( ShortByteString
@@ -122,7 +133,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (nub, partition, sort)
+import Data.List (isPrefixOf, nub, partition, sort)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
     ( delete
@@ -162,7 +173,10 @@ import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PD ()
 import PlutusLedgerApi.V3 qualified as PLC ()
 import Singular.Application.OpenDatum.Command
-    ( OpenDatumCommand (..)
+    ( ContinueArgs (..)
+    , OpenDatumCommand (..)
+    , StateCreateArgs (..)
+    , WriteSettings (..)
     , parseOpenDatumCommand
     )
 import Singular.Application.OpenDatum.RequestWorld (inlineDatum)
@@ -176,6 +190,7 @@ import Singular.Application.OpenDatum.Run (runOpenDatum)
 import Singular.Application.OpenDatum.Value
     ( openDatumApplication
     )
+import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
 import Singular.CLI.Session (Env (..), walletOfOpenedKey)
 import Singular.CLI.Trace
     ( ConfirmVerdict
@@ -360,6 +375,16 @@ costNoticeRows = describe "the cost, said by the packaged command" $ do
             said `shouldNotSatisfy` BS.isInfixOf ": signed"
             code `shouldBe` Just (ExitFailure 12)
             asked `shouldSatisfy` (> 0)
+    it "names open-datum's continue for the run it saved and stopped" $
+        withRig $ \rig -> do
+            (_, said, _) <- vaultCreate rig True
+            let (_, after) = BS.breakSubstring "/bundle-" said
+                hash = BC.take 64 (BC.drop 8 after)
+            BS.length hash `shouldBe` 64
+            said
+                `shouldSatisfy` BS.isInfixOf
+                    ("  open-datum continue " <> hash <> " --signing-key-vault <vault> ")
+            said `shouldNotSatisfy` BS.isInfixOf "registry continue"
     it "on an export at a terminal, says the cost and no signature" $
         withRig $ \rig -> do
             (code, said) <- exportedCreate rig True
@@ -1052,6 +1077,7 @@ constructorOf = \case
     OpenInspect _ -> "OpenInspect"
     OpenHelp _ -> "OpenHelp"
     OpenStateCreate _ _ -> "OpenStateCreate"
+    OpenContinue _ -> "OpenContinue"
     OpenStateFold _ -> "OpenStateFold"
     OpenHoldingUpdate{} -> "OpenHoldingUpdate"
     OpenHoldingTerminate{} -> "OpenHoldingTerminate"
@@ -1419,6 +1445,7 @@ envOf rig =
     Env
         { envTracer = rigTracer rig
         , envSigningNotice = \_ -> pure ()
+        , envProgram = "open-datum"
         , envSource = "fixture"
         , envReads = \_ k -> k (capabilities rig)
         , envReaderReads = \_ k -> k (capabilities rig)
@@ -1487,7 +1514,30 @@ lifecycle rig = do
     textAt "refusal" (runReceipt inspected)
         `shouldBe` Just "unknown-state-policy"
     extra <- runAt rig "second" "second create" ["create"]
-    pure (runs <> [inspected, extra])
+    continued <- goneOnWith rig
+    pure (runs <> [inspected, extra, continued])
+
+{- | A creation signed from a vault whose provider answers nothing, so it
+stops with its run saved and nothing sent, and the same run gone on with. The
+stopped run's own stream is left out: a vault run narrates its signatures
+whether or not it sends.
+-}
+goneOnWith :: Rig -> IO Run
+goneOnWith rig =
+    withFakeService (\_ _ -> respond 503 [] "") $ \url _ -> do
+        stopped <-
+            runVaulted rig (T.unpack url) "vaulted" "stopped vault run" ["create"]
+        runExit stopped `shouldBe` ExitFailure 12
+        saved <-
+            savedBundles (rigDir rig </> "vaulted") >>= \case
+                [one] -> pure one
+                other -> fail ("saved bundles: " <> show other)
+        runVaulted
+            rig
+            (T.unpack url)
+            "vaulted"
+            "gone on with"
+            ["continue", saved]
 
 registrationLifecycle :: Rig -> IO [Run]
 registrationLifecycle rig = do
@@ -1631,12 +1681,61 @@ one whose provider cannot answer a read.
 -}
 runVia :: Rig -> Env -> FilePath -> String -> [String] -> IO Run
 runVia rig env registry label args = do
+    command <- parsedLine (commandLine rig registry args)
+    runParsed rig env label args command
+
+parsedLine :: [String] -> IO OpenDatumCommand
+parsedLine = either (fail . show) pure . parseOpenDatumCommand
+
+{- | One command signed by the rig's wallet, as an opened vault signs it, with
+the provider of its line at this address.
+-}
+runVaulted
+    :: Rig -> String -> FilePath -> String -> [String] -> IO Run
+runVaulted rig url registry label args = do
+    parsed <-
+        parsedLine . map at $
+            commandLine
+                rig
+                registry
+                (args <> ["--signing-key-vault", "alice.vault"])
+    let vaulted settings =
+            settings
+                { writeSigner =
+                    SignerVaultOpened (OpenedVault (rigWallet rig))
+                }
+    command <- case parsed of
+        OpenStateCreate a parameters ->
+            pure $
+                OpenStateCreate
+                    a{stateCreateWrite = vaulted (stateCreateWrite a)}
+                    parameters
+        OpenContinue a ->
+            pure $ OpenContinue a{continueWrite = vaulted (continueWrite a)}
+        _ -> fail ("no vaulted form for " <> label)
+    runParsed rig (envOf rig) label args command
+  where
+    at word = if word == "http://fixture.invalid" then url else word
+
+-- | The hashes of the bundles saved anywhere under a state root.
+savedBundles :: FilePath -> IO [String]
+savedBundles dir = do
+    names <- listDirectory dir
+    fmap concat . forM names $ \name -> do
+        let path = dir </> name
+        folder <- doesDirectoryExist path
+        if folder
+            then savedBundles path
+            else
+                pure
+                    [ takeWhile (/= '.') (drop 7 name)
+                    | "bundle-" `isPrefixOf` name
+                    ]
+
+runParsed
+    :: Rig -> Env -> String -> [String] -> OpenDatumCommand -> IO Run
+runParsed rig env label args command = do
     writeIORef (rigEvents rig) []
-    command <-
-        either
-            (fail . show)
-            pure
-            (parseOpenDatumCommand (commandLine rig registry args))
     (code, out, _) <-
         captured (runOpenDatum env command)
     receipt <-
@@ -1677,6 +1776,16 @@ commandLine :: Rig -> FilePath -> [String] -> [String]
 commandLine _ _ args@("inspect" : _) =
     args
         <> [ "--koios-url"
+           , "http://fixture.invalid"
+           , "--network-magic"
+           , show magic
+           ]
+-- going on with a saved run takes no blueprint and no key file
+commandLine rig registry args@("continue" : _) =
+    args
+        <> [ "--state-dir"
+           , rigDir rig </> registry
+           , "--koios-url"
            , "http://fixture.invalid"
            , "--network-magic"
            , show magic
@@ -1817,12 +1926,29 @@ submissionsOf = \case
             | Aeson.Object x <- toList xs
             , let c = case KeyMap.lookup "case" x of
                     Just (Aeson.String v) -> Just v
-                    _ -> Nothing
+                    _ -> snd <$> goneOn x
                   observed = KeyMap.lookup "observed" x == Just (Aeson.Bool True)
             , Just (Aeson.String s) <- [KeyMap.lookup "step" x]
-            , Just (Aeson.String t) <- [KeyMap.lookup "tx" x]
+            , Just (Aeson.String t) <-
+                [KeyMap.lookup "tx" x <|> (fst <$> goneOn x)]
             ]
     _ -> []
+  where
+    -- a run gone on with names each transaction by its identity and says how
+    -- it went: only the ones it handed over are submissions of this run
+    goneOn x = case KeyMap.lookup "how" x of
+        Just (Aeson.String went) ->
+            (,)
+                <$> KeyMap.lookup "identity" x
+                <*> lookup
+                    went
+                    ( [ ("sent", "included")
+                      , ("sent-unknown", "unknown")
+                      , ("submission-refused", "rejected")
+                      ]
+                        :: [(Text, Text)]
+                    )
+        _ -> Nothing
 
 {- | The edge actions a command performs, by its receipt's command: create
 boots, insert and terminate book the edge their plan books (and fold it when

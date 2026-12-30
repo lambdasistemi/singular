@@ -124,12 +124,13 @@ spec = describe "the command lines in use" $ do
             `shouldBe` sort
                 [ "BundleCheck"
                 , "Help"
+                , "RegistryContinue"
                 , "RegistryInspect"
                 , "StateCreate"
                 ]
-        length entries `shouldBe` 178
+        length entries `shouldBe` 186
         length [() | e <- entries, "refused" `isPrefix` expectedResult e]
-            `shouldBe` 143
+            `shouldBe` 148
     it "show no part of a provider address placed anywhere in them" $ do
         entries <- readCorpus corpusFile
         let leaks =
@@ -235,6 +236,7 @@ keptAsTyped =
     , "--network-time"
     , "--receipt"
     , "--signing-key"
+    , "--signing-key-vault"
     , "--state-dir"
     , "operand"
     ]

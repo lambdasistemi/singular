@@ -21,6 +21,7 @@ module Singular.Application.OpenDatum.Run
 
 import Singular.Application.OpenDatum.Command
     ( BookArgs (..)
+    , ContinueArgs (..)
     , HoldingArgs (..)
     , OpenDatumCommand (..)
     , PendingArgs (..)
@@ -39,6 +40,7 @@ import Singular.Application.OpenDatum.Registration
 import Singular.Application.OpenDatum.Requests.Records
     ( RequestParameters (..)
     )
+import Singular.CLI.Continue (continueRun)
 import Singular.CLI.Finish (finish)
 import Singular.CLI.Inspect (runReader)
 import Singular.CLI.Session (Env (..), withOpenedSigner)
@@ -61,6 +63,19 @@ runOpenDatum env = \case
                     env
                     (openDatumHost parameters)
                     a{stateCreateWrite = ws}
+            )
+    OpenContinue a ->
+        finish
+            (envTracer env)
+            "continue"
+            (continueReceipt a)
+            ( withOpenedSigner (continueWrite a) $ \ws ->
+                continueRun
+                    "continue"
+                    env
+                    (continueStateDir a)
+                    ws
+                    (continueBundleHash a)
             )
     OpenStateFold a ->
         finish
