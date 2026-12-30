@@ -118,6 +118,11 @@ applications/open-datum/offchain/test/Singular/Registry/StubSession.hs servingSe
 conformance/coverage/evaluation/spike-app/Main.hs main newIORef 1
 conformance/coverage/evaluation/spike-app/Main.hs main readIORef 1
 conformance/coverage/evaluation/spike-app/Main.hs main writeIORef 1
+investigations/browser-registry-proof/src/Singular/BrowserProof.hs withProvider newIORef 1
+investigations/browser-registry-proof/src/Singular/BrowserProof.hs withProvider readIORef 1
+investigations/browser-registry-proof/src/Singular/BrowserProof/Exchange.hs answeringTransport IORef 1
+investigations/browser-registry-proof/src/Singular/BrowserProof/Exchange.hs answeringTransport readIORef 1
+investigations/browser-registry-proof/src/Singular/BrowserProof/Exchange.hs answeringTransport writeIORef 2
 offchain/cli/src/Singular/CLI/Inspect.hs runReader newIORef 1
 offchain/cli/src/Singular/CLI/Inspect.hs runReader readIORef 1
 offchain/cli/src/Singular/CLI/Inspect.hs runReader writeIORef 1

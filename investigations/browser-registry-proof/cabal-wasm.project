@@ -1,0 +1,151 @@
+-- The WebAssembly build. Index states, repositories, constraints and the first
+-- group of pins are offchain/cabal.project's; the second group is the set of
+-- wasm32 forks of https://github.com/lambdasistemi/cardano-ledger-wasm.
+index-state:
+  , hackage.haskell.org 2026-02-17T10:15:41Z
+  , cardano-haskell-packages 2026-05-22T05:43:37Z
+
+active-repositories:
+  , :rest
+  , cardano-haskell-packages:override
+
+packages:
+  .
+  .work/haskell-lockness
+  ../../applications/open-datum/offchain
+  ../../offchain
+  ../../offchain/singular-ledger-provider
+  ../../offchain/lockness-ledger-provider
+
+tests: False
+benchmarks: False
+
+repository cardano-haskell-packages
+  url: https://chap.intersectmbo.org/
+  secure: True
+  root-keys:
+    3e0cce471cf09815f930210f7827266fd09045445d65923e6d0238a6cd15126f
+    443abb7fb497a134c343faf52f0b659bd7999bc06b7f63fa76dc99d631f9bea1
+    a86a1f6ce86c449c46666bda44268677abf29b5b2d2eb5ec7af903ec2f117a82
+    bcec67e8e99cabfa7764d75ad9b158d72bfacf70ca1d0ec8bc6b4406d1bf8413
+    c00aae8461a256275598500ea0e187588c35a5d5d7454fb57eac18d9edb86a56
+    d4a35cd3121aa00d18544bb0ac01c3e1691d618f462c46129271bccf39f7e8ee
+
+source-repository-package
+  type: git
+  location: https://github.com/paolino/aiken-codegen
+  tag: 74f364c10e930ce2bf47e64b755ede4424733325
+  --sha256: 0rg5hqjix9bs9radzib1ppy09qamxkkqr0hdvc8qm907c21cy2g8
+
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/rocksdb-kv-transactions
+  tag: e2e77579888ebbd832ea750ebf2635dfc3307025
+  --sha256: 0nd1yz6k3xh1p7nlswp2jbw74bzqr7bvz11kcfyhhimqmjhkqvwm
+
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/haskell-mts
+  tag: 13264a52b47e3a1f43a6ebeebd424a10f9e4466a
+  --sha256: 1bqgpxdy79ncsz8hyg2qyd7jnm8hqj4q8rq8mhr3iirix66c77fb
+
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/contra-tracer-contrib
+  tag: f0518e871391133efa10dab5b20a36da7b673389
+  --sha256: 0193m530mx6pgp1d8ms9q91bhr3hqzcg92dirz6j7lw25mx2j3ns
+
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/cardano-tx-tools
+  -- Include reference scripts carried by spent inputs in the ledger fee.
+  tag: e5d8a84eb1a9d0814e5efeff1f3dbfd788695885
+  --sha256: 1v171pbl0vwgdmxv1fz46sjv2l5zvic61jixf7r361fvgwdicvwc
+
+constraints:
+  contra-tracer-contrib +iohk,
+  cardano-ledger-allegra ==1.9.0.0,
+  cardano-ledger-alonzo ==1.15.0.0,
+  cardano-ledger-api ==1.13.0.0,
+  cardano-ledger-babbage ==1.13.0.0,
+  cardano-ledger-byron ==1.3.0.0,
+  cardano-ledger-conway ==1.21.0.0,
+  cardano-ledger-core ==1.19.0.0,
+  cardano-ledger-mary ==1.10.0.0,
+  cardano-ledger-shelley ==1.18.0.0,
+  cardano-crypto-class ==2.3.1.0,
+  cardano-crypto-praos ==2.2.2.0,
+  cardano-protocol-tpraos ==1.5.0.0,
+  cuddle ==1.1.1.0,
+  quickcheck-state-machine ==0.10.3,
+  ouroboros-consensus ==1.0.0.0,
+  ouroboros-network ==1.1.0.0,
+  typed-protocols ==1.2.0.0
+
+allow-newer: *:template-haskell, *:base, *:deepseq, *:ghc-prim, *:time, *:text, time
+allow-newer: mts:containers
+constraints: time installed
+
+package cardano-tx-tools
+  flags: -build-node-tools
+package mts
+  flags: +wasm
+
+source-repository-package
+  type: git
+  location: https://github.com/lambdasistemi/plutus.git
+  tag: dec7b4980f5f171a1e46c67dd3347240da2266cf
+  subdir: plutus-core plutus-ledger-api plutus-tx
+
+source-repository-package
+  type: git
+  location: https://github.com/haskell-wasm/hs-memory.git
+  tag: a198a76c584dc2cfdcde6b431968de92a5fed65e
+
+source-repository-package
+  type: git
+  location: https://github.com/palas/criterion.git
+  tag: dd160d2b5f051e918e72fe1957d77905682b8d6c
+  subdir: criterion-measurement
+
+source-repository-package
+  type: git
+  location: https://github.com/palas/haskell-lmdb-mock.git
+  tag: c8d61e6eee03ee271e7768c0576110da885aec48
+
+source-repository-package
+  type: git
+  location: https://github.com/palas/double-conversion.git
+  tag: b2030245727ee56de76507fe305e3741f6ce3260
+
+source-repository-package
+  type: git
+  location: https://github.com/amesgen/cborg
+  tag: 2dff24d241d9940c5a7f5e817fcf4c1aa4a8d4bf
+  subdir: cborg
+
+source-repository-package
+  type: git
+  location: https://github.com/Jimbo4350/foundation.git
+  tag: b3cb78484fe6f6ce1dfcef59e72ceccc530e86ac
+  subdir: basement foundation
+
+source-repository-package
+  type: git
+  location: https://github.com/haskell-wasm/network
+  tag: ab92e48e9fdf3abe214f85fdbe5301c1280e14e9
+
+package plutus-core
+  flags: +do-not-build-plutus-exec
+
+package cardano-crypto-praos
+  flags: -external-libsodium-vrf
+
+package atomic-counter
+  flags: +no-cmm
+
+package digest
+  flags: -pkg-config
+
+package crypton
+  ghc-options: -optc-DARGON2_NO_THREADS

@@ -1,0 +1,72 @@
+cabal-version: 3.4
+name:          browser-registry-proof
+version:       0.1.0.0
+synopsis:      One program that prepares a registry creation, natively and in a web page
+description:
+  An experiment, not a product. The program reads one JSON document (what to
+  do, the recorded HTTP exchanges with the chain service, and the files a
+  native command reads from disk) and answers one JSON document. It performs
+  no network or file access, so the native build and the WebAssembly build
+  can be given the same recorded inputs and compared.
+
+license:       Apache-2.0
+author:        Paolo Veronelli
+maintainer:    paolo.veronelli@gmail.com
+category:      Cardano
+build-type:    Simple
+
+common warnings
+  default-language:   GHC2021
+  ghc-options:
+    -Wall -Werror -Wunused-imports -Wunused-packages
+    -Wmissing-export-lists -Wname-shadowing
+    -Wdeferred-out-of-scope-variables -Wpartial-type-signatures
+    -Wredundant-constraints
+
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    LambdaCase
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+
+library
+  import:          warnings
+  hs-source-dirs:  src
+  exposed-modules:
+    Singular.BrowserProof
+    Singular.BrowserProof.Exchange
+
+  build-depends:
+    , aeson
+    , base                         >=4.14 && <5
+    , base16-bytestring
+    , bech32
+    , bytestring
+    , cardano-ledger-alonzo
+    , cardano-ledger-api
+    , cardano-ledger-binary
+    , cardano-ledger-core
+    , cardano-ledger-mary
+    , cardano-tx-tools:tx-build
+    , containers
+    , haskell-lockness
+    , haskell-lockness:koios-core
+    , lockness-ledger-provider
+    , microlens
+    , open-datum
+    , singular-ledger-provider
+    , singular-registry
+    , text
+    , transformers
+
+executable browser-registry-proof
+  import:         warnings
+  hs-source-dirs: app
+  main-is:        Main.hs
+  build-depends:
+    , aeson
+    , base                    >=4.14 && <5
+    , browser-registry-proof
+    , bytestring

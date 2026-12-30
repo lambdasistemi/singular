@@ -88,3 +88,7 @@ offchain/lockness-ledger-provider/test/Singular/Provider/Lockness/Recorded.hs: i
 offchain/lockness-ledger-provider/test/Singular/Provider/Lockness/SubmitSpec.hs: ioref — harness; owner=one example's submitter stand-in; lifetime=single example; serial; what the submitter was sent
 offchain/lockness-ledger-provider/test/Singular/Provider/LocknessSpec.hs: ioref — harness; owner=one example; lifetime=single example; serial; whether the point the stand-in provider holds is still held, and how often the time source was read
 offchain/lockness-ledger-provider/test-support/Singular/Testing/FakeService.hs: ioref — harness; owner=one fake-service session; lifetime=single example; serial; the requests the service received
+
+# ---- experiments: programs that ship in no build ----
+investigations/browser-registry-proof/src/Singular/BrowserProof.hs: ioref — owner=one run of the program; lifetime=single operation; serial on the calling thread; one cell holds the recorded answers not used yet and the first request without one, read once when the operation ends
+investigations/browser-registry-proof/src/Singular/BrowserProof/Exchange.hs: ioref — owner=the caller's run; lifetime=single operation; serial on the calling thread; the transport takes each recorded answer out of the cell its caller made

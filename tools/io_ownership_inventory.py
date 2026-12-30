@@ -93,6 +93,11 @@ CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
         ),
     ),
     (
+        "experiment",
+        "programs that answer a question and ship in no build",
+        ("investigations/browser-registry-proof/",),
+    ),
+    (
         "conformance-library",
         "the suite's library: programs, bindings, comparisons, receipts",
         ("conformance/lib/",),
