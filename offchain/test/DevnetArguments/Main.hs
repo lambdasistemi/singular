@@ -490,6 +490,13 @@ untilNoneOwned directory turns = do
         then pure owned
         else threadDelay 50_000 >> untilNoneOwned directory (turns - 1)
 
+{- | How long to wait for the settings line, in microseconds: longer than the longest start cardano-node-clients allows before it gives up and
+says why (its socket and first block limits of 180 s, its one second start): first start 5 + 180 + 180, stopping that node 20, second start
+(1.5 * 185 + 5) + 180 + 180: 1028 s. 1200 s; the rest is for what devnet does next.
+-}
+settingsWait :: Int
+settingsWait = 1_200_000_000
+
 {- | A launcher answering requests does not keep them. Every exchange it serves is written out as it happens; the launcher must not also hold it in
 memory, or its heap grows with the work done (a batch measurement of ten minutes made it exceed three gigabytes). It is started under a heap ceiling of
 320 MB (its start needs more than 256), asked a thousand times for the protocol parameters (tens of kilobytes recorded for each answer) and must stay up and answer every one.
@@ -528,7 +535,7 @@ retentionCases devnet genesis =
                             )
                     serve = do
                         settings <-
-                            timeout 180_000_000 (hGetLine out) `onException` said
+                            timeout settingsWait (hGetLine out) `onException` said
                         case settings >>= providerUrl of
                             Nothing -> do
                                 said
