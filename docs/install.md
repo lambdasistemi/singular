@@ -17,7 +17,7 @@ documentation and on-chain archives, and one `SHA256SUMS` that lists all of
 them. A tarball holds both commands, `singular` and `open-datum`, with every
 library and data file they need. The tarballs of the releases after 0.13.1 also
 hold `devnet`, the program that starts a private development node, the Cardano
-node 10.7.0 it starts and the genesis files that node reads.
+node it starts and the genesis files that node reads.
 
 The releases after 0.13.1 also carry the Linux packages, with their own checksum
 file `singular-X.Y.Z-x86_64-linux.SHA256SUMS`, and a Homebrew formula for the

@@ -1,84 +1,101 @@
 #!/usr/bin/env bash
 # The protocol version of the chain `devnet` starts, read through the provider it prints.
-#   devnet-protocol-controls.sh DEVNET     DEVNET is the command (a launcher that sets the genesis directories)
-# Controls: without the option the chain is at protocol 10 (the default stays as it was); with --protocol-version 11 it is at 11 and the
-# settings are printed only then; a version that is neither is refused by name before a node starts; the restart experiment refuses 11.
+#   devnet-protocol-controls.sh DEVNET GENESIS_10 GENESIS_11
+#     DEVNET      the command (a launcher that sets the genesis directories)
+#     GENESIS_10  the genesis directory of the default chain
+#     GENESIS_11  the genesis directory of the chain that starts at protocol 11
+# Controls: without the option the chain is at protocol 10 (the default stays as it was); with --protocol-version 11 it starts at 11, with no
+# governance upgrade; a genesis given in E2E_GENESIS_DIR_PROTOCOL_11 that starts at 10 is still upgraded; a version that is neither is refused by
+# name before a node starts; the restart experiment refuses 11.
 set -uo pipefail
-devnet=${1:?usage: devnet-protocol-controls.sh DEVNET}
+usage="usage: devnet-protocol-controls.sh DEVNET GENESIS_10 GENESIS_11"
+devnet=${1:?$usage}
+genesis10=${2:?$usage}
+genesis11=${3:?$usage}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 failed=0
 fail() {
   printf 'FAIL %s\n' "$*" >&2
   failed=$((failed + 1))
 }
 
-# utxos <args...>: start the chain with the arguments (a funded address among them), read the outputs of that address over HTTP, stop the chain
-utxos() {
-  local address=$1 out home pid url first
+# chain READ <args...>: start the chain with the arguments, print what READ answers for its provider URL, stop the chain. The words that follow
+# the answer are "upgraded" or "not-upgraded", by whether the governance upgrade was submitted, and the seconds until the settings were printed.
+chain() {
+  local read=$1 out err home pid url first started ready route
   shift
-  out=$(mktemp) home=$(mktemp -d)
-  (cd "$home" && TMPDIR=$home exec "$devnet" "$@") >"$out" 2>/dev/null &
-  pid=$!
-  for _ in $(seq 1 120); do
-    [[ -s $out ]] && break
-    kill -0 "$pid" 2>/dev/null || break
-    sleep 2
-  done
-  first=$(head -n 1 "$out")
-  url=$(printf '%s' "$first" | jq -r '.providerUrl // empty' 2>/dev/null)
-  if [[ -z $url ]]; then
-    echo "first-line-is-not-the-settings"
-  else
-    curl -s -m 20 -X POST -H 'content-type: application/json' -d "{\"_addresses\":[\"$address\"]}" "$url/address_utxos" | jq -r 'length'
-  fi
-  kill "$pid" 2>/dev/null
-  wait "$pid" 2>/dev/null
-  rm -rf "$out" "$home"
-}
-
-# major <args...>: start the chain, read the protocol major version the provider answers for the current epoch, stop the chain
-major() {
-  local out err pid url epoch answer first home
-  out=$(mktemp) err=$(mktemp)
-  home=$(mktemp -d)
+  out=$(mktemp -p "$work") err=$(mktemp -p "$work")
   # from an empty directory that has nothing to do with the program: nothing may be found by a path relative to where it is run
+  home=$(mktemp -d -p "$work")
+  started=$(date +%s)
   (cd "$home" && TMPDIR=$home exec "$devnet" "$@") >"$out" 2>"$err" &
   pid=$!
-  for _ in $(seq 1 90); do
+  for _ in $(seq 1 480); do
     [[ -s $out ]] && break
     kill -0 "$pid" 2>/dev/null || break
-    sleep 2
+    sleep 0.5
   done
+  ready=$(($(date +%s) - started))
   # the consumer contract, as written: the first line of standard output is the settings object
   first=$(head -n 1 "$out")
   url=$(printf '%s' "$first" | jq -r '.providerUrl // empty' 2>/dev/null)
+  route=not-upgraded
+  grep -q "enactPV11Transition: submitting" "$err" && route=upgraded
   if [[ -z $url ]]; then
-    echo "first-line-is-not-the-settings"
+    echo "first-line-is-not-the-settings: $(tail -c 300 "$err" | tr '\n' ' ')"
   else
-    epoch=$(curl -s -m 20 "$url/tip" | jq -r '.[0].epoch_no')
-    answer=$(curl -s -m 20 "$url/epoch_params?_epoch_no=$epoch" | jq -r '.[0] | "\(.protocol_major) \(.max_tx_ex_mem) \(.max_tx_ex_steps) \(.cost_models.PlutusV3 // [] | length)"')
-    echo "$answer"
+    echo "$("$read" "$url") $route $ready"
   fi
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
-  rm -f "$out" "$err"
-  rm -rf "$home"
 }
 
-got=$(major)
-if [[ ${got%% *} == 10 ]]; then echo "ok   the default chain is at protocol 10"; else fail "the default chain: $got, want protocol 10"; fi
-
-got=$(major --protocol-version 10)
-if [[ ${got%% *} == 10 ]]; then echo "ok   --protocol-version 10 is the default"; else fail "--protocol-version 10: $got, want protocol 10"; fi
-
-# at 11: the major version, the enacted limits of a transaction (memory, steps) and the length of the PlutusV3 cost model
-got=$(major --protocol-version 11)
-if [[ $got == "11 16500000 10000000000 350" ]]; then echo "ok   --protocol-version 11 starts a chain at protocol 11 with the enacted cost model and limits"; else fail "--protocol-version 11: $got, want 11 16500000 10000000000 350"; fi
+# the protocol major version the provider answers for the current epoch, the limits of a transaction (memory, steps) and the length of the
+# PlutusV3 cost model
+# shellcheck disable=SC2329 # chain calls it by name
+parameters() {
+  local epoch
+  epoch=$(curl -s -m 20 "$1/tip" | jq -r '.[0].epoch_no')
+  curl -s -m 20 "$1/epoch_params?_epoch_no=$epoch" | jq -r '.[0] | "\(.protocol_major) \(.max_tx_ex_mem) \(.max_tx_ex_steps) \(.cost_models.PlutusV3 // [] | length)"'
+}
 
 payer=addr_test1vz35vu6aqmdw6uuc34gkpdymrpsd3lsuh6ffq6d9vja0s6s67d0l4
-got=$(utxos "$payer" --protocol-version 11 --fund-address "$payer:3:5000000")
-if [[ $got == 3 ]]; then echo "ok   a funded address holds its outputs over HTTP at protocol 11"; else fail "the funded address at protocol 11 holds $got outputs, want 3"; fi
+# how many outputs the funded address holds
+# shellcheck disable=SC2329 # chain calls it by name
+outputs() {
+  curl -s -m 20 -X POST -H 'content-type: application/json' -d "{\"_addresses\":[\"$payer\"]}" "$1/address_utxos" | jq -r 'length'
+}
 
-out=$(mktemp)
+# a genesis that starts at protocol 10 and can be upgraded, with longer epochs than ours, as a consumer may give one
+given=$work/given-genesis
+cp -rL "$genesis11" "$given"
+chmod -R u+w "$given"
+cp "$genesis10/alonzo-genesis.json" "$given/alonzo-genesis.json"
+chmod u+w "$given/alonzo-genesis.json"
+jq '.protocolParams.protocolVersion.major = 10 | .epochLength = 150' "$genesis11/shelley-genesis.json" >"$given/shelley-genesis.json"
+
+# the chains are independent: each has its own node, directory and ports
+chain parameters >"$work/default" &
+chain parameters --protocol-version 10 >"$work/ten" &
+chain parameters --protocol-version 11 >"$work/eleven" &
+chain outputs --protocol-version 11 --fund-address "$payer:3:5000000" >"$work/funded" &
+E2E_GENESIS_DIR_PROTOCOL_11=$given chain parameters --protocol-version 11 >"$work/given" &
+wait
+
+# answered LABEL FILE WANT: the chain answered WANT; the seconds that follow are printed, not judged
+answered() {
+  local label=$1 got
+  got=$(cat "$work/$2")
+  if [[ ${got% *} == "$3" ]]; then echo "ok   $label (settings after ${got##* } s)"; else fail "$label: $got, want $3"; fi
+}
+answered "the default chain is at protocol 10" default "10 140000000 10000000000 251 not-upgraded"
+answered "--protocol-version 10 is the default" ten "10 140000000 10000000000 251 not-upgraded"
+answered "--protocol-version 11 starts a chain at protocol 11 with its cost model and limits, and no upgrade" eleven "11 16500000 10000000000 350 not-upgraded"
+answered "a funded address holds its outputs over HTTP at protocol 11" funded "3 not-upgraded"
+answered "a given genesis that starts at protocol 10 is upgraded to 11" given "11 16500000 10000000000 350 upgraded"
+
+out=$work/refusal
 timeout 60 "$devnet" --protocol-version 12 >"$out" 2>&1
 code=$?
 if [[ $code -ne 0 ]] && grep -q "takes 10 or 11, not 12" "$out" && ! grep -q providerUrl "$out"; then
@@ -86,7 +103,8 @@ if [[ $code -ne 0 ]] && grep -q "takes 10 or 11, not 12" "$out" && ! grep -q pro
 else
   fail "--protocol-version 12: exit $code: $(head -c 200 "$out")"
 fi
-control=$(mktemp -d)
+control=$work/control
+mkdir "$control"
 refused() {
   local label=$1 expect=$2
   shift 2
@@ -108,5 +126,4 @@ if [[ $code -ne 0 ]] && grep -q "cannot be combined with --restart-control-dir" 
 else
   fail "--protocol-version 11 with --restart-control-dir: exit $code: $(head -c 200 "$out")"
 fi
-rm -f "$out"
 exit "$failed"

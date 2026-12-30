@@ -361,12 +361,12 @@ withFixture args action = do
             lookupEnv "E2E_GENESIS_DIR_PROTOCOL_11"
                 >>= maybe
                     ( die
-                        "devnet: --protocol-version 11 needs E2E_GENESIS_DIR_PROTOCOL_11, the genesis directory of the protocol-11 transition"
+                        "devnet: --protocol-version 11 needs E2E_GENESIS_DIR_PROTOCOL_11, the genesis directory of the protocol-11 chain"
                     )
                     pure
     withGeneratedFacadeAt start funding genesis observe $ \_ facade -> action evidence facade
 
-{- | The protocol version the chain starts at: the genesis's own without the option, 11 with @--protocol-version 11@ (the transition is enacted
+{- | The protocol version the chain is at: 10 without the option, 11 with @--protocol-version 11@ (a genesis that starts earlier is upgraded
 before the settings are printed); any other value is refused by name, before a node starts.
 -}
 protocolStartOf :: [String] -> Either String ProtocolStart

@@ -295,9 +295,9 @@ spec = aroundAll withSource $ do
                 unusedSubmit <- newLTxSChannel 16
                 let expectedRefusal =
                         "version data mismatch: NodeToClientVersionData "
-                            <> "{networkMagic = NetworkMagic {unNetworkMagic = 42}, "
+                            <> "{networkMagic = NetworkMagic 42, "
                             <> "query = False} /= NodeToClientVersionData "
-                            <> "{networkMagic = NetworkMagic {unNetworkMagic = 999}, "
+                            <> "{networkMagic = NetworkMagic 999, "
                             <> "query = False}"
                 result <-
                     try @(HandshakeProtocolError NodeToClientVersion) $
