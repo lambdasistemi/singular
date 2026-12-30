@@ -163,4 +163,4 @@ run's. Give the same `--state-dir` as the stopped command, or leave it out if yo
 left it out then. `--confirm-timeout SECONDS` says how long each send may take to
 be seen; the default is 600. On a terminal the command prints a short summary and
 the path of the receipt; with standard output redirected it prints the receipt as
-JSON. `singular registry continue --help` lists every setting.
+JSON. The `--help` of `singular registry continue` lists every setting.
