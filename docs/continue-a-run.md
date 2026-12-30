@@ -129,22 +129,41 @@ Nothing more is sent for a run that cannot be finished. In this order:
 2. then look on the chain whether the work is already done, perhaps by another
    run;
 3. only if it is not, run the original command again. It builds anew, costs new
-   fees, and says its cost before it sends. For a creation, give `--seed` with
-   the seed of the stopped run, which `continue` names where the saved
-   transactions hold one seed and which is `expected.seed` in the receipt of the
-   original `create`: if you overlooked that the first creation is on the chain,
-   its seed is spent and the program refuses, where without it you can get a
-   second registry. Keep that seed also where `continue` says that it is an
-   output of a transaction the chain did not show: if that transaction never
-   landed, the seed is refused and nothing is spent. Do not take another seed
-   because of a refusal alone, and create without `--seed` only when you are
-   sure that neither the registry nor that transaction is on the chain; see
-   [when a command is interrupted](registry-commands.md#when-a-command-is-interrupted).
+   fees, and says its cost before it sends. For a creation, read
+   [running a creation again](#running-a-creation-again) first.
 
 Where to find the last window's end: in the receipt of the stopped first command,
 under `bundle.transactions[].deadline`, a slot for each transaction. When a
 missing transaction's time is over, the report `continue` prints on a terminal
 may also give the end, as the slot with its day and time.
+
+### Running a creation again
+
+A creation run again without the first seed can make a second registry and cost
+a second fee.
+[When a command is interrupted](registry-commands.md#when-a-command-is-interrupted)
+says why, and what a refusal of the seed does not show.
+
+- **The registry is there.** Stop: there is nothing to create.
+- **It is not there, or you cannot tell.** Give the first seed with `--seed`, and
+  no other. `continue` names it on a plain terminal when it advises running the
+  command again and the saved run holds one seed; it is also `expected.seed` in
+  the receipt of the original `create`. If the saved run holds more than one
+  possible seed and you have no such receipt, do not create again.
+- **The program refuses that seed.** That alone says nothing. Look again later,
+  for the registry and for the transaction that made the seed.
+
+Creating without the first seed makes a new registry, with a new name and new
+fees. Do it only when nothing of the old run can still land and you have
+established that no registry was made, by this run or by a later attempt with
+that seed. The first seed can be gone for good when:
+
+- the transaction that makes it never landed;
+- the creation is on the chain with failed scripts, as `continue` then says, and
+  took the seed as its collateral;
+- another transaction of your wallet spent it and made no registry.
+
+If you are not sure, stop.
 
 ## What it does not do
 
