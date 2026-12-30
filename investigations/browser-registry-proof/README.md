@@ -40,7 +40,7 @@ On 30 December 2026, with a devnet at protocol version 11 and Chromium 149, on a
 | WebAssembly file | 33.8 MB; 5.8 MB with gzip |
 | The same after `wasm-opt -Oz --strip-debug` | 11.4 MB; 4.4 MB with gzip |
 | Loading from the same machine | 0.15 s to fetch, 0.08 s to compile |
-| Preparing one transaction | 9 to 11 s, most of it waiting for the devnet |
+| Preparing one transaction, over two runs | 7 to 11 s, most of it waiting for the devnet |
 | Computing within that | about 2 s in the page, 0.3 s natively |
 
 The waiting is particular to this devnet: the library waits for a validity window of at least ten seconds, and the
