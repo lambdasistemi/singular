@@ -156,6 +156,22 @@ POLICIES: dict[str, dict] = {
         "carrier": "`just lint` inside `just ci` — CI job 'Development shell build'",
         "note": "configuration: biome.json at the repository root.",
     },
+    "browser-proof-hlint": {
+        "kind": "lint",
+        "tool": "hlint",
+        "status": "pending",
+        "owner": "issue #931",
+        "note": "an experiment outside every built component: no hosted job "
+        "lints it. Its format is held by `just format-check`.",
+    },
+    "browser-proof-html-lint": {
+        "kind": "lint",
+        "tool": "none",
+        "status": "pending",
+        "owner": "issue #931",
+        "note": "the experiment's one plain page; only the HTML style rules "
+        "of `just lint` read it.",
+    },
     "html-docs-template-lint": {
         "kind": "lint",
         "tool": "mkdocs strict build + docs check",
@@ -221,6 +237,14 @@ POLICIES: dict[str, dict] = {
         "no exclusions; the conformance lock is byte-identical to "
         "offchain's, so both checks resolve the same pinned "
         "Fourmolu.",
+    },
+    "fourmolu-tree": {
+        "kind": "format",
+        "tool": "fourmolu",
+        "status": "enforced",
+        "carrier": "the whole-tree `just format-check` — the baseline of CI "
+        "job 'Conformance Haskell format and lint check'",
+        "note": "the house fourmolu.yaml over every tracked Haskell file.",
     },
     "hlint-open-datum": {
         "kind": "lint",
@@ -468,6 +492,23 @@ CODE_RULES: list[dict] = [
         "note": "every Haskell source under conformance/, whatever component "
         "owns it (the Cabal stanzas and the #80 evaluation spike "
         "harness today)",
+    },
+    # The browser experiment: one program outside every built component.
+    {
+        "id": "hs-browser-proof",
+        "family": "haskell",
+        "pattern": "investigations/browser-registry-proof/**/*.hs",
+        "lint": "browser-proof-hlint",
+        "format": "fourmolu-tree",
+        "generated": False,
+    },
+    {
+        "id": "html-browser-proof",
+        "family": "html",
+        "pattern": "investigations/browser-registry-proof/page/*.html",
+        "lint": "browser-proof-html-lint",
+        "format": "html-fmt",
+        "generated": False,
     },
     # Every retained Lean source, including the aligned projects.
     {
@@ -756,7 +797,7 @@ NONCODE_CLASSES: list[dict] = [
     },
     {
         "id": "cabal-manifests",
-        "pattern": "**/{*.cabal,cabal.project}",
+        "pattern": "**/{*.cabal,cabal.project,cabal-wasm.project}",
         "note": "Cabal package manifests; parsed by the builds and by this "
         "inventory (hs-source-dirs discovery)",
     },

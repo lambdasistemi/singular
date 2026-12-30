@@ -152,6 +152,10 @@ library registry-cli
   import:           warnings
   visibility:       public
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   cli/src
   if flag(test-harness)
     hs-source-dirs: cli/test-harness
@@ -246,6 +250,10 @@ executable local-services-record
   import:           warnings
   ghc-options:      -threaded
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   test/local-services-record private-facade
   main-is:          Main.hs
   other-modules:
@@ -315,6 +323,10 @@ executable local-services-record
 library koios-http
   import:           warnings
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   visibility:       public
   hs-source-dirs:   koios-http/src
   exposed-modules:
@@ -340,6 +352,10 @@ library koios-http
 executable devnet
   import:           warnings
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   devnet private-facade devnet-arguments
   main-is:          Main.hs
   other-modules:
@@ -414,6 +430,10 @@ test-suite cage-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   test private-facade test-tags
   main-is:          Main.hs
   autogen-modules:  Paths_singular_registry
@@ -601,6 +621,10 @@ test-suite contract-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   contract-test test private-facade test-tags
   main-is:          Main.hs
   other-modules:
@@ -675,6 +699,10 @@ test-suite e2e-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   e2e-test private-facade test-tags test
   main-is:          main.hs
   other-modules:
@@ -759,6 +787,10 @@ test-suite e2e-tests
 executable singular
   import:           warnings
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   cli
   main-is:          Main.hs
 
@@ -773,6 +805,10 @@ executable singular
 executable wallet-docs
   import:           warnings
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   test/wallet-docs
   main-is:          Main.hs
 
@@ -788,6 +824,10 @@ test-suite devnet-argument-tests
   import:             warnings
   type:               exitcode-stdio-1.0
   default-language:   GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:     test/DevnetArguments devnet-arguments
   main-is:            Main.hs
   other-modules:      Devnet.Arguments

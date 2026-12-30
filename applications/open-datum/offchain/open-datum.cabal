@@ -35,13 +35,8 @@ library
   default-language: GHC2021
   hs-source-dirs:   src
   exposed-modules:
-    Singular.Application.OpenDatum.Build
-    Singular.Application.OpenDatum.Command
     Singular.Application.OpenDatum.Envelope
-    Singular.Application.OpenDatum.Help
-    Singular.Application.OpenDatum.Registration
     Singular.Application.OpenDatum.Reader
-    Singular.Application.OpenDatum.Inspect
     Singular.Application.OpenDatum.Requests.Booking
     Singular.Application.OpenDatum.Requests.Configuration
     Singular.Application.OpenDatum.Requests.Fold
@@ -50,8 +45,6 @@ library
     Singular.Application.OpenDatum.Requests.Records
     Singular.Application.OpenDatum.Requests.Refusal
     Singular.Application.OpenDatum.Requests.Script
-    Singular.Application.OpenDatum.Root
-    Singular.Application.OpenDatum.Run
 
   autogen-modules: Paths_open_datum
   other-modules:
@@ -71,7 +64,6 @@ library
     , cardano-slotting
     , cardano-tx-tools:tx-build
     , containers                         >=0.6  && <0.8
-    , contra-tracer
     , crypton
     , memory
     , microlens
@@ -81,13 +73,32 @@ library
     , serialise
     , singular-registry
     , singular-ledger-provider
-    , singular-registry:registry-cli
     , text                               >=2.0  && <2.2
     , transformers
+
+  -- The commands: everything that needs the command line's own library. The
+  -- WebAssembly build of this library is the rest.
+  if !arch(wasm32)
+    build-depends:
+      , contra-tracer
+      , singular-registry:registry-cli
+
+    exposed-modules:
+      Singular.Application.OpenDatum.Build
+      Singular.Application.OpenDatum.Command
+      Singular.Application.OpenDatum.Help
+      Singular.Application.OpenDatum.Inspect
+      Singular.Application.OpenDatum.Registration
+      Singular.Application.OpenDatum.Root
+      Singular.Application.OpenDatum.Run
 
 executable open-datum
   import:           warnings
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   app
   main-is:          Main.hs
   build-depends:
@@ -104,6 +115,10 @@ executable open-datum
 executable no-pin-refusals
   import:           warnings
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   refusals
   main-is:          Main.hs
   other-modules:    CreationCarrying BatchMeasurement BookAnywhere
@@ -142,6 +157,10 @@ test-suite open-datum-tests
   import:           warnings
   type:             exitcode-stdio-1.0
   default-language: GHC2021
+
+  if arch(wasm32)
+    buildable: False
+
   hs-source-dirs:   test test-tags
   main-is:          Main.hs
   autogen-modules:  Paths_open_datum
