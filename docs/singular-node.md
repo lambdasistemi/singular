@@ -596,8 +596,8 @@ keep its typed event stream as data. The retained commands emit command and
 transaction events. Protocol-fact narration is unavailable on these commands.
 Standard output carries only the result: inspect prints human text unless
 `--json` is selected, and writes print JSON receipts when standard output is
-redirected; on a terminal they print a short summary and the path of the
-receipt. Narration does not change either result.
+redirected; on a terminal they print a short summary and, if the receipt was
+written to a file, its path. Narration does not change either result.
 
 On a terminal a command narrates `what` to standard error unless told otherwise.
 With no trace option at all, neither level, destination nor format, a command
