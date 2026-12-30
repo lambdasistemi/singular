@@ -99,7 +99,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (nub, partition)
+import Data.List (find, nub, partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -168,6 +168,7 @@ import Singular.CLI.Session
     , validityOf
     , withTargetLock
     )
+import Singular.CLI.Stop (creationSeeds)
 import Singular.CLI.Trace
     ( ConfirmVerdict (..)
     , Scope (..)
@@ -979,14 +980,70 @@ tooLate run seen = do
                            \then."
                    | not (null open)
                    ]
-                <> [ (if null open then "look" else "then look")
-                        <> " whether the work is already done; only if it is \
-                           \not, run the original command, \""
-                        <> command
-                        <> "\", again: it builds anew and says its own cost \
-                           \before it sends."
+                <> [ runningAgain
+                        (if null open then "look" else "then look")
+                        command
+                        (lookSeen seen)
                    ]
     stop run (if null done then ClientRefusal else Partial) verdict
+
+{- | The last line of a run that can no longer be finished: whether and how
+to run its command again.
+
+A run that creates a registry keeps its seed, which the mint redeemer of a
+saved creation names: a seed that is spent or was never made is refused
+before anything is sent, while a creation without it can make a second
+registry. A provider that lags can miss a transaction that landed, so what it
+does not show never makes creating without the seed the next step. Of any
+other run this says what was always said.
+-}
+runningAgain :: Text -> Text -> [(Member, Seen)] -> Text
+runningAgain opening command looked
+    | null seeds =
+        opening
+            <> " whether the work is already done; only if it is not, "
+            <> original
+            <> ": it builds anew and says its own cost before it sends."
+    | any made looked =
+        "its creation is on the chain, so the registry is made: do not run \""
+            <> command
+            <> "\" again."
+    | [seed@(TxIn producer _)] <- seeds =
+        withSeed (" " <> renderOutRef seed)
+            <> " If the seed is refused, do not take another for that alone: \
+               \look again later."
+            <> foldMap unshown (find (lacks producer) looked)
+    | otherwise =
+        withSeed " and the first creation's seed"
+            <> " The seed is expected.seed in the receipt of the original \""
+            <> command
+            <> "\"; without that receipt, do not run it again: it can create \
+               \a second registry."
+  where
+    seeds = creationSeeds (memberTx . fst <$> looked)
+    made (m, state) =
+        landed state && not (null (creationSeeds [memberTx m]))
+    lacks producer (m, state) =
+        txIdTx (memberTx m) == producer && not (landed state)
+    original = "run the original command, \"" <> command <> "\", again"
+    withSeed seed =
+        opening
+            <> " whether the registry was made; only if it was not, "
+            <> original
+            <> ", only with --seed"
+            <> seed
+            <> ": without it a second registry can be made. It builds anew \
+               \and says its own cost before it sends."
+    unshown (m, _) =
+        " This seed is an output of transaction "
+            <> memberId m
+            <> " ("
+            <> memberStep m
+            <> "), which the chain did not show. If it never landed the seed \
+               \is refused, and nothing is spent. Run \""
+            <> command
+            <> "\" without --seed only when you are sure that this \
+               \transaction and the registry are not on the chain."
 
 -- | The list to be sent and what it costs, before the first signature.
 showList' :: Run -> Look -> [Member] -> IO ()
