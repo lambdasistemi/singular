@@ -77,7 +77,7 @@ import Cardano.Ledger.Plutus.Language
     )
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Node.Client.E2E.Devnet (withCardanoNode)
-import Cardano.Node.Client.E2E.Governance (enactPV11Transition)
+import Cardano.Node.Client.E2E.Governance (ensurePV11)
 import Cardano.Node.Client.E2E.Setup (genesisAddr, genesisSignKey)
 import Cardano.Node.Client.N2C.ChainSync
     ( Fetched (..)
@@ -245,13 +245,13 @@ withGeneratedFacade
     -> IO a
 withGeneratedFacade = withGeneratedFacadeAt ProtocolTen
 
-{- | The protocol version the generated chain is at when the facade starts answering: the genesis's own (10), or 11 after the
-transition the node client library's development harness enacts (the harness's own genesis, whose epochs are short enough for it).
+{- | The protocol version the generated chain is at when the facade starts answering: 10, or 11, where the genesis starts at 11 or the
+governance transition of the node client library moves it there from an earlier version.
 -}
 data ProtocolStart = ProtocolTen | ProtocolEleven
     deriving stock (Eq, Show)
 
-{- | The generated facade of a chain started at the given protocol version. At 11 the transition is enacted
+{- | The generated facade of a chain started at the given protocol version. At 11 any transition the genesis needs is enacted
 before the facade opens its first session, so nothing it reads or publishes is of the earlier version.
 -}
 withGeneratedFacadeAt
@@ -272,9 +272,11 @@ withGeneratedFacadeAt start funding genesisDirectory observer action =
                 Nothing
                 (action startMs)
 
--- | Enact the protocol-11 transition on the node at the socket, over a connection of its own that is closed before the facade's session opens.
-enactProtocolEleven :: FilePath -> IO ()
-enactProtocolEleven socket = do
+{- | Bring the chain of the node at the socket to protocol 11, over a connection of its own that is closed before the facade's session opens. A
+chain whose genesis starts at 11 is left alone; any other goes through the governance transition of the library's development harness.
+-}
+reachProtocolEleven :: FilePath -> IO ()
+reachProtocolEleven socket = do
     lsq <- newLSQChannel 16
     submit <- newLTxSChannel 16
     withAsync
@@ -291,7 +293,7 @@ enactProtocolEleven socket = do
                         pure
             withCurrentDirectory
                 root
-                (withStandardOutputOnError (enactPV11Transition lsq submit))
+                (void (withStandardOutputOnError (ensurePV11 lsq submit)))
 
 {- | Run an action whose progress lines go to standard output with that output on standard error instead: the first line of this program's
 standard output is its settings, and the harness that enacts the transition prints its progress before them.
@@ -461,13 +463,13 @@ withFacadeSession start funding socket observer previous action = do
                     link follower
                     withinStartup (awaitArchive server (sourcePoint initial))
                     when (funding == FundGenesis) (bootstrapGenesis server)
-                    -- the genesis allocation was observed and validated above, before any transaction of the transition; the blocks of the
+                    -- the genesis allocation was observed and validated above, before any transaction of a transition; the blocks of a
                     -- transition are replayed by the follower before the first external reader is told the chain is ready
                     when (start == ProtocolEleven) $ do
-                        enactProtocolEleven socket
+                        reachProtocolEleven socket
                         enacted <- withinStartup (readLedgerSource lsq)
                         -- the time source names the protocol version it was taken at, and a read of parameters of another version is refused:
-                        -- the source of the enacted chain replaces the one of the chain before the transition
+                        -- the source of the chain at 11 replaces the one read before a transition
                         void (publishTime timeRoot (seedGenesis seed) (timeFactsOf enacted))
                         withinStartup (awaitArchive server (sourcePoint enacted))
                     result <- testWithApplication (pure (application server)) $ \port -> do

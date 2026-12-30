@@ -26,10 +26,10 @@
       flake = false;
     };
     # Pinned cardano-node, used as a subprocess by the devnet end-to-end
-    # tests. Version tracks the upstream cardano-node-clients
-    # devnet Dockerfile.
+    # tests and by the devnet command. 11.3.0 is needed by the genesis that
+    # starts at protocol 11: earlier nodes ignore its PlutusV3 cost model.
     cardano-node = {
-      url = "github:IntersectMBO/cardano-node/10.7.0";
+      url = "github:IntersectMBO/cardano-node/11.3.0";
     };
   };
 
@@ -312,7 +312,7 @@
             pkgs.jq
           ];
           text = ''
-            bash ${./nix/devnet-protocol-controls.sh} ${devnet}/bin/devnet
+            bash ${./nix/devnet-protocol-controls.sh} ${devnet}/bin/devnet ${./e2e-test/genesis} ${./e2e-test/genesis-protocol-11}
           '';
         };
         registryCliBuildGraphControlsApp = pkgs.writeShellApplication {

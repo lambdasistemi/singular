@@ -35,7 +35,7 @@
     # wrapper below puts it on the runner's PATH, exactly like the
     # journey/li-refusals wrappers in ../offchain/flake.nix.
     cardano-node = {
-      url = "github:IntersectMBO/cardano-node/10.7.0";
+      url = "github:IntersectMBO/cardano-node/11.3.0";
     };
   };
 

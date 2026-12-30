@@ -53,8 +53,8 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/lambdasistemi/cardano-node-clients
-  tag: 8e16de5d7d14e142afc9085c2260a315612528d0
-  --sha256: 16d04vg23agqcnamr1dhc1c4ajv1ksal6ya2invmcmki715avpx0
+  tag: 3d576be2662cacb6330e91386bf70d63451aa8d9
+  --sha256: 01mc0rsndaq5pzafpg9k67hcphjdnjkzz4dgcd8w8blslp9n85wn
 
 source-repository-package
   type: git
