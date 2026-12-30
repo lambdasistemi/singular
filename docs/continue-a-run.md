@@ -129,7 +129,12 @@ Nothing more is sent for a run that cannot be finished. In this order:
 2. then look on the chain whether the work is already done, perhaps by another
    run;
 3. only if it is not, run the original command again. It builds anew, costs new
-   fees, and says its cost before it sends.
+   fees, and says its cost before it sends. For a creation, give `--seed` with
+   the seed of the stopped run, `expected.seed` in the receipt of the original
+   `create`: if you overlooked that the first creation is on the chain, its seed
+   is spent and the program refuses, where without it you can get a second
+   registry. Do not take another seed because of that refusal alone; see
+   [when a command is interrupted](registry-commands.md#when-a-command-is-interrupted).
 
 Where to find the last window's end: in the receipt of the stopped first command,
 under `bundle.transactions[].deadline`, a slot for each transaction. When a
@@ -161,6 +166,7 @@ singular registry continue <bundle hash> \
 The vault must hold the payment key of the run, and the network must be the
 run's. Give the same `--state-dir` as the stopped command, or leave it out if you
 left it out then. `--confirm-timeout SECONDS` says how long each send may take to
-be seen; the default is 600. On a terminal the command prints a short summary and
-the path of the receipt; with standard output redirected it prints the receipt as
-JSON. The `--help` of `singular registry continue` lists every setting.
+be seen; the default is 600. On a terminal the command prints a short summary and,
+if the receipt was written to a file, its path; with standard output redirected it
+prints the receipt as JSON. The `--help` of `singular registry continue` lists
+every setting.

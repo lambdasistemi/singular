@@ -8,8 +8,12 @@ name into the registry from the chain alone, and keep what each of them holds
 above its deposit. As Alice again, when nobody folds your registration you take
 it back inside its reclaim window, and when that window has passed anyone can
 clean it up and your deposit goes back to the refund address you chose. When a
-command is interrupted, the next write of the same wallet settles what it left,
-and nothing is ever sent a second time.
+command is interrupted, the next write that uses the same journal, from the same
+wallet and state directory, settles what it left or stops on it, and never sends
+the interrupted transaction again; only [`continue`](continue-a-run.md) can hand
+over a saved transaction of a run signed from a vault again, when the chain still
+does not show it. Running `create` again without the first creation's seed can
+[make a second registry](#when-a-command-is-interrupted).
 
 ```mermaid
 stateDiagram-v2
