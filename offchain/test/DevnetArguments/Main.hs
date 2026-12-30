@@ -40,7 +40,14 @@ import System.Directory
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..), die, exitFailure)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), hGetLine, hPutStrLn, stderr, withFile)
+import System.IO
+    ( IOMode (..)
+    , hClose
+    , hGetLine
+    , hPutStrLn
+    , stderr
+    , withFile
+    )
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Posix.Signals
@@ -510,10 +517,22 @@ retentionCases devnet genesis =
                             }
                 pid <- getPid handle
                 let stop = stopOwned handle pid
+                    -- without a settings line the reason is only on the launcher's standard error, which goes away with its directory
+                    said = do
+                        hClose err
+                        text <- readFile errPath
+                        mapM_
+                            (hPutStrLn stderr)
+                            ( "devnet gave no settings line; the end of its standard error:"
+                                : reverse (take 80 (reverse (lines text)))
+                            )
                     serve = do
-                        settings <- timeout 180_000_000 (hGetLine out)
+                        settings <-
+                            timeout 180_000_000 (hGetLine out) `onException` said
                         case settings >>= providerUrl of
-                            Nothing -> pure 0
+                            Nothing -> do
+                                said
+                                pure 0
                             Just url -> do
                                 manager <- newManager defaultManagerSettings
                                 request <- parseRequest (url <> "/cli_protocol_params")
