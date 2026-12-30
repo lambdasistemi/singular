@@ -311,6 +311,15 @@ case "$(uname -s)" in
   *) fail standalone "no standalone check for $(uname -s)" ;;
 esac
 
+# said_by_devnet FILE: the reason the library gave when the node did not start,
+# when it is there, and the last lines of what devnet wrote, on one line
+said_by_devnet() {
+  {
+    grep -m 1 'cardano-node did not start' "$1" || true
+    tail -n 3 "$1"
+  } | tr '\n' ' '
+}
+
 # node: the development node, started from the unpacked bundle with an empty
 # environment, so the node it runs is the bundled one and nothing is read from
 # the host. Its settings document is the first line it prints.
@@ -323,18 +332,22 @@ if $with_devnet; then
   devnet_pid=$!
   settings_socket=""
   waited=0
-  while [ "$waited" -lt 240 ]; do
+  # Longer than the longest start cardano-node-clients allows before it gives up
+  # and says why (its socket and first block limits of 180 s, its one second
+  # start): first start 5 + 180 + 180, stopping that node 20, second start
+  # (1.5 * 185 + 5) + 180 + 180: 1028 s. The rest is for what devnet does next.
+  while [ "$waited" -lt 1200 ]; do
     settings="$(head -n 1 "$work/devnet.out" 2>/dev/null || true)"
     settings_socket="$(printf '%s' "$settings" | sed -n 's/.*"privateProbeSocket":"\([^"]*\)".*/\1/p')"
     magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([0-9][0-9]*\).*/\1/p')"
     [ -n "$settings_socket" ] && [ "$magic" = 42 ] && [ -S "$settings_socket" ] && break
     alive "$devnet_pid" \
-      || fail node "devnet exited before printing its settings: $(tail -n 3 "$work/devnet.err" | tr '\n' ' ')"
+      || fail node "devnet exited before printing its settings: $(said_by_devnet "$work/devnet.err")"
     sleep 1
     waited=$((waited + 1))
   done
   [ -S "$settings_socket" ] \
-    || fail node "devnet printed no usable settings in ${waited}s: $(head -c 300 "$work/devnet.out") $(tail -n 3 "$work/devnet.err" | tr '\n' ' ')"
+    || fail node "devnet printed no usable settings in ${waited}s: $(head -c 300 "$work/devnet.out") $(said_by_devnet "$work/devnet.err")"
   # the node that answers is the bundle's own
   pgrep -f "$bundle/libexec/cardano-node" >/dev/null \
     || fail node "no cardano-node of this bundle is running although devnet printed its settings"
