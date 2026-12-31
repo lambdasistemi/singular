@@ -4,8 +4,8 @@ name: Release bundles
 # relocatable bundles of singular, open-datum and the development node, built
 # from the flake's release-bundle output and smoke-tested on their own platform
 # from the extracted tarball; for Linux an AppImage per command and one DEB and
-# one RPM with every command, smoke-tested extracted and installed on machines
-# without Nix; for macOS the Homebrew formula. The macOS bundle is built for a
+# one RPM with every command, checked extracted and installed with and without
+# Nix; for macOS the Homebrew formula. The macOS bundle is built for a
 # release tag and for a manual run only: a pull request and a push to main
 # build the Linux one alone. The bundle jobs build and smoke-test; the jobs
 # after them play what they produced (#747): the registration journey from the
@@ -249,9 +249,14 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
-  # #707: the Linux packages as a user meets them: the DEB installed on Ubuntu,
-  # the RPM on Fedora and each AppImage run, on machines without Nix, every
-  # command run from where the package put it.
+  # #707, #912: the Linux packages as a user meets them, in clean containers:
+  # the DEB installed on Debian and Ubuntu and the RPM on Fedora, every command
+  # run from where the package put it, under /opt/singular, then removed; each
+  # AppImage run. Upgraded over an earlier package whose files are under
+  # /nix/store, on a machine without Nix, they leave no file of it there;
+  # installed and removed beside a Nix of their own, they change nothing under
+  # /nix. The runner has Nix only to make that earlier package and the
+  # containers' Nix store.
   install:
     needs: [changes, bundle]
     if: needs.changes.outputs.bundles == 'true' && github.event_name != 'workflow_dispatch'
@@ -261,6 +266,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      # the upgrade cases and the cases beside Nix need a Nix on the runner; the
+      # containers start without one
+      - uses: paolino/dev-assets/setup-nix@03598aca12f569acb7c21556806b16887272634b
       - name: Name the packages this run built
         id: names
         env:
@@ -280,7 +288,7 @@ jobs:
           name: ${{ steps.names.outputs.artifact }}
           path: ${{ runner.temp }}/packages
       - name: Install and run every package
-        uses: paolino/dev-assets/linux-install-test@ecc41cee5d4c18ac4a8a2527c07cf33cba300a11
+        uses: paolino/dev-assets/linux-install-test@07abcd52942737fd66999bc1516af5f4c665a31f
         with:
           artifacts-dir: ${{ runner.temp }}/packages
           artifact-version: ${{ steps.names.outputs.version }}

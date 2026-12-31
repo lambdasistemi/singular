@@ -1534,17 +1534,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1792508691,
-        "narHash": "sha256-C4NsOXIh1WZz2i3lNOT4CBix/sztJb+ywPI4m0c9Ibo=",
+        "lastModified": 1798119791,
+        "narHash": "sha256-rUzV/eB0VTjJuIYKz/q3NaJoOjrfnC0/JFstlQRJsMs=",
         "owner": "paolino",
         "repo": "dev-assets",
-        "rev": "ecc41cee5d4c18ac4a8a2527c07cf33cba300a11",
+        "rev": "07abcd52942737fd66999bc1516af5f4c665a31f",
         "type": "github"
       },
       "original": {
         "owner": "paolino",
         "repo": "dev-assets",
-        "rev": "ecc41cee5d4c18ac4a8a2527c07cf33cba300a11",
+        "rev": "07abcd52942737fd66999bc1516af5f4c665a31f",
         "type": "github"
       }
     },
