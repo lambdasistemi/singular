@@ -330,7 +330,8 @@ if $with_devnet; then
   (cd "$work" && exec env -i HOME="$work" TMPDIR="$node_tmp" "$bundle/bin/devnet") \
     >"$work/devnet.out" 2>"$work/devnet.err" &
   devnet_pid=$!
-  settings_socket=""
+  # node_tmp as devnet writes it in JSON
+  node_tmp_written="$(printf '%s' "$node_tmp" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   answered=false
   waited=0
   # Longer than cardano-node-clients' own limits add up to on Linux before it gives
@@ -343,14 +344,23 @@ if $with_devnet; then
     # nothing is judged before the first line has ended: an unfinished one can still change
     if [ "$(wc -l 2>/dev/null <"$work/devnet.out" || echo 0)" -ge 1 ]; then
       settings="$(head -n 1 "$work/devnet.out")"
-      settings_socket="$(printf '%s' "$settings" | sed -n 's/.*"privateProbeSocket":"\([^"]*\)".*/\1/p')"
+      # the whole JSON string, escapes included: a quote in the name of TMPDIR is written \"
+      named="$(printf '%s' "$settings" | sed -nE 's/.*"privateProbeSocket":"(([^"\\]|\\.)*)".*/\1/p')"
       # the whole value, so that 421 and 42e1 are not read as 42
       magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([^,}]*\)[,}].*/\1/p')"
-      [ -n "$settings_socket" ] \
+      [ -n "$named" ] \
         || fail node "devnet printed settings without a private probe socket path: $(printf '%s' "$settings" | head -c 300)"
       [ "$magic" = 42 ] \
         || fail node "devnet printed settings for network ${magic:-none}, not 42: $(printf '%s' "$settings" | head -c 300)"
-      if [ -S "$settings_socket" ]; then
+      # devnet makes its folder directly in the TMPDIR it is given (allocateRunDir in
+      # cardano-node-clients), so the file to test is that folder and the socket's name
+      # under node_tmp, not the printed text with its escapes
+      socket_name="${named##*/}"
+      socket_folder="${named%/*}"
+      socket_folder="${socket_folder##*/}"
+      [ "$named" = "$node_tmp_written/$socket_folder/$socket_name" ] \
+        || fail node "devnet names a socket that is not in a folder of its temporary directory: $(printf '%s' "$named" | head -c 300)"
+      if [ -S "$node_tmp/$socket_folder/$socket_name" ]; then
         answered=true
         break
       fi
