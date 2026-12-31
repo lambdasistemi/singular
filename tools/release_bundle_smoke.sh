@@ -331,22 +331,33 @@ if $with_devnet; then
     >"$work/devnet.out" 2>"$work/devnet.err" &
   devnet_pid=$!
   settings_socket=""
+  answered=false
   waited=0
   # Longer than the longest start cardano-node-clients allows before it gives up
   # and says why (its socket and first block limits of 180 s, its one second
   # start): first start 5 + 180 + 180, stopping that node 20, second start
   # (1.5 * 185 + 5) + 180 + 180: 1028 s. The rest is for what devnet does next.
   while [ "$waited" -lt 1200 ]; do
+    # counted before the line is read: a line counted here is read whole
+    ended="$(wc -l 2>/dev/null <"$work/devnet.out" || echo 0)"
     settings="$(head -n 1 "$work/devnet.out" 2>/dev/null || true)"
     settings_socket="$(printf '%s' "$settings" | sed -n 's/.*"privateProbeSocket":"\([^"]*\)".*/\1/p')"
     magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([0-9][0-9]*\).*/\1/p')"
-    [ -n "$settings_socket" ] && [ "$magic" = 42 ] && [ -S "$settings_socket" ] && break
+    if [ -n "$settings_socket" ] && [ "$magic" = 42 ] && [ -S "$settings_socket" ]; then
+      answered=true
+      break
+    fi
+    # a first line ended by its newline is all there will be: without a socket path, or
+    # naming another network, it never becomes right
+    if [ "$ended" -ge 1 ] && { [ -z "$settings_socket" ] || [ "$magic" != 42 ]; }; then
+      fail node "devnet printed settings without a socket path or without network 42: $(printf '%s' "$settings" | head -c 300)"
+    fi
     alive "$devnet_pid" \
       || fail node "devnet exited before printing its settings: $(said_by_devnet "$work/devnet.err")"
     sleep 1
     waited=$((waited + 1))
   done
-  [ -S "$settings_socket" ] \
+  "$answered" \
     || fail node "devnet printed no usable settings in ${waited}s: $(head -c 300 "$work/devnet.out") $(said_by_devnet "$work/devnet.err")"
   # the node that answers is the bundle's own
   pgrep -f "$bundle/libexec/cardano-node" >/dev/null \

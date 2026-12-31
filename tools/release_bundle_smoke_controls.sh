@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # a missing tool is a failed setup, never a pass
-for tool in tar gzip grep sed find basename tr wc cut head perl mktemp; do
+for tool in tar gzip grep sed find basename tr wc cut head perl mktemp awk cat mkfifo; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "release-bundle-controls: needs $tool on PATH" >&2
     exit 2
@@ -217,6 +217,28 @@ if [[ "$listing" == */bin/devnet* ]]; then
   printf '{ not json' >"$work/tree/$top/share/devnet/genesis/node-config.json"
   repack
   refused_for "a bundle whose node settings are damaged" node env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
+  # settings that name another network, or none, from a development node that runs: the
+  # launcher of this copy passes the settings line through `sed` on its way out
+  said_network() {
+    unpack
+    cat >"$work/fault" <<FAULT
+fifo=\$TMPDIR/settings.fifo
+$(command -v mkfifo) "\$fifo" || exit 97
+( IFS= read -r line; printf '%s\\n' "\$line" | $(command -v sed) 's/"networkMagic":42/$1/'; exec $(command -v cat) ) <"\$fifo" &
+exec >"\$fifo"
+FAULT
+    awk -v fault="$work/fault" '
+      /^exec / { n++; while ((getline line < fault) > 0) print line }
+      { print }
+      END { if (n != 1) { print "control: expected one exec line, found " n + 0 > "/dev/stderr"; exit 1 } }
+    ' "$work/tree/$top/bin/devnet" >"$work/launcher"
+    cat "$work/launcher" >"$work/tree/$top/bin/devnet"
+    repack
+  }
+  said_network '"networkMagic":1'
+  refused_for "a development node whose settings name another network" node env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
+  said_network ''
+  refused_for "a development node whose settings name no network" node env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
   # a launcher that names another release than the bundle's
   unpack
   OLD="devnet $version" NEW="devnet 0.0.0" perl -0777 -i -pe '
