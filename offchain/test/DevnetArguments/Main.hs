@@ -490,9 +490,10 @@ untilNoneOwned directory turns = do
         then pure owned
         else threadDelay 50_000 >> untilNoneOwned directory (turns - 1)
 
-{- | How long to wait for the settings line, in microseconds: longer than the longest start cardano-node-clients allows before it gives up and
-says why (its socket and first block limits of 180 s, its one second start): first start 5 + 180 + 180, stopping that node 20, second start
-(1.5 * 185 + 5) + 180 + 180: 1028 s. 1200 s; the rest is for what devnet does next.
+{- | How long to wait for the settings line, in microseconds: 1200 s, longer than cardano-node-clients' own limits add up to on Linux before
+it gives up and says why. Socket and first block 180 s each, and one second start, only for a chain that is too old and still empty:
+first start 5 + 180 + 180, stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That sum is no upper bound: macOS adds
+2 s for the node's guardian, and @devnet@'s own steps come after.
 -}
 settingsWait :: Int
 settingsWait = 1_200_000_000
@@ -584,8 +585,8 @@ heapCeilingCases :: FilePath -> FilePath -> IO [String]
 heapCeilingCases devnet genesis =
     withSystemTempDirectory "devnet-heap" $ \directory ->
         withSystemTempDirectory "devnet-heap-capture" $ \capture -> do
-            -- the launcher reaches its ceiling only once its chain starts, and it ends as soon as it does: this case waits as long as
-            -- the longest start (1028 s, the sum beside 'settingsWait') and more, 1200 s
+            -- the launcher reaches its ceiling only once its chain starts, and it ends as soon as it does: this case waits 1200 s,
+            -- as long as for the settings line (see 'settingsWait')
             ran <-
                 runWithin
                     1200

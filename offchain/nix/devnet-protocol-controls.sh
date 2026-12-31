@@ -20,9 +20,10 @@ unstarted() {
   tail -n 20 "$1" >&2
 }
 
-# Rounds of two seconds to wait for the settings: longer than the longest start cardano-node-clients allows before it gives up and says
-# why (its socket and first block limits of 180 s, its one second start): first start 5 + 180 + 180, stopping that node 20, second start
-# (1.5 * 185 + 5) + 180 + 180: 1028 s. 600 rounds are 1200 s; the rest is for what devnet does next.
+# Rounds of two seconds to wait for the settings: longer than cardano-node-clients' own limits add up to on Linux before it gives up
+# and says why. Socket and first block 180 s each, and one second start, only for a chain that is too old and still empty:
+# first start 5 + 180 + 180, stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That sum is no upper bound:
+# macOS adds 2 s for the node's guardian, and devnet's own steps come after. 600 rounds are 1200 s.
 rounds=600
 
 # utxos <args...>: start the chain with the arguments (a funded address among them), read the outputs of that address over HTTP, stop the chain

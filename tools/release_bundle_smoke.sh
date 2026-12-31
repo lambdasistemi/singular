@@ -333,10 +333,12 @@ if $with_devnet; then
   settings_socket=""
   answered=false
   waited=0
-  # Longer than the longest start cardano-node-clients allows before it gives up
-  # and says why (its socket and first block limits of 180 s, its one second
-  # start): first start 5 + 180 + 180, stopping that node 20, second start
-  # (1.5 * 185 + 5) + 180 + 180: 1028 s. The rest is for what devnet does next.
+  # Longer than cardano-node-clients' own limits add up to on Linux before it gives
+  # up and says why: socket and first block 180 s each, and one second start, only
+  # for a chain that is too old and still empty: first start 5 + 180 + 180,
+  # stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That
+  # sum is no upper bound: macOS adds 2 s for the node's guardian, and devnet's own
+  # steps come after.
   while [ "$waited" -lt 1200 ]; do
     # counted before the line is read: a line counted here is read whole
     ended="$(wc -l 2>/dev/null <"$work/devnet.out" || echo 0)"
