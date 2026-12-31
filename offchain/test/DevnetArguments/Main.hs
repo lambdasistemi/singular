@@ -584,10 +584,11 @@ heapCeilingCases :: FilePath -> FilePath -> IO [String]
 heapCeilingCases devnet genesis =
     withSystemTempDirectory "devnet-heap" $ \directory ->
         withSystemTempDirectory "devnet-heap-capture" $ \capture -> do
-            -- exhausting the heap takes seconds of collecting, and far longer on a busy host: this case alone waits a minute
+            -- the launcher reaches its ceiling only once its chain starts, and it ends as soon as it does: this case waits as long as
+            -- the longest start (1028 s, the sum beside 'settingsWait') and more, 1200 s
             ran <-
                 runWithin
-                    60
+                    1200
                     devnet
                     genesis
                     directory
