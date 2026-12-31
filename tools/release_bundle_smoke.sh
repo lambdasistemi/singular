@@ -339,21 +339,24 @@ if $with_devnet; then
   # stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That
   # sum is no upper bound: macOS adds 2 s for the node's guardian, and devnet's own
   # steps come after.
-  while [ "$waited" -lt 1200 ]; do
-    # counted before the line is read: a line counted here is read whole
-    ended="$(wc -l 2>/dev/null <"$work/devnet.out" || echo 0)"
-    settings="$(head -n 1 "$work/devnet.out" 2>/dev/null || true)"
-    settings_socket="$(printf '%s' "$settings" | sed -n 's/.*"privateProbeSocket":"\([^"]*\)".*/\1/p')"
-    magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([0-9][0-9]*\).*/\1/p')"
-    if [ -n "$settings_socket" ] && [ "$magic" = 42 ] && [ -S "$settings_socket" ]; then
-      answered=true
-      break
+  while :; do
+    # nothing is judged before the first line has ended: an unfinished one can still change
+    if [ "$(wc -l 2>/dev/null <"$work/devnet.out" || echo 0)" -ge 1 ]; then
+      settings="$(head -n 1 "$work/devnet.out")"
+      settings_socket="$(printf '%s' "$settings" | sed -n 's/.*"privateProbeSocket":"\([^"]*\)".*/\1/p')"
+      # the whole value, so that 421 and 42e1 are not read as 42
+      magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([^,}]*\)[,}].*/\1/p')"
+      [ -n "$settings_socket" ] \
+        || fail node "devnet printed settings without a private probe socket path: $(printf '%s' "$settings" | head -c 300)"
+      [ "$magic" = 42 ] \
+        || fail node "devnet printed settings for network ${magic:-none}, not 42: $(printf '%s' "$settings" | head -c 300)"
+      if [ -S "$settings_socket" ]; then
+        answered=true
+        break
+      fi
     fi
-    # a first line ended by its newline is all there will be: without a socket path, or
-    # naming another network, it never becomes right
-    if [ "$ended" -ge 1 ] && { [ -z "$settings_socket" ] || [ "$magic" != 42 ]; }; then
-      fail node "devnet printed settings without a socket path or without network 42: $(printf '%s' "$settings" | head -c 300)"
-    fi
+    # the last sleep is followed by one more look before giving up
+    [ "$waited" -lt 1200 ] || break
     alive "$devnet_pid" \
       || fail node "devnet exited before printing its settings: $(said_by_devnet "$work/devnet.err")"
     sleep 1

@@ -218,13 +218,23 @@ if [[ "$listing" == */bin/devnet* ]]; then
   repack
   refused_for "a bundle whose node settings are damaged" node env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
   # settings that name another network, or none, from a development node that runs: the
-  # launcher of this copy passes the settings line through `sed` on its way out
+  # launcher of this copy passes the settings line through `sed` on its way out. A line the
+  # fault could not change as meant is replaced by what went wrong, so the control fails
   said_network() {
     unpack
     cat >"$work/fault" <<FAULT
 fifo=\$TMPDIR/settings.fifo
 $(command -v mkfifo) "\$fifo" || exit 97
-( IFS= read -r line; printf '%s\\n' "\$line" | $(command -v sed) 's/"networkMagic":42/$1/'; exec $(command -v cat) ) <"\$fifo" &
+(
+  IFS= read -r line
+  changed=\$(printf '%s\\n' "\$line" | $(command -v sed) $1)
+  case \$changed in
+    "\$line") echo 'control: the settings line was not changed' ;;
+    *'"privateProbeSocket":"'*) printf '%s\\n' "\$changed" ;;
+    *) echo 'control: the socket path did not survive' ;;
+  esac
+  exec $(command -v cat)
+) <"\$fifo" &
 exec >"\$fifo"
 FAULT
     awk -v fault="$work/fault" '
@@ -235,10 +245,27 @@ FAULT
     cat "$work/launcher" >"$work/tree/$top/bin/devnet"
     repack
   }
-  said_network '"networkMagic":1'
-  refused_for "a development node whose settings name another network" node env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
-  said_network ''
-  refused_for "a development node whose settings name no network" node env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
+  # refused_saying LABEL SAID COMMAND...: exit status 1 and that very reason, so that a
+  # development node that ends for another reason does not pass for the fault
+  refused_saying() {
+    label="$1"
+    said="$2"
+    shift 2
+    status=0
+    "$@" >"$work/out" 2>&1 || status=$?
+    if [ "$status" -ne 1 ] || ! grep -Fq "FAIL node: $said" "$work/out"; then
+      echo "release-bundle-controls: FAIL $label: status $status, not refused for its fault: $(grep FAIL "$work/out" | head -n 1 | cut -c1-200)"
+      exit 1
+    fi
+    echo "release-bundle-controls: $label refused at node: $said"
+  }
+  said_network "'s/\"networkMagic\":42\\([,}]\\)/\"networkMagic\":1\\1/'"
+  refused_saying "a development node whose settings name another network" "devnet printed settings for network 1, not 42" \
+    env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
+  # the field goes with its comma, so what is left is still one object
+  said_network "-e 's/\"networkMagic\":42,//' -e 's/,\"networkMagic\":42}/}/'"
+  refused_saying "a development node whose settings name no network" "devnet printed settings for network none, not 42" \
+    env RELEASE_BUNDLE_DEVNET=required bash "$smoke" "$work/changed.tar.gz" "$version" "$commit"
   # a launcher that names another release than the bundle's
   unpack
   OLD="devnet $version" NEW="devnet 0.0.0" perl -0777 -i -pe '
