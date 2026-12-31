@@ -21,20 +21,24 @@ asked of the wallet.
 -}
 module Singular.CLI.ContinueSpec (spec) where
 
-import Cardano.Crypto.Hash.Class (hashFromStringAsHex)
+import Cardano.Crypto.Hash.Class (hashFromBytes, hashFromStringAsHex)
 import Cardano.Ledger.Address (Addr (..))
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
+import Cardano.Ledger.Alonzo.Scripts (AsIx (..), ExUnits (..))
 import Cardano.Ledger.Alonzo.Tx (IsValid (..))
+import Cardano.Ledger.Alonzo.TxWits (Redeemers (..))
 import Cardano.Ledger.Api.Tx
     ( bodyTxL
     , isValidTxL
     , mkBasicTx
     , txIdTx
+    , witsTxL
     )
 import Cardano.Ledger.Api.Tx.Body
     ( collateralInputsTxBodyL
     , feeTxBodyL
     , inputsTxBodyL
+    , mintTxBodyL
     , mkBasicTxBody
     , outputsTxBodyL
     , referenceInputsTxBodyL
@@ -45,6 +49,7 @@ import Cardano.Ledger.Api.Tx.Out
     , mkBasicTxOut
     , valueTxOutL
     )
+import Cardano.Ledger.Api.Tx.Wits (rdmrsTxWitsL)
 import Cardano.Ledger.BaseTypes
     ( StrictMaybe (..)
     , TxIx (..)
@@ -52,17 +57,20 @@ import Cardano.Ledger.BaseTypes
     )
 import Cardano.Ledger.Binary (serialize)
 import Cardano.Ledger.Coin (Coin (..))
+import Cardano.Ledger.Conway.Scripts (ConwayPlutusPurpose (..))
 import Cardano.Ledger.Core (eraProtVerHigh, hashScript)
 import Cardano.Ledger.Credential
     ( Credential (..)
     , StakeReference (..)
     )
-import Cardano.Ledger.Hashes (KeyHash (..))
+import Cardano.Ledger.Hashes (KeyHash (..), ScriptHash (..))
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
     , MaryValue (..)
+    , MultiAsset (..)
     , PolicyID (..)
     )
+import Cardano.Ledger.Plutus.Data (Data (..))
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Ledger.Val (inject, (<->))
 import Cardano.Slotting.Slot (SlotNo (..))
@@ -206,7 +214,7 @@ import Singular.CLI.Session (deadLine, readsIn, serviceEnv, txIdHex)
 import Singular.CLI.State (neutralHost)
 
 import Singular.CLI.Steps (sendStep, stateWrite)
-import Singular.CLI.Stop (goingOnLines)
+import Singular.CLI.Stop (creationSeeds, goingOnLines)
 import Singular.Registry.Capabilities (Capabilities (..))
 import Singular.Registry.Confirmation (ConfirmationFailure (..))
 import Singular.Registry.Deployment (renderOutRef)
@@ -244,6 +252,8 @@ import Singular.Registry.Wallet
     , parseSignKey
     , walletFromSignKey
     )
+import Singular.State.Preimage (stateTokenName)
+import Singular.State.Records (genesisRedeemer)
 
 -- ---------------------------------------------------------
 -- The world of one row
@@ -833,12 +843,16 @@ usual w = Going (Just (wRoot w)) 42 (rigWallet (wRig w)) 1
 another way than the submission capability.
 -}
 goWith :: World -> Going -> Text -> IO Ended
-goWith w going hash =
+goWith = goAs "registry continue"
+
+-- | 'goWith' as the program that says this name for the command.
+goAs :: Text -> World -> Going -> Text -> IO Ended
+goAs program w going hash =
     withAddress w (goingMagic going) $ \provider -> do
         answer <-
             try @CommandFailure $
                 continueRun
-                    "registry continue"
+                    program
                     (continuing w)
                     (goingRoot going)
                     (vaultSettings provider (counted w (goingWallet going)))
@@ -1157,6 +1171,7 @@ spec = describe "going on with a run saved as a bundle" $ do
     keptWhatWasSeen
     aReadThatFailsOnce
     everyObstacle
+    aCreationThatCannotGoOn
     anotherNetwork
     theWords
 
@@ -2995,7 +3010,9 @@ theWords = describe "what the command says of itself" $ do
         says
             "wait until the chain has passed the last window of what is \
             \missing, then look whether the work is already done, and only if \
-            \it is not run the original command again: continue builds nothing"
+            \it is not run the original command again, for a creation only \
+            \with --seed and the first creation's seed, or a second registry \
+            \can be made: continue builds nothing"
     it "speaks of the time of one still missing" $
         says "When the time of one still missing is over, it only reports"
     it "says a journal that cannot be written ends partial" $
@@ -3342,3 +3359,241 @@ withRefusing w funding use =
                         [("content-type", "application/json")]
                         "{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayMempoolFailure \\\"fee too small\\\"\"],\"kind\":\"ShelleyTxValidationError\"},\"tag\":\"TxValidationErrorInCardanoMode\"},\"tag\":\"TxCmdTxSubmitValidationError\"},\"tag\":\"TxSubmitFail\"}"
             _ -> answer (responseLBS status500 [] "")
+
+-- ---------------------------------------------------------
+-- A creation that can no longer be finished
+-- ---------------------------------------------------------
+
+{- | A payment from this output that also creates a registry from each of
+these seeds: it spends them and mints the state token of each under its own
+policy, by the genesis redeemer that names it.
+-}
+creating :: World -> Funds -> [TxIn] -> Word64 -> ConwayTx
+creating w funds seeds end =
+    base
+        & bodyTxL . inputsTxBodyL %~ (<> Set.fromList seeds)
+        & bodyTxL . mintTxBodyL
+            .~ MultiAsset
+                ( Map.fromList
+                    [ (policy, Map.singleton (stateTokenName seed application) 1)
+                    | (policy, seed) <- zip policies seeds
+                    ]
+                )
+        & witsTxL . rdmrsTxWitsL
+            .~ Redeemers
+                ( Map.fromList
+                    [ ( ConwayMinting (AsIx position)
+                      , (Data (genesisRedeemer seed application), ExUnits 0 0)
+                      )
+                    | (position, seed) <- zip [0 ..] seeds
+                    ]
+                )
+  where
+    base = paying w funds 500_000 (Just end)
+    application = BS.replicate 28 4
+    -- in the order the ledger numbers them
+    policies =
+        [ PolicyID
+            (ScriptHash (fromJust (hashFromBytes (BS.replicate 28 byte))))
+        | byte <- [1 ..]
+        ]
+
+-- | Two outputs of the wallet, the one the ledger orders first first.
+twoOutputs :: World -> IO (Funds, Funds)
+twoOutputs w =
+    wallet w >>= \case
+        first : second : _
+            | fst first < fst second -> pure (first, second)
+            | otherwise -> pure (second, first)
+        _ -> fail "two outputs"
+
+{- | A publication of the run that pays the wallet at its second output, and
+that output.
+-}
+publishing :: World -> Funds -> Word64 -> (ConwayTx, Funds)
+publishing w funds end = (made, (TxIn (txIdTx made) (TxIx 1), Coin gift))
+  where
+    gift = 1_000_000
+    made =
+        gifting
+            (walletAddr (rigWallet (wRig w)))
+            gift
+            (paying w funds 400_000 (Just end))
+
+{- | Go on with a run past the end of what is missing, as this program's
+@continue@, and give the last line said. No line before it says anything of a
+seed, of the original command or of a registry.
+-}
+advised :: Text -> World -> Text -> IO Text
+advised program w hash = do
+    tipAt w soon
+    e <- goAs program w (usual w) hash
+    endedReason e `shouldSatisfy` T.isInfixOf "can no longer be finished"
+    quiet w
+    said <- screen w
+    case reverse said of
+        line : before -> do
+            forM_ before $ \earlier ->
+                forM_ ["--seed", "original command", "registry", "again"] $
+                    \word -> earlier `shouldSatisfy` not . T.isInfixOf word
+            pure line
+        [] -> fail "nothing was said"
+
+itBuilds :: Text
+itBuilds = " It builds anew and says its own cost before it sends."
+
+-- | How the advice for a creation begins, up to the command to run.
+creationOpening :: Text -> Text
+creationOpening opening =
+    opening
+        <> " whether the registry was made; only if it was not, run the \
+           \original command, \"probe\", again, only with --seed"
+
+withSeedOf :: Text -> TxIn -> Text
+withSeedOf opening seed =
+    creationOpening opening
+        <> " "
+        <> renderOutRef seed
+        <> ": without it a second registry can be made."
+        <> itBuilds
+        <> " If the seed is refused, do not take another for that alone: look \
+           \again later."
+
+-- | The advice for a seed made by a transaction the chain does not show.
+unshownSeed :: Text -> ConwayTx -> TxIn -> Text
+unshownSeed opening made seed =
+    withSeedOf opening seed
+        <> " This seed is an output of transaction "
+        <> identity made
+        <> " (probe), which the chain did not show. If it never landed the \
+           \seed is refused, and nothing is spent. Run \"probe\" without \
+           \--seed only when you are sure that this transaction and the \
+           \registry are not on the chain."
+
+aCreationThatCannotGoOn :: Spec
+aCreationThatCannotGoOn =
+    describe "a creation that can no longer be finished" $
+        forM_ ["registry continue", "continue"] $
+            \program -> describe (T.unpack program) $ do
+                it "names the seed its redeemer names, not the first input" $
+                    withWorld $ \w -> do
+                        (low, high) <- twoOutputs w
+                        let create = creating w low [fst high] soon
+                        Set.lookupMin (create ^. bodyTxL . inputsTxBodyL)
+                            `shouldBe` Just (fst low)
+                        creationSeeds [create] `shouldBe` [fst high]
+                        hash <- saved w [create]
+                        advised program w hash
+                            `shouldReturn` withSeedOf "look" (fst high)
+                it "names a seed that a landed transaction of the run made" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one late
+                            create = creating w made [fst made] soon
+                        creationSeeds [create] `shouldBe` [fst made]
+                        hash <- saved w [published, create]
+                        lands w published
+                        advised program w hash
+                            `shouldReturn` withSeedOf "look" (fst made)
+                it "keeps the seed while the chain does not show what made it" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one soon
+                            create = creating w made [fst made] soon
+                        creationSeeds [create] `shouldBe` [fst made]
+                        hash <- saved w [published, create]
+                        advised program w hash
+                            `shouldReturn` unshownSeed "look" published (fst made)
+                it "says the wait first while that transaction can still land" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one late
+                            create = creating w made [fst made] soon
+                        creationSeeds [create] `shouldBe` [fst made]
+                        hash <- saved w [published, create]
+                        advised program w hash
+                            `shouldReturn` unshownSeed "then look" published (fst made)
+                        said <- screen w
+                        take 1 (drop 1 (reverse said))
+                            `shouldSatisfy` any
+                                (T.isPrefixOf "wait until the chain has passed ")
+                it "keeps the seed where both landed and the provider lags" $
+                    withWorld $ \w -> do
+                        (one, _) <- twoOutputs w
+                        let (published, made) = publishing w one soon
+                            create = creating w made [fst made] soon
+                        hash <- saved w [published, create]
+                        -- the provider shows the input spent and neither of them
+                        spentElsewhere w (fst one)
+                        advised program w hash
+                            `shouldReturn` unshownSeed "look" published (fst made)
+                        lands w published
+                        lands w create
+                        e <- goAs program w (usual w) hash
+                        succeeds e
+                        quiet w
+                it "gives no seed where the saved body names two" $
+                    withWorld $ \w -> do
+                        (one, two) <- twoOutputs w
+                        let create = creating w one [fst one, fst two] soon
+                        creationSeeds [create] `shouldBe` [fst one, fst two]
+                        hash <- saved w [create]
+                        line <- advised program w hash
+                        said <- screenText w
+                        forM_ [fst one, fst two] $ \seed ->
+                            said `shouldSatisfy` not . T.isInfixOf (renderOutRef seed)
+                        line
+                            `shouldBe` creationOpening "look"
+                                <> " and the first creation's seed: without it a \
+                                   \second registry can be made."
+                                <> itBuilds
+                                <> " The seed is expected.seed in the receipt of \
+                                   \the original \"probe\"; without that receipt, \
+                                   \do not run it again: it can create a second \
+                                   \registry."
+                it "says not to create again where the creation is on the chain" $
+                    withWorld $ \w -> do
+                        (one, two) <- twoOutputs w
+                        let other = paying w one 400_000 (Just soon)
+                            create = creating w two [fst two] late
+                        creationSeeds [create] `shouldBe` [fst two]
+                        hash <- saved w [other, create]
+                        lands w create
+                        advised program w hash
+                            `shouldReturn` "its creation is on the chain, so the \
+                                           \registry is made: do not run \
+                                           \\"probe\" again."
+                forM_
+                    [ ("failed", landsFailing, "the scripts failed on the chain for ")
+                    , ("is unknown", landsUnshown, "the script result is not shown for ")
+                    ]
+                    $ \(how, arrives, stop') ->
+                        it ("gives no advice where its script result " <> how) $
+                            withWorld $ \w -> do
+                                (one, two) <- twoOutputs w
+                                let other = paying w one 400_000 (Just soon)
+                                    create = creating w two [fst two] late
+                                creationSeeds [create] `shouldBe` [fst two]
+                                hash <- saved w [other, create]
+                                arrives w create
+                                tipAt w soon
+                                e <- goAs program w (usual w) hash
+                                stops e 15 stop'
+                                quiet w
+                                said <- screenText w
+                                forM_ ["registry is made", "--seed", "original command"] $
+                                    \phrase ->
+                                        said `shouldSatisfy` not . T.isInfixOf phrase
+                it "says what it said before of a run that creates nothing" $
+                    withWorld $ \w -> do
+                        (one, two) <- twoOutputs w
+                        let paid = paying w one 400_000 (Just late)
+                            other = paying w two 500_000 (Just soon)
+                        hash <- saved w [paid, other]
+                        lands w paid
+                        advised program w hash
+                            `shouldReturn` "look whether the work is already done; \
+                                           \only if it is not, run the original \
+                                           \command, \"probe\", again: it builds \
+                                           \anew and says its own cost before it \
+                                           \sends."

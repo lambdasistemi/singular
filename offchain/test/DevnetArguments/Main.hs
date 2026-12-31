@@ -40,7 +40,14 @@ import System.Directory
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..), die, exitFailure)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), hGetLine, hPutStrLn, stderr, withFile)
+import System.IO
+    ( IOMode (..)
+    , hClose
+    , hGetLine
+    , hPutStrLn
+    , stderr
+    , withFile
+    )
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
 import System.Posix.Signals
@@ -483,6 +490,14 @@ untilNoneOwned directory turns = do
         then pure owned
         else threadDelay 50_000 >> untilNoneOwned directory (turns - 1)
 
+{- | How long to wait for the settings line, in microseconds: 1200 s, longer than cardano-node-clients' own limits add up to on Linux before
+it gives up and says why. Socket and first block 180 s each, and one second start, only for a chain that is too old and still empty:
+first start 5 + 180 + 180, stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That sum is no upper bound: macOS adds
+2 s for the node's guardian, and @devnet@'s own steps come after.
+-}
+settingsWait :: Int
+settingsWait = 1_200_000_000
+
 {- | A launcher answering requests does not keep them. Every exchange it serves is written out as it happens; the launcher must not also hold it in
 memory, or its heap grows with the work done (a batch measurement of ten minutes made it exceed three gigabytes). It is started under a heap ceiling of
 320 MB (its start needs more than 256), asked a thousand times for the protocol parameters (tens of kilobytes recorded for each answer) and must stay up and answer every one.
@@ -510,10 +525,22 @@ retentionCases devnet genesis =
                             }
                 pid <- getPid handle
                 let stop = stopOwned handle pid
+                    -- without a settings line the reason is only on the launcher's standard error, which goes away with its directory
+                    said = do
+                        hClose err
+                        text <- readFile errPath
+                        mapM_
+                            (hPutStrLn stderr)
+                            ( "devnet gave no settings line; the end of its standard error:"
+                                : reverse (take 80 (reverse (lines text)))
+                            )
                     serve = do
-                        settings <- timeout 180_000_000 (hGetLine out)
+                        settings <-
+                            timeout settingsWait (hGetLine out) `onException` said
                         case settings >>= providerUrl of
-                            Nothing -> pure 0
+                            Nothing -> do
+                                said
+                                pure 0
                             Just url -> do
                                 manager <- newManager defaultManagerSettings
                                 request <- parseRequest (url <> "/cli_protocol_params")
@@ -558,10 +585,11 @@ heapCeilingCases :: FilePath -> FilePath -> IO [String]
 heapCeilingCases devnet genesis =
     withSystemTempDirectory "devnet-heap" $ \directory ->
         withSystemTempDirectory "devnet-heap-capture" $ \capture -> do
-            -- exhausting the heap takes seconds of collecting, and far longer on a busy host: this case alone waits a minute
+            -- the launcher reaches its ceiling only once its chain starts, and it ends as soon as it does: this case waits 1200 s,
+            -- as long as for the settings line (see 'settingsWait')
             ran <-
                 runWithin
-                    60
+                    1200
                     devnet
                     genesis
                     directory

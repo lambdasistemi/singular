@@ -311,6 +311,15 @@ case "$(uname -s)" in
   *) fail standalone "no standalone check for $(uname -s)" ;;
 esac
 
+# said_by_devnet FILE: the reason the library gave when the node did not start,
+# when it is there, and the last lines of what devnet wrote, on one line
+said_by_devnet() {
+  {
+    grep -m 1 'cardano-node did not start' "$1" || true
+    tail -n 3 "$1"
+  } | tr '\n' ' '
+}
+
 # node: the development node, started from the unpacked bundle with an empty
 # environment, so the node it runs is the bundled one and nothing is read from
 # the host. Its settings document is the first line it prints.
@@ -321,20 +330,50 @@ if $with_devnet; then
   (cd "$work" && exec env -i HOME="$work" TMPDIR="$node_tmp" "$bundle/bin/devnet") \
     >"$work/devnet.out" 2>"$work/devnet.err" &
   devnet_pid=$!
-  settings_socket=""
+  # node_tmp as devnet writes it in JSON
+  node_tmp_written="$(printf '%s' "$node_tmp" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  answered=false
   waited=0
-  while [ "$waited" -lt 240 ]; do
-    settings="$(head -n 1 "$work/devnet.out" 2>/dev/null || true)"
-    settings_socket="$(printf '%s' "$settings" | sed -n 's/.*"privateProbeSocket":"\([^"]*\)".*/\1/p')"
-    magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([0-9][0-9]*\).*/\1/p')"
-    [ -n "$settings_socket" ] && [ "$magic" = 42 ] && [ -S "$settings_socket" ] && break
+  # Longer than cardano-node-clients' own limits add up to on Linux before it gives
+  # up and says why: socket and first block 180 s each, and one second start, only
+  # for a chain that is too old and still empty: first start 5 + 180 + 180,
+  # stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That
+  # sum is no upper bound: macOS adds 2 s for the node's guardian, and devnet's own
+  # steps come after.
+  while :; do
+    # nothing is judged before the first line has ended: an unfinished one can still change
+    if [ "$(wc -l 2>/dev/null <"$work/devnet.out" || echo 0)" -ge 1 ]; then
+      settings="$(head -n 1 "$work/devnet.out")"
+      # the whole JSON string, escapes included: a quote in the name of TMPDIR is written \"
+      named="$(printf '%s' "$settings" | sed -nE 's/.*"privateProbeSocket":"(([^"\\]|\\.)*)".*/\1/p')"
+      # the whole value, so that 421 and 42e1 are not read as 42
+      magic="$(printf '%s' "$settings" | sed -n 's/.*"networkMagic":\([^,}]*\)[,}].*/\1/p')"
+      [ -n "$named" ] \
+        || fail node "devnet printed settings without a private probe socket path: $(printf '%s' "$settings" | head -c 300)"
+      [ "$magic" = 42 ] \
+        || fail node "devnet printed settings for network ${magic:-none}, not 42: $(printf '%s' "$settings" | head -c 300)"
+      # devnet makes its folder directly in the TMPDIR it is given (allocateRunDir in
+      # cardano-node-clients), so the file to test is that folder and the socket's name
+      # under node_tmp, not the printed text with its escapes
+      socket_name="${named##*/}"
+      socket_folder="${named%/*}"
+      socket_folder="${socket_folder##*/}"
+      [ "$named" = "$node_tmp_written/$socket_folder/$socket_name" ] \
+        || fail node "devnet names a socket that is not in a folder of its temporary directory: $(printf '%s' "$named" | head -c 300)"
+      if [ -S "$node_tmp/$socket_folder/$socket_name" ]; then
+        answered=true
+        break
+      fi
+    fi
+    # the last sleep is followed by one more look before giving up
+    [ "$waited" -lt 1200 ] || break
     alive "$devnet_pid" \
-      || fail node "devnet exited before printing its settings: $(tail -n 3 "$work/devnet.err" | tr '\n' ' ')"
+      || fail node "devnet exited before printing its settings: $(said_by_devnet "$work/devnet.err")"
     sleep 1
     waited=$((waited + 1))
   done
-  [ -S "$settings_socket" ] \
-    || fail node "devnet printed no usable settings in ${waited}s: $(head -c 300 "$work/devnet.out") $(tail -n 3 "$work/devnet.err" | tr '\n' ' ')"
+  "$answered" \
+    || fail node "devnet printed no usable settings in ${waited}s: $(head -c 300 "$work/devnet.out") $(said_by_devnet "$work/devnet.err")"
   # the node that answers is the bundle's own
   pgrep -f "$bundle/libexec/cardano-node" >/dev/null \
     || fail node "no cardano-node of this bundle is running although devnet printed its settings"

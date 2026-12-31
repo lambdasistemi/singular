@@ -129,12 +129,41 @@ Nothing more is sent for a run that cannot be finished. In this order:
 2. then look on the chain whether the work is already done, perhaps by another
    run;
 3. only if it is not, run the original command again. It builds anew, costs new
-   fees, and says its cost before it sends.
+   fees, and says its cost before it sends. For a creation, read
+   [running a creation again](#running-a-creation-again) first.
 
 Where to find the last window's end: in the receipt of the stopped first command,
 under `bundle.transactions[].deadline`, a slot for each transaction. When a
 missing transaction's time is over, the report `continue` prints on a terminal
 may also give the end, as the slot with its day and time.
+
+### Running a creation again
+
+A creation run again without the first seed can make a second registry and cost
+a second fee.
+[When a command is interrupted](registry-commands.md#when-a-command-is-interrupted)
+says why, and what a refusal of the seed does not show.
+
+- **The registry is there.** Stop: there is nothing to create.
+- **It is not there, or you cannot tell.** Give the first seed with `--seed`, and
+  no other. `continue` names it on a plain terminal when it advises running the
+  command again and the saved run holds one seed; it is also `expected.seed` in
+  the receipt of the original `create`. If the saved run holds more than one
+  possible seed and you have no such receipt, do not create again.
+- **The program refuses that seed.** That alone says nothing. Look again later,
+  for the registry and for the transaction that made the seed.
+
+Creating without the first seed makes a new registry, with a new name and new
+fees. Do it only when nothing of the old run can still land and you have
+established that no registry was made, by this run or by a later attempt with
+that seed. The first seed can be gone for good when:
+
+- the transaction that makes it never landed;
+- the creation is on the chain with failed scripts, as `continue` then says, and
+  took the seed as its collateral;
+- another transaction of your wallet spent it and made no registry.
+
+If you are not sure, stop.
 
 ## What it does not do
 
@@ -161,6 +190,7 @@ singular registry continue <bundle hash> \
 The vault must hold the payment key of the run, and the network must be the
 run's. Give the same `--state-dir` as the stopped command, or leave it out if you
 left it out then. `--confirm-timeout SECONDS` says how long each send may take to
-be seen; the default is 600. On a terminal the command prints a short summary and
-the path of the receipt; with standard output redirected it prints the receipt as
-JSON. The `--help` of `singular registry continue` lists every setting.
+be seen; the default is 600. On a terminal the command prints a short summary and,
+if the receipt was written to a file, its path; with standard output redirected it
+prints the receipt as JSON. The `--help` of `singular registry continue` lists
+every setting.

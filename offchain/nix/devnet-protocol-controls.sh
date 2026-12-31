@@ -11,12 +11,20 @@ fail() {
   failed=$((failed + 1))
 }
 
-# A chain that printed no settings: say so as the answer read, and show the end of what it wrote to standard error.
+# A chain that printed no settings: say so as the answer read, and show, from what it wrote to standard error, the reason the library
+# gave when the node did not start and the end.
 unstarted() {
   echo "first-line-is-not-the-settings"
-  printf 'no settings from the chain; the last lines of its standard error:\n' >&2
+  printf 'no settings from the chain; from its standard error, why the node did not start when that is said, and the last lines:\n' >&2
+  grep -m 1 'cardano-node did not start' "$1" >&2 || true
   tail -n 20 "$1" >&2
 }
+
+# Rounds of two seconds to wait for the settings: longer than cardano-node-clients' own limits add up to on Linux before it gives up
+# and says why. Socket and first block 180 s each, and one second start, only for a chain that is too old and still empty:
+# first start 5 + 180 + 180, stopping that node 20, second start (1.5 * 185 + 5) + 180 + 180: 1028 s. That sum is no upper bound:
+# macOS adds 2 s for the node's guardian, and devnet's own steps come after. 600 rounds are 1200 s.
+rounds=600
 
 # utxos <args...>: start the chain with the arguments (a funded address among them), read the outputs of that address over HTTP, stop the chain
 utxos() {
@@ -25,7 +33,7 @@ utxos() {
   out=$(mktemp) err=$(mktemp) home=$(mktemp -d)
   (cd "$home" && TMPDIR=$home exec "$devnet" "$@") >"$out" 2>"$err" &
   pid=$!
-  for _ in $(seq 1 120); do
+  for _ in $(seq 1 "$rounds"); do
     [[ -s $out ]] && break
     kill -0 "$pid" 2>/dev/null || break
     sleep 2
@@ -50,7 +58,7 @@ major() {
   # from an empty directory that has nothing to do with the program: nothing may be found by a path relative to where it is run
   (cd "$home" && TMPDIR=$home exec "$devnet" "$@") >"$out" 2>"$err" &
   pid=$!
-  for _ in $(seq 1 90); do
+  for _ in $(seq 1 "$rounds"); do
     [[ -s $out ]] && break
     kill -0 "$pid" 2>/dev/null || break
     sleep 2
