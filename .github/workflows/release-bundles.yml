@@ -391,8 +391,9 @@ jobs:
           mkdir -p "$cache_dir"
           printf 'XDG_CACHE_HOME=%s\n' "$cache_dir" >> "$GITHUB_ENV"
       # The self-hosted runner keeps its temporary directory between jobs when
-      # it cannot delete all of it (the extracted bundles are read-only trees),
-      # so the directories this job writes may already exist. The control leaves
+      # it cannot delete all of it (what lasts is a link into the Nix store,
+      # whose target the runner may not change), so the directories this job
+      # writes may already exist. The control leaves
       # stale content in each of them, as an earlier job could have; the job
       # then starts from empty directories, and the assembly below succeeds only
       # from them.
@@ -462,6 +463,14 @@ jobs:
             ${{ runner.temp }}/verify-work/journey/receipts
           if-no-files-found: warn
           retention-days: 7
+      # The verification leaves links into the store in its work folder, and the
+      # runner cannot finish clearing its temporary folder past such a link.
+      - name: Remove the verification work folder
+        if: always()
+        run: |
+          work="${RUNNER_TEMP:?}/verify-work"
+          if [ ! -L "$work" ] && [ -d "$work" ]; then chmod -R u+w "$work"; fi
+          rm -rf -- "$work"
   dev-channels:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && inputs.dev_channels == 'yes'
@@ -549,6 +558,16 @@ jobs:
             devnet --version
           github-token: ${{ github.token }}
           tap-token: ${{ steps.tap-token.outputs.token }}
+      # The cache stays in the temporary folder: this job holds a token that can
+      # write, and must not read the shared folder in $HOME/.cache, which jobs
+      # of pull requests fill. Nix leaves a link into the store in it, and the
+      # runner cannot finish clearing its temporary folder past such a link.
+      - name: Remove this job's Nix cache
+        if: always() && runner.os == 'Linux'
+        run: |
+          cache_dir="${RUNNER_TEMP:?}/nix-cache-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}-dev"
+          if [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]; then chmod -R u+w "$cache_dir"; fi
+          rm -rf -- "$cache_dir"
   bundles:
     name: Release bundles
     needs: [changes, bundle, bundle-macos, install, journey, verify]
