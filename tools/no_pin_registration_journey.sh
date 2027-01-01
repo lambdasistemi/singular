@@ -336,7 +336,9 @@ tip=1000000
 printf '%s\n' '{"name":"alice"}' >"$work/actors/alice/cwd/payload.json"
 payload_data='{"map":[[{"bytes":"6e616d65"},{"bytes":"616c696365"}]]}'
 hex_of() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
-for kind in fold reclaim cleanup; do
+# The key to be folded is booked last: a fold has to land before the process
+# deadline of its booking.
+for kind in reclaim cleanup fold; do
   as alice "book-$kind" "$open_datum" insert --blueprint plutus.json \
     --state-token "$token" --key "journey-$kind" --payload payload.json \
     --deposit "$deposit" --tip "$tip"
@@ -411,28 +413,11 @@ control "an approval that was minted, not burned, is not this one" \
 say "the folder's listing before the fold:"
 cat "$listings/bob-before-fold.txt"
 
-# Both readers start from the address alone in empty, signer-free directories.
-registry="$(field create-first .registry)"
-read_command read-neutral-live "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
-read_command read-app-live "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
-
-# A different registry has a live holding at the same application address
-# while the first key is read. Count that coexistence from the chain, and the
-# lookup's operations and their entries from the provider's records.
-leg="measured reading beside another registry"
-as carol create-later "$open_datum" create --blueprint plutus.json \
-  --process-time 60000 --reclaim-time 180000 --booking-width 60000
-later_token="$(field create-later .stateToken)"
-as alice book-other-registry "$open_datum" insert --blueprint plutus.json \
-  --state-token "$later_token" --key journey-other-registry --payload payload.json \
-  --deposit 3000000 --tip "$tip"
-as bob fold-other-registry "$open_datum" fold --blueprint plutus.json \
-  --state-token "$later_token" --pending "$(field book-other-registry .pending)"
-view_unspent reading-with-other-holdings
-read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
-check "a known live key is read with one output operation beside another registry's holdings; further operations, repeated reads and foreign holdings fail" \
-  reading_evidence measurement
-
+# ------------------------------------------------------------------
+# Every reclaim is tried as soon as its window opens. A window is 180 s long
+# and opens about two minutes after its booking, so nothing stands between the
+# fold and the reclaims but the bookings that need windows of their own: a
+# slow machine must not close a window before the journey gets to it.
 # ------------------------------------------------------------------
 # Refunds to an address with a stake part, and to a pointer address
 # ------------------------------------------------------------------
@@ -507,6 +492,75 @@ else
   say "pointer refund addresses: not run, no harness program was given to make the bookings"
 fi
 
+# ------------------------------------------------------------------
+# 4. Alice takes the second back inside its window
+# ------------------------------------------------------------------
+leg="reclaim"
+wait_until_ms "$(field book-reclaim .processDeadline)"
+as alice reclaim "$open_datum" reclaim --blueprint plutus.json --state-token "$token" --pending "$reclaim_pending"
+reclaim_tx="$(tx_of reclaim reclaim)"
+view_tx reclaim "$reclaim_tx"
+reclaim_approval="$(field book-reclaim .approval)"
+check "the reclaim spends the pending registration" spends_ref "$chain_dir/reclaim.tx.json" "$reclaim_pending"
+check "everything the registration held returns to the refund address" paid_to "$chain_dir/reclaim.tx.json" "$refund_address" "$((deposit + tip))"
+control "less than everything is not what returned" paid_to "$chain_dir/reclaim.tx.json" "$refund_address" "$deposit"
+check "the reclaim is signed by the controller alone" signed_by_only "$chain_dir/reclaim.tx.json" "[\"$controller\"]"
+check "the reclaim burns the approval" mints "$chain_dir/reclaim.tx.json" "${reclaim_approval%%.*}" "${reclaim_approval##*.}" -1
+
+# ------------------------------------------------------------------
+# The same reclaim where the refund address has a stake part or a pointer
+# ------------------------------------------------------------------
+leg="reclaim to a stake part"
+# What a pending registration held, read from the transaction that made it: its
+# minimum ada where that is more than the deposit and the tip.
+held_by() { jq -er --argjson ix "${2##*#}" '.outputs[$ix].lovelace' "$1"; }
+staked_held="$(held_by "$chain_dir/staked-book.tx.json" "$staked_pending")"
+wait_until_ms "$(field book-staked-cleanup .processDeadline)"
+# The owner of the refund address signs elsewhere: the next write of the
+# wallet whose bundle went before.
+staged_write staked-reclaim reclaim --pending "$staked_pending"
+view_tx staked-reclaim "$(staged_tx staked-reclaim)"
+check "the reclaim pays everything to the whole address, stake part included" \
+  paid_to "$chain_dir/staked-reclaim.tx.json" "$staked" "$staked_held"
+control "the address without the stake part is not paid" \
+  paid_to "$chain_dir/staked-reclaim.tx.json" "$bundle_address" "$staked_held"
+if [ -n "$harness" ]; then
+  leg="reclaim to a pointer address"
+  wait_until_ms "$(field book-pointer-reclaim .processDeadline)"
+  as alice pointer-reclaim "$open_datum" reclaim --blueprint plutus.json \
+    --state-token "$token" --pending "$(field book-pointer-reclaim .pending)"
+  view_tx pointer-reclaim "$(tx_of pointer-reclaim reclaim)"
+  pointer_pending="$(field book-pointer-reclaim .pending)"
+  view_tx pointer-book "${pointer_pending%#*}"
+  pointer_held="$(held_by "$chain_dir/pointer-book.tx.json" "$pointer_pending")"
+  check "the reclaim of a booking with a pointer refund address pays everything to the whole pointer address" \
+    paid_to "$chain_dir/pointer-reclaim.tx.json" "$pointer_address" "$pointer_held"
+  control "less than everything is not what the pointer address got" \
+    paid_to "$chain_dir/pointer-reclaim.tx.json" "$pointer_address" "$((pointer_held - 1))"
+fi
+
+# Both readers start from the address alone in empty, signer-free directories.
+registry="$(field create-first .registry)"
+read_command read-neutral-live "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
+read_command read-app-live "$open_datum" inspect --registry "$registry" --key journey-fold "${node[@]}"
+
+# A different registry has a live holding at the same application address
+# while the first key is read. Count that coexistence from the chain, and the
+# lookup's operations and their entries from the provider's records.
+leg="measured reading beside another registry"
+as carol create-later "$open_datum" create --blueprint plutus.json \
+  --process-time 60000 --reclaim-time 180000 --booking-width 60000
+later_token="$(field create-later .stateToken)"
+as alice book-other-registry "$open_datum" insert --blueprint plutus.json \
+  --state-token "$later_token" --key journey-other-registry --payload payload.json \
+  --deposit 3000000 --tip "$tip"
+as bob fold-other-registry "$open_datum" fold --blueprint plutus.json \
+  --state-token "$later_token" --pending "$(field book-other-registry .pending)"
+view_unspent reading-with-other-holdings
+read_command read-neutral-measured "$singular" registry inspect --registry "$registry" --key journey-fold "${node[@]}"
+check "a known live key is read with one output operation beside another registry's holdings; further operations, repeated reads and foreign holdings fail" \
+  reading_evidence measurement
+
 # The live holding continues through the controller's two commands. The
 # independent observer below follows input references, not command receipts.
 leg="update and termination"
@@ -554,53 +608,6 @@ control "the live state token is not a burned active token" \
 # Booking the terminated key again is refused before Alice is asked to sign.
 run_as alice book-terminal "$open_datum" insert --blueprint plutus.json \
   --state-token "$token" --key journey-fold --payload payload.json --deposit "$deposit" --tip "$tip"
-
-# ------------------------------------------------------------------
-# 4. Alice takes the second back inside its window
-# ------------------------------------------------------------------
-leg="reclaim"
-wait_until_ms "$(field book-reclaim .processDeadline)"
-as alice reclaim "$open_datum" reclaim --blueprint plutus.json --state-token "$token" --pending "$reclaim_pending"
-reclaim_tx="$(tx_of reclaim reclaim)"
-view_tx reclaim "$reclaim_tx"
-reclaim_approval="$(field book-reclaim .approval)"
-check "the reclaim spends the pending registration" spends_ref "$chain_dir/reclaim.tx.json" "$reclaim_pending"
-check "everything the registration held returns to the refund address" paid_to "$chain_dir/reclaim.tx.json" "$refund_address" "$((deposit + tip))"
-control "less than everything is not what returned" paid_to "$chain_dir/reclaim.tx.json" "$refund_address" "$deposit"
-check "the reclaim is signed by the controller alone" signed_by_only "$chain_dir/reclaim.tx.json" "[\"$controller\"]"
-check "the reclaim burns the approval" mints "$chain_dir/reclaim.tx.json" "${reclaim_approval%%.*}" "${reclaim_approval##*.}" -1
-
-# ------------------------------------------------------------------
-# The same reclaim where the refund address has a stake part or a pointer
-# ------------------------------------------------------------------
-leg="reclaim to a stake part"
-# What a pending registration held, read from the transaction that made it: its
-# minimum ada where that is more than the deposit and the tip.
-held_by() { jq -er --argjson ix "${2##*#}" '.outputs[$ix].lovelace' "$1"; }
-staked_held="$(held_by "$chain_dir/staked-book.tx.json" "$staked_pending")"
-wait_until_ms "$(field book-staked-cleanup .processDeadline)"
-# The owner of the refund address signs elsewhere: the next write of the
-# wallet whose bundle went before.
-staged_write staked-reclaim reclaim --pending "$staked_pending"
-view_tx staked-reclaim "$(staged_tx staked-reclaim)"
-check "the reclaim pays everything to the whole address, stake part included" \
-  paid_to "$chain_dir/staked-reclaim.tx.json" "$staked" "$staked_held"
-control "the address without the stake part is not paid" \
-  paid_to "$chain_dir/staked-reclaim.tx.json" "$bundle_address" "$staked_held"
-if [ -n "$harness" ]; then
-  leg="reclaim to a pointer address"
-  wait_until_ms "$(field book-pointer-reclaim .processDeadline)"
-  as alice pointer-reclaim "$open_datum" reclaim --blueprint plutus.json \
-    --state-token "$token" --pending "$(field book-pointer-reclaim .pending)"
-  view_tx pointer-reclaim "$(tx_of pointer-reclaim reclaim)"
-  pointer_pending="$(field book-pointer-reclaim .pending)"
-  view_tx pointer-book "${pointer_pending%#*}"
-  pointer_held="$(held_by "$chain_dir/pointer-book.tx.json" "$pointer_pending")"
-  check "the reclaim of a booking with a pointer refund address pays everything to the whole pointer address" \
-    paid_to "$chain_dir/pointer-reclaim.tx.json" "$pointer_address" "$pointer_held"
-  control "less than everything is not what the pointer address got" \
-    paid_to "$chain_dir/pointer-reclaim.tx.json" "$pointer_address" "$((pointer_held - 1))"
-fi
 
 # ------------------------------------------------------------------
 # 5. Dave cleans up the third after its window
