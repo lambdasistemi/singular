@@ -17,12 +17,16 @@ module Singular.CLI.WriteSubmit
     ( signBundle
     , signBundleWith
     , submitSigned
+    , submitSignedTelling
     , submissionOf
     , endingClass
     ) where
 
 import Cardano.Crypto.Hash.Blake2b (Blake2b_256)
 import Cardano.Crypto.Hash.Class (hashToBytes, hashWith)
+import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
+import Cardano.Ledger.Core (eraProtVerHigh)
+import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle (Bundle, bundleBytesHash)
 import Cardano.Wallet.Tools.Ledger.SignBundle
     ( bundleWitnesses
@@ -55,15 +59,20 @@ import Control.Exception
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
+import Data.ByteString.Lazy qualified as BL
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Singular.Registry.Ledger (ConwayEra)
 import System.Exit (ExitCode (..))
 
 import Singular.CLI.Failure (failWithFields)
 import Singular.CLI.Receipt (OutcomeClass (..))
-import Singular.Registry.LocknessKoios (locknessKoiosBounded)
+import Singular.Registry.LocknessKoios
+    ( locknessKoiosBounded
+    , tellingHandOver
+    )
 import Singular.Registry.ProviderSettings (ProviderSettings (..))
 import Singular.Registry.Wait (WaitFailure)
 import Singular.Registry.Wallet (Wallet (..))
@@ -120,13 +129,26 @@ submitSigned
     -> ByteString
     -> [DetachedWitness]
     -> IO [(Text, Value)]
-submitSigned settings _bundle bytes witnesses = do
+submitSigned = submitSignedTelling (\_ -> pure (pure ()))
+
+{- | 'submitSigned', telling this each signed transaction just before it
+goes to the provider. The action it gives is run where the ledger refused
+the transaction. Nothing of what is sent, or when, changes.
+-}
+submitSignedTelling
+    :: (ConwayTx -> IO (IO ()))
+    -> ProviderSettings
+    -> Bundle
+    -> ByteString
+    -> [DetachedWitness]
+    -> IO [(Text, Value)]
+submitSignedTelling handOver settings _bundle bytes witnesses = do
     -- a configuration that cannot be built is the library's unavailable
     -- backend, as the library's own construction answers it
     backend <-
         either Lib.unavailableChainBackend (uncurry Lib.ChainBackend)
             <$> locknessKoiosBounded settings
-    submitBundle backend terms bytes witnesses >>= \case
+    submitBundle (telling backend) terms bytes witnesses >>= \case
         Left why ->
             failWithFields
                 ClientRefusal
@@ -151,6 +173,19 @@ submitSigned settings _bundle bytes witnesses = do
                         )
                         (("cause", toJSON (receiptOutcome receipt)) : fields)
   where
+    telling backend =
+        backend
+            { Lib.chainSubmitter =
+                tellingHandOver
+                    ( \sent -> case decodeSent sent of
+                        Right tx -> handOver tx
+                        Left _ -> pure (pure ())
+                    )
+                    (Lib.chainSubmitter backend)
+            }
+    decodeSent =
+        decodeFullAnnotator (eraProtVerHigh @ConwayEra) "transaction" decCBOR
+            . BL.fromStrict
     terms =
         SubmitTerms
             { termsMagic = providerMagic settings

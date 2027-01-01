@@ -37,6 +37,7 @@ module Singular.CLI.Finish
     , waitEnding
     ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception
     ( IOException
     , SomeAsyncException
@@ -85,6 +86,7 @@ import Singular.CLI.Failure
     ( CommandFailure (..)
     , OfACreation (..)
     , SayAfterwards (..)
+    , SeedOnScreen (..)
     , Warned (..)
     , reportedOf
     )
@@ -176,6 +178,15 @@ finishNamingFor program keys tracer command target action = do
                         getExceptionAnnotations (someExceptionContext thrown)
                     ]
             Right _ -> pure ()
+    seedShown <- case result of
+        Left thrown ->
+            or
+                <$> sequence
+                    [ asked
+                    | SeedOnScreen asked <-
+                        getExceptionAnnotations (someExceptionContext thrown)
+                    ]
+        Right _ -> pure False
     creation <- case result of
         Left thrown ->
             msum
@@ -213,6 +224,20 @@ finishNamingFor program keys tracer command target action = do
                 Object (foldr (uncurry KeyMap.insert) fields warned)
             other -> other
         rendered = encodePretty value
+        -- what the screen says of a stop whose reason carries the way to run
+        -- its creation again: the reason's own facts, and that advice unless
+        -- the session's own lines already name the seed
+        screen = case result of
+            Left (e :: SomeException)
+                | Just seed <- creation
+                , Just (CommandFailure _ why _) <-
+                    fromException (snd (reportedOf e)) ->
+                    Just $
+                        factsOfReason (T.pack why)
+                            <> if seedShown
+                                then ""
+                                else T.pack (againAdvice seed)
+            _ -> Nothing
     ms <- elapsed
     -- a refusal not reported where it happened is reported here, once
     unless reported $
@@ -232,6 +257,7 @@ finishNamingFor program keys tracer command target action = do
                 command
                 outcome
                 value
+                screen
                 ms
                 (rendered <> "\n")
                 target
@@ -357,8 +383,11 @@ afterCreating
     :: Maybe (Maybe T.Text) -> CommandFailure -> CommandFailure
 afterCreating creation stop@(CommandFailure c why fields) = case creation of
     Nothing -> stop
-    Just seed ->
-        CommandFailure c (why <> "; " <> maybe notAgain onlyWith seed) fields
+    Just seed -> CommandFailure c (why <> againAdvice seed) fields
+
+-- | What a stop's reason adds of running its creation again.
+againAdvice :: Maybe T.Text -> String
+againAdvice = ("; " <>) . maybe notAgain onlyWith
 
 -- | The outcome class a receipt names.
 outcomeOf :: Value -> OutcomeClass
@@ -385,11 +414,12 @@ atATerminal
     -> T.Text
     -> OutcomeClass
     -> Value
+    -> Maybe T.Text
     -> Double
     -> BLC.ByteString
     -> Maybe FilePath
     -> IO ()
-atATerminal program keys command outcome value ms whole target = do
+atATerminal program keys command outcome value screen ms whole target = do
     path <- maybe (defaultReceiptPath command) pure target
     written <-
         saying
@@ -401,8 +431,8 @@ atATerminal program keys command outcome value ms whole target = do
     TIO.putStrLn
         (command <> " " <> outcomeName outcome <> " (" <> elapsedText ms <> ")")
     -- the receipt keeps the whole reason; a person is not advised twice
-    forM_ (reasonOf value) $ \why ->
-        TIO.putStrLn ("reason: " <> onItsLine (factsOfReason why))
+    forM_ (screen <|> (factsOfReason <$> reasonOf value)) $ \why ->
+        TIO.putStrLn ("reason: " <> onItsLine why)
     when (outcome == Success) $
         mapM_ TIO.putStrLn (resultsOf keys value)
     when written $ putStrLn ("receipt: " <> path)

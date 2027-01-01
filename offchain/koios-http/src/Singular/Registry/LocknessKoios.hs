@@ -12,6 +12,7 @@ module Singular.Registry.LocknessKoios
     , locknessKoiosBounded
     , verbatimSubmission
     , boundedAnswers
+    , tellingHandOver
     , withLocknessKoios
     , withLocknessKoiosObserved
     ) where
@@ -29,6 +30,7 @@ import Lockness.Submit (Submitter)
 import Singular.Provider.Lockness
     ( locknessLedgerProviderObserved
     , submitVerbatim
+    , tellingHandOver
     )
 import Singular.Provider.Lockness.Verdict (boundedAnswers)
 import Singular.Registry.Evidence (NoWitness)

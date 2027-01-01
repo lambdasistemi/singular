@@ -61,8 +61,9 @@ import Cardano.Ledger.BaseTypes
     , StrictMaybe (..)
     , TxIx (..)
     )
+import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
 import Cardano.Ledger.Coin (Coin (..))
-import Cardano.Ledger.Core (extractHash, hashScript)
+import Cardano.Ledger.Core (eraProtVerHigh, extractHash, hashScript)
 import Cardano.Ledger.Hashes (ScriptHash (..))
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
@@ -82,25 +83,35 @@ import Cardano.Wallet.Tools.Ledger.Bundle
     , decodeBundle
     )
 import Cardano.Wallet.Tools.Ledger.Envelope
-    ( decodeTransactionEnvelope
+    ( TextEnvelope (..)
+    , decodeTransactionEnvelope
     )
 import Control.Concurrent
-    ( newEmptyMVar
+    ( MVar
+    , ThreadId
+    , myThreadId
+    , newEmptyMVar
     , putMVar
+    , readMVar
     , takeMVar
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
 import Control.Exception
     ( AsyncException (..)
+    , ExceptionWithContext (..)
     , IOException
     , SomeException
+    , annotateIO
     , bracket
     , fromException
     , throw
     , throwIO
+    , throwTo
     , try
+    , tryWithContext
     )
+import Control.Exception.Context (getExceptionAnnotations)
 import Control.Monad (forM, forM_, void, when, (>=>))
 import Control.Tracer (Tracer (..), nullTracer)
 import Crypto.Hash qualified as Hash (Digest, SHA256, hash)
@@ -114,6 +125,7 @@ import Data.Aeson qualified as Aeson
     , toJSON
     )
 import Data.Aeson.KeyMap qualified as KeyMap (insert, lookup)
+import Data.Bifunctor qualified as Bifunctor (first)
 import Data.ByteArray.Encoding qualified as Encoding
     ( Base (Base64)
     , convertToBase
@@ -134,8 +146,8 @@ import Data.ByteString qualified as BS
     , takeWhile
     , writeFile
     )
-import Data.ByteString.Base16 qualified as B16 (encode)
-import Data.ByteString.Lazy qualified as LBS (toStrict)
+import Data.ByteString.Base16 qualified as B16 (decode, encode)
+import Data.ByteString.Lazy qualified as LBS (fromStrict, toStrict)
 import Data.ByteString.Short qualified as SBS (fromShort)
 import Data.Char (isDigit)
 import Data.Either (isLeft)
@@ -167,14 +179,20 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
     ( breakOn
+    , count
     , drop
+    , dropWhileEnd
+    , intercalate
     , isInfixOf
     , isPrefixOf
     , isSuffixOf
     , length
+    , lines
     , map
     , null
     , pack
+    , replace
+    , replicate
     , splitOn
     , stripPrefix
     , stripSuffix
@@ -221,7 +239,7 @@ import Singular.CLI.CommandRunSpec
     , valueAt
     , withRigOf
     )
-import Singular.CLI.Failure (CommandFailure (..))
+import Singular.CLI.Failure (CommandFailure (..), OfACreation (..))
 import Singular.CLI.Finish (finish)
 import Singular.CLI.FlagGroup (OpenedVault (..), Signer (..))
 import Singular.CLI.Inspect (Inspection (..), neutralInspection)
@@ -236,7 +254,7 @@ import Singular.CLI.Packaged
 import Singular.CLI.Promise (Promise (..))
 import Singular.CLI.Receipt
     ( JournalEntry (..)
-    , OutcomeClass (ClientRefusal, Partial)
+    , OutcomeClass (..)
     , bodiesDir
     , exitCodeOf
     , journalPath
@@ -250,10 +268,12 @@ import Singular.CLI.Session
     , serviceEnv
     , txIdHex
     , withOpenedSigner
+    , withTerminalNotice
     , withWrite
     )
 import Singular.CLI.State (Host (..), neutralHost, runStateCreate)
 import Singular.CLI.Steps (observeOutput, sendStep)
+import Singular.CLI.Stop (creationSeeds)
 import Singular.CLI.Trace (renderJsonLine)
 import Singular.CLI.Trace qualified as Trace
 import Singular.Provider.Lockness (locknessLedgerProvider)
@@ -289,6 +309,7 @@ import Singular.Registry.LedgerProvider qualified as Cage
         , SubmitUncertain
         , SubmitWrongNetwork
         )
+    , TipObservation (observedSlot)
     )
 import Singular.Registry.LedgerProvider qualified as LP
     ( Network (Network)
@@ -313,7 +334,8 @@ import Singular.Registry.SessionEvidence
     , observeProvider
     )
 import Singular.Registry.SessionIO qualified as SessionIO
-    ( withLatest
+    ( tip
+    , withLatest
     )
 import Singular.Registry.Signing (SignedTx, signedTx)
 import Singular.Registry.SyntheticLedger (unitProgram)
@@ -419,6 +441,7 @@ spec = describe "singular registry create" $ do
     vaultNoticeRows
     costRows
     unsettledRows
+    vaultStopRows
 
 -- ---------------------------------------------------------
 -- The command line
@@ -3913,6 +3936,598 @@ quoted = odds . T.splitOn "\""
     odds (_ : word : rest) = word : odds rest
     odds _ = []
 
+-- | What the service does with a submission of a vault run.
+data Heard
+    = -- | taken, and the chain shows it at once
+      Taken
+    | -- | the node has it and the service's answer says nothing of it
+      Lost
+    | -- | judged and refused by the ledger
+      Refused
+    | -- | the run is cancelled while it waits for the answer
+      Cancelled (MVar ThreadId)
+
+{- | A service at which every output asked for is unspent and the chain shows
+exactly what was taken, doing with each submission of a vault run, counted
+from one, what is given.
+-}
+withVaultService :: Rig -> (Int -> Heard) -> (String -> IO a) -> IO a
+withVaultService rig heard use =
+    withVaultServiceTaking rig heard (\url _ -> use url)
+
+-- | The same service, telling the transactions the node has taken.
+withVaultServiceTaking
+    :: Rig
+    -> (Int -> Heard)
+    -> (String -> IO [ConwayTx] -> IO a)
+    -> IO a
+withVaultServiceTaking rig heard use = do
+    taken <- newIORef []
+    count <- newIORef (0 :: Int)
+    withFakeService (scene taken count) $ \url _ ->
+        use (T.unpack url) (readIORef taken >>= mapM (takenTx . snd))
+  where
+    takenTx hexed =
+        either (fail . show) pure $
+            B16.decode (TE.encodeUtf8 hexed)
+                >>= Bifunctor.first show . sentTx
+    ok value = respond 200 json (LBS.toStrict (Aeson.encode value))
+    json = [("content-type", "application/json")]
+    rows = ok . Aeson.toJSON
+    scene taken count seen _ = do
+        let asked name =
+                [ t
+                | Just (Aeson.Object o) <-
+                    [Aeson.decodeStrict (seenBody seen)]
+                , Just (Aeson.Array values) <- [KeyMap.lookup name o]
+                , Aeson.String t <- toList values
+                ]
+        held <- readIORef taken
+        case seenPath seen of
+            "/genesis" ->
+                rows [Aeson.object ["networkmagic" Aeson..= (42 :: Int)]]
+            "/tip" -> do
+                tip <-
+                    SessionIO.withLatest
+                        (rawChainProvider (rigChain rig))
+                        SessionIO.tip
+                rows
+                    [ Aeson.object
+                        [ "hash" Aeson..= T.replicate 64 "1"
+                        , "abs_slot" Aeson..= unSlotNo (Cage.observedSlot tip)
+                        , "block_height" Aeson..= (10 :: Int)
+                        , "block_time" Aeson..= (1_796_431_400 :: Int)
+                        ]
+                    ]
+            "/tx_status" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "num_confirmations"
+                            Aeson..= ( 1 <$ lookup txid held
+                                        :: Maybe Int
+                                     )
+                        ]
+                    | txid <- asked "_tx_hashes"
+                    ]
+            "/tx_cbor" -> do
+                -- the creating transaction of an input is the one the saved
+                -- bundle carries for it
+                producers <- savedProducers (rigDir rig </> "alice")
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "block_hash" Aeson..= T.replicate 64 "2"
+                        , "absolute_slot" Aeson..= (1 :: Int)
+                        , "cbor" Aeson..= cbor
+                        ]
+                    | txid <- asked "_tx_hashes"
+                    , Just cbor <- [lookup txid (held <> producers)]
+                    ]
+            "/utxo_info" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "tx_index"
+                            Aeson..= (read (T.unpack (T.drop 1 ix)) :: Int)
+                        , "is_spent" Aeson..= False
+                        ]
+                    | ref <- asked "_utxo_refs"
+                    , let (txid, ix) = T.breakOn "#" ref
+                    ]
+            "/submittx" -> do
+                modifyIORef' count (+ 1)
+                here <- readIORef count
+                tx <- either (fail . show) pure (sentTx (seenBody seen))
+                let txid = txIdHex tx
+                    takeIt =
+                        modifyIORef'
+                            taken
+                            ( <>
+                                [
+                                    ( txid
+                                    , TE.decodeUtf8
+                                        (B16.encode (seenBody seen))
+                                    )
+                                ]
+                            )
+                case heard here of
+                    Taken -> do
+                        takeIt
+                        respond
+                            202
+                            json
+                            (LBS.toStrict (Aeson.encode txid))
+                    Lost -> do
+                        takeIt
+                        respond 400 json relayAnswer
+                    Refused -> respond 400 json validationAnswer
+                    Cancelled caller -> do
+                        readMVar caller >>= (`throwTo` UserInterrupt)
+                        threadDelay 5_000_000
+                        respond 400 json relayAnswer
+            _ -> respond 404 [] "not served"
+    sentTx =
+        decodeFullAnnotator
+            (eraProtVerHigh @ConwayEra)
+            "transaction"
+            decCBOR
+            . LBS.fromStrict
+
+{- | The producing transactions the bundles saved under this folder carry:
+each one's id and its bytes in hex.
+-}
+savedProducers :: FilePath -> IO [(Text, Text)]
+savedProducers dir = do
+    names <- listDirectory dir
+    fmap concat . forM names $ \name -> do
+        let path = dir </> name
+        folder <- doesDirectoryExist path
+        if folder
+            then savedProducers path
+            else
+                if "bundle-" `isPrefixOf` name
+                    then do
+                        bytes <- BS.readFile path
+                        bundle <-
+                            either (fail . show) pure (decodeBundle bytes)
+                        pure
+                            [ ( TE.decodeUtf8
+                                    (B16.encode (producerIdentity made))
+                              , envelopeCborHex (producerEnvelope made)
+                              )
+                            | made <-
+                                foldMap toList (bundleProducers bundle)
+                            ]
+                    else pure []
+
+-- | A command line whose creation is signed from a vault over this service.
+vaultedCommand :: Rig -> String -> FilePath -> [String] -> IO Command
+vaultedCommand rig url registry args = do
+    parsed <-
+        either (fail . show) pure $
+            parseCommand
+                ( map at $
+                    commandLine
+                        rig
+                        registry
+                        (args <> ["--signing-key-vault", "alice.vault"])
+                )
+    case parsed of
+        StateCreate a ->
+            pure $
+                StateCreate
+                    a
+                        { stateCreateWrite =
+                            (stateCreateWrite a){writeSigner = vaultOf rig}
+                        }
+        _ -> fail "no vaulted form of this command"
+  where
+    at word = if word == "http://fixture.invalid" then url else word
+
+-- | Run a command line through the program, its creation signed from a vault.
+vaultedRun :: Rig -> String -> Env -> FilePath -> [String] -> IO Run
+vaultedRun rig url env registry args =
+    fst <$> vaultedRunHearing rig url env registry args
+
+-- | The same run, with what it wrote on its standard error.
+vaultedRunHearing
+    :: Rig
+    -> String
+    -> Env
+    -> FilePath
+    -> [String]
+    -> IO (Run, BS.ByteString)
+vaultedRunHearing rig url env registry args = do
+    writeIORef (rigEvents rig) []
+    command <- vaultedCommand rig url registry args
+    (code, out, err) <-
+        captured (runHosted inspecting "singular" env command)
+    receipt <-
+        maybe
+            (fail ("no receipt: " <> show out))
+            pure
+            (Aeson.decodeStrict out)
+    events <- readIORef (rigEvents rig)
+    pure
+        ( Run
+            { runName = "StateCreate"
+            , runLabel = "vault"
+            , runExit = code
+            , runReceipt = receipt
+            , runEvents = events
+            , runKey = Nothing
+            }
+        , err
+        )
+
+-- | A vault creation's words, on the seed given or the one the wallet picks.
+vaultCreateLine :: Maybe TxIn -> [String]
+vaultCreateLine seed =
+    ["registry", "create"]
+        <> policyArgs
+        <> foldMap (\ref -> ["--seed", T.unpack (renderOutRef ref)]) seed
+
+{- | A creation on this seed with a terminal as its standard output: the
+screen's @reason@ line and the reason in the receipt it saved.
+-}
+vaultScreen
+    :: Rig -> String -> Env -> TxIn -> [String] -> IO (Text, Text)
+vaultScreen rig url env seed extra = do
+    let saved = rigDir rig </> "screen.json"
+    command <-
+        vaultedCommand
+            rig
+            url
+            "alice"
+            ( vaultCreateLine (Just seed)
+                <> ["--receipt", saved]
+                <> extra
+            )
+    (code, printed) <-
+        atTerminal (runHosted inspecting "singular" env command)
+    code `shouldBe` ExitFailure 15
+    receipt <- Aeson.decodeStrict <$> BS.readFile saved
+    case [ line
+         | line <- T.lines (TE.decodeUtf8 printed)
+         , "reason: " `T.isPrefixOf` line
+         ] of
+        [line] ->
+            pure
+                ( T.dropWhileEnd (== '\r') line
+                , fromMaybe "" (textAt "reason" =<< receipt)
+                )
+        other -> fail ("reason lines: " <> show other)
+
+-- | A creation signed from a vault over this service: the run and its seed.
+vaultCreated
+    :: Rig -> String -> Env -> [String] -> IO (Run, Text)
+vaultCreated rig url env extra = do
+    first_ : _ <- spareSeeds rig
+    r <-
+        vaultedRun
+            rig
+            url
+            env
+            "alice"
+            (vaultCreateLine (Just first_) <> extra)
+    pure (r, renderOutRef first_)
+
+-- | The sentence a run's receipt gives as its reason.
+reasonOf :: Run -> Text
+reasonOf r = fromMaybe "" (textAt "reason" (runReceipt r))
+
+-- | The seed a run's receipt says it was to create from.
+expectedSeed :: Run -> Maybe Text
+expectedSeed r = case runReceipt r of
+    Aeson.Object fields -> KeyMap.lookup "expected" fields >>= textAt "seed"
+    _ -> Nothing
+
+-- | The saved bundle a run's receipt describes.
+savedBundle :: Run -> Maybe Aeson.Value
+savedBundle r = case runReceipt r of
+    Aeson.Object fields -> KeyMap.lookup "bundle" fields
+    _ -> Nothing
+
+-- | The ids of that bundle's transactions, in order.
+bundleMembers :: Run -> [Text]
+bundleMembers r = case savedBundle r of
+    Just (Aeson.Object fields)
+        | Just (Aeson.Array members) <-
+            KeyMap.lookup "transactions" fields ->
+            mapMaybe (textAt "identity") (toList members)
+    _ -> []
+
+-- | Neither way of telling a person how to run a creation again.
+adviceless :: Text -> Bool
+adviceless said =
+    not . any (`T.isInfixOf` said) $
+        ["--seed", "do not run the command again"]
+
+-- | The reason says nothing of running the command again.
+namesNoSeed :: Run -> Expectation
+namesNoSeed r = reasonOf r `shouldSatisfy` adviceless
+
+vaultStopRows :: Spec
+vaultStopRows = describe "a vault creation not known to have happened" $ do
+    -- at a terminal with a trace asked for, nothing is said to a person
+    let traced =
+            withTerminalNotice
+                Nothing
+                True
+                Trace.noTraceRequest
+                    { Trace.requestLevel = Just Trace.TraceWhat
+                    }
+        -- the second submission is the creation, after the publication
+        creationLost n = if n == 2 then Lost else Taken
+        onlyCreationLost n = if n == 1 then Lost else Taken
+        stops r status =
+            (runExit r, reasonOf r)
+                `shouldSatisfy` ((== ExitFailure status) . fst)
+        saysSeed r seed =
+            reasonOf r `shouldSatisfy` T.isInfixOf (onlyWithSeed seed)
+        choosing rig url env =
+            vaultedRun rig url env "alice" (vaultCreateLine Nothing)
+        -- the seed the wallet chose: the one in the body handed over
+        chose r handed = do
+            bodies <- handed
+            seed <- case creationSeeds bodies of
+                [one] -> pure (renderOutRef one)
+                other -> fail ("creations handed over: " <> show other)
+            expectedSeed r `shouldBe` Just seed
+            saysSeed r seed
+        -- a first registry is made, so the next creation is one transaction
+        laterRegistry rig = do
+            first_ : second : _ <- spareSeeds rig
+            r <-
+                runState
+                    rig
+                    (envOf rig)
+                    "alice"
+                    "first"
+                    ["--seed", T.unpack (renderOutRef first_)]
+            outcomeOf (runReceipt r) `shouldBe` Just "success"
+            pure (first_, second)
+        -- the run's own names and amounts, each by what it is
+        normalised rig url r seed text =
+            amountless . foldl' naming text $
+                [(one, "<saved>") | Just one <- [savedPath r]]
+                    <> [ (seed, "<seed>")
+                       , (T.pack (rigDir rig), "<dir>")
+                       , (T.pack url, "<url>")
+                       ]
+                    <> zip
+                        (bundleMembers r)
+                        ["<publication>", "<creation>"]
+                    <> [ (one, "<bundle>")
+                       | Just one <- [savedBundle r >>= textAt "hash"]
+                       ]
+        naming text (real, name) = T.replace real name text
+        savedPath r = savedBundle r >>= textAt "saved"
+        amountless text = case T.splitOn " ADA" text of
+            [] -> text
+            parts ->
+                T.intercalate " ADA" $
+                    [ T.dropWhileEnd (`elem` ("0123456789." :: String)) part
+                        <> "<ada>"
+                    | part <- init parts
+                    ]
+                        <> [last parts]
+        -- what a plain terminal said of this stop before this change
+        saidBefore =
+            [ "2 transactions, 2 signatures; nothing is sent yet; the saved \
+              \bundle is unsigned"
+            , "  1/2 publish-scripts  fee <ada> ADA  before slot 3601 \
+              \(01:00 UTC)"
+            , "  2/2 create  fee <ada> ADA  collateral <ada> ADA if its script \
+              \fails  before slot 3601 (01:00 UTC)"
+            , "fees <ada> ADA; <ada> ADA leaves your wallet if every \
+              \transaction succeeds (held by scripts, deposits, or paid to \
+              \others)"
+            , "saved unsigned: <saved>"
+            , "1/2 publish-scripts <publication>: signed"
+            , "2/2 create <creation>: signed"
+            , "Do not run the command again: these may still land, and waiting \
+              \for a slot promises nothing about sending again."
+            , "  2/2 create <creation>"
+            , "On the chain: 1; their fees are <ada> ADA if their scripts \
+              \passed, otherwise collateral was taken."
+            , "  1/2 publish-scripts <publication>"
+            , "The last validity window ends at slot 3601 (01:00 UTC). Each \
+              \transaction must land before its own end. One missing expired \
+              \transaction prevents submission of this bundle."
+            , "Running the command again is a new job: look up the \
+              \transactions above first. It may pay again, or make a second \
+              \registry."
+            , "The registry's seed is <seed>."
+            , "While the bundle is pending, a create with the same journal \
+              \stops; after that, and only once you have looked up the \
+              \transactions that may still land, with the same scripts, --seed \
+              \<seed> keeps the registry's name if your wallet still holds \
+              \that output and other funds pay for what is missing."
+            , "To check what the chain still lacks of this saved run and send \
+              \it if it can still go through, use the vault that signed it \
+              \(add --vault-identity if you chose one)."
+            , "Put your own value where there are < >:"
+            , "  singular registry continue <bundle> --signing-key-vault \
+              \<vault> --koios-url '<url>' --network-magic 42 --state-dir \
+              \'<dir>/alice'"
+            ]
+        writtenBefore = ""
+    it "names the seed given with --seed where nobody is at a terminal" $
+        withStateRig $ \rig ->
+            withVaultService rig creationLost $ \url -> do
+                (r, seed) <- vaultCreated rig url (envOf rig) []
+                stops r 15
+                saysSeed r seed
+    it "names the seed the wallet chose where nobody is at a terminal" $
+        withStateRig $ \rig ->
+            withVaultServiceTaking rig creationLost $ \url handed -> do
+                r <- choosing rig url (envOf rig)
+                stops r 15
+                chose r handed
+    it "names the seed the wallet chose where a trace is asked for" $
+        withStateRig $ \rig ->
+            withVaultServiceTaking rig creationLost $ \url handed -> do
+                r <- choosing rig url (traced (envOf rig))
+                stops r 15
+                chose r handed
+    it "names the seed where the creation is the only transaction" $
+        withStateRig $ \rig -> do
+            (_, second) <- laterRegistry rig
+            withVaultService rig onlyCreationLost $ \url -> do
+                r <-
+                    vaultedRun
+                        rig
+                        url
+                        (envOf rig)
+                        "alice"
+                        (vaultCreateLine (Just second))
+                stops r 15
+                saysSeed r (renderOutRef second)
+    it "says on a plain terminal's standard error what it said before" $
+        withStateRig $ \rig ->
+            withVaultService rig creationLost $ \url -> do
+                (env, screen) <- listening (envOf rig)
+                first_ : _ <- spareSeeds rig
+                (r, err) <-
+                    vaultedRunHearing
+                        rig
+                        url
+                        env
+                        "alice"
+                        (vaultCreateLine (Just first_))
+                stops r 15
+                said <- screen
+                let plain = normalised rig url r (renderOutRef first_)
+                map plain said `shouldBe` saidBefore
+                plain (TE.decodeUtf8 err) `shouldBe` writtenBefore
+    it "leaves the reason line of a plain terminal as it was" $
+        withStateRig $ \rig ->
+            withVaultService rig creationLost $ \url -> do
+                (env, _) <- listening (envOf rig)
+                first_ : _ <- spareSeeds rig
+                (line, _) <- vaultScreen rig url env first_ []
+                line `shouldSatisfy` T.isInfixOf "may or may not"
+                line `shouldSatisfy` adviceless
+                line `shouldSatisfy` T.isSuffixOf "about the transaction"
+    it "keeps the advice in the receipt a plain terminal saves" $
+        withStateRig $ \rig ->
+            withVaultService rig creationLost $ \url -> do
+                (env, _) <- listening (envOf rig)
+                first_ : _ <- spareSeeds rig
+                (_, saved) <- vaultScreen rig url env first_ []
+                saved
+                    `shouldSatisfy` T.isInfixOf
+                        (onlyWithSeed (renderOutRef first_))
+    it "says the seed on the screen where no line of the run names it" $
+        withStateRig $ \rig -> do
+            (_, second) <- laterRegistry rig
+            withVaultService rig onlyCreationLost $ \url -> do
+                (env, screen) <- listening (envOf rig)
+                (line, _) <- vaultScreen rig url env second []
+                said <- screen
+                let seed = renderOutRef second
+                said `shouldSatisfy` (not . any (T.isInfixOf seed))
+                line `shouldSatisfy` T.isInfixOf (onlyWithSeed seed)
+                T.count seed line `shouldBe` 1
+    it "says the seed on the screen where nothing else told it" $
+        withStateRig $ \rig ->
+            withVaultService rig creationLost $ \url -> do
+                first_ : _ <- spareSeeds rig
+                (line, _) <-
+                    vaultScreen rig url (traced (envOf rig)) first_ []
+                line
+                    `shouldSatisfy` T.isInfixOf
+                        (onlyWithSeed (renderOutRef first_))
+    it "control: names no seed before the creation is handed over" $
+        withStateRig $ \rig ->
+            withVaultService rig (\n -> if n == 1 then Lost else Taken) $
+                \url -> do
+                    (r, _) <- vaultCreated rig url (envOf rig) []
+                    stops r 15
+                    namesNoSeed r
+    it "control: names no seed where the ledger refused the creation" $
+        withStateRig $ \rig ->
+            withVaultService rig (\n -> if n == 2 then Refused else Taken) $
+                \url -> do
+                    (r, _) <- vaultCreated rig url (envOf rig) []
+                    stops r 11
+                    namesNoSeed r
+    it "control: names no seed for an export" $
+        withStateRig $ \rig -> do
+            let address = bech32Address (walletAddr (rigWallet rig))
+                written = rigDir rig </> "exported.bundle"
+            (r, (_, seed), _) <-
+                createdListening
+                    rig
+                    (envOf rig)
+                    ["--wallet-address", address, "--bundle", written]
+            stops r 19
+            outcomeOf (runReceipt r)
+                `shouldBe` Just "waiting-for-signatures"
+            expectedSeed r `shouldBe` Just seed
+            doesFileExist written `shouldReturn` True
+            namesNoSeed r
+    it "control: lets a cancellation after the hand-over pass" $
+        withStateRig $ \rig -> do
+            caller <- newEmptyMVar
+            withVaultService
+                rig
+                (\n -> if n == 2 then Cancelled caller else Taken)
+                $ \url -> do
+                    myThreadId >>= putMVar caller
+                    ended <- try (vaultCreated rig url (envOf rig) [])
+                    case ended of
+                        Left UserInterrupt -> pure ()
+                        Left other -> expectationFailure (show other)
+                        Right (r, _) ->
+                            expectationFailure
+                                ("ran to " <> show (runReceipt r))
+    it "keeps what was noted on a stop it raises again, of every outcome" $
+        withStateRig $ \rig ->
+            forM_ [minBound .. maxBound :: OutcomeClass] $ \class_ -> do
+                let settings =
+                        WriteSettings
+                            { writeProvider =
+                                ProviderSettings
+                                    ( fromJust
+                                        (providerAddress "http://fixture.invalid")
+                                    )
+                                    42
+                                    Nothing
+                                    Nothing
+                            , writeSigner = vaultOf rig
+                            , writeConfirmTimeout = Nothing
+                            }
+                    noted = Just (Just "seed")
+                    already =
+                        [ ("sessionEvidence", Aeson.String "read")
+                        , ("warning", Aeson.String "left behind")
+                        ]
+                ended <-
+                    tryWithContext @CommandFailure $
+                        withOpenedSigner settings $ \_ ->
+                            annotateIO (OfACreation (pure noted)) $
+                                throwIO
+                                    (CommandFailure class_ "stopped" already)
+                case ended of
+                    Right () -> expectationFailure "did not stop"
+                    Left
+                        ( ExceptionWithContext
+                                context
+                                (CommandFailure c why fields)
+                            ) -> do
+                            (c, why, fields)
+                                `shouldBe` (class_, "stopped", already)
+                            kept <-
+                                sequence
+                                    [ n
+                                    | OfACreation n <-
+                                        getExceptionAnnotations context
+                                    ]
+                            kept `shouldBe` [noted]
+
 unsettledRows :: Spec
 unsettledRows = describe "a key-file creation not known to have happened" $ do
     let stops r status = runExit r `shouldBe` ExitFailure status
@@ -4586,7 +5201,6 @@ unsettledRows = describe "a key-file creation not known to have happened" $ do
             "alice"
             "again"
             (createArgs <> ["--seed", T.unpack seed])
-    reasonOf r = fromMaybe "" (textAt "reason" (runReceipt r))
     neverAnswered signed =
         throwIO
             WaitFailure

@@ -45,7 +45,7 @@ import Data.IORef
     , readIORef
     , writeIORef
     )
-import Data.List (find, isInfixOf, nub)
+import Data.List (find, isInfixOf, isPrefixOf, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, mapMaybe)
@@ -92,8 +92,10 @@ import Cardano.Ledger.BaseTypes
     , StrictMaybe (..)
     , TxIx (TxIx)
     )
+import Cardano.Ledger.Binary (decCBOR, decodeFullAnnotator)
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.TxBody (treasuryDonationTxBodyL)
+import Cardano.Ledger.Core (eraProtVerHigh)
 import Cardano.Ledger.Mary.Value
     ( AssetName (..)
     , MaryValue (..)
@@ -107,12 +109,17 @@ import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
     , BundleTransaction (..)
+    , Producer (..)
     , bodyDeadline
     , bodyIdentity
     , bundleBytesHash
+    , decodeBundle
     , encodeBundle
     )
-import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( TextEnvelope (..)
+    , transactionEnvelope
+    )
 import Singular.Application.OpenDatum.Command (parseOpenDatumCommand)
 import Singular.Application.OpenDatum.CommandRunSpec
     ( Rig (..)
@@ -241,7 +248,11 @@ import Singular.State.Script
     , stateScriptFromBlueprint
     , stateScriptHash
     )
-import Singular.Testing.FakeService (respond, withFakeService)
+import Singular.Testing.FakeService
+    ( Seen (..)
+    , respond
+    , withFakeService
+    )
 
 spec :: Spec
 spec = describe "the registration commands" $ do
@@ -2979,6 +2990,28 @@ openRunRows = describe "a saved run that can still land" $ do
                 runExit r `shouldBe` ExitFailure 12
                 warningOf r
                     `saysRefused` (Just secondRegistry, end, hash)
+    it "gives no advice on a seed where a vault insert's answer is lost" $
+        withReleaseRig $ \rig -> do
+            token <- snd <$> createdRegistry rig
+            withLosingNode rig (rigDir rig </> "registry") $ \url taken -> do
+                r <-
+                    runVaulted
+                        rig
+                        url
+                        "registry"
+                        "vault insert"
+                        (bookLine rig token "alpha")
+                runExit r `shouldBe` ExitFailure 15
+                taken `shouldReturn` 1
+                let reason =
+                        fromMaybe "" (textAt "reason" (runReceipt r))
+                reason `shouldSatisfy` T.isInfixOf "may or may not"
+                reason `shouldSatisfy` (not . T.isInfixOf "--seed")
+                reason
+                    `shouldSatisfy` ( not
+                                        . T.isInfixOf
+                                            "do not run the command again"
+                                    )
     it "control: stops when the first of the run is on the chain" $
         besideRun
             createWriting
@@ -3462,3 +3495,134 @@ refusingHolding rig held = do
         ( (envOf rig){envWrites = \_ k -> k caps}
         , reverse <$> readIORef recorded
         )
+
+{- | A node that takes the transactions it is handed and whose answer to each
+is lost. The second argument of the action counts those it took.
+-}
+withLosingNode
+    :: Rig -> FilePath -> (String -> IO Int -> IO a) -> IO a
+withLosingNode rig saved use = do
+    taken <- newIORef []
+    withFakeService (scene taken) $ \url _ ->
+        use (T.unpack url) (length <$> readIORef taken)
+  where
+    json = [("content-type", "application/json")]
+    rows values =
+        respond
+            200
+            json
+            (BSL.toStrict (Aeson.encode (Aeson.toJSON values)))
+    scene taken seen _ = do
+        let asked name =
+                [ t
+                | Just (Aeson.Object o) <-
+                    [Aeson.decodeStrict (seenBody seen)]
+                , Just (Aeson.Array values) <- [KeyMap.lookup name o]
+                , Aeson.String t <- toList values
+                ]
+        held <- readIORef taken
+        case seenPath seen of
+            "/genesis" -> rows [Aeson.object ["networkmagic" Aeson..= magic]]
+            "/tip" -> do
+                tip <-
+                    SessionIO.withLatest
+                        (rawChainProvider (rigChain rig))
+                        SessionIO.tip
+                let SlotNo slot = Cage.observedSlot tip
+                rows
+                    [ Aeson.object
+                        [ "hash" Aeson..= T.replicate 64 "1"
+                        , "abs_slot" Aeson..= slot
+                        , "block_height" Aeson..= (10 :: Int)
+                        , "block_time" Aeson..= (1_796_431_400 :: Int)
+                        ]
+                    ]
+            "/tx_status" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "num_confirmations"
+                            Aeson..= ( 1 <$ lookup txid held
+                                        :: Maybe Int
+                                     )
+                        ]
+                    | txid <- asked "_tx_hashes"
+                    ]
+            "/tx_cbor" -> do
+                producers <- producersUnder saved
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "block_hash" Aeson..= T.replicate 64 "2"
+                        , "absolute_slot" Aeson..= (1 :: Int)
+                        , "cbor" Aeson..= cbor
+                        ]
+                    | txid <- asked "_tx_hashes"
+                    , Just cbor <- [lookup txid (held <> producers)]
+                    ]
+            "/utxo_info" ->
+                rows
+                    [ Aeson.object
+                        [ "tx_hash" Aeson..= txid
+                        , "tx_index"
+                            Aeson..= (read (T.unpack (T.drop 1 ix)) :: Int)
+                        , "is_spent" Aeson..= False
+                        ]
+                    | ref <- asked "_utxo_refs"
+                    , let (txid, ix) = T.breakOn "#" ref
+                    ]
+            "/submittx" -> do
+                tx <-
+                    either (fail . show) pure $
+                        decodeFullAnnotator
+                            (eraProtVerHigh @ConwayEra)
+                            "transaction"
+                            decCBOR
+                            (BSL.fromStrict (seenBody seen))
+                modifyIORef'
+                    taken
+                    ( <>
+                        [
+                            ( txIdHex (tx :: ConwayTx)
+                            , T.pack
+                                (BC.unpack (B16.encode (seenBody seen)))
+                            )
+                        ]
+                    )
+                -- the relay's own words when the node never answered it
+                respond
+                    400
+                    json
+                    "{\"contents\":{\"contents\":\"Network.Socket.connect: does \
+                    \not exist\",\"tag\":\"TxCmdTxSubmitConnectionError\"},\
+                    \\"tag\":\"TxSubmitFail\"}"
+            _ -> respond 404 [] "not served"
+
+-- | The producing transactions the bundles saved under this folder carry.
+producersUnder :: FilePath -> IO [(T.Text, T.Text)]
+producersUnder dir = do
+    names <- listDirectory dir
+    fmap concat . forM names $ \name -> do
+        let path = dir </> name
+        folder <- doesDirectoryExist path
+        if folder
+            then producersUnder path
+            else
+                if "bundle-" `isPrefixOf` name
+                    then do
+                        bytes <- BS.readFile path
+                        bundle <-
+                            either (fail . show) pure (decodeBundle bytes)
+                        pure
+                            [ ( T.pack
+                                    ( BC.unpack
+                                        ( B16.encode
+                                            (producerIdentity made)
+                                        )
+                                    )
+                              , envelopeCborHex (producerEnvelope made)
+                              )
+                            | made <-
+                                foldMap toList (bundleProducers bundle)
+                            ]
+                    else pure []
