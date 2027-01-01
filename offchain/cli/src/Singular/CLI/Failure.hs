@@ -18,6 +18,7 @@ module Singular.CLI.Failure
     , SayAfterwards (..)
     , Warned (..)
     , OfACreation (..)
+    , SeedOnScreen (..)
     , reportedOf
     , markedLike
     , failWith
@@ -87,6 +88,15 @@ that gave up then advises running again only with that seed.
 newtype OfACreation = OfACreation (IO (Maybe (Maybe Text)))
 
 instance ExceptionAnnotation OfACreation where
+    displayExceptionAnnotation _ = ""
+
+{- | Noted on a creation's stop: whether the session of a run signed from a
+vault has already told a person the seed in its own lines. Where it has, the
+screen's reason does not repeat the advice the receipt's reason carries.
+-}
+newtype SeedOnScreen = SeedOnScreen (IO Bool)
+
+instance ExceptionAnnotation SeedOnScreen where
     displayExceptionAnnotation _ = ""
 
 {- | A failure whose refusal was already reported where it happened, in the

@@ -261,6 +261,16 @@ jobs:
           release-version-command: cat version.txt
           release-check-command: '[ "$TAG" = "v$(cat version.txt)" ]'
           github-token: ${{ steps.app-token.outputs.token }}
+      # The cache stays in the temporary folder: this job holds a token that can
+      # write, and must not read the shared folder in $HOME/.cache, which jobs
+      # of pull requests fill. Nix leaves a link into the store in it, and the
+      # runner cannot finish clearing its temporary folder past such a link.
+      - name: Remove this job's Nix cache
+        if: always()
+        run: |
+          cache_dir="${RUNNER_TEMP:?}/nix-cache-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}-linux-packages"
+          if [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]; then chmod -R u+w "$cache_dir"; fi
+          rm -rf -- "$cache_dir"
   # #707: the Homebrew formula of the release just published and verified,
   # built from the macOS tarball the release already carries: the action
   # requires the published asset to be that tarball, pushes the formula to the

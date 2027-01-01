@@ -646,7 +646,9 @@ validity window, or of the last finite one when some transactions have no end,
 and says that running the command again is a new job. When nothing is of
 unknown outcome, the chain's slot can be read and no known end has passed for a
 transaction still to send, it also gives the commands that sign and send the
-saved bundle. For a partly landed creation it names the seed. When the
+saved bundle. For a partly landed creation the run names the seed. If the
+creating transaction was handed over and the node did not refuse it, the reason
+line names the seed when the run's own lines do not. When the
 submitter reported every transaction on the chain and the journal could not
 confirm it, or bookkeeping failed, it says instead not to run the command
 again, what the submitter reported and what became of the journal's check.

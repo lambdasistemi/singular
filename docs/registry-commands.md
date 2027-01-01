@@ -380,13 +380,15 @@ without its seed can make a second registry. Run again with `--seed` and that
 seed, the same command can create that registry and no other. So the reason of
 a creation that was not seen on the chain, its window closed or not, says to run
 it again only with that seed: the chain can still change to a branch that holds
-the first. Every other stop of a creation signed with a key file says the same
-in its reason, when its transaction was handed over, the node did not refuse
-it, and its body names exactly one seed. On a terminal, without a trace option,
-the command also names the registry and the seed, and, where it cannot tell
-whether the transaction landed, until when it can land and a way to look. A
-look that finds nothing does not show that there is no registry: the provider
-may not have seen the block yet.
+the first. Every other stop of a creation says the same in its reason, signed
+with a key file or from a vault, when its transaction was handed over, the node
+did not refuse it, and its body names exactly one seed. On a terminal, without
+a trace option, a run signed with a key file also names the registry and the
+seed, and, where it cannot tell whether the transaction landed, until when it
+can land and a way to look. In those cases a run signed from a vault says its
+own lines there; where they do not name the seed, its reason line does. A look
+that finds nothing does not show that there is no registry: the provider may not
+have seen the block yet.
 
 A transaction in a block does not by itself show that the registry was made. A
 transaction whose scripts failed is in a block too: it makes nothing and takes

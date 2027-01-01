@@ -25,6 +25,7 @@ module Singular.Provider.Lockness
     , locknessLedgerProviderObserved
     , Singular.Provider.Lockness.tokenPath
     , submitVerbatim
+    , tellingHandOver
     ) where
 
 import Cardano.Ledger.Api.Tx (txIdTx)
@@ -547,6 +548,22 @@ submit =
             , saidUnknown = unknownText
             , saidUnread = const unreadText
             }
+
+{- | The same submitter, telling its caller the bytes of each signed
+transaction just before they are handed on. The action the caller gives back
+is run where the answer is a refusal. Nothing of what is sent or answered, or
+of when, changes.
+-}
+tellingHandOver
+    :: (ByteString -> IO (IO ())) -> Submitter -> Submitter
+tellingHandOver handOver submitter =
+    L.Submitter $ \signed@(L.SignedTransaction sent) -> do
+        refused <- handOver sent
+        answer <- L.submitTx submitter signed
+        case answer of
+            L.Rejected _ -> refused
+            _ -> pure ()
+        pure answer
 
 {- | Submit signed bytes and keep the service's answer in its own words, for a
 diagnostic tool that judges the node's answer. Never for a receipt, a journal

@@ -73,6 +73,8 @@ module Singular.CLI.Session
     , refuseTakenBundle
     , stageRegistry
     , stageSeedChoice
+    , stageHandOver
+    , stageSeedShown
     , signingWallet
     , readsIn
     , deadLine
@@ -108,6 +110,7 @@ module Singular.CLI.Session
 import Control.Exception
     ( ErrorCall (..)
     , Exception (..)
+    , ExceptionWithContext (..)
     , IOException
     , SomeAsyncException
     , SomeException (..)
@@ -116,10 +119,12 @@ import Control.Exception
     , evaluate
     , fromException
     , handle
+    , rethrowIO
     , throwIO
     , toException
     , try
     , tryJust
+    , tryWithContext
     )
 import Control.Monad (forM_, join, unless, void, when, (>=>))
 import Control.Tracer (Tracer (..), traceWith)
@@ -313,7 +318,7 @@ import Singular.CLI.Trace
     , what
     , within
     )
-import Singular.CLI.WriteSubmit (signBundleWith, submitSigned)
+import Singular.CLI.WriteSubmit (signBundleWith, submitSignedTelling)
 import Singular.Registry.Capabilities
     ( sessionReceipt
     , sessionReceipts
@@ -472,6 +477,12 @@ data StagedRun = StagedRun
     -}
     , srTakesSeed :: IORef Bool
     -- ^ whether the command can be run again with @--seed@
+    , srHandOver :: IORef (ConwayTx -> IO (IO ()))
+    {- ^ told each signed transaction just before it goes to the provider;
+    the action it gives is run where the ledger refused the transaction
+    -}
+    , srSeedShown :: IORef (IO ())
+    -- ^ run when a line told to a person names the creation's seed
     }
 
 {- | How a staged run ends: the bundle file written for a signer
@@ -710,6 +721,21 @@ stageSeedChoice :: WriteContext -> IO ()
 stageSeedChoice wc =
     forM_ (wcStaged wc) $ \staged -> writeIORef (srTakesSeed staged) True
 
+{- | Tell this each transaction a staged run hands to the provider, just
+before it does. A run that signs for itself hands over through its
+capabilities, and this changes nothing there.
+-}
+stageHandOver :: WriteContext -> (ConwayTx -> IO (IO ())) -> IO ()
+stageHandOver wc note =
+    forM_ (wcStaged wc) $ \staged -> writeIORef (srHandOver staged) note
+
+{- | Run this when a staged run's own lines tell a person the creation's
+seed, so that it is not told them twice.
+-}
+stageSeedShown :: WriteContext -> IO () -> IO ()
+stageSeedShown wc note =
+    forM_ (wcStaged wc) $ \staged -> writeIORef (srSeedShown staged) note
+
 {- | The key-file wallet a command that signs for itself needs: refused as
 a client refusal when the write runs with an external signer, which holds
 no key at all.
@@ -762,6 +788,8 @@ newStagedRun dir signer end = do
     token <- newIORef Nothing
     seen <- newIORef []
     takesSeed <- newIORef False
+    handOver <- newIORef (\_ -> pure (pure ()))
+    seedShown <- newIORef (pure ())
     pure
         StagedRun
             { srDir = dir
@@ -772,6 +800,8 @@ newStagedRun dir signer end = do
             , srToken = token
             , srSeen = seen
             , srTakesSeed = takesSeed
+            , srHandOver = handOver
+            , srSeedShown = seedShown
             }
 
 {- | The wallet a key of the wallet library signs for: its enterprise address on
@@ -927,13 +957,20 @@ withOpenedSigner given run = do
     opened <- openWriteSigner given
     case writeSigner opened of
         SignerKeyFile _ -> run opened
-        _ -> catchJust classified (run opened) saying
+        _ ->
+            tryWithContext @SomeException (run opened) >>= \case
+                Right done -> pure done
+                Left raised@(ExceptionWithContext context failure) ->
+                    rethrowIO $ maybe raised (said context) (classified failure)
   where
     classified e = case reportedOf e of
         (reported, inner) -> (,) reported <$> fromException inner
-    saying (reported, CommandFailure c why fields) =
-        throwIO . markedLike reported . toException $
-            CommandFailure
+    -- what was noted on the stop on its way here stays on it
+    said context (reported, CommandFailure c why fields) =
+        ExceptionWithContext context
+            . markedLike reported
+            . toException
+            $ CommandFailure
                 c
                 why
                 ( if any ((== "sessionEvidence") . fst) fields
@@ -1956,7 +1993,13 @@ endStagedRun env settings caps magic fields staged = do
                     if isJust doubt || unknown
                         then pure Nothing
                         else tipSlot env caps
-                pure $ stopLines facts{stopTip = at, stopDoubt = doubt}
+                let said = stopLines facts{stopTip = at, stopDoubt = doubt}
+                case stopSeeds facts of
+                    [seed]
+                        | any (seed `T.isInfixOf`) said ->
+                            join (readIORef (srSeedShown staged))
+                    _ -> pure ()
+                pure said
     -- What stops a vault run once its bundle is saved leaves a way to go
     -- on, unless a dead line has ended the bundle. Said after the stop's own
     -- words, to a person only.
@@ -2094,9 +2137,10 @@ endFromVault env settings caps staged members command bundle bytes bundleHash wa
             )
             wallet
             bundle
+    handOver <- readIORef (srHandOver staged)
     sent <-
         try @CommandFailure
-            (submitSigned settings bundle bytes witnesses)
+            (submitSignedTelling handOver settings bundle bytes witnesses)
     let dir = srDir staged
         settle
             :: (Cage.Session Cage.NoWitness IO -> IO ())

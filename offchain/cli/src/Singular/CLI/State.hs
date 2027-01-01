@@ -85,6 +85,7 @@ import Singular.CLI.Command
 import Singular.CLI.Failure
     ( OfACreation (..)
     , SayAfterwards (..)
+    , SeedOnScreen (..)
     , reportedOf
     )
 import Singular.CLI.Live (receipt, txInText)
@@ -98,7 +99,9 @@ import Singular.CLI.Session
     , failWithFields
     , readStep
     , readsIn
+    , stageHandOver
     , stageSeedChoice
+    , stageSeedShown
     )
 import Singular.CLI.Steps
     ( creationToken
@@ -264,7 +267,8 @@ runStateCreate command env host a = do
         scripts = stateScript : own
     kept <- newIORef (pure [])
     creating <- newIORef Nothing
-    sayingUnsettled env kept creating
+    seedShown <- newIORef False
+    sayingUnsettled env kept creating seedShown
         . stateWrite
             env
             (stateCreateStateDir a)
@@ -291,6 +295,7 @@ runStateCreate command env host a = do
                                 <$> hostInspects host (hashScript stateScript)
                         , keepingSaid = kept
                         , keepingCreating = creating
+                        , keepingSeedShown = seedShown
                         }
                     wc
                     $ \sending ->
@@ -365,6 +370,8 @@ data Keeping = Keeping
     {- ^ once the creation was handed over: the one seed its body names, for
     the reason of any later stop
     -}
+    , keepingSeedShown :: IORef Bool
+    -- ^ whether a staged run's own lines have told a person that seed
     }
 
 {- | Run the step that creates the registry, noting in memory the transaction
@@ -406,6 +413,16 @@ keepingOutcome env keeping wc step = do
             writeIORef (keepingSaid keeping) (seenLines tx)
         watched =
             caps{capSubmit = noting, capConfirm = confirming}
+        -- a staged run hands nothing to these capabilities: the session
+        -- tells each transaction it hands over, and only the creation's
+        -- seed is noted, so nothing more is said at a terminal
+        handedByTheSession signed = case tokenOf signed of
+            Nothing -> pure (pure ())
+            Just _ -> do
+                writeIORef (keepingCreating keeping) (Just (seedOf signed))
+                pure (writeIORef (keepingCreating keeping) Nothing)
+    stageHandOver wc handedByTheSession
+    stageSeedShown wc (writeIORef (keepingSeedShown keeping) True)
     tryJust thrownBy (step wc{wcCapabilities = watched}) >>= \case
         Right done -> pure done
         Left failure -> do
@@ -501,11 +518,13 @@ sayingUnsettled
     :: Env
     -> IORef (IO [Text])
     -> IORef (Maybe (Maybe Text))
+    -> IORef Bool
     -> IO a
     -> IO a
-sayingUnsettled env kept creating =
+sayingUnsettled env kept creating seedShown =
     annotateIO (SayAfterwards (readIORef kept >>= envSigningNotice env))
         . annotateIO (OfACreation (readIORef creating))
+        . annotateIO (SeedOnScreen (readIORef seedShown))
 
 {- | Publish one missing script at a time. Confirmation and readback finish
 before the next fresh chain view chooses funding or a missing script. A rerun

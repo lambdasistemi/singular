@@ -12,6 +12,7 @@ import json
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,10 @@ def derive_genesis(source, original, destination):
     target = json.loads(json.loads(Path(source).read_text())["answer"]["body"])
     shutil.copytree(original, destination)
     Path(destination).chmod(0o700)
+    # The copy of a store folder keeps its read-only marks: add the owner's
+    # write mark to every file and folder, so that the copy can be removed.
+    for path in Path(destination).rglob("*"):
+        path.chmod(path.stat().st_mode | stat.S_IWUSR)
     changes = []
     patches = {
         "shelley-genesis.json": {
@@ -705,6 +710,31 @@ def record_controls():
         assert last_slot(source) == 9, "not the newest complete block"
 
 
+def copy_controls(source):
+    """The copy of a read-only genesis folder is one its owner can remove."""
+    with tempfile.TemporaryDirectory(prefix="copy-control-") as scratch:
+        original = Path(scratch, "genesis")
+        keys = original / "delegate-keys"
+        keys.mkdir(parents=True)
+        (keys / "delegate1.vrf.skey").write_text("{}\n")
+        for name in ("shelley", "alonzo", "conway"):
+            path = original / f"{name}-genesis.json"
+            path.write_text('{"protocolParams": {}}\n')
+        # As a folder of the store is: no write mark on any file or folder.
+        for path in [*original.rglob("*"), original]:
+            path.chmod(path.stat().st_mode & ~0o222)
+        destination = Path(scratch, "copy")
+        derive_genesis(source, original, destination)
+        copied = [destination, *destination.rglob("*")]
+        assert destination / "delegate-keys" / "delegate1.vrf.skey" in copied
+        locked = sorted(
+            str(path.relative_to(scratch))
+            for path in copied
+            if not path.stat().st_mode & stat.S_IWUSR
+        )
+        assert not locked, "the copy keeps read-only entries: " + ", ".join(locked)
+
+
 def bind_source(source, committed):
     """The evaluated parameter file is the recording the receipt names."""
     kept = Path(committed) / Path(PARAMETER_SOURCE).relative_to(
@@ -735,6 +765,7 @@ def revalidate(harness, parameters, source, blueprint, committed, output):
     count = controls(first)
     refusals = refusal_controls(committed)
     record_controls()
+    copy_controls(source)
     print(f"recorded-parameter re-evaluation: identical runs; refused controls {count}")
     print(f"limit refusals only: refused controls {refusals}")
 

@@ -173,7 +173,8 @@ import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PD ()
 import PlutusLedgerApi.V3 qualified as PLC ()
 import Singular.Application.OpenDatum.Command
-    ( ContinueArgs (..)
+    ( BookArgs (..)
+    , ContinueArgs (..)
     , OpenDatumCommand (..)
     , StateCreateArgs (..)
     , WriteSettings (..)
@@ -1712,6 +1713,10 @@ runVaulted rig url registry label args = do
                     parameters
         OpenContinue a ->
             pure $ OpenContinue a{continueWrite = vaulted (continueWrite a)}
+        OpenRegistrationBook a ->
+            pure $
+                OpenRegistrationBook
+                    a{bookArgsWrite = vaulted (bookArgsWrite a)}
         _ -> fail ("no vaulted form for " <> label)
     runParsed rig (envOf rig) label args command
   where

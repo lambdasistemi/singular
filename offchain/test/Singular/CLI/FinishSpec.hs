@@ -21,7 +21,13 @@ module Singular.CLI.FinishSpec
     ) where
 
 import Cardano.Ledger.Api.Tx (txIdTx)
-import Control.Exception (IOException, finally, throwIO, try)
+import Control.Exception
+    ( IOException
+    , annotateIO
+    , finally
+    , throwIO
+    , try
+    )
 import Control.Monad (forM_)
 import Control.Tracer (nullTracer, traceWith)
 import Data.Aeson (Value (..), decodeStrict, object, toJSON, (.=))
@@ -71,7 +77,7 @@ import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (FileMode)
 import Test.Hspec
 
-import Singular.CLI.Failure (CommandFailure (..))
+import Singular.CLI.Failure (CommandFailure (..), OfACreation (..))
 import Singular.CLI.Finish (finish, finishNaming, waitEnding)
 import Singular.CLI.Live (receipt)
 import Singular.CLI.Receipt (OutcomeClass (..), exitCodeOf)
@@ -168,6 +174,36 @@ spec = describe "the receipt of a finished command" $ do
             shown `shouldSatisfy` (not . isInfixOf advice)
             held <- BS.readFile file
             held `shouldSatisfy` BS.isInfixOf (BC.pack advice)
+    it
+        "at a terminal a creation's timeout cuts the advice to run submit and \
+        \says the seed, and the receipt keeps both"
+        $ withSystemTempDirectory "finish"
+        $ \dir -> do
+            let file = dir </> "receipt.json"
+                seen =
+                    "the transaction aa was accepted and not seen on the chain \
+                    \within 600 seconds; it is not sent again in this run"
+                advice =
+                    "; to check it, run submit on the bundle again: it finds \
+                    \the transaction if it has landed, and otherwise submits \
+                    \the same transaction again, which cannot pay twice"
+                again =
+                    "; run the command again only with --seed aa#0, which can \
+                    \only create this same registry"
+            (_, shown, _) <-
+                atATerminal
+                    ( finish
+                        nullTracer
+                        "registry create"
+                        (Just file)
+                        ( annotateIO (OfACreation (pure (Just (Just "aa#0")))) $
+                            throwIO
+                                (CommandFailure Timeout (seen <> advice) [])
+                        )
+                    )
+            lines shown `shouldSatisfy` elem ("reason: " <> seen <> again)
+            held <- BS.readFile file
+            held `shouldSatisfy` BS.isInfixOf (BC.pack (advice <> again))
     it
         "at a terminal keeps whole a refusal of a path that holds the words of \
         \that advice"
