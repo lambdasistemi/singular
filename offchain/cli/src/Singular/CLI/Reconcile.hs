@@ -27,6 +27,9 @@ module Singular.CLI.Reconcile
     , reconcile
     , reconcileIncomplete
     , reconcileBundles
+    , neededOutputs
+    , outputRefs
+    , outputUnspent
     , refuseUnreconciled
     , refusePendingBundle
     , observe
@@ -45,7 +48,14 @@ module Singular.CLI.Reconcile
     , recoveryLine
     ) where
 
-import Control.Exception (IOException, try)
+import Control.Exception
+    ( IOException
+    , SomeAsyncException
+    , SomeException
+    , fromException
+    , throwIO
+    , try
+    )
 import Control.Monad (forM, forM_, unless, when)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson qualified as Aeson
@@ -57,8 +67,10 @@ import Data.ByteString.Char8 qualified as BC
 import Data.Either (isRight, rights)
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
-import Data.List (intercalate, nub)
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.List (intercalate, nub, partition)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (getPOSIXTime)
@@ -69,7 +81,10 @@ import System.FilePath ((</>))
 import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( ValidityInterval (..)
+    , collateralInputsTxBodyL
+    , inputsTxBodyL
     , outputsTxBodyL
+    , referenceInputsTxBodyL
     , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
@@ -78,17 +93,23 @@ import Cardano.Ledger.Api.Tx.Out
     , datumTxOutL
     , referenceScriptTxOutL
     )
-import Cardano.Ledger.BaseTypes (StrictMaybe (..))
+import Cardano.Ledger.BaseTypes (StrictMaybe (..), TxIx (TxIx))
 import Cardano.Ledger.Core (hashScript)
 import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 import Cardano.Wallet.Tools.Ledger.Bundle
     ( Bundle (..)
+    , BundleTransaction (..)
+    , bodyIdentity
     , bundleBytesHash
     , decodeBundle
     )
+import Cardano.Wallet.Tools.Ledger.Envelope
+    ( decodeTransactionEnvelope
+    )
 
 import Cardano.Slotting.Slot qualified as Cage
+import Singular.CLI.Budget (wholeEnd)
 import Singular.CLI.Failure (failWith, failWithFields)
 import Singular.CLI.Live
     ( Saved (..)
@@ -114,15 +135,18 @@ import Singular.CLI.Receipt
     , SubmissionCase (..)
     , appendJournal
     , bodiesDir
+    , bundleDiedReason
+    , bundleMembers
     , bundleStates
     , caseName
+    , expiredReason
     , foldScalarsAgree
     , foldTransitions
     , nonMemberLines
     , pendingBundles
     , readJournal
+    , refusedMembers
     , submissionCase
-    , unjudgedMembers
     , unresolved
     )
 import Singular.CLI.ReceiptBody (boundBody, waitingBody)
@@ -141,6 +165,7 @@ import Singular.Registry.Ledger (ConwayEra, SlotNo (..))
 import Singular.Registry.LedgerProvider qualified as Cage
 import Singular.Registry.LedgerProvider qualified as Provider
 import Singular.Registry.SessionIO qualified as Cage
+import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Standing
     ( Place
     , Standing (..)
@@ -179,6 +204,10 @@ data Reconciliation = Reconciliation
     , rcPendingBundles :: [(Text, Value)]
     {- ^ For each bundle still pending, what a stop names: hash, saved path, members awaited
     ^ The first transaction still unresolved, with its case
+    -}
+    , rcWarnings :: [Text]
+    {- ^ What a write says before it builds anything of an earlier refused
+    run whose transaction can still be accepted
     -}
     }
 
@@ -232,6 +261,7 @@ reconcile app command dir saved view = do
             , rcRemaining = remaining
             , rcBundles = bundles
             , rcPendingBundles = pendingReports
+            , rcWarnings = []
             }
 
 {- | Reconcile the journal of a create that stopped before saving its
@@ -250,6 +280,7 @@ reconcileIncomplete command dir view = do
     recovered <- recoverInclusion command dir view seen
     observedNow <- observe command dir Nothing recovered
     remaining <- remainingOf <$> readJournal dir
+    warnings <- refusedRunWarnings dir view
     pure
         Reconciliation
             { rcRolledBack = rolled
@@ -259,6 +290,7 @@ reconcileIncomplete command dir view = do
             , rcRemaining = remaining
             , rcBundles = bundles
             , rcPendingBundles = pendingReports
+            , rcWarnings = warnings
             }
 
 excludedOf :: [Recovery] -> [Text]
@@ -293,11 +325,30 @@ refusePendingBundle (h, pending) fields =
         ( "the journal holds bundle "
             <> T.unpack h
             <> stagedFor
-            <> ", waiting for signatures: sign it and send it with singular wallet submit,"
-            <> " or let a member's deadline pass; nothing was built or submitted"
+            <> ", waiting for signatures: "
+            <> wayOn
+            <> "; nothing was built or submitted"
         )
         (("pendingBundle", pending) : fields)
   where
+    -- a run with a transaction that can no longer land cannot be sent whole
+    wayOn
+        | partly =
+            "part of it can no longer be sent, and a transaction of it can \
+            \still be accepted until "
+                <> until'
+                <> ", its deadline"
+        | otherwise =
+            "sign it and send it with singular wallet submit, or wait until \
+            \every deadline has passed, at "
+                <> until'
+    partly = case pending of
+        Aeson.Object o -> KeyMap.member "cannotLand" o
+        _ -> False
+    until' = case pending of
+        Aeson.Object o
+            | Just (Aeson.String at) <- KeyMap.lookup "until" o -> T.unpack at
+        _ -> "a time that cannot be read"
     -- whose bundle it is: an address of the same key but another stake
     -- part reaches the same journal
     stagedFor = case pending of
@@ -836,17 +887,23 @@ recoveryLine command e event detail =
         , journalTransitions = Nothing
         }
 
-{- | Judge the members of every pending bundle, and the members of a dead
-bundle still without their line, by where the chain holds their identities
-and by the tip, and nothing else: a landed line for each member found, with
-its chain point and confirmations. Once a member not found has the tip at or
-past its exclusive upper bound, or the bundle is already dead, every member
-not landed gets a dead line ("expired, rebuild" for the expired, first, then
-"its bundle died"). A run stopped between those appends is completed by the
-next. A create bundle that lands settles the pending identity its create
-recorded, as the key-file create does once its boot is confirmed. Returns
-every bundle's state and, for each still pending, what a stop names. A
-failed tip or inclusion read stops the command, the bundle left as it was.
+{- | Settle what the journal knows of each bundle not yet landed, against one
+view of the chain, and nothing else: a landed line for each member found,
+with its chain point and confirmations, and dead lines once the run is over.
+
+A run a node refused is over: every other member not landed gets a dead line.
+Otherwise a run is over by time only when every member not on the chain is
+past its exclusive upper bound, or can no longer land because it needs an
+output of one that cannot, or one the chain shows as spent or never made.
+While one can still be accepted the run stays open and no dead line is
+written, also where an earlier release wrote them. Nothing is judged gone
+before some member of the run has expired, and a read with no answer never
+says gone.
+
+A create bundle that lands settles the pending identity its create recorded,
+as the key-file create does once its boot is confirmed. Returns every
+bundle's state and, for each still pending, what a stop names. A failed tip
+or inclusion read stops the command, the bundle left as it was.
 -}
 reconcileBundles
     :: Text
@@ -855,68 +912,34 @@ reconcileBundles
     -> IO ([(Text, BundleState)], [(Text, Value)])
 reconcileBundles command dir view = do
     entries <- readJournal dir
-    let toJudge = unjudgedMembers entries
-        alreadyDead h = case lookup h (bundleStates entries) of
-            Just BundleDead{} -> True
-            _ -> False
-    unless (null toJudge) $ do
-        observed <- Cage.tip view
-        let tipSlot = Cage.observedSlot observed
-            tipText = renderPoint observed
-        forM_ toJudge $ \(h, awaited) -> do
-            bodies <- mapM (memberBody entries) awaited
-            answered <- Cage.inclusion view (map txIdTx bodies)
-            statuses <-
-                either
-                    ( \failure ->
-                        failWith
-                            NodeUnavailable
-                            ( "the inclusion of a pending bundle's members could not be read: "
-                                <> show failure
-                            )
-                    )
-                    (pure . Cage.value)
-                    answered
-            let judged = zip3 awaited bodies statuses
-                line m event detail =
-                    (recoveryLine command (waitingLine entries m) event detail)
-                        { journalObservedTip = Just tipText
-                        }
-            forM_ judged $ \case
-                (m, _, Cage.IncludedAt point confirmations) ->
-                    appendJournal
-                        dir
-                        (line m "landed" (T.pack (show confirmations) <> " confirmations"))
-                            { journalChainPoint = Just (chainPointText point)
-                            }
-                _ -> pure ()
-            let unfound = [(m, body) | (m, body, Cage.NotOnChain) <- judged]
-                expired =
-                    [ m
-                    | (m, body) <- unfound
-                    , Just upper <- [upperOf body]
-                    , tipSlot >= upper
-                    ]
-            -- The expired members' lines come first: a bundle's reason is
-            -- its first dead line's, and that is why it died. A bundle
-            -- already dead gets the lines a stopped run did not write.
-            unless (null expired && not (alreadyDead h))
-                $ forM_
-                    ( [(m, "expired, rebuild") | (m, _) <- unfound, m `elem` expired]
-                        <> [(m, "its bundle died") | (m, _) <- unfound, m `notElem` expired]
-                    )
-                $ \(m, reason) -> appendJournal dir (line m "dead" reason)
+    let unsettled =
+            [ (h, notLanded entries h)
+            | (h, st) <- bundleStates entries
+            , st /= BundleLanded
+            ]
+    open <-
+        if null unsettled
+            then pure []
+            else do
+                observed <- Cage.tip view
+                fmap catMaybes . forM unsettled $ \(h, ms) ->
+                    fmap (h,) <$> judge entries observed h ms
     after <- readJournal dir
-    let states = bundleStates after
+    let states =
+            [ (h, maybe st (BundlePending . map fst . fst) (lookup h open))
+            | (h, st) <- bundleStates after
+            ]
     forM_ states $ \(h, st) ->
         when (st == BundleLanded && createBundle after h) $ do
             recorded <- doesFileExist (pendingPath dir)
             when recorded $ removeFile (pendingPath dir)
     reports <- forM (pendingBundles states) $ \(h, awaited) -> do
-        members <- forM awaited $ \m -> do
-            body <- memberBody after m
-            pure $
-                object
+        -- a member of a run 4.0.0 gave up may have no single copy left
+        let read' = maybe [] fst (lookup h open)
+        bodies <-
+            forM awaited $ \m -> maybe (memberBody after m) pure (lookup m read')
+        let members =
+                [ object
                     ( [ "identity" .= m
                       , "step" .= journalStep (waitingLine after m)
                       ]
@@ -924,8 +947,12 @@ reconcileBundles command dir view = do
                            | Just upper <- [upperOf body]
                            ]
                     )
-        let saved = bodiesDir dir </> ("bundle-" <> T.unpack h <> ".bundle")
-        signers <- savedSigners h saved
+                | (m, body) <- zip awaited bodies
+                ]
+            cannot = maybe [] snd (lookup h open)
+        until' <- latestEnd view bodies
+        let saved = savedBundlePath dir h
+        signers <- fmap (toList . bundleSigners) <$> savedBundle dir h
         pure
             ( h
             , object
@@ -933,21 +960,114 @@ reconcileBundles command dir view = do
                   , "saved" .= saved
                   , "awaited" .= members
                   ]
+                    <> ["until" .= at | Just at <- [until']]
+                    <> ["cannotLand" .= cannot | not (null cannot)]
                     <> ["signers" .= found | Just found <- [signers]]
                 )
             )
     pure (states, reports)
   where
-    -- the addresses the saved bundle names, and only if its bytes are the
-    -- journalled bundle: a file that cannot be read or is another one
-    -- leaves the stop naming the path alone
-    savedSigners h path =
-        try @IOException (BS.readFile path) <&> \case
-            Right bytes
-                | hexT (bundleBytesHash bytes) == h
-                , Right bundle <- decodeBundle bytes ->
-                    Just (toList (bundleSigners bundle))
-            _ -> Nothing
+    -- One run: the members still able to land and those that no longer can
+    -- when it stays open against its dead lines or expiry, nothing when the
+    -- journal alone states it.
+    judge entries observed h ms = do
+        let tipSlot = Cage.observedSlot observed
+            dead m =
+                any
+                    (\e -> journalTxId e == m && journalEvent e == "dead")
+                    entries
+            unwritten = filter (not . dead) ms
+            ended = refusedMembers entries (membersOf entries h)
+        if not (null ended)
+            then do
+                unless (null unwritten) $ do
+                    bodies <- mapM (memberBody entries) unwritten
+                    unfound <-
+                        journalLanded entries observed (zip unwritten bodies)
+                    giveUp entries observed tipSlot unfound
+                pure Nothing
+            else do
+                -- a member of a run already given up whose body cannot be
+                -- read stays given up
+                bodies <-
+                    forM ms $ \m ->
+                        if dead m
+                            then fmap (m,) <$> savedTx dir entries h m
+                            else Just . (m,) <$> memberBody entries m
+                let known = catMaybes bodies
+                if null unwritten && not (any (openAt tipSlot . snd) known)
+                    then pure Nothing
+                    else do
+                        unfound <- journalLanded entries observed known
+                        let held =
+                                all (openAt tipSlot . snd) unfound
+                                    && not (any dead ms)
+                        if held
+                            then pure Nothing
+                            else do
+                                can <- stillLandable view tipSlot unfound
+                                if null can
+                                    then do
+                                        giveUp
+                                            entries
+                                            observed
+                                            tipSlot
+                                            (filter (not . dead . fst) unfound)
+                                        pure Nothing
+                                    else
+                                        pure $
+                                            Just
+                                                ( can
+                                                , [ m
+                                                  | (m, _) <- unfound
+                                                  , m `notElem` map fst can
+                                                  ]
+                                                )
+    -- journal a landed line for each member the chain has, and return the rest
+    journalLanded entries observed members = do
+        answered <- Cage.inclusion view (map (txIdTx . snd) members)
+        statuses <-
+            either
+                ( \failure ->
+                    failWith
+                        NodeUnavailable
+                        ( "the inclusion of a pending bundle's members could not be read: "
+                            <> show failure
+                        )
+                )
+                (pure . Cage.value)
+                answered
+        forM_ (zip members statuses) $ \case
+            ((m, _), Cage.IncludedAt point confirmations) ->
+                appendJournal
+                    dir
+                    ( line
+                        entries
+                        observed
+                        m
+                        "landed"
+                        (T.pack (show confirmations) <> " confirmations")
+                    )
+                        { journalChainPoint = Just (chainPointText point)
+                        }
+            _ -> pure ()
+        pure [member | (member, Cage.NotOnChain) <- zip members statuses]
+    -- The expired members' lines come first: a bundle's reason is its first
+    -- dead line's, and that is why it died. A run stopped between these
+    -- appends is completed by the next.
+    giveUp entries observed tipSlot unfound = do
+        let (alive, expired) =
+                partition (openAt tipSlot . snd) unfound
+        forM_
+            ( [(m, expiredReason) | (m, _) <- expired]
+                <> [(m, bundleDiedReason) | (m, _) <- alive]
+            )
+            $ \(m, reason) ->
+                appendJournal dir (line entries observed m "dead" reason)
+    line entries observed m event detail =
+        (recoveryLine command (waitingLine entries m) event detail)
+            { journalObservedTip = Just (renderPoint observed)
+            }
     memberBody entries m =
         waitingBody entries m
             >>= either
@@ -961,16 +1081,6 @@ reconcileBundles command dir view = do
                         )
                 )
                 pure
-    waitingLine entries m =
-        case [ e
-             | e <- entries
-             , journalTxId e == m
-             , journalEvent e == "waiting-for-signatures"
-             ] of
-            e : _ -> e
-            [] ->
-                error
-                    ("reconcileBundles: a member without its waiting line: " <> T.unpack m)
     createBundle entries h =
         or
             [ journalCommand e == "create"
@@ -978,6 +1088,216 @@ reconcileBundles command dir view = do
             , journalEvent e == "waiting-for-signatures"
             , journalDetail e == Just h
             ]
+
+-- | The identities a bundle's waiting lines name, in build order.
+membersOf :: [JournalEntry] -> Text -> [Text]
+membersOf entries h = [m | (m, h') <- bundleMembers entries, h' == h]
+
+-- | The members of a bundle with no landed line.
+notLanded :: [JournalEntry] -> Text -> [Text]
+notLanded entries h =
+    [ m
+    | m <- membersOf entries h
+    , not
+        (any (\e -> journalTxId e == m && journalEvent e == "landed") entries)
+    ]
+
+waitingLine :: [JournalEntry] -> Text -> JournalEntry
+waitingLine entries m =
+    case [ e
+         | e <- entries
+         , journalTxId e == m
+         , journalEvent e == "waiting-for-signatures"
+         ] of
+        e : _ -> e
+        [] ->
+            error
+                ("reconcileBundles: a member without its waiting line: " <> T.unpack m)
+
+savedBundlePath :: FilePath -> Text -> FilePath
+savedBundlePath dir h = bodiesDir dir </> ("bundle-" <> T.unpack h <> ".bundle")
+
+{- | The bundle a run saved in this directory, only if its bytes are the
+journalled bundle: a file that cannot be read or is another one is none.
+-}
+savedBundle :: FilePath -> Text -> IO (Maybe Bundle)
+savedBundle dir h =
+    try @IOException (BS.readFile (savedBundlePath dir h)) <&> \case
+        Right bytes
+            | hexT (bundleBytesHash bytes) == h
+            , Right bundle <- decodeBundle bytes ->
+                Just bundle
+        _ -> Nothing
+
+{- | A transaction of a saved run, when it can be read: from the single saved
+copy the journal names, from that copy's own name in the folder beside the
+journal, or else from the run's bundle there. The journal holds the copy's
+path as the run was given its state directory, so a relative one is not found
+from another folder.
+-}
+savedTx
+    :: FilePath -> [JournalEntry] -> Text -> Text -> IO (Maybe ConwayTx)
+savedTx dir entries h m =
+    readAt entries >>= \case
+        Just tx -> pure (Just tx)
+        Nothing ->
+            readAt (map beside entries) >>= \case
+                Just tx -> pure (Just tx)
+                Nothing -> (>>= fromBundle) <$> savedBundle dir h
+  where
+    readAt lines' =
+        either (const Nothing) Just <$> waitingBody lines' m
+    beside line =
+        line{journalBody = Just (bodiesDir dir </> T.unpack m <> ".cbor.hex")}
+    fromBundle bundle =
+        listToMaybe
+            [ tx
+            | entry <- toList (bundleTransactions bundle)
+            , Right tx <-
+                [decodeTransactionEnvelope (bundleTxEnvelope entry)]
+            , hexT (bodyIdentity tx) == m
+            ]
+
+-- | Whether the tip is still under a body's upper bound.
+openAt :: SlotNo -> ConwayTx -> Bool
+openAt tipSlot = maybe True (tipSlot <) . upperOf
+
+-- | The outputs a transaction needs unspent: what it spends, pledges and reads.
+neededOutputs :: ConwayTx -> [TxIn]
+neededOutputs tx =
+    Set.toList $
+        (body ^. inputsTxBodyL)
+            <> (body ^. collateralInputsTxBodyL)
+            <> (body ^. referenceInputsTxBodyL)
+  where
+    body = tx ^. bodyTxL
+
+-- | The outputs a transaction would make.
+outputRefs :: ConwayTx -> Set TxIn
+outputRefs tx =
+    Set.fromList
+        [ TxIn (txIdTx tx) (TxIx ix)
+        | (ix, _) <- zip [0 ..] (toList (tx ^. bodyTxL . outputsTxBodyL))
+        ]
+
+-- | Whether an output is unspent now; nothing when the read has no answer.
+outputUnspent
+    :: Cage.Session Cage.NoWitness IO -> TxIn -> IO (Maybe Bool)
+outputUnspent view ref =
+    Cage.outputs view (Cage.AtTxIn ref) >>= \case
+        Right fact -> pure (Just (any ((== ref) . fst) (Cage.value fact)))
+        Left (Cage.MissingOutput _) -> pure (Just False)
+        Left _ -> pure Nothing
+
+{- | Of these members not on the chain, in build order, those that can still
+be accepted: not past their own upper bound, needing no output of one that
+cannot, and needing none the chain shows as gone. An output an earlier
+member still able to land would make is not looked for.
+-}
+stillLandable
+    :: Cage.Session Cage.NoWitness IO
+    -> SlotNo
+    -> [(Text, ConwayTx)]
+    -> IO [(Text, ConwayTx)]
+stillLandable view tipSlot = go Set.empty Set.empty
+  where
+    go _ _ [] = pure []
+    go lost coming ((m, tx) : rest) = do
+        let needed = neededOutputs tx
+            stranded =
+                not (openAt tipSlot tx) || any (`Set.member` lost) needed
+        gone <-
+            if stranded
+                then pure True
+                else anyGone (filter (`Set.notMember` coming) needed)
+        if gone
+            then go (lost <> outputRefs tx) coming rest
+            else ((m, tx) :) <$> go lost (coming <> outputRefs tx) rest
+    anyGone [] = pure False
+    anyGone (ref : refs) =
+        outputUnspent view ref >>= \case
+            Just False -> pure True
+            _ -> anyGone refs
+
+-- | The end of the latest upper bound among these bodies, as it is said.
+latestEnd
+    :: Cage.Session Cage.NoWitness IO -> [ConwayTx] -> IO (Maybe Text)
+latestEnd view bodies = case mapMaybe upperOf bodies of
+    [] -> pure Nothing
+    uppers -> Just <$> endOf view (maximum uppers)
+
+-- | A window's end as a person is told it: its slot, day and time.
+endOf :: Cage.Session Cage.NoWitness IO -> SlotNo -> IO Text
+endOf view slot =
+    trySynchronous (Services.slotStart view slot) <&> \started ->
+        wholeEnd (toInteger (Cage.unSlotNo slot)) $ case started of
+            Right (Right ms) -> Just ms
+            _ -> Nothing
+  where
+    trySynchronous act =
+        try @SomeException act >>= \case
+            Left failure
+                | Just (_ :: SomeAsyncException) <- fromException failure ->
+                    throwIO failure
+            answered -> pure answered
+
+{- | What a write says first of an earlier run a node refused, while a
+transaction that run saved can still be accepted: until when, what sending it
+would make, and the file to throw away. A transaction of the run counts
+whether the node refused it or it was given up with the run. A read with no
+answer leaves the warning given.
+-}
+refusedRunWarnings
+    :: FilePath -> Cage.Session Cage.NoWitness IO -> IO [Text]
+refusedRunWarnings dir view = do
+    entries <- readJournal dir
+    let ended =
+            [ h
+            | (h, BundleDead{}) <- bundleStates entries
+            , not (null (refusedMembers entries (membersOf entries h)))
+            ]
+    if null ended
+        then pure []
+        else do
+            tipSlot <- Cage.observedSlot <$> Cage.tip view
+            fmap catMaybes . forM ended $ \h -> do
+                known <-
+                    fmap catMaybes . forM (membersOf entries h) $ \m ->
+                        fmap (m,) <$> savedTx dir entries h m
+                if any (openAt tipSlot . snd) known
+                    then warn entries tipSlot h known
+                    else pure Nothing
+  where
+    warn entries tipSlot h known = do
+        answered <- Cage.inclusion view (map (txIdTx . snd) known)
+        let absent = case answered of
+                Right fact ->
+                    [m | (m, Cage.NotOnChain) <- zip known (Cage.value fact)]
+                Left _ -> known
+        can <- stillLandable view tipSlot absent
+        if null can
+            then pure Nothing
+            else do
+                until' <- latestEnd view (map snd can)
+                pure . Just $
+                    "an earlier run was refused, and a transaction it saved \
+                    \can still be accepted until "
+                        <> fromMaybe "a time with no end" until'
+                        <> "."
+                        <> again (map (waitingLine entries . fst) can)
+                        <> " Do not send it; throw the file away: "
+                        <> T.pack (savedBundlePath dir h)
+    -- only a creation and a booking can be made twice, and a creation only
+    -- by its create, not by a publication of its run
+    again lines'
+        | any (makes "create" (== "create")) lines' =
+            " Sending it can make a second registry."
+        | any (makes "insert" (const True)) lines' =
+            " Sending it can make a second booking of that key."
+        | otherwise = ""
+    makes command step line' =
+        command `T.isSuffixOf` journalCommand line'
+            && step (journalStep line')
 
 -- | A bundle's state as a receipt reports it.
 bundleJson :: (Text, BundleState) -> Value

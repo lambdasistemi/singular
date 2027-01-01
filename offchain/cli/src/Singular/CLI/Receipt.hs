@@ -54,9 +54,11 @@ module Singular.CLI.Receipt
     , journalWaitingForSignatures
     , BundleState (..)
     , bundleMembers
+    , bundleDiedReason
     , bundleStates
+    , expiredReason
+    , refusedMembers
     , pendingBundles
-    , unjudgedMembers
     , nonMemberLines
     , readJournal
     , unresolved
@@ -555,6 +557,28 @@ bundleMembers entries =
         , Just h <- [journalDetail e]
         ]
 
+-- | The reason on the dead line of a member whose own window is over.
+expiredReason :: Text
+expiredReason = "expired, rebuild"
+
+-- | The reason on the dead line of a member given up with its bundle.
+bundleDiedReason :: Text
+bundleDiedReason = "its bundle died"
+
+{- | Of these identities, those a node refused: a dead line of theirs carries
+the node's answer, not one of the two reasons a reconciliation writes. Pure.
+-}
+refusedMembers :: [JournalEntry] -> [Text] -> [Text]
+refusedMembers entries ms =
+    nub
+        [ journalTxId e
+        | e <- entries
+        , journalEvent e == "dead"
+        , journalTxId e `elem` ms
+        , journalDetail e
+            `notElem` [Just expiredReason, Just bundleDiedReason]
+        ]
+
 -- | Each bundle hash in the journal with its state, by the journal phase's rules. Pure.
 bundleStates :: [JournalEntry] -> [(Text, BundleState)]
 bundleStates entries =
@@ -586,22 +610,3 @@ bundleStates entries =
 -- | The bundles admission stops on and the report names as pending.
 pendingBundles :: [(Text, BundleState)] -> [(Text, [Text])]
 pendingBundles states = [(h, awaited) | (h, BundlePending awaited) <- states]
-
-{- | The members a reconciliation still has to judge, by bundle: every
-member a pending bundle awaits, and every member of a dead bundle with
-neither a landed nor a dead line, which a run stopped while appending its
-dead lines leaves behind. A landed bundle, and a dead one whose members all
-have their line, have none. Pure.
--}
-unjudgedMembers :: [JournalEntry] -> [(Text, [Text])]
-unjudgedMembers entries =
-    [ (h, ms)
-    | (h, st) <- bundleStates entries
-    , let ms = case st of
-            BundlePending awaited -> awaited
-            BundleDead _ died _ -> filter (`notElem` deadIds) died
-            BundleLanded -> []
-    , not (null ms)
-    ]
-  where
-    deadIds = [journalTxId e | e <- entries, journalEvent e == "dead"]

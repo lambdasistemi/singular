@@ -34,10 +34,21 @@ module Singular.CLI.Steps
     , scriptSource
     ) where
 
-import Data.Aeson (Value)
+import Control.Exception
+    ( ExceptionWithContext (..)
+    , SomeException
+    , fromException
+    , rethrowIO
+    , toException
+    , tryWithContext
+    )
+import Control.Exception.Context (addExceptionAnnotation)
+import Data.Aeson (Value (..), toJSON)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (intercalate)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
@@ -54,6 +65,13 @@ import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Tx.Ledger (ConwayTx)
 
 import Singular.CLI.Command (WriteSettings (..))
+import Singular.CLI.Failure
+    ( CommandFailure (..)
+    , Env (..)
+    , Warned (..)
+    , markedLike
+    , reportedOf
+    )
 import Singular.CLI.ManagedState (resolveSignerDir)
 import Singular.CLI.Promise
     ( Promise
@@ -64,13 +82,13 @@ import Singular.CLI.Promise
     )
 import Singular.CLI.Receipt (OutcomeClass (..))
 import Singular.CLI.Reconcile
-    ( reconcileIncomplete
+    ( Reconciliation (..)
+    , reconcileIncomplete
     , reconciledJson
     , refuseUnreconciled
     )
 import Singular.CLI.Session
     ( ConfirmedSubmission
-    , Env
     , Expectation
     , WriteContext (..)
     , confirmedTx
@@ -139,7 +157,8 @@ stateWrite env stateDir token command ws body = do
             (providerMagic (writeProvider ws))
             token
             (writeSigner ws)
-    withWrite env dir command ws $ \wc -> do
+    said <- newIORef Nothing
+    keepingWarning said . withWrite env dir command ws $ \wc -> do
         reconciled <-
             readStep
                 (wcTracer wc)
@@ -147,8 +166,46 @@ stateWrite env stateDir token command ws body = do
                 ["journal transactions"]
                 (wcCapabilities wc)
                 (reconcileIncomplete (wcCommand wc) (wcDir wc))
+        -- said and kept first: a stop for another run keeps it too
+        warn env said (rcWarnings reconciled)
         refuseUnreconciled reconciled
         body wc (reconciledJson reconciled)
+
+-- | Say these warnings before anything else of the write, and keep them for its receipt.
+warn :: Env -> IORef (Maybe Value) -> [Text] -> IO ()
+warn _ _ [] = pure ()
+warn env said warnings = do
+    envSigningNotice env (pure warnings)
+    writeIORef said (Just (toJSON (T.unwords warnings)))
+
+{- | Keep a warning the write said at the top of its receipt, whether it ends
+well or stops. A classified stop carries it among its fields, which the
+wrappers around a write keep when they raise it again; any other failure
+carries it as a note, which the entry point reads.
+-}
+keepingWarning :: IORef (Maybe Value) -> IO Value -> IO Value
+keepingWarning said write = do
+    ended <- tryWithContext @SomeException write
+    warning <- readIORef said
+    case ended of
+        Right (Object receipt) ->
+            pure . Object $
+                maybe receipt (\w -> KeyMap.insert "warning" w receipt) warning
+        Right other -> pure other
+        Left raised@(ExceptionWithContext context failure) ->
+            rethrowIO $ maybe raised (noted context failure) warning
+  where
+    noted context failure w = case reportedOf failure of
+        (reported, inner)
+            | Just (CommandFailure class_ why fields) <- fromException inner ->
+                ExceptionWithContext context
+                    . markedLike reported
+                    . toException
+                    $ CommandFailure class_ why (("warning", w) : fields)
+        _ ->
+            ExceptionWithContext
+                (addExceptionAnnotation (Warned w) context)
+                failure
 
 {- | Stop, before the provider is opened or anything is built, a registry whose
 state policy is not the one the installed release's state validator has. The

@@ -16,6 +16,7 @@ module Singular.CLI.Failure
     ( CommandFailure (..)
     , Reported (..)
     , SayAfterwards (..)
+    , Warned (..)
     , OfACreation (..)
     , reportedOf
     , markedLike
@@ -69,6 +70,14 @@ is the failure itself.
 newtype SayAfterwards = SayAfterwards (IO ())
 
 instance ExceptionAnnotation SayAfterwards where
+    displayExceptionAnnotation _ = ""
+
+{- | Noted on a failure no command classified, of a write that warned before
+it went on: the warning, which its receipt keeps.
+-}
+newtype Warned = Warned Value
+
+instance ExceptionAnnotation Warned where
     displayExceptionAnnotation _ = ""
 
 {- | Noted on a stop whose handed-over transaction creates a registry: the
