@@ -27,6 +27,7 @@ import Control.Concurrent
     , threadDelay
     )
 import Control.Concurrent.Async (async, cancel, race, waitCatch)
+import Control.Exception (throwIO)
 import Control.Monad (forM, forM_, void, when, (>=>))
 import Control.Tracer (Tracer (..), traceWith)
 import Data.Aeson qualified as Aeson
@@ -34,33 +35,49 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.ByteString.Base16 qualified as B16
 import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy.Char8 qualified as BSL
 import Data.Either (fromLeft)
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef
+    ( IORef
+    , modifyIORef'
+    , newIORef
+    , readIORef
+    , writeIORef
+    )
 import Data.List (find, isInfixOf, nub)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
+import Data.Sequence.Strict qualified as StrictSeq
+import Data.Set qualified as Set
 import Data.Text qualified as T
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Format (defaultTimeLocale, formatTime)
 import Lens.Micro ((&), (.~), (^.))
 import PlutusCore.Data qualified as PLC
 import System.Directory
     ( doesDirectoryExist
     , doesFileExist
+    , listDirectory
     , removeFile
     , removePathForcibly
     )
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
-import System.FilePath ((</>))
+import System.FilePath (takeExtension, takeFileName, (</>))
 import Test.Hspec hiding (after, before, pending)
 
 import Cardano.Ledger.Address (Addr)
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
-import Cardano.Ledger.Api.Tx (bodyTxL, txIdTx)
+import Cardano.Ledger.Api.Tx (bodyTxL, mkBasicTx, txIdTx)
 import Cardano.Ledger.Api.Tx.Body
     ( feeTxBodyL
     , inputsTxBodyL
     , mintTxBodyL
+    , mkBasicTxBody
+    , outputsTxBodyL
+    , referenceInputsTxBodyL
     , vldtTxBodyL
     )
 import Cardano.Ledger.Api.Tx.Out
@@ -87,6 +104,15 @@ import Cardano.Ledger.TxIn (TxIn (..))
 import Cardano.Slotting.Slot (SlotNo (..))
 import Cardano.Tx.Ledger (ConwayTx)
 
+import Cardano.Wallet.Tools.Ledger.Bundle
+    ( Bundle (..)
+    , BundleTransaction (..)
+    , bodyDeadline
+    , bodyIdentity
+    , bundleBytesHash
+    , encodeBundle
+    )
+import Cardano.Wallet.Tools.Ledger.Envelope (transactionEnvelope)
 import Singular.Application.OpenDatum.Command (parseOpenDatumCommand)
 import Singular.Application.OpenDatum.CommandRunSpec
     ( Rig (..)
@@ -139,7 +165,16 @@ import Singular.CLI.Promise
     , promiseKept
     , renderPromise
     )
-import Singular.CLI.Receipt (JournalEntry (..), readJournal)
+import Singular.CLI.Receipt
+    ( BundleState (..)
+    , JournalEntry (..)
+    , appendJournal
+    , bodiesDir
+    , bundleStates
+    , journalPath
+    , journalWaitingForSignatures
+    , readJournal
+    )
 import Singular.CLI.Session (Env (..), txIdHex)
 import Singular.CLI.Trace
     ( Ended (..)
@@ -167,12 +202,14 @@ import Singular.Registry.RawChainFixture
     , jumpChainTo
     , originTransaction
     , rawChainProvider
+    , recordTransaction
     )
 import Singular.Registry.SessionEvidence
     ( FactRecord (..)
     , observeProvider
     )
 import Singular.Registry.SessionIO qualified as SessionIO
+import Singular.Registry.SessionServices qualified as Services
 import Singular.Registry.Signing (signedTx)
 import Singular.Registry.StateToken (parseStateToken)
 import Singular.Registry.TrieState
@@ -184,6 +221,7 @@ import Singular.Registry.TxBuilder.Internal
     , emptyRoot
     , scriptHashBytes
     )
+import Singular.Registry.WaitTypes (WaitFailure (..), WaitStage (..))
 import Singular.Registry.Wallet
     ( Wallet (..)
     , bech32Address
@@ -217,6 +255,7 @@ spec = describe "the registration commands" $ do
     interruptionRows
     exclusionRows
     deadBundleRows
+    openRunRows
     earlyRefusalRows
     evidenceRows
     worldAgreementRow
@@ -1971,6 +2010,1029 @@ deadBundleRows = describe "a staged update that can no longer land"
                            , Just (Aeson.Number (fromIntegral (unSlotNo later)))
                            )
                        ]
+
+-- ---------------------------------------------------------
+-- A saved run that can still land
+-- ---------------------------------------------------------
+
+-- | One transaction of a saved run, and what its run wrote about its end.
+data Member = Member
+    { memberStep :: T.Text
+    , memberTx :: ConwayTx
+    , memberDead :: [T.Text]
+    -- ^ the reason of each dead line already in the journal
+    }
+
+{- | A payment that spends one output and can be accepted until this slot: a
+member of a saved run, independent of every other unless it spends one.
+-}
+savedPayment :: Wallet -> TxIn -> SlotNo -> ConwayTx
+savedPayment wallet input end =
+    mkBasicTx $
+        mkBasicTxBody
+            & inputsTxBodyL .~ Set.singleton input
+            & outputsTxBodyL
+                .~ StrictSeq.singleton
+                    ( mkBasicTxOut
+                        (walletAddr wallet)
+                        (MaryValue (Coin 2_000_000) mempty)
+                    )
+            & vldtTxBodyL .~ ValidityInterval SNothing (SJust end)
+
+{- | What a run that saved these transactions leaves behind, written as the
+program writes it: its bundle, a body and a waiting line for each, then the
+dead lines it went on to write. Gives the bundle's hash.
+-}
+leaveRun :: Wallet -> FilePath -> T.Text -> [Member] -> IO T.Text
+leaveRun wallet dir command members = do
+    saved <- case members of
+        first : rest -> pure (first :| rest)
+        [] -> fail "a run with no transaction"
+    let entryOf member =
+            BundleTransaction
+                { bundleTxIdentity = bodyIdentity (memberTx member)
+                , bundleTxEnvelope = transactionEnvelope (memberTx member)
+                , bundleTxDeadline = bodyDeadline (memberTx member)
+                , bundleTxEffects = []
+                }
+        bundle =
+            Bundle
+                { bundleCommand = command
+                , bundleNetworkMagic = fromIntegral magic
+                , bundleStateToken = Nothing
+                , bundleSigners =
+                    T.pack (bech32Address (walletAddr wallet)) :| []
+                , bundleTransactions = entryOf <$> saved
+                , bundleProducers = Nothing
+                }
+        bytes = encodeBundle bundle
+        hash = T.pack . BC.unpack . B16.encode $ bundleBytesHash bytes
+    journalWaitingForSignatures
+        dir
+        (fromIntegral magic)
+        bytes
+        bundle
+        [(memberStep m, txIdHex (memberTx m)) | m <- members]
+    entries <- readJournal dir
+    forM_ members $ \member ->
+        forM_ (memberDead member) $ \why ->
+            forM_
+                [ line
+                | line <- entries
+                , journalTxId line == txIdHex (memberTx member)
+                , journalDetail line == Just hash
+                ]
+                $ \line ->
+                    appendJournal
+                        dir
+                        line
+                            { journalEvent = "dead"
+                            , journalDetail = Just why
+                            , journalInputs = Nothing
+                            , journalNetwork = Nothing
+                            , journalEra = Nothing
+                            , journalBody = Nothing
+                            , journalBodyHash = Nothing
+                            , journalObservedTip =
+                                Just ("1000." <> T.replicate 64 "0")
+                            }
+    pure hash
+
+-- | The landed line a reconciliation writes of one of a run's transactions.
+recordLanded :: FilePath -> ConwayTx -> IO ()
+recordLanded dir tx = do
+    entries <- readJournal dir
+    case filter ((== txIdHex tx) . journalTxId) entries of
+        waiting : _ ->
+            appendJournal
+                dir
+                waiting
+                    { journalEvent = "landed"
+                    , journalDetail = Just "3 confirmations"
+                    , journalNetwork = Nothing
+                    , journalEra = Nothing
+                    , journalBody = Nothing
+                    , journalBodyHash = Nothing
+                    , journalChainPoint =
+                        Just ("990." <> T.replicate 64 "0")
+                    , journalObservedTip =
+                        Just ("1000." <> T.replicate 64 "0")
+                    }
+        [] -> fail "no line of that transaction"
+
+{- | Point the journal's saved copies at a folder that is not there, as a
+relative state directory does for a command run from elsewhere. The copies
+stay in their folder beside the journal.
+-}
+pathsElsewhere :: FilePath -> IO ()
+pathsElsewhere dir = do
+    entries <- readJournal dir
+    BSL.writeFile (journalPath dir) . BSL.unlines $
+        map (Aeson.encode . moved) entries
+  where
+    moved line =
+        line
+            { journalBody =
+                ("elsewhere" </>) . takeFileName <$> journalBody line
+            }
+
+-- | Lose every saved bundle beside the journal; the single copies stay.
+loseBundles :: FilePath -> IO ()
+loseBundles dir = do
+    names <- listDirectory (bodiesDir dir)
+    mapM_
+        (removeFile . (bodiesDir dir </>))
+        [name | name <- names, takeExtension name == ".bundle"]
+
+-- | Lose the single saved copy of a transaction; the bundle stays.
+loseCopy :: FilePath -> ConwayTx -> IO ()
+loseCopy dir tx =
+    removeFile
+        (bodiesDir dir </> (T.unpack (txIdHex tx) <> ".cbor.hex"))
+
+-- | The words of a dead line, as the releases up to 4.0.0 write them.
+nodeRefused, runExpired, runDied :: T.Text
+nodeRefused = "the ledger said no"
+runExpired = "expired, rebuild"
+runDied = "its bundle died"
+
+-- | A write whose saved run is kept in one journal, and its command line.
+data Writing = Writing
+    { writingCommand :: T.Text
+    , writingSteps :: (T.Text, T.Text)
+    -- ^ the steps of the two transactions of its saved run
+    , writingSetup :: Rig -> IO (FilePath, [String])
+    }
+
+createWriting :: Writing
+createWriting =
+    Writing "create" ("publish-state-script", "create") $ \rig -> do
+        scripts <- scriptsOf rig
+        let dir =
+                managedDir
+                    (rigDir rig </> "registry")
+                    (fromIntegral magic)
+                    ( PolicyID (stateScriptHash (scState scripts))
+                    , AssetName mempty
+                    )
+                    (walletPartition (rigWallet rig))
+        pure (dir, ["create"] <> parameterFlags)
+
+insertWriting :: Writing
+insertWriting =
+    Writing "insert" ("book", "book") $ \rig -> do
+        (_, token) <- createdRegistry rig
+        registry <- registryOf token
+        pure
+            ( registryJournal rig registry (rigWallet rig)
+            , bookLine rig token "alpha"
+            )
+
+updateWriting :: Writing
+updateWriting =
+    Writing "update" ("update", "update") $ \rig -> do
+        (token, ref) <- reachedHolding rig
+        registry <- registryOf token
+        pure
+            ( registryJournal rig registry (rigWallet rig)
+            , ["update"]
+                <> holdingFlags token ref
+                <> ["--payload", rigDir rig </> "payload-2.json"]
+            )
+
+-- | The chain a saved run is left on, and the words to reach its members.
+data Stopped = Stopped
+    { stoppedRig :: Rig
+    , stoppedOutputs :: [TxIn]
+    -- ^ outputs nothing of the command spends
+    , stoppedShort :: SlotNo
+    -- ^ a window's end the row passes
+    , stoppedLong :: SlotNo
+    -- ^ a window's end the row stays under
+    }
+
+leftOn :: Rig -> IO Stopped
+leftOn rig = do
+    (_, bob) <- secondWallet rig
+    outputs <-
+        fundOutputs
+            (rigChain rig)
+            93
+            (replicate 3 (bobOutput bob))
+    now <- tipOf rig
+    pure (Stopped rig outputs (now + 100) (now + 900))
+
+tipOf :: Rig -> IO SlotNo
+tipOf rig =
+    viewing rig $ fmap Cage.observedSlot . SessionIO.tip
+
+-- | The nth spare output.
+outputOf :: Stopped -> Int -> TxIn
+outputOf left n = stoppedOutputs left !! n
+
+-- | A payment of the rows' wallet from the nth spare output.
+spare :: Stopped -> Int -> SlotNo -> ConwayTx
+spare left n = savedPayment (rigWallet (stoppedRig left)) (outputOf left n)
+
+-- | An output no transaction ever made, so the chain shows it gone.
+neverMade :: IO TxIn
+neverMade =
+    either (fail . ("fixture: " <>)) pure $
+        parseOutRef (T.pack (replicate 64 '7' <> "#0"))
+
+-- | The chain takes a saved transaction, as a ledger does.
+takes :: Rig -> ConwayTx -> IO ()
+takes rig tx = do
+    let spent = Set.toList (tx ^. bodyTxL . inputsTxBodyL)
+        made = zip [0 ..] (toList (tx ^. bodyTxL . outputsTxBodyL))
+    recordTransaction (rigChain rig) tx
+    advanceChain (rigChain rig) $ \facts ->
+        facts
+            { csUTxO =
+                Map.union
+                    ( Map.fromList
+                        [(TxIn (txIdTx tx) (TxIx ix), out) | (ix, out) <- made]
+                    )
+                    (foldr Map.delete (csUTxO facts) spent)
+            }
+
+-- | The end of a window as a person is told it: its slot, day and second.
+endAt :: Rig -> SlotNo -> IO T.Text
+endAt rig slot =
+    viewing rig $ \session ->
+        Services.slotStart session slot >>= \case
+            Left why -> fail ("no time for a slot: " <> show why)
+            Right ms ->
+                pure $
+                    "slot "
+                        <> T.pack (show (unSlotNo slot))
+                        <> ", "
+                        <> T.pack
+                            ( formatTime
+                                defaultTimeLocale
+                                "%Y-%m-%d %H:%M:%S UTC"
+                                ( posixSecondsToUTCTime
+                                    (fromIntegral ((ms + 999) `div` 1000))
+                                )
+                            )
+
+-- | What a write said and did beside a saved run.
+data Next = Next
+    { nextRun :: Run
+    , nextHeard :: T.Text
+    -- ^ what was on the screen before its first transaction was built
+    , nextSent :: Bool
+    }
+
+-- | The next write, with every read of the chain passed through this.
+nextWrite
+    :: Rig
+    -> [String]
+    -> (Session NoWitness IO -> Session NoWitness IO)
+    -> IO Next
+nextWrite rig line reads' =
+    nextBy rig reads' $ \env ->
+        runKeyed rig env (rigKey rig) "the next write" line
+
+-- | The same, the command run as this says.
+nextBy
+    :: Rig
+    -> (Session NoWitness IO -> Session NoWitness IO)
+    -> (Env -> IO Run)
+    -> IO Next
+nextBy rig reads' command = do
+    said <- newIORef []
+    first <- newIORef Nothing
+    before <- length <$> readIORef (rigSubmitted rig)
+    let caps = capabilities rig
+        (network', provider) = capReads caps
+        watched =
+            caps
+                { capReads =
+                    ( network'
+                    , provider
+                        { Cage.acquire = \request action ->
+                            Cage.acquire provider request (action . reads')
+                        }
+                    )
+                }
+        base = envOf rig
+        env =
+            base
+                { envSigningNotice = \make -> do
+                    lines' <- make
+                    modifyIORef' said (<> lines')
+                , envTracer = Tracer $ \event -> do
+                    traceWith (envTracer base) event
+                    case traceEvent event of
+                        How (Tx TxBuilt{}) -> do
+                            heard <- readIORef said
+                            modifyIORef' first (Just . fromMaybe heard)
+                        _ -> pure ()
+                , envReads = \_ k -> k watched
+                , envReaderReads = \_ k -> k watched
+                , envWrites = \_ k -> k watched
+                }
+    r <- command env
+    heard <- maybe "" T.unlines <$> readIORef first
+    after <- length <$> readIORef (rigSubmitted rig)
+    pure (Next r heard (after > before))
+
+{- | The chain cannot answer about this one output. The flag says that it was
+asked.
+-}
+unreadable
+    :: IORef Bool
+    -> TxIn
+    -> Session NoWitness IO
+    -> Session NoWitness IO
+unreadable asked' ref session =
+    session
+        { Cage.outputs = \case
+            AtTxIn asked
+                | asked == ref -> do
+                    writeIORef asked' True
+                    pure (Left (Cage.BackendReadFailure "the provider is down"))
+            selector -> Cage.outputs session selector
+        }
+
+endingOf :: Next -> (ExitCode, Maybe T.Text, Bool)
+endingOf next =
+    ( runExit (nextRun next)
+    , outcomeOf (runReceipt (nextRun next))
+    , nextSent next
+    )
+
+stops, goesOn :: (ExitCode, Maybe T.Text, Bool)
+stops = (ExitFailure 19, Just "waiting-for-signatures", False)
+goesOn = (ExitSuccess, Just "success", True)
+
+{- | The write goes on and says, on the screen before anything is built and in
+the receipt, that a transaction of the refused run can still be accepted and
+until when. It names a second registry or booking only where one of these is
+what sending it would make.
+-}
+warns :: Maybe T.Text -> T.Text -> T.Text -> Next -> IO ()
+warns consequence end hash next = do
+    endingOf next `shouldBe` goesOn
+    let warning = fromMaybe "" (textAt "warning" (runReceipt (nextRun next)))
+    forM_
+        [warning, nextHeard next]
+        (`saysRefused` (consequence, end, hash))
+
+-- | What a warning of a refused run says.
+saysRefused :: T.Text -> (Maybe T.Text, T.Text, T.Text) -> IO ()
+saysRefused said (consequence, end, hash) = do
+    forM_
+        ( [ "was refused"
+          , "can still be accepted until " <> end
+          , "Do not send it"
+          , "throw the file away"
+          , hash
+          ]
+            <> toList consequence
+        )
+        $ \part -> said `shouldSatisfy` T.isInfixOf part
+    when (isNothing consequence) $
+        forM_ ["second registry", "second booking"] $ \other ->
+            said `shouldSatisfy` (not . T.isInfixOf other)
+
+secondRegistry, secondBooking :: T.Text
+secondRegistry = "can make a second registry"
+secondBooking = "can make a second booking"
+
+-- | What a second sending of this command's transaction would make.
+twice :: Writing -> Maybe T.Text
+twice writing = case writingCommand writing of
+    "create" -> Just secondRegistry
+    "insert" -> Just secondBooking
+    _ -> Nothing
+
+-- | The write goes on and says nothing of a refused run.
+silent :: Next -> IO ()
+silent next = do
+    endingOf next `shouldBe` goesOn
+    textAt "warning" (runReceipt (nextRun next)) `shouldBe` Nothing
+    nextHeard next `shouldSatisfy` (not . T.isInfixOf "refused")
+
+-- | The reasons of a transaction's dead lines.
+deadLinesOf :: FilePath -> ConwayTx -> IO [Maybe T.Text]
+deadLinesOf dir tx = do
+    entries <- readJournal dir
+    pure
+        [ journalDetail e
+        | e <- entries
+        , journalTxId e == txIdHex tx
+        , journalEvent e == "dead"
+        ]
+
+-- | The write stops and names the member that can still land and until when.
+heldFor :: Rig -> ConwayTx -> SlotNo -> Next -> IO ()
+heldFor rig open end next = do
+    endingOf next `shouldBe` stops
+    clock <- endAt rig end
+    fromMaybe "" (textAt "reason" (runReceipt (nextRun next)))
+        `shouldSatisfy` T.isInfixOf clock
+    let awaited = case runReceipt (nextRun next) of
+            Aeson.Object receipt
+                | Just (Aeson.Object bundle) <- KeyMap.lookup "pendingBundle" receipt
+                , Just (Aeson.Array members) <- KeyMap.lookup "awaited" bundle ->
+                    [ (KeyMap.lookup "identity" m, KeyMap.lookup "deadline" m)
+                    | Aeson.Object m <- toList members
+                    ]
+            _ -> []
+    awaited
+        `shouldContain` [
+                            ( Just (Aeson.String (txIdHex open))
+                            , Just (Aeson.Number (fromIntegral (unSlotNo end)))
+                            )
+                        ]
+
+-- | A transaction of a saved run that the next write finds in the journal.
+data Beside = Beside
+    { besideRig :: Stopped
+    , besideDir :: FilePath
+    , besideMembers :: [ConwayTx]
+    , besideDeadBefore :: [[Maybe T.Text]]
+    -- ^ each member's dead lines before the next write
+    , besideNext :: Next
+    , besideHash :: T.Text
+    -- ^ the saved bundle's hash
+    }
+
+-- | Leave a run behind, change the chain, and make the next write.
+besideRun
+    :: Writing
+    -> (Stopped -> IO [Member])
+    -> (Stopped -> IO ())
+    -> (Beside -> IO ())
+    -> IO ()
+besideRun writing members chain verdict = withReleaseRig $ \rig -> do
+    (dir, line) <- writingSetup writing rig
+    left <- leftOn rig
+    saved <- members left
+    hash <-
+        leaveRun
+            (rigWallet rig)
+            dir
+            (writingCommand writing)
+            saved
+    chain left
+    let transactions = map memberTx saved
+    before <- mapM (deadLinesOf dir) transactions
+    next <- nextWrite rig line id
+    verdict (Beside left dir transactions before next hash)
+
+pastShort, pastLong, atOnce :: Stopped -> IO ()
+pastShort left = jumpChainTo (rigChain (stoppedRig left)) (stoppedShort left)
+pastLong left = jumpChainTo (rigChain (stoppedRig left)) (stoppedLong left)
+atOnce _ = pure ()
+
+openRunRows :: Spec
+openRunRows = describe "a saved run that can still land" $ do
+    -- a run of this command's two steps
+    let run writing (one, deadOne) (two, deadTwo) =
+            [ Member (fst (writingSteps writing)) one deadOne
+            , Member (snd (writingSteps writing)) two deadTwo
+            ]
+        expiredAndOpen writing (deadOne, deadTwo) left =
+            pure $
+                run
+                    writing
+                    (spare left 0 (stoppedShort left), deadOne)
+                    (spare left 1 (stoppedLong left), deadTwo)
+        bothOpen writing (deadOne, deadTwo) left =
+            pure $
+                run
+                    writing
+                    (spare left 0 (stoppedLong left), deadOne)
+                    (spare left 1 (stoppedLong left), deadTwo)
+        -- the three transactions of a creation
+        creation left =
+            [ Member
+                "publish-state-script"
+                (spare left 0 (stoppedLong left))
+                []
+            , Member
+                "publish-application-script"
+                (spare left 1 (stoppedLong left))
+                []
+            , Member "create" (spare left 2 (stoppedLong left)) []
+            ]
+        -- a publication refused because its input is gone
+        lostPublication left = do
+            gone <- neverMade
+            pure $
+                savedPayment
+                    (rigWallet (stoppedRig left))
+                    gone
+                    (stoppedLong left)
+        -- a transaction that needs the output of another
+        needing tx left =
+            savedPayment
+                (rigWallet (stoppedRig left))
+                (TxIn (txIdTx tx) (TxIx 0))
+                (stoppedLong left)
+        -- a transaction that only reads the output of another, as a
+        -- creation reads the scripts it publishes
+        onlyReading tx input left =
+            savedPayment
+                (rigWallet (stoppedRig left))
+                input
+                (stoppedLong left)
+                & bodyTxL . referenceInputsTxBodyL
+                    .~ Set.singleton (TxIn (txIdTx tx) (TxIx 0))
+        -- a creation whose only saved transaction the ledger refused
+        refusedCreate left =
+            [ Member
+                "create"
+                (spare left 0 (stoppedLong left))
+                [nodeRefused]
+            ]
+        warningOf r = fromMaybe "" (textAt "warning" (runReceipt r))
+        stillHeld beside = case (besideMembers beside, besideDeadBefore beside) of
+            ([_, open], [_, before]) -> do
+                let left = besideRig beside
+                heldFor
+                    (stoppedRig left)
+                    open
+                    (stoppedLong left)
+                    (besideNext beside)
+                deadLinesOf (besideDir beside) open `shouldReturn` before
+            _ -> expectationFailure "two members"
+        warned consequence beside = do
+            let left = besideRig beside
+            end <- endAt (stoppedRig left) (stoppedLong left)
+            warns consequence end (besideHash beside) (besideNext beside)
+        quiet = silent . besideNext
+        ends expected beside = endingOf (besideNext beside) `shouldBe` expected
+    forM_ [createWriting, insertWriting, updateWriting] $ \writing -> do
+        let titled = T.unpack (writingCommand writing)
+        describe
+            (titled <> ", one transaction of the run expired and one open")
+            $ it "stops, and says until when"
+            $ besideRun
+                writing
+                (expiredAndOpen writing ([], []))
+                pastShort
+                stillHeld
+    it "stops beside a run that 4.0.0 gave up while one could still land" $
+        besideRun
+            createWriting
+            (expiredAndOpen createWriting ([runExpired], [runDied]))
+            pastShort
+            stillHeld
+    it "stops when the chain cannot answer about the open one's output" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            let open = spare left 1 (stoppedLong left)
+            _ <-
+                leaveRun
+                    (rigWallet rig)
+                    dir
+                    "create"
+                    [ Member
+                        "publish-state-script"
+                        (spare left 0 (stoppedShort left))
+                        []
+                    , Member "create" open []
+                    ]
+            pastShort left
+            asked <- newIORef False
+            next <- nextWrite rig line (unreadable asked (outputOf left 1))
+            heldFor rig open (stoppedLong left) next
+            deadLinesOf dir open `shouldReturn` []
+            readIORef asked `shouldReturn` True
+    forM_ [createWriting, insertWriting, updateWriting] $ \writing -> do
+        let titled = T.unpack (writingCommand writing)
+        describe (titled <> ", a refused transaction") $ do
+            it "goes on beside one that can still land, and warns first" $
+                besideRun
+                    writing
+                    (bothOpen writing ([nodeRefused], [runDied]))
+                    atOnce
+                    (warned (twice writing))
+            it "goes on in silence when the refused one's output is gone" $
+                besideRun
+                    writing
+                    ( \left -> do
+                        lost <- lostPublication left
+                        pure
+                            [ Member
+                                (fst (writingSteps writing))
+                                lost
+                                [nodeRefused]
+                            ]
+                    )
+                    atOnce
+                    quiet
+    it
+        "warns beside a refused create whose publications were already there"
+        $ besideRun
+            createWriting
+            ( \left ->
+                pure
+                    [ Member
+                        "create"
+                        (spare left 0 (stoppedLong left))
+                        [nodeRefused]
+                    ]
+            )
+            atOnce
+            (warned (Just secondRegistry))
+    it "warns beside a refused create whose publication is found landed" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            let publication = spare left 0 (stoppedLong left)
+            hash <-
+                leaveRun
+                    (rigWallet rig)
+                    dir
+                    "create"
+                    [ Member "publish-state-script" publication []
+                    , Member
+                        "create"
+                        (spare left 1 (stoppedLong left))
+                        [nodeRefused]
+                    ]
+            takes rig publication
+            next <- nextWrite rig line id
+            end <- endAt rig (stoppedLong left)
+            warns (Just secondRegistry) end hash next
+    it "warns beside a refused create after the publication's landed line" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            let publication = spare left 0 (stoppedLong left)
+                create = spare left 1 (stoppedLong left)
+            hash <-
+                leaveRun
+                    (rigWallet rig)
+                    dir
+                    "create"
+                    [ Member "publish-state-script" publication []
+                    , Member "create" create [nodeRefused]
+                    ]
+            takes rig publication
+            recordLanded dir publication
+            started <- readJournal dir
+            bundleStates started
+                `shouldBe` [
+                               ( hash
+                               , BundleDead
+                                    nodeRefused
+                                    [txIdHex create]
+                                    [txIdHex publication]
+                               )
+                           ]
+            deadLinesOf dir create `shouldReturn` [Just nodeRefused]
+            next <- nextWrite rig line id
+            end <- endAt rig (stoppedLong left)
+            warns (Just secondRegistry) end hash next
+    it
+        "control: silent when the create only reads the refused one's output"
+        $ besideRun
+            createWriting
+            ( \left -> do
+                lost <- lostPublication left
+                pure
+                    [ Member "publish-state-script" lost [nodeRefused]
+                    , Member
+                        "create"
+                        (onlyReading lost (outputOf left 0) left)
+                        [runDied]
+                    ]
+            )
+            atOnce
+            quiet
+    it "goes on when the other only reads an output of the expired one" $
+        besideRun
+            createWriting
+            ( \left -> do
+                let publication = spare left 0 (stoppedShort left)
+                pure
+                    [ Member "publish-state-script" publication []
+                    , Member
+                        "create"
+                        (onlyReading publication (outputOf left 1) left)
+                        []
+                    ]
+            )
+            pastShort
+            quiet
+    it "warns when the refused one cannot land and the create still can" $
+        besideRun
+            createWriting
+            ( \left -> do
+                lost <- lostPublication left
+                pure
+                    [ Member "publish-state-script" lost [nodeRefused]
+                    , Member
+                        "create"
+                        (spare left 0 (stoppedLong left))
+                        [runDied]
+                    ]
+            )
+            atOnce
+            (warned (Just secondRegistry))
+    it
+        "warns, naming no second registry, when a publication can still land"
+        $ besideRun
+            createWriting
+            ( \left -> do
+                lost <- lostPublication left
+                pure
+                    [ Member "publish-state-script" lost [nodeRefused]
+                    , Member
+                        "publish-application-script"
+                        (spare left 0 (stoppedLong left))
+                        [runDied]
+                    , Member "create" (needing lost left) [runDied]
+                    ]
+            )
+            atOnce
+            (warned Nothing)
+    it "control: silent when the rest needs the refused one's output" $
+        besideRun
+            createWriting
+            ( \left -> do
+                lost <- lostPublication left
+                pure
+                    [ Member "publish-state-script" lost [nodeRefused]
+                    , Member "create" (needing lost left) [runDied]
+                    ]
+            )
+            atOnce
+            quiet
+    it "warns beside a refused one when the other has expired" $
+        besideRun
+            createWriting
+            ( \left ->
+                pure $
+                    run
+                        createWriting
+                        (spare left 0 (stoppedLong left), [nodeRefused])
+                        (spare left 1 (stoppedShort left), [runDied])
+            )
+            pastShort
+            (warned Nothing)
+    it "warns when the chain cannot answer about the refused one's output" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            hash <- leaveRun (rigWallet rig) dir "create" (refusedCreate left)
+            asked <- newIORef False
+            next <- nextWrite rig line (unreadable asked (outputOf left 0))
+            end <- endAt rig (stoppedLong left)
+            warns (Just secondRegistry) end hash next
+            readIORef asked `shouldReturn` True
+    it "warns when the single saved copy of the refused one is gone" $
+        besideRun
+            createWriting
+            (pure . refusedCreate)
+            ( \left -> do
+                (dir, _) <- writingSetup createWriting (stoppedRig left)
+                loseCopy dir (spare left 0 (stoppedLong left))
+            )
+            (warned (Just secondRegistry))
+    it "stops beside a run 4.0.0 gave up whose open copy is gone" $
+        besideRun
+            createWriting
+            (expiredAndOpen createWriting ([runExpired], [runDied]))
+            ( \left -> do
+                (dir, _) <- writingSetup createWriting (stoppedRig left)
+                loseCopy dir (spare left 1 (stoppedLong left))
+                pastShort left
+            )
+            stillHeld
+    it "warns when only the copy beside the journal is left" $
+        besideRun
+            createWriting
+            (pure . refusedCreate)
+            ( \left -> do
+                (dir, _) <- writingSetup createWriting (stoppedRig left)
+                pathsElsewhere dir
+                loseBundles dir
+            )
+            (warned (Just secondRegistry))
+    it
+        "stops beside a run 4.0.0 gave up with only the copies beside the \
+        \journal"
+        $ besideRun
+            createWriting
+            (expiredAndOpen createWriting ([runExpired], [runDied]))
+            ( \left -> do
+                (dir, _) <- writingSetup createWriting (stoppedRig left)
+                pathsElsewhere dir
+                loseBundles dir
+                pastShort left
+            )
+            stillHeld
+    it "warns of the refused run where a second saved run stops the write" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            refused <-
+                leaveRun (rigWallet rig) dir "create" (refusedCreate left)
+            let address = bech32Address (walletAddr (rigWallet rig))
+            exported <-
+                runVia
+                    rig
+                    (envOf rig)
+                    "registry"
+                    "exported"
+                    ( line
+                        <> [ "--wallet-address"
+                           , address
+                           , "--bundle"
+                           , rigDir rig </> "second.bundle"
+                           ]
+                    )
+            runExit exported `shouldBe` ExitFailure 19
+            before <- readJournal dir
+            second <-
+                case nub
+                    [ saved
+                    | entry <- before
+                    , journalEvent entry == "waiting-for-signatures"
+                    , Just saved <- [journalDetail entry]
+                    , saved /= refused
+                    ] of
+                    [one] -> pure one
+                    other -> fail ("second saved run: " <> show other)
+            next <- nextWrite rig line id
+            let r = nextRun next
+                reason = fromMaybe "" (textAt "reason" (runReceipt r))
+                pending = case runReceipt r of
+                    Aeson.Object receipt
+                        | Just (Aeson.Object bundle) <-
+                            KeyMap.lookup "pendingBundle" receipt ->
+                            KeyMap.lookup "hash" bundle
+                    _ -> Nothing
+            (runExit r, outcomeOf (runReceipt r))
+                `shouldBe` (ExitFailure 19, Just "waiting-for-signatures")
+            reason `shouldSatisfy` T.isInfixOf second
+            reason `shouldSatisfy` (not . T.isInfixOf refused)
+            pending `shouldBe` Just (Aeson.String second)
+            nextSent next `shouldBe` False
+            readJournal dir `shouldReturn` before
+            end <- endAt rig (stoppedLong left)
+            warningOf r `saysRefused` (Just secondRegistry, end, refused)
+    it "warns when the refused one's inclusion was rolled back" $
+        besideRun
+            createWriting
+            (pure . refusedCreate)
+            ( \left -> do
+                (dir, _) <- writingSetup createWriting (stoppedRig left)
+                recordLanded dir (spare left 0 (stoppedLong left))
+            )
+            (warned (Just secondRegistry))
+    it "control: silent when the refused one is still on the chain" $
+        besideRun
+            createWriting
+            (pure . refusedCreate)
+            ( \left -> do
+                let create = spare left 0 (stoppedLong left)
+                (dir, _) <- writingSetup createWriting (stoppedRig left)
+                takes (stoppedRig left) create
+                recordLanded dir create
+            )
+            quiet
+    it "puts the warning in the receipt of an exported bundle" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            hash <- leaveRun (rigWallet rig) dir "create" (refusedCreate left)
+            let address = bech32Address (walletAddr (rigWallet rig))
+            next <- nextBy rig id $ \env ->
+                runVia
+                    rig
+                    env
+                    "registry"
+                    "exported"
+                    ( line
+                        <> [ "--wallet-address"
+                           , address
+                           , "--bundle"
+                           , rigDir rig </> "next.bundle"
+                           ]
+                    )
+            end <- endAt rig (stoppedLong left)
+            runExit (nextRun next) `shouldBe` ExitFailure 19
+            warningOf (nextRun next)
+                `saysRefused` (Just secondRegistry, end, hash)
+    it "puts the warning in the receipt of a write the ledger refuses" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            hash <- leaveRun (rigWallet rig) dir "create" (refusedCreate left)
+            let caps = capabilities rig
+                refusing =
+                    caps
+                        { capSubmit = \_ ->
+                            pure (Cage.SubmitRefused "the ledger said no")
+                        }
+                env = (envOf rig){envWrites = \_ k -> k refusing}
+            r <- runKeyed rig env (rigKey rig) "refused again" line
+            end <- endAt rig (stoppedLong left)
+            runExit r `shouldBe` ExitFailure 11
+            warningOf r `saysRefused` (Just secondRegistry, end, hash)
+    it "puts the warning in the receipt of a write whose wait gave up" $
+        withReleaseRig $ \rig -> do
+            (dir, line) <- writingSetup createWriting rig
+            left <- leftOn rig
+            hash <- leaveRun (rigWallet rig) dir "create" (refusedCreate left)
+            let caps = capabilities rig
+                stalled =
+                    caps
+                        { capConfirm = \tx ->
+                            throwIO
+                                ( WaitFailure
+                                    UndecidedConfirmationWait
+                                    (txIdTx tx)
+                                    1
+                                    1
+                                    Nothing
+                                )
+                        }
+                env = (envOf rig){envWrites = \_ k -> k stalled}
+            r <- runKeyed rig env (rigKey rig) "stalled" line
+            end <- endAt rig (stoppedLong left)
+            runExit r `shouldBe` ExitFailure 13
+            warningOf r `saysRefused` (Just secondRegistry, end, hash)
+    it "puts the warning in the receipt of a vault run that stops" $
+        withReleaseRig $ \rig -> do
+            (dir, _) <- writingSetup createWriting rig
+            left <- leftOn rig
+            hash <- leaveRun (rigWallet rig) dir "create" (refusedCreate left)
+            withFakeService (\_ _ -> respond 503 [] "") $ \url _ -> do
+                r <-
+                    runVaulted
+                        rig
+                        (T.unpack url)
+                        "registry"
+                        "vault run"
+                        (["create"] <> parameterFlags)
+                end <- endAt rig (stoppedLong left)
+                runExit r `shouldBe` ExitFailure 12
+                warningOf r
+                    `saysRefused` (Just secondRegistry, end, hash)
+    it "control: stops when the first of the run is on the chain" $
+        besideRun
+            createWriting
+            (pure . creation)
+            (\left -> takes (stoppedRig left) (spare left 0 (stoppedLong left)))
+            (ends stops)
+    it "control: stops when none of the run is on the chain" $
+        besideRun createWriting (pure . creation) atOnce (ends stops)
+    it "control: goes on when both have expired" $
+        besideRun
+            createWriting
+            (bothOpen createWriting ([], []))
+            pastLong
+            quiet
+    it "control: goes on in silence when a refused run has expired" $
+        besideRun
+            createWriting
+            (bothOpen createWriting ([nodeRefused], [runDied]))
+            pastLong
+            quiet
+    it "goes on when the other needs an output of the expired one" $
+        besideRun
+            createWriting
+            ( \left -> do
+                let first = spare left 0 (stoppedShort left)
+                pure $
+                    run createWriting (first, []) (needing first left, [])
+            )
+            pastShort
+            quiet
+    it "goes on when the other's output is gone and one has expired" $
+        besideRun
+            createWriting
+            ( \left -> do
+                gone <- neverMade
+                pure $
+                    run
+                        createWriting
+                        (spare left 0 (stoppedShort left), [])
+                        ( savedPayment
+                            (rigWallet (stoppedRig left))
+                            gone
+                            (stoppedLong left)
+                        , []
+                        )
+            )
+            pastShort
+            quiet
+    it "stops beside a run stopped before its first journal line" $
+        pendingWith
+            "a run stopped while saving: issue 921, case 1, still open"
+    it "stops beside a run stopped after one journal line of three" $
+        pendingWith
+            "a run stopped while saving: issue 921, case 1, still open"
 
 -- ---------------------------------------------------------
 -- A booking the registry state rules out

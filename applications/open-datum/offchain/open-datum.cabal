@@ -217,6 +217,7 @@ test-suite open-datum-tests
     , cardano-ledger-alonzo
     , cardano-ledger-api
     , cardano-wallet-tools
+    , cardano-wallet-tools:ledger
     , cardano-wallet-tools:wallet
     , cardano-ledger-binary
     , cardano-ledger-conway

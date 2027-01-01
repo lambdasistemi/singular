@@ -85,6 +85,7 @@ import Singular.CLI.Failure
     ( CommandFailure (..)
     , OfACreation (..)
     , SayAfterwards (..)
+    , Warned (..)
     , reportedOf
     )
 import Singular.CLI.Live (receipt)
@@ -184,7 +185,14 @@ finishNamingFor program keys tracer command target action = do
                         getExceptionAnnotations (someExceptionContext thrown)
                     ]
         Right _ -> pure Nothing
-    let (value, outcome, reported) = case result of
+    let warned = case result of
+            Left thrown ->
+                [ ("warning", said)
+                | Warned said <-
+                    getExceptionAnnotations (someExceptionContext thrown)
+                ]
+            Right _ -> []
+    let (ending, outcome, reported) = case result of
             Right v -> (v, outcomeOf v, False)
             Left (e :: SomeException) -> case reportedOf e of
                 (marked, failure) -> case fromException failure of
@@ -200,6 +208,10 @@ finishNamingFor program keys tracer command target action = do
                                     ClientRefusal
                                     (show failure)
                                     []
+        value = case ending of
+            Object fields ->
+                Object (foldr (uncurry KeyMap.insert) fields warned)
+            other -> other
         rendered = encodePretty value
     ms <- elapsed
     -- a refusal not reported where it happened is reported here, once
