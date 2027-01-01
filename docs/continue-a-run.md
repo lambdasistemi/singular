@@ -53,6 +53,11 @@ Without that line, take the hash from the stopped command's receipt, where it is
 - the run signed with a key file;
 - the run's journal already records that the bundle cannot go on.
 
+Release 4.0.0 never prints the line. Take the hash of a vault run it left stopped from
+`bundle.hash` in its receipt: on a terminal it prints the receipt's path if it saved
+the file, and with standard output redirected the receipt is what it printed. Give
+`continue` the same `--state-dir`, provider and network as that command.
+
 ## The list it shows
 
 Before the first signature, on a terminal and without a trace option, `continue`

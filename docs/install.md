@@ -248,8 +248,8 @@ the ones in `lib` and `lib-node`.
 Homebrew, the DEB, the RPM and the tarballs of a release after 0.13.1 bring the deployment blueprint the
 commands were released with, so Demo 1 needs no second download. It is the same
 file the on-chain archive ships as `onchain/plutus.json`, and `verify-release`
-checks that the two are identical. Each copy has the release's `version.txt`
-beside it.
+checks that the copy in each tarball is identical to it. Each copy has the
+release's `version.txt` beside it.
 
 | You installed with | The blueprint |
 | --- | --- |
@@ -296,20 +296,22 @@ Both print the same release and commit line as the bundle's commands do.
 
 To check a release end to end, including the commands built from its archive,
 follow [Download and verify a release](verify-release.md). That verifier also
-checks each bundle against the commit the release tag names.
+checks each tarball against the commit the release tag names. It does not open the
+DEB, the RPM or the AppImages.
 
 ## How a release gets its bundles
 
 As a maintainer, you want a release to publish only bundles that were already
-built and run on their own platform, so that a broken platform is found in a pull
-request and never after the tag.
+built and run on their own platform, so that a broken platform is found before
+anything is published: the Linux one in a pull request, the macOS one in the release
+tag's run.
 
 ```mermaid
 flowchart TD
-    P["Pull request touching the release or Nix files, or a push to main"] -->|builds each platform's bundle| T["Smoke test on that platform:<br/>version, help, offline wallet, no Nix and no host libraries"]
-    T -->|every platform passes| G[Merge]
+    P["Pull request touching the release or Nix files, or a push to main"] -->|builds the Linux bundle| T["Smoke test on that platform:<br/>version, help, offline wallet, no Nix and no host libraries"]
+    T -->|it passes| G[Merge]
     G --> Z["A person pushes the release tag"]
-    Z -->|same workflow, same bundles| U["Publisher adds the bundles to the release<br/>and to its one SHA256SUMS"]
+    Z -->|same workflow, which now builds the macOS bundle too| U["Publisher adds the bundles to the release<br/>and to its one SHA256SUMS"]
     U --> V["verify-release downloads and checks each bundle<br/>against the commit the tag names"]
 ```
 
@@ -322,21 +324,22 @@ publishes: the built tarballs are kept as workflow artifacts for a week.
 
 The Linux packages and the Homebrew formula follow the organisation's shared
 release actions and Nix helpers
-([dev-assets](https://github.com/paolino/dev-assets)). A pull request builds the
-AppImages, the DEB and the RPM, runs every command from each AppImage unpacked and
-checks that each command of the DEB and the RPM leads to a program in the package.
-It then installs the DEB on Debian and Ubuntu and the RPM on Fedora, in containers
-without Nix, upgrades them over an earlier package, installs and removes them
-beside a Nix of their own, and runs each AppImage. It also builds the formula from the macOS tarball, installs
-it through a local tap that points at that tarball, and runs `brew test`. The
-release tag publishes the Linux packages once the release exists. The formula
-follows once `verify-release` has passed: it is pushed to the
+([dev-assets](https://github.com/paolino/dev-assets)). A pull request that touches
+the release or Nix files builds the AppImages, the DEB and the RPM, runs every
+command from each AppImage unpacked and checks that each command of the DEB and the
+RPM leads to a program in the package. It then installs the DEB on Debian and Ubuntu
+and the RPM on Fedora, in containers without Nix, upgrades them over an earlier
+package, installs and removes them beside a Nix of their own, and runs each
+AppImage. The macOS bundle and its formula are built by the release tag's run; a
+pull request builds neither. The release tag publishes the Linux packages once the
+release exists. The formula follows once
+`verify-release` has passed: it is pushed to the
 [organisation's tap](https://github.com/lambdasistemi/homebrew-tap) only if the
 release's macOS tarball is the one the formula names, then installed from the tap
 and tested. A manual run of the bundles workflow can publish the dev channels: the
 `dev-linux` packages and the `singular-dev` formula.
 
-A pull request that builds the bundles also plays the registration journey from
+A pull request that builds the Linux bundle also plays the registration journey from
 those files, twice: from the Linux bundle unpacked, and from the DEB installed with
 the system package manager, each on a machine that has no Nix. The commands and the
 blueprint come only from the bundle or the package, and the development node is the
@@ -346,6 +349,6 @@ terminates a key, reads it back and folds a discovered batch on a development
 network. Every verdict is computed from the chain's record or from files, and none is
 typed; create, register, update, terminate, read and the discovered batch fold are
 each judged from the chain's record and shown failing on altered input. The same
-pull request assembles the release as the pipeline does, adds both bundles and runs
-`verify-release` on it, so that a broken bundle journey is found in the pull request
-and not after the tag.
+pull request assembles the release as the pipeline does, adds the Linux bundle and
+runs `verify-release` on it, told that no macOS bundle was built, so that a broken
+bundle journey is found in the pull request and not after the tag.
