@@ -69,14 +69,44 @@ For the releases after 0.13.1, a DEB or an RPM installs all three commands into
 your package manager removes them again. An AppImage holds one command as one
 file you run where it lies.
 
-**If your computer has Nix, do not install the DEB or the RPM.** They put their
-files under `/nix/store` and carry builds of common libraries from nixpkgs, so a
-program in your Nix is likely to use some of the same files. Removing the package
-then deletes those files, and that program no longer starts. Nix's garbage
-collection also deletes the files of the installed DEB or RPM, while your package
-manager still lists `singular` as installed. Use the tarball of
-[Install on Linux](#install-on-linux) instead. Seen with 3.2.0; every release with
-these packages puts its files there.
+The DEB and the RPM of the releases after 4.0.0 keep their files under
+`/opt/singular` and link the commands into `/usr/bin`. A computer that has Nix can
+have them too: installing one, upgrading from one of them to a newer one and
+removing it changes nothing under `/nix`. Replacing a package of 4.0.0 or older,
+on a computer without Nix, does take that package's own files out of `/nix`.
+
+**Up to and including 4.0.0, do not install the DEB or the RPM on a computer that
+has Nix.** Those packages put their files under `/nix/store` and carry builds of
+common libraries from nixpkgs, so a program in your Nix is likely to use some of
+the same files. Removing the package then deletes those files, and that program no
+longer starts. Nix's garbage collection also deletes the files of the installed
+package, while your package manager still lists `singular` as installed. Use the
+tarball of [Install on Linux](#install-on-linux) instead. Seen with 3.2.0 and 4.0.0.
+
+If such a computer already has one of those older packages, do not remove it.
+Install the newer one over it. The installation stops before it unpacks anything,
+the older package stays listed, and you are shown lines to run. They remove the
+older package's command links and its `/usr/share/singular`, give its folders in
+`/nix/store` to root and leave them writable by root alone, drop it from your
+package manager's list without deleting its files, and have Nix verify its store
+and repair what it can. Then install again. A computer without Nix upgrades as
+usual.
+
+The older package's files stay in `/nix/store`, and Nix's own cleaning,
+`nix-collect-garbage`, removes them. If Nix was installed without a daemon, for
+your account alone, that cleaning stops with an error until the store is your
+account's again:
+
+```sh
+[ -O /nix/store ] && sudo chown -R "$(id -un)" /nix/store
+```
+
+If root owns `/nix/store`, or several people share it, there is nothing to do: the
+cleaning run by root removes them.
+
+If Nix reports `cannot repair path`, the older package is already off the list and
+the newer one installs. The path it names was damaged before, or needs a binary
+cache that has it.
 
 ```sh
 version=X.Y.Z
@@ -92,9 +122,9 @@ On Fedora and its relatives the RPM goes in the same way, with
 `sudo dnf install ./singular-${version}-x86_64-linux.rpm`. An AppImage, for example
 `singular-${version}-x86_64-linux.AppImage`, is made executable with `chmod +x` and
 run as `./singular-${version}-x86_64-linux.AppImage --version`; it needs FUSE and
-user namespaces, which desktop distributions allow. The packages put their files
-under `/nix/store` and the commands in `/usr/bin`; they do not need Nix and do not
-install it. Removing the RPM leaves empty folders under `/nix`.
+user namespaces, which desktop distributions allow. The packages do not need Nix
+and do not install it. On a computer without Nix, removing or replacing the RPM of
+a release up to 4.0.0 leaves empty folders under `/nix`.
 
 ## Install on Linux
 
@@ -293,9 +323,11 @@ publishes: the built tarballs are kept as workflow artifacts for a week.
 The Linux packages and the Homebrew formula follow the organisation's shared
 release actions and Nix helpers
 ([dev-assets](https://github.com/paolino/dev-assets)). A pull request builds the
-AppImages, the DEB and the RPM, runs every command from each one unpacked, and
-then installs the DEB on Ubuntu and the RPM on Fedora and runs each AppImage, on
-machines without Nix. It also builds the formula from the macOS tarball, installs
+AppImages, the DEB and the RPM, runs every command from each AppImage unpacked and
+checks that each command of the DEB and the RPM leads to a program in the package.
+It then installs the DEB on Debian and Ubuntu and the RPM on Fedora, in containers
+without Nix, upgrades them over an earlier package, installs and removes them
+beside a Nix of their own, and runs each AppImage. It also builds the formula from the macOS tarball, installs
 it through a local tap that points at that tarball, and runs `brew test`. The
 release tag publishes the Linux packages once the release exists. The formula
 follows once `verify-release` has passed: it is pushed to the

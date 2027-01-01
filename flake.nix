@@ -38,7 +38,7 @@
     # #707: the organisation's binary distribution helpers (AppImage, DEB, RPM,
     # Homebrew; the distribute-binaries standard) and the NixOS bundlers they drive.
     dev-assets = {
-      url = "github:paolino/dev-assets/ecc41cee5d4c18ac4a8a2527c07cf33cba300a11";
+      url = "github:paolino/dev-assets/07abcd52942737fd66999bc1516af5f4c665a31f";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # The Lean compiler the model builds with. It is the version root
