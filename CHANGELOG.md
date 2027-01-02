@@ -1,5 +1,149 @@
 # Changelog
 
+## [5.0.0](https://github.com/lambdasistemi/singular/compare/v4.0.0...v5.0.0) (2027-01-02)
+
+**What changes for you**
+
+Registries made since 1.2.0 use the same contracts, and the formats of journals and saved bundles have not changed: leave both where they are. This is a major version because some inputs that 4.0.0 took are now refused, and because programs that use the changed parts of the library have to change.
+
+*At the command line*
+
+* **A run signed from a vault that stopped can be finished** with `singular registry continue` or `open-datum continue`, if its missing transactions can still go through. Nothing is built again, and only what the chain still lacks at the last look before each send is sent. This also works for a run that 4.0.0 left stopped, unless the ledger refused it or 4.0.0 gave it up. 4.0.0 prints no line for it: take the hash from `bundle.hash` in its receipt. A run signed with a key file cannot be continued.
+* **Do not simply repeat a creation that stopped.** Without its seed the same command can make a second registry. If the creation was sent and may have landed, the stop names the seed, on the screen and in the receipt: look whether the registry was made, and run it again only with that seed.
+* **An earlier run that can still land holds the next write of the same journal.** 4.0.0 gave up the whole saved run when one missing transaction had expired, even if another could still land. Now the next write stops with status 19 and says until when. A run the ledger refused does not hold the next write, but if one of its transactions can still land, the receipt carries a `warning`; a terminal without a trace option shows it before anything is built. Throw the refused bundle away: sending a creation or a booking from it can make a second one.
+* **You see the cost first.** At a terminal without a trace option, a vault run shows it before signing and an export before writing the bundle. The receipt of such a run has it in `bundle.budget`.
+* **Give the address your wallet shows.** Addresses with a stake part, which 4.0.0 refused, are accepted. Pointer addresses, a rare old kind, are now refused as `--refund-address` and `--wallet-address`. A booking already made with one can now be taken back with `open-datum reclaim` or `cleanup`.
+* **`open-datum reclaim` and `cleanup`** refuse a booking of another registry than the one `--state-token` names, and say which it is.
+* **If a script reads the ledger's own words out of a refusal**, change it: a refusal now gives the status, the kind of verdict if it is recognised, and up to eight known failure names. There may be none.
+* **The DEB and the RPM install under `/opt/singular`** and can be used on a computer that has Nix. If you have Nix and an older Singular package, the new one does not install at first: it prints the lines to run. Do not remove the older package before that.
+
+*In a program built on Singular*
+
+| changed | what to do |
+| --- | --- |
+| `Env` of `Singular.CLI.Failure` has two new fields, `envSigningNotice` and `envProgram` | set them where you build it; `\_ -> pure ()` says nothing; `envProgram` is what a printed command begins with |
+| `Host` has a new field, `hostInspects` | set it where you build a `Host` |
+| `StagedRun` has three new fields, `srTakesSeed`, `srHandOver` and `srSeedShown` | give each run fresh `IORef`s, holding `False`, `\_ -> pure (pure ())` and `pure ()` |
+| `TxSubmitted` has a new last field, `submitFee` | add it where you build or match by position; `Nothing` when not known |
+| new cases: `Costed` (trace), `RegistryContinue`, `OpenContinue` (commands), `WalletTooSmall`, `NothingReadable` (refusals), `HoldsNoDatum` (skip reasons) | add them where you list every case |
+| `parseEnterpriseAddress` is gone | use `signerAddress` of `Singular.CLI.FlagGroup`; it takes the address as `Text`, not `String` |
+| `Reconciliation` has a new field, `rcWarnings`; `unjudgedMembers` is gone from `Singular.CLI.Receipt` | add the field where you build one; take the members from `bundleMembers` and the state from `bundleStates` |
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** Singular.CLI.Failure.Env has a second new field, envProgram :: Text, the words a printed command begins with, for example "singular registry". A program that builds Env itself has to set it.
+* **cli:** Singular.CLI.State.Host has a new field, hostInspects :: ScriptHash -> IO Bool. A program that builds a Host has to set it.
+* **cli:** the commands have new cases, RegistryContinue in Singular.CLI.Command and OpenContinue in open-datum's Command. A case that lists every command has to add them.
+* **library:** Singular.State.Refusal has two new cases, NothingReadable and WalletTooSmall; open-datum's Refusal has WalletTooSmall; SkipReason of Singular.State.Fold has HoldsNoDatum. A case that lists every one has to add them.
+* **cli:** parseEnterpriseAddress is gone from Singular.CLI.Registry. Use signerAddress of Singular.CLI.FlagGroup, which takes the address as Text, not String, and also accepts one with a stake part.
+* **cli:** Singular.CLI.Session.StagedRun has two more new fields, srHandOver :: IORef (ConwayTx -> IO (IO ())) and srSeedShown :: IORef (IO ()). A program that builds a StagedRun has to set them; `\_ -> pure (pure ())` and `pure ()` do nothing.
+* **cli:** `Singular.CLI.Receipt` no longer exports `unjudgedMembers`, so take a saved run's members from `bundleMembers` and its state from `bundleStates`; `Reconciliation` of `Singular.CLI.Reconcile` has a new field `rcWarnings`, so code that builds one gives it a list, empty when there is nothing to say.
+* **cli:** Trace.TxSubmitted has a new last field, submitFee :: Maybe Integer, in lovelace, Nothing when it is not known. It is strict, so a record without it does not compile, and a match by position takes one more argument. Session.StagedRun has a new field, srTakesSeed :: IORef Bool; give each run a fresh one holding False.
+* **cli:** Trace's how-events have a new constructor, Costed Text Value, written as run-cost. A case that lists every constructor has to add it, and a reader of traces that refuses unknown events has to know it.
+* **cli:** Singular.CLI.Failure.Env has a new field, envSigningNotice. A program that builds Env itself has to set it; `\_ -> pure ()` says nothing.
+
+### Features
+
+* **cli:** compute what a run's transactions take out of the payer's wallet ([446f6ab](https://github.com/lambdasistemi/singular/commit/446f6abecf7ae537bfeea2de7514b85c4d252435))
+* **cli:** finish a vault run that stopped, and say what to do when a creation's outcome is unknown ([d0a94eb](https://github.com/lambdasistemi/singular/commit/d0a94eb6bd7edd129f1936ddc4e27f3c020f62d7))
+* **cli:** go on with a run that was saved as a bundle ([649cd9b](https://github.com/lambdasistemi/singular/commit/649cd9ba5e81087c206f34236770a994ee798101))
+* **cli:** narrate what continue reads and sends ([353bcc1](https://github.com/lambdasistemi/singular/commit/353bcc14032f4f245496d3dcef328db2b90615da))
+* **cli:** open-datum continue ([fd15e5f](https://github.com/lambdasistemi/singular/commit/fd15e5f2fcec6bbff2e3eac9b052c93112b10f7c))
+* **cli:** reckon what a run costs before it is sent ([04b6ffd](https://github.com/lambdasistemi/singular/commit/04b6ffd8a8dd77c8b7575d41e065d06d649a6ed0))
+* **cli:** say what a run costs before anything is signed ([321c44a](https://github.com/lambdasistemi/singular/commit/321c44acee9eb24dfb390bbe69f9918e867868ce))
+* **cli:** say what a stopped vault run leaves, and the fee of each sent transaction ([c56bb8f](https://github.com/lambdasistemi/singular/commit/c56bb8f0794b3ba7500e4824ec6ee61278c92dcb))
+* **cli:** singular registry continue ([2140dc2](https://github.com/lambdasistemi/singular/commit/2140dc25c722c4234b6eed1a9f3811e907f853c9))
+* **cli:** trace each signature of a vault run, and name the bundle when signing is refused ([45e5abb](https://github.com/lambdasistemi/singular/commit/45e5abb6a250f7c26426e00f0853a55fd886295d))
+
+
+### Fixes
+
+* **cli:** a creation seen in a block is not a registry made ([ace17c6](https://github.com/lambdasistemi/singular/commit/ace17c6e206b202a35274295426422b6c79a6767))
+* **cli:** a key-file creation with an unknown outcome says what to do before running again ([126ae06](https://github.com/lambdasistemi/singular/commit/126ae06a147ad4b0756b9d8d9dc92a67fbfe7ea9))
+* **cli:** a refused seed does not show what became of a creation ([07e3ee3](https://github.com/lambdasistemi/singular/commit/07e3ee3cfd288f51b06f3d8ae5dba0c4fe47c56f))
+* **cli:** a run whose windows cannot follow one another is stopped before it is paid for ([24eb9bd](https://github.com/lambdasistemi/singular/commit/24eb9bdeccc09120c535d25d02ceb5b49a7083e3))
+* **cli:** a vault create that stops names its seed ([2300590](https://github.com/lambdasistemi/singular/commit/2300590b7ea45840ba547c2ad35118184298393d))
+* **cli:** a vault create that stops says how to run it again ([95e5e58](https://github.com/lambdasistemi/singular/commit/95e5e58b67407e0a165acc2ee192d45d4df12c9d))
+* **cli:** a vault run that stops names the command that goes on with it ([0fe8134](https://github.com/lambdasistemi/singular/commit/0fe813435c69911b0d156596276564c488fb2243))
+* **cli:** accept an ordinary wallet address with a stake part ([1a9d514](https://github.com/lambdasistemi/singular/commit/1a9d51450d24deaafb69e271832c64b12cdc6f72))
+* **cli:** compile the session module without full laziness ([07ac066](https://github.com/lambdasistemi/singular/commit/07ac0663bc644425da7cf09c8e76b0db58c6cdbc))
+* **cli:** continue says what it knows when it stops, and waits for a later window only at its turn ([9ee1940](https://github.com/lambdasistemi/singular/commit/9ee19403fbb50abc0b81df4becce9b0bdd4a2504))
+* **cli:** continue stops before paying for a run it can see will not finish ([731fed2](https://github.com/lambdasistemi/singular/commit/731fed230772b2208ac9e53543f4ee11795b6ec8))
+* **cli:** continue takes the vault of the run and no other signer ([1b2549c](https://github.com/lambdasistemi/singular/commit/1b2549cfff06ec53b858d1383bd9d3ddb73a86e0))
+* **cli:** do not call another registry's booking unreadable ([8a23f94](https://github.com/lambdasistemi/singular/commit/8a23f9455a2bf5ef853753a584bbef78a922e14b))
+* **cli:** keep a path and a reason whole at the terminal ([4f5986c](https://github.com/lambdasistemi/singular/commit/4f5986c0f65724a329734261a7e34f0a87577766))
+* **cli:** let Singular's own reading refuse an unusable signer setting ([d65961c](https://github.com/lambdasistemi/singular/commit/d65961c54e2e673266a5128f534a686e9645b508))
+* **cli:** name a waiting bundle's address only for the journalled bytes ([771f4e8](https://github.com/lambdasistemi/singular/commit/771f4e8f0cb8dd2ef0a0246763c49002d6c67b2f))
+* **cli:** name the bookings an automatic fold cannot read ([4754014](https://github.com/lambdasistemi/singular/commit/47540140ebd5a6ce0a8ef3538815e2a0e3f669f9))
+* **cli:** name the first seed when continue advises a creation again ([b483549](https://github.com/lambdasistemi/singular/commit/b483549288d8cb7f2303853958c8da0c9d13867b)), closes [#933](https://github.com/lambdasistemi/singular/issues/933)
+* **cli:** name the first seed when continue advises a creation again, and wait longer for a test node ([4411762](https://github.com/lambdasistemi/singular/commit/441176243f00973b5ec02469b87b38aeedfeda96))
+* **cli:** name the saved bundle when signing raises ([5f762bb](https://github.com/lambdasistemi/singular/commit/5f762bbe84d919fa2a7c2673e5d48755b85dc7e7))
+* **cli:** no creation is run again without its seed ([4439509](https://github.com/lambdasistemi/singular/commit/4439509e10033ad5f9f12595b14d045690399939))
+* **cli:** repeat no secret of an address when settings are refused ([25af4c8](https://github.com/lambdasistemi/singular/commit/25af4c8f84ff152b7fbfbbbc0b7aba3aaa49f08a))
+* **cli:** repeat no secret of an address when settings are refused ([137b469](https://github.com/lambdasistemi/singular/commit/137b469f79f6477b421ad6aca5665869107e66b7))
+* **cli:** say the cost truthfully and keep what a refusal knows ([261737c](https://github.com/lambdasistemi/singular/commit/261737cc40580473b832465bc3d49b7a7c6fad41))
+* **cli:** say the signing notice only where the sent lines are said ([09da7b5](https://github.com/lambdasistemi/singular/commit/09da7b5e246fdac4b35dce952791a9b7aa5068d6))
+* **cli:** say what an empty address does not show, and whose bundle waits ([33ad9f9](https://github.com/lambdasistemi/singular/commit/33ad9f92b3b9afc5b4a5d57f8d00e3095140ca33))
+* **cli:** say which address a wallet with nothing to spend was judged by ([e2f6686](https://github.com/lambdasistemi/singular/commit/e2f668615f475db9d42b0204a8252c204b01a135))
+* **cli:** take the address an ordinary wallet shows, refuse a pointer refund address ([8ec760d](https://github.com/lambdasistemi/singular/commit/8ec760d78871bfed2f593b37961f3d03b53702a7))
+* **cli:** tell a person the seed, not to run a creation again blind ([7805b5b](https://github.com/lambdasistemi/singular/commit/7805b5b4c9ef4e46762462a14f2f452ee52f1347))
+* **cli:** the end a person waits for is shown whole ([79bcdad](https://github.com/lambdasistemi/singular/commit/79bcdad759f7b9f0d34a4fd9d1bb33337bb0a4ef))
+* **cli:** word a built transaction's effects as what should be once on the chain ([a53ac59](https://github.com/lambdasistemi/singular/commit/a53ac59d1e4eae898363d6564ce45bb55c974dc3))
+* **devnet:** start the node without a thread the system can refuse ([ea09932](https://github.com/lambdasistemi/singular/commit/ea09932d8737f78feed1b4b191fdcd982185681c))
+* **devnet:** start the node without a thread the system can refuse ([5d9ab86](https://github.com/lambdasistemi/singular/commit/5d9ab86f9d78e676cd0e3409f1c488a508593c61))
+* hold the next write while a saved run can still land ([c2a61c6](https://github.com/lambdasistemi/singular/commit/c2a61c66ecdd0b26b2c3d63609bd23535b65c70e))
+* hold the next write while a saved run can still land ([1ca7817](https://github.com/lambdasistemi/singular/commit/1ca7817a0c07e94a3f34d24ec8ff3d3690f5e5fb))
+* keep an address's secrets out of a vault or key file refusal ([d4e9002](https://github.com/lambdasistemi/singular/commit/d4e900236aa990f0128a4d74be82459da2d2ddbb))
+* keep an address's secrets out of a vault or key file refusal ([3316b31](https://github.com/lambdasistemi/singular/commit/3316b313e364a6324ccb9cd87d3525b8eafe0a65))
+* **open-datum:** compare the registry on the one reading of the booking ([81c6f91](https://github.com/lambdasistemi/singular/commit/81c6f91d1ec88e075da5070ede4ad84e9fa12e1a))
+* **open-datum:** judge an external signer before the target lock ([81bf3e0](https://github.com/lambdasistemi/singular/commit/81bf3e0226489ba3ec298b46e2f8435cac926aa0))
+* **open-datum:** reclaim and cleanup refuse a booking of another registry ([d1d2cd2](https://github.com/lambdasistemi/singular/commit/d1d2cd2fc7f1a56dc43135c5dba4644677627212))
+* **open-datum:** reclaim and cleanup refuse a booking of another registry ([8703ce2](https://github.com/lambdasistemi/singular/commit/8703ce23b780749b1138a3d28a7fc107ae216168))
+* **open-datum:** refuse a pointer address for a refund and a signer ([ca3697f](https://github.com/lambdasistemi/singular/commit/ca3697fee304c9227c1ad8c7e02b206dcc1545f6))
+* **open-datum:** say what to do when the booking cannot be read ([4d2a6f0](https://github.com/lambdasistemi/singular/commit/4d2a6f0f230e8c492d2c6beafd1facdcf2cd4933))
+* **open-datum:** speak only for this run when the booking cannot be read ([1be420f](https://github.com/lambdasistemi/singular/commit/1be420f9ca31c3695e2e712c1f80431f2931f00b))
+* **open-datum:** take back a booking with a pointer refund address ([ef14df2](https://github.com/lambdasistemi/singular/commit/ef14df24709dd269314796c43311366ae1a8dc8e))
+* **packaging:** keep the DEB and the RPM out of /nix ([d77f031](https://github.com/lambdasistemi/singular/commit/d77f0314ff00bee250ce6a1ebedebed119bcee6c))
+* **packaging:** keep the DEB and the RPM out of /nix ([6fd9035](https://github.com/lambdasistemi/singular/commit/6fd90354ee0382be578d7a83306bc5be0e457518))
+* readable lists and refusals at the terminal, and a short wallet told with its figures ([32e0285](https://github.com/lambdasistemi/singular/commit/32e0285f22ac77ce58af159c59eb6258360b6ba7))
+* say that an unfollowed redirect was one ([a80ce05](https://github.com/lambdasistemi/singular/commit/a80ce05afeff3d266ca66b7ede09b51f3ee8dc65))
+
+
+### Documentation
+
+* call 1028 seconds the sum of the node library's limits, not a bound ([5cbae7d](https://github.com/lambdasistemi/singular/commit/5cbae7dbb7f858de3933b741af0ff873126d4676))
+* choose the amount when emptying a pointer address ([cea95bb](https://github.com/lambdasistemi/singular/commit/cea95bb099ab06c9a9713f43f8593adf1a89a8e5))
+* **cli:** a failed creating transaction does not rule the registry out ([13e4cd8](https://github.com/lambdasistemi/singular/commit/13e4cd8ac48d85df49b352b3475130a3a83dae58))
+* correct older sentences of the settings page ([fcfd865](https://github.com/lambdasistemi/singular/commit/fcfd8655bf165ea70e126bb462782c20bde10432))
+* finish a run that stopped ([9b29364](https://github.com/lambdasistemi/singular/commit/9b29364e317d5ebc412980e08c6ae19d6af4c16e))
+* give the seed when a stopped creation is run again ([25ae9a8](https://github.com/lambdasistemi/singular/commit/25ae9a89b92f6f1271b0f6d7eaafcc47032aceaa))
+* **install:** say which bundles a pull request builds, and name the library changes of this release ([65ecdf7](https://github.com/lambdasistemi/singular/commit/65ecdf7c39066aaf2399070a7299e81ce6ab3fd2))
+* keep the first seed where the chain does not show the transaction that made it ([cdbe92f](https://github.com/lambdasistemi/singular/commit/cdbe92f8699a00ae4c36b47f97cd0615ea82efa9))
+* keep the write counts beside continue's confirm timeout ([1508eac](https://github.com/lambdasistemi/singular/commit/1508eac1e2acfa4b519867108122f989ce0303a9))
+* limit the guide's promise to the interrupted transaction ([13609f7](https://github.com/lambdasistemi/singular/commit/13609f7f432d599fc9f0c292bce2cf9547d8e4d0))
+* name continue in the settings table and the quoted help ([e54c969](https://github.com/lambdasistemi/singular/commit/e54c969d6993feb04e0734f9078605ecd150dc39))
+* say how a vault or key file that cannot be opened is named ([d91d2db](https://github.com/lambdasistemi/singular/commit/d91d2db03be9a27fe5568b072d84cd227d833fdf))
+* say how to run a creation again when the first seed is gone ([27c688d](https://github.com/lambdasistemi/singular/commit/27c688d22349689e394bf9e29b5f328ecc456fa5))
+* say the receipt path is shown only when the receipt was written ([0cdf92c](https://github.com/lambdasistemi/singular/commit/0cdf92c59c80405c66720f18568863902d24054e))
+* say what the recovery controls run ([0bd36c6](https://github.com/lambdasistemi/singular/commit/0bd36c62dc8a974d4569a220087b1f2c16e45fea))
+* say when continue shows the path of its receipt ([48e8282](https://github.com/lambdasistemi/singular/commit/48e8282774a55c2702d991769c381abdf846627d))
+* say which addresses the commands take ([94a1c89](https://github.com/lambdasistemi/singular/commit/94a1c89bd675b91e9a244fca70c27acd2d9c07b7))
+* three phrases about running a creation again ([2360049](https://github.com/lambdasistemi/singular/commit/236004917a1f69f43d9d9eb7e229e2e71604c1bd))
+* warn that running create again can make a second registry ([ead88e1](https://github.com/lambdasistemi/singular/commit/ead88e1ee4845fb738dd33d1c29e993cc6c52b8d))
+* what continue does and does not promise when a vault run stops ([eb37e51](https://github.com/lambdasistemi/singular/commit/eb37e51575d8415dc51a29d5eec86bc5deaf656a))
+* what continue needs, where a window ends, what the list promises ([49ee118](https://github.com/lambdasistemi/singular/commit/49ee118d27add29b953a398043b33720eccf7a74))
+
+
+### Automation
+
+* build the Mac bundle for releases and manual runs only ([38f3144](https://github.com/lambdasistemi/singular/commit/38f3144a5666cf30c16e80a7babe3cba2a6e11ab))
+* check every release bundle before running the platform's own ([4fe916d](https://github.com/lambdasistemi/singular/commit/4fe916dde39adfd4d9b81bf3dbce68d2913fa29e))
+* check every release bundle before running the platform's own ([37b0d7a](https://github.com/lambdasistemi/singular/commit/37b0d7a0738b3be0fe859b0d53b5ca3441f82e72))
+* give the batch limits job sixty minutes ([ff1e036](https://github.com/lambdasistemi/singular/commit/ff1e036262bdf84dbbf31e44d6def6fde2edc0e4))
+* merge the macOS bundle change into the repeated-setting branch ([c570fb8](https://github.com/lambdasistemi/singular/commit/c570fb885c675eaf6e3a6d3445c7f0ffc09e787e))
+* remove the nested store links that stop the runner's cleanup ([65721fc](https://github.com/lambdasistemi/singular/commit/65721fcb23632cd8dd185d27e3cc3d92e3f3b216))
+* say only what a manual run did and require an answer about the Linux bundle ([bf13517](https://github.com/lambdasistemi/singular/commit/bf13517945be7ec2c53062db414c44fd4e5e4d60))
+
 ## [4.0.0](https://github.com/lambdasistemi/singular/compare/v3.2.0...v4.0.0) (2026-12-23)
 
 **What changes for you**
