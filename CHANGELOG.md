@@ -1,11 +1,42 @@
 # Changelog
 
-## [5.0.0](https://github.com/lambdasistemi/singular/compare/v4.0.0...v5.0.0) (2027-01-01)
+## [5.0.0](https://github.com/lambdasistemi/singular/compare/v4.0.0...v5.0.0) (2027-01-02)
 
+**What changes for you**
+
+Registries made since 1.2.0 use the same contracts, and the formats of journals and saved bundles have not changed: leave both where they are. This is a major version because some inputs that 4.0.0 took are now refused, and because programs that use the changed parts of the library have to change.
+
+*At the command line*
+
+* **A run signed from a vault that stopped can be finished** with `singular registry continue` or `open-datum continue`, if its missing transactions can still go through. Nothing is built again, and only what the chain still lacks at the last look before each send is sent. This also works for a run that 4.0.0 left stopped, unless the ledger refused it or 4.0.0 gave it up. 4.0.0 prints no line for it: take the hash from `bundle.hash` in its receipt. A run signed with a key file cannot be continued.
+* **Do not simply repeat a creation that stopped.** Without its seed the same command can make a second registry. If the creation was sent and may have landed, the stop names the seed, on the screen and in the receipt: look whether the registry was made, and run it again only with that seed.
+* **An earlier run that can still land holds the next write of the same journal.** 4.0.0 gave up the whole saved run when one missing transaction had expired, even if another could still land. Now the next write stops with status 19 and says until when. A run the ledger refused does not hold the next write, but if one of its transactions can still land, the receipt carries a `warning`; a terminal without a trace option shows it before anything is built. Throw the refused bundle away: sending a creation or a booking from it can make a second one.
+* **You see the cost first.** At a terminal without a trace option, a vault run shows it before signing and an export before writing the bundle. The receipt of such a run has it in `bundle.budget`.
+* **Give the address your wallet shows.** Addresses with a stake part, which 4.0.0 refused, are accepted. Pointer addresses, a rare old kind, are now refused as `--refund-address` and `--wallet-address`. A booking already made with one can now be taken back with `open-datum reclaim` or `cleanup`.
+* **`open-datum reclaim` and `cleanup`** refuse a booking of another registry than the one `--state-token` names, and say which it is.
+* **If a script reads the ledger's own words out of a refusal**, change it: a refusal now gives the status, the kind of verdict if it is recognised, and up to eight known failure names. There may be none.
+* **The DEB and the RPM install under `/opt/singular`** and can be used on a computer that has Nix. If you have Nix and an older Singular package, the new one does not install at first: it prints the lines to run. Do not remove the older package before that.
+
+*In a program built on Singular*
+
+| changed | what to do |
+| --- | --- |
+| `Env` of `Singular.CLI.Failure` has two new fields, `envSigningNotice` and `envProgram` | set them where you build it; `\_ -> pure ()` says nothing; `envProgram` is what a printed command begins with |
+| `Host` has a new field, `hostInspects` | set it where you build a `Host` |
+| `StagedRun` has three new fields, `srTakesSeed`, `srHandOver` and `srSeedShown` | give each run fresh `IORef`s, holding `False`, `\_ -> pure (pure ())` and `pure ()` |
+| `TxSubmitted` has a new last field, `submitFee` | add it where you build or match by position; `Nothing` when not known |
+| new cases: `Costed` (trace), `RegistryContinue`, `OpenContinue` (commands), `WalletTooSmall`, `NothingReadable` (refusals), `HoldsNoDatum` (skip reasons) | add them where you list every case |
+| `parseEnterpriseAddress` is gone | use `signerAddress` of `Singular.CLI.FlagGroup`; it takes the address as `Text`, not `String` |
+| `Reconciliation` has a new field, `rcWarnings`; `unjudgedMembers` is gone from `Singular.CLI.Receipt` | add the field where you build one; take the members from `bundleMembers` and the state from `bundleStates` |
 
 ### ⚠ BREAKING CHANGES
 
-* **install:** **cli:** Singular.CLI.Session.StagedRun has two more new fields, srHandOver :: IORef (ConwayTx -> IO (IO ())) and srSeedShown :: IORef (IO ()). A program that builds a StagedRun has to set them; `\_ -> pure (pure ())` and `pure ()` do nothing.
+* **cli:** Singular.CLI.Failure.Env has a second new field, envProgram :: Text, the words a printed command begins with, for example "singular registry". A program that builds Env itself has to set it.
+* **cli:** Singular.CLI.State.Host has a new field, hostInspects :: ScriptHash -> IO Bool. A program that builds a Host has to set it.
+* **cli:** the commands have new cases, RegistryContinue in Singular.CLI.Command and OpenContinue in open-datum's Command. A case that lists every command has to add them.
+* **library:** Singular.State.Refusal has two new cases, NothingReadable and WalletTooSmall; open-datum's Refusal has WalletTooSmall; SkipReason of Singular.State.Fold has HoldsNoDatum. A case that lists every one has to add them.
+* **cli:** parseEnterpriseAddress is gone from Singular.CLI.Registry. Use signerAddress of Singular.CLI.FlagGroup, which takes the address as Text, not String, and also accepts one with a stake part.
+* **cli:** Singular.CLI.Session.StagedRun has two more new fields, srHandOver :: IORef (ConwayTx -> IO (IO ())) and srSeedShown :: IORef (IO ()). A program that builds a StagedRun has to set them; `\_ -> pure (pure ())` and `pure ()` do nothing.
 * **cli:** `Singular.CLI.Receipt` no longer exports `unjudgedMembers`, so take a saved run's members from `bundleMembers` and its state from `bundleStates`; `Reconciliation` of `Singular.CLI.Reconcile` has a new field `rcWarnings`, so code that builds one gives it a list, empty when there is nothing to say.
 * **cli:** Trace.TxSubmitted has a new last field, submitFee :: Maybe Integer, in lovelace, Nothing when it is not known. It is strict, so a record without it does not compile, and a match by position takes one more argument. Session.StagedRun has a new field, srTakesSeed :: IORef Bool; give each run a fresh one holding False.
 * **cli:** Trace's how-events have a new constructor, Costed Text Value, written as run-cost. A case that lists every constructor has to add it, and a reader of traces that refuses unknown events has to know it.
